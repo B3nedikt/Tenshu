@@ -1,5 +1,6 @@
 package org.tenshu.file.proxy.jvm
 
+import org.tenshu.file.proxy.OcrImages
 import org.tenshu.file.proxy.OcrLayout
 import org.tenshu.file.proxy.PageOcr
 import org.tenshu.file.proxy.TextExtraction
@@ -111,14 +112,10 @@ class ImageOcrTextExtractor internal constructor(
     }
 
     companion object {
-        /** The camera and screenshot formats. ⚠ No GIF: an animation's frames are not a page. */
-        val EXTENSIONS: Set<String> = setOf("jpg", "jpeg", "png", "heic", "heif")
-
-        /** As the PDF reader's page: a receipt's small print stays legible to Vision at this size. */
-        const val MAX_EDGE: Double = 3000.0
-
-        /** A 50-megapixel camera's photo fits; an image declaring more is refused before it is decoded. */
-        const val MAX_PIXELS: Long = 60_000_000
+        /** One copy for every platform's readers: [OcrImages]. */
+        val EXTENSIONS: Set<String> get() = OcrImages.EXTENSIONS
+        val MAX_EDGE: Double get() = OcrImages.MAX_EDGE.toDouble()
+        const val MAX_PIXELS: Long = OcrImages.MAX_PIXELS
 
         const val DEFAULT_MAX_BYTES: Int = 32 shl 20
     }

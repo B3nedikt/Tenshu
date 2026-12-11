@@ -1,15 +1,19 @@
-Tenshu Contacts zeigt die Personen in deinem Tenshu-Realm, verschlüsselt und auf all deinen Geräten synchron. Nur deine eigenen Geräte können sie lesen.
+Tenshu Contacts zeigt die Personen in deinem Tenshu-Realm, Ende-zu-Ende-verschlüsselt auf deinem iPhone. Mit Tenshu Control, einer kostenlosen App, synchronisierst du sie jederzeit auf all deinen Geräten.
 
-TENSHU CONTACTS BRAUCHT TENSHU CONTROL
-Tenshu Control verwahrt deine Schlüssel und verbindet deine Geräte. Installiere Tenshu Control aus dem App Store und richte es zuerst ein, dann öffne Contacts. Contacts findet Control von selbst.
-Auf iPhone und iPad zeigt Contacts die Kontakte, die du auf deinen anderen Geräten in Tenshu Contacts hinzugefügt hast, und die Personen, die deine Einladung angenommen haben. Auf iPhone und iPad kannst du noch keinen Kontakt hinzufügen oder bearbeiten.
+FUNKTIONIERT FÜR SICH ALLEIN
+Öffne Contacts und leg los. Contacts richtet deine Schlüssel für die Verschlüsselung in wenigen Sekunden auf diesem iPhone ein, und alles bleibt hier Ende-zu-Ende-verschlüsselt.
+Auf iPhone und iPad zeigt Contacts die Kontakte, die du auf deinen anderen Geräten in Tenshu Contacts hinzugefügt hast, und die Personen, die deine Einladung angenommen haben. Auf iPhone und iPad kannst du noch keinen Kontakt hinzufügen oder bearbeiten, deshalb bleibt die Liste auf diesem iPhone allein leer.
 
 WAS DU TUN KANNST
+- Den Namen festlegen, den die anderen Tenshu-Apps für dich anzeigen.
+
+SYNCHRONISIEREN MIT TENSHU CONTROL
+Tenshu Control ist eine kostenlose, optionale App, die deine Geräte verbindet. Installiere sie, wann du möchtest: Sie übernimmt, was Contacts eingerichtet hat, und nichts muss verschoben oder neu eingerichtet werden. Wenn du die Synchronisierung in Control einschaltest, kannst du außerdem:
+- Die Kontakte von deinen anderen Geräten sehen und die Personen, die deine Einladung angenommen haben.
 - Einen Kontakt nach Name, Telefonnummer, E-Mail-Adresse oder Organisation finden.
 - Die Telefonnummern, E-Mail-Adressen, Organisation und Notizen eines Kontakts sehen.
 - Eine Person, mit der du verbunden bist, verifizieren: einen sechsstelligen Code mit ihr vergleichen und eine Warnung sehen, wenn sich ihr Schlüssel ändert.
 - Mögliche Duplikate finden, den Eintrag wählen, den du behalten willst, und sie zusammenführen.
-- Den Namen festlegen, den die anderen Tenshu-Apps für dich anzeigen.
 
 WIE CONTACTS DEINE KONTAKTE PRIVAT HÄLT
 - Deine Kontakte werden auf deinem Gerät verschlüsselt, bevor sie hochgeladen werden. Die Server von Tenshu speichern nur verschlüsselte Daten und haben nicht die Schlüssel, um sie zu lesen.
@@ -20,7 +24,6 @@ WIE CONTACTS DEINE KONTAKTE PRIVAT HÄLT
 
 VORAUSSETZUNGEN
 - iOS 16 oder neuer, auf iPhone oder iPad.
-- Tenshu Control, eingerichtet auf demselben Gerät.
-- Zum Synchronisieren zwischen Geräten: ein Speicherplan. Der kostenlose Plan hat 5 GB.
+- Zum Synchronisieren zwischen Geräten: Tenshu Control auf diesem Gerät und ein Speicherplan. Der kostenlose Plan hat 5 GB.
 
 Hilfe und häufige Probleme: tenshu.app/apps/contacts/support/ios/de

@@ -314,7 +314,6 @@ Two gates:
 Drive/
   AGENTS.md                    # this file
   CLAUDE.md                    # `@AGENTS.md` only — Claude Code's import; add nothing here
-  agent.md                     # one-line pointer to docs/agent.md
   build.gradle.kts             # root Gradle config
   settings.gradle.kts          # module list
 

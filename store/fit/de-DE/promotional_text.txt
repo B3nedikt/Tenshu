@@ -1,1 +1,1 @@
-Zeichne Trainings auf und hol deinen Verlauf aus Apple Health, verschlüsselt auf deinen Geräten. Nur deine eigenen Geräte können ihn lesen. Braucht Tenshu Control.
+Zeichne Trainings auf und hol deinen Verlauf aus Apple Health, verschlüsselt auf deinem iPhone. Läuft für sich allein; mit Tenshu Control synchronisierst du deine Geräte.

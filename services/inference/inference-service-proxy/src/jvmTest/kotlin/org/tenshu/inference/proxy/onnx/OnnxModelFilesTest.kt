@@ -317,5 +317,86 @@ class OnnxModelFilesTest {
         write("${OnnxModelFiles.DIRECTORY}/${OnnxModelFiles.animalDetectorFileName(animals)}")
         assertNull(OnnxModelFiles.animalDetectorStoreLocator(storeWithAnIndexItCannotRead(), root, animals)())
     }
+
+    // ---- the text-recognition engine (`drive-content-search.md` CS-5c) --------------------------
+
+    /** Every artifact [write]'s three bytes, so the size check can be exercised. */
+    private fun textArtifact(role: String, name: String) = TextRecognitionModel.Artifact(role, name, sha256 = "00", byteSize = 3)
+
+    private val text = TextRecognitionModel(
+        modelId = "ocr-test",
+        modelVersion = 1,
+        detector = textArtifact(ModelArtifactRole.TEXT_DETECTOR, "ocr-test.detector.onnx"),
+        recogniser = textArtifact(ModelArtifactRole.TEXT_RECOGNISER, "ocr-test.recogniser.onnx"),
+        dictionary = textArtifact(ModelArtifactRole.TEXT_DICTIONARY, "ocr-test.dictionary.txt"),
+    )
+
+    private fun textStore(version: Int, roles: List<String>): ModelStore {
+        val record = InstalledModelData(
+            modelId = text.modelId,
+            modelVersion = version,
+            artifacts = roles.map { InstalledArtifactData(it, "inference/models/${text.modelId}.$it.model", 3, "00") },
+            labelSetVersion = 0,
+            licence = "Apache-2.0",
+        )
+        val base = storeHolding(null)
+        return object : ModelStore by base {
+            override fun installed(): List<InstalledModelData> = listOf(record)
+        }
+    }
+
+    private val allTextRoles = text.artifacts.map { it.role }
+
+    private fun installTextFiles(roles: List<String> = allTextRoles) = roles.map { write("inference/models/${text.modelId}.$it.model") }
+
+    private fun sideLoadTextFiles() = text.artifacts.map { write("${OnnxModelFiles.DIRECTORY}/${it.sideLoadName}") }
+
+    @Test
+    fun theInstalledTextEngineIsLocated_allThreeFiles() {
+        val files = installTextFiles()
+        sideLoadTextFiles()
+
+        val located = OnnxModelFiles.textRecognitionLocator(textStore(1, allTextRoles), root, text)()
+
+        assertEquals(TextRecognitionFiles(files[0].absolutePath, files[1].absolutePath, files[2].absolutePath), located)
+    }
+
+    /**
+     * ⚠⚠ All three from one source: an install missing its dictionary is answered by the side-load
+     * set whole, never by a verified detector beside a side-loaded dictionary.
+     */
+    @Test
+    fun anInstallMissingAFileIsAnsweredByTheWholeSideLoad_neverAMix() {
+        installTextFiles(allTextRoles.dropLast(1))
+        val side = sideLoadTextFiles()
+
+        val located = OnnxModelFiles.textRecognitionLocator(textStore(1, allTextRoles.dropLast(1)), root, text)()
+
+        assertEquals(TextRecognitionFiles(side[0].absolutePath, side[1].absolutePath, side[2].absolutePath), located)
+    }
+
+    /** ⚠⚠ Another installed version is refused, never answered by the side-load: the stamp names the revision. */
+    @Test
+    fun anotherInstalledTextEngineVersionIsRefusedEvenWithASideLoad() {
+        installTextFiles()
+        sideLoadTextFiles()
+        assertNull(OnnxModelFiles.textRecognitionLocator(textStore(2, allTextRoles), root, text)())
+    }
+
+    @Test
+    fun aSideLoadIsUsedWholeAndOnlyAtTheDescribedSizes() {
+        val locate = OnnxModelFiles.textRecognitionLocator(storeHolding(null), root, text)
+        assertNull(locate(), "nothing there")
+        val side = sideLoadTextFiles()
+        assertEquals(side[2].absolutePath, locate()?.dictionary)
+        side[2].writeBytes(byteArrayOf(1, 2, 3, 4))
+        assertNull(locate(), "a dictionary of another size is another engine's")
+    }
+
+    @Test
+    fun anUnreadableIndexLocatesNoTextEngine() {
+        sideLoadTextFiles()
+        assertNull(OnnxModelFiles.textRecognitionLocator(storeWithAnIndexItCannotRead(), root, text)())
+    }
 }
 

@@ -4,7 +4,8 @@ import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('./proxy', () => ({ details: vi.fn() }))
 
-const { candidates, freeTopLevelName, placementPath, placementsShownIn } = await import('./placements')
+const { candidates, existingFolders, freeTopLevelName, placementPath, placementsShownIn } = await import('./placements')
+const { details } = await import('./proxy')
 
 const p = (sharedRealmId: string, parentPath: string, name: string) => ({ sharedRealmId, parentPath, name })
 
@@ -55,5 +56,20 @@ describe('placementsShownIn', () => {
   it('an unreadable answer draws an orphan nowhere rather than guessing', async () => {
     const shown = await placementsShownIn('/', all, async () => null)
     expect(shown.map((x) => x.sharedRealmId)).toEqual(['a', 'd'])
+  })
+})
+
+describe('existingFolders', () => {
+  const row = (isFolder: boolean) => ({ ok: true as const, row: { isFolder } })
+
+  it('a file at a deleted folder\'s path is not a parent', async () => {
+    vi.mocked(details).mockImplementation((async (path: string) =>
+      path === '/Work' ? row(true) : path === '/Gone' ? row(false) : { ok: true, row: null }) as never)
+    await expect(existingFolders(['/Work', '/Gone', '/Missing'])).resolves.toEqual(new Set(['/Work']))
+  })
+
+  it('a failed read is unknown, not absent', async () => {
+    vi.mocked(details).mockResolvedValue({ ok: false, error: { kind: 'x' } } as never)
+    await expect(existingFolders(['/Work'])).resolves.toBeNull()
   })
 })

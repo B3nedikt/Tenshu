@@ -13,6 +13,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.onStart
@@ -66,6 +69,10 @@ import org.tenshu.mail.attachmentId
 import org.tenshu.mail.body
 import org.tenshu.mail.bodyFormat
 import org.tenshu.mail.client.mailService
+import app.tenshu.mail.model.MailPreferences
+import org.tenshu.preference.client.preferenceService
+import org.tenshu.preference.client.set
+import org.tenshu.preference.client.valueOf
 import org.tenshu.mail.contentId
 import org.tenshu.mail.deleteMailMessage
 import org.tenshu.mail.editedAtEpochMs
@@ -83,6 +90,7 @@ import org.tenshu.mail.preview
 import org.tenshu.mail.read
 import org.tenshu.mail.receivedAtEpochMs
 import org.tenshu.mail.recipientFingerprint
+import org.tenshu.mail.publishMailDraft
 import org.tenshu.mail.removeMailAttachment
 import org.tenshu.mail.saveMailDraft
 import org.tenshu.mail.sendMailMessage
@@ -121,6 +129,43 @@ class TenshuMailRepository(
 ) : MailRepository {
 
     private val mail get() = client.mailService
+
+    // ⚠ Built inside the flow, so a service this graph cannot reach fails into `catch` (nobody)
+    // rather than out of this call.
+    override fun imagesAlwaysFrom(): Flow<Set<String>> =
+        flow { emitAll(client.preferenceService.realmSettings.flow()) }
+            .mapNotNull { (it as? TResult.Success)?.value?.valueOf(MailPreferences.ImagesAlwaysFrom)?.toSet() }
+            .onStart { emit(emptySet()) }
+            .catch { emit(emptySet()) }
+            .distinctUntilChanged()
+
+    override suspend fun publishDraft(messageId: String) {
+        try {
+            mail.publishMailDraft(messageId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // The next mail sync publishes it.
+        }
+    }
+
+    override suspend fun setImagesAlwaysFrom(fingerprint: String, always: Boolean): Boolean = try {
+        val prefs = client.preferenceService
+        // ⚠ Not `readOnce`: it answers a failed read with the default, and writing that back
+        // would empty the list.
+        val stored = (prefs.realmSettings.getAll() as? TResult.Success)?.value
+        if (stored == null) {
+            false
+        } else {
+            val current = stored.valueOf(MailPreferences.ImagesAlwaysFrom).toSet()
+            val next = if (always) current + fingerprint else current - fingerprint
+            next == current || prefs.set(MailPreferences.ImagesAlwaysFrom, next.sorted()) is TResult.Success
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        false
+    }
 
     override fun messages(): Flow<List<MailMessageSummary>> =
         combine(summaryRows(), names(), placing()) { rows, names, placing -> rows.map { it.toSummary(names, placing) } }

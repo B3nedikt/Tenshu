@@ -3,7 +3,7 @@
 **Status:** PL6 built (v1.1, 2026-12-08, §16): §9.3's Drive-app leftovers, the owner's badge, the §4.6 states on a
 placed share's row and typed refusals, on Android, desktop and iOS (web: the badge and the refusals; it has no states
 yet); run on Android emulators (v1.2, §17), where the waiting-for-an-account state never showed and, for a member with no
-account, a stopped share was still placeable (§17.3); both fixed in v1.3 (§17.5), not yet run again on a device. PL5 built (v1.0, 2026-12-07, §15): a member's placements in the Android picker, read-only, by file-bound
+account, a stopped share was still placeable (§17.3); both fixed in v1.3 and on iOS route 1 in v1.4 (§17.5), not yet run again on a device. PL5 built (v1.0, 2026-12-07, §15): a member's placements in the Android picker, read-only, by file-bound
 ids; its gate passed on an emulator (§17.1). PL4 built (v0.9, 2026-12-07, §14): a member's placements in Explorer, placeholders under the sync root,
 read-only, removed by deleting the folder; no owner's badge yet, and not run on Windows (§14.1).
 PL3 built (v0.8, 2026-12-07, §13): a member's placements in Finder, through the File Provider,
@@ -909,8 +909,8 @@ emblem), `placement` for the member's placement and `read-only` inside it. ✅ W
 
 ### 17.4 Not run
 
-iOS (PL1, PL6): the simulator build passed (`ios-smoke.sh --build-only drive control`), but no run, as the
-simulator driver was not granted access to the device. Desktop, web, Finder (PL3) and Explorer (PL4) were not in scope.
+iOS (PL1, PL6) was not run that day; it ran on 2026-12-09 (§17.6). Desktop, web, Finder (PL3) and Explorer (PL4)
+were not in scope.
 
 ### 17.5 Fixed (v1.3, 2026-12-08)
 
@@ -939,6 +939,87 @@ simulator driver was not granted access to the device. Desktop, web, Finder (PL3
    `aRealmServingTheDeviceAgain_resetsTheBackOff` and `aStopSeenBeforeTheSweep_outlivesAnAnswerWithNoRecord`.
    ⚠ Not run again on a device.
 
-⚠⚠ **(1) and (2) do not reach iOS route 1.** `FirstPartyLocalRuntime.adopt` sets `realmRelayRegistered` from the key
-material Control publishes, whether or not Control's realm is on the relay, so `personalRealmOnRelay()` is always true
-in an app's own runtime there. Owed: the published material carries Control's real registration state.
+**iOS route 1 (v1.4).** An app's own runtime holds no account state, so Control publishes its
+`personalRealmOnRelay()` beside the route-1 key material (`RealmKeyMaterial.personalRealmOnRelay`, the
+`personal-realm-on-relay` item) and `FirstPartyLocalRuntime.adopt` sets the app's latch from it. ⚠⚠ Material without the
+item (an older Control) reads as on the relay, the direction that ends nothing early. ⚠⚠ The same item sets the app's
+`joinedFundedRealm`, so with no account its personal push gate is shut, as Control's is; it opens on the storage
+figures once an account exists (§17.6 (1)). ⚠ Control saves the entitlement in its own process, which trips no
+observer in the app's, so the app re-reads it at each foreground (`EntitlementStorageProvider.rederive`, registered in
+`FirstPartyLocalRuntime.assembleBase`): a running app's writes stay queued until the user next brings it forward, not
+until it relaunches. Test: `RouteOneEntitlementForegroundTest`. ⚠ Control publishes it once per process, so after an
+account is made the item can say `"0"` until Control's next launch; the pull cursor (`lastSyncTimestamp`) is a row of the
+shared replica, so the first personal pull by Control or the app flips `personalRealmOnRelay()` for both. Until that
+pull an app may still skip the pull wait or mark an acceptance, a window of one sync tick. Tests:
+`DriveLocalRuntimeTest.aControlWithNoAccount_leavesTheAppsPersonalRealmOffTheRelay` and its five siblings,
+`RealmKeyMaterialOnRelayTest`. Run on a simulator with a member: §17.6.
+
+### 17.6 iOS device run (2026-12-09)
+
+Master at the route-1 relay-state merge, the same stack (2-minute stop hold, 15 s sweep). The owner: an Android
+emulator with a free account sharing *Holiday* (three photos and a PDF). The member: an iPhone simulator, Control
+started fresh with **no account**, the invitation pasted into Drive's *Redeem Invite*. ⚠ Harness: the iOS build bakes
+Control's relay, commerce and mail URLs from `TENSHU_RELAY_URL` / `TENSHU_COMMERCE_URL` / `TENSHU_MAIL_URL` at build
+time, while Drive reads its relay only from the launch environment (`SIMCTL_CHILD_TENSHU_DEV_RELAY`); without it Drive
+talks to the production relay, and the *not connected* banner it then shows is not a finding.
+
+| Gate clause | Result |
+|---|---|
+| PL1: a placed share lists sizes and dates, on a member device | ✅ all four rows with the owner's sizes and times; the *Shared with me* row read *Shared folder* for a second before the name arrived |
+| PL1c: thumbnails with no download | ✅ the three photos and the PDF's first page; a photo opened full screen |
+| PL6: a share added while waiting for an account says so | ✅ the row in *Files*: *Shared with you. Shows as invited until you create an account*. iOS has no *Shared with me* card for it; the row is the only place it shows. The owner's row stayed *Invited, waiting for them to accept* |
+| PL6: a stopped share ends, with no restart and no hour | ✅ the owner stopped at 09:31:07 and the member's next change request got a `401` at 09:31:09. The sweep erased the realm at 09:33:08, past the 2-minute hold. By 09:34 the open folder had emptied, the placement had left *Files* and *Shared with me* read *Holiday is no longer shared with you. Tenshu removed its copy from this device.* |
+| The acceptance with no account | ✅ as §17.5 (1): the grant drop got `401` three times in 46 s (09:29:55, 09:30:10, 09:30:41), was marked, and stopped |
+
+Found and fixed:
+
+1. ⚠⚠ **A route-1 app with no account pushed its personal realm and said the device was disconnected.**
+   `FirstPartyLocalRuntime.adopt` set `joinedFundedRealm = true` whatever the material said, and that latch opens
+   `StorageSyncGate.shouldSync()` on its own. Drive pushed its personal realm (ten `401`s on `POST /sync/push` in its
+   first minute), the scheduler's registration back-off read that as an unrecognised device, and the banner said
+   *This device isn't connected to your account any more*. Control, on the same phone, pushes nothing. Now both
+   latches come from the material: with no account the gate is shut and the banner reads *Not syncing. This device
+   has no storage plan…*. No push `401` followed in the 9 minutes after the relaunch. Tests:
+   `DriveLocalRuntimeTest.aControlWithNoAccount_leavesTheAppsPersonalRealmOffTheRelay`,
+   `aControlOnTheRelay_holdsThePersonalPushGateOpen` and `materialWithoutTheState_holdsThePersonalPushGateOpen`.
+2. Not chased: three `401`s on `GET /sync/content/{ref}` at Drive's launch, before the share was accepted, and a
+   `401` on `POST /sync/changes` as the member was admitted (09:29:55). Neither left anything on screen.
+3. Small: once the owner's contact was saved and before access was granted, the owner's share screen listed the
+   contact with no state line.
+
+4. Not reproduced: when the share ended with *Holiday* open, the folder emptied but its back button turned grey and
+   did nothing; only an edge swipe got out. The second run below did not reproduce it (back worked in the ended
+   folder, and in an ordinary folder under the offline banner). Cause unknown.
+
+Not run: the moves into the Trash or into another share.
+
+#### 17.6.1 The member creates an account afterwards (2026-12-09, second run)
+
+Master with the foreground entitlement re-read (§17.5, *iOS route 1*), the same stack, a fresh iPhone simulator as the
+member with no account, *Holiday* accepted and added to *Files* (14:36). Then Control → Settings → Storage → sign up
+(14:39:20): commerce answered register, verify, mint and token with `200`, and Storage read *Free, 0 B of 5 GB*.
+⚠ Harness: a Control launch without the `SIMCTL_CHILD_TENSHU_*` variables reached no local relay (its push drew a
+`402` from elsewhere); launch Control with them, as Drive. Typing the invitation through the simulator dropped
+characters; pasting it worked.
+
+| Gate clause | Result |
+|---|---|
+| Drive starts its personal pushes at the next foreground, with no relaunch | ✅ once the realm existed: at 14:46:57 Drive logged *pending-blocks push recovered: queue drained*, its usage reads got `200` and the banner was gone |
+| The owner sees the member join | ✅ the owner's row went from *Invited, waiting for them to accept* to *Member*; the share realm went from two devices to three (14:45:58, `POST /sync/realm-member/admit`) |
+| PL6: a stopped share ends with the folder open | ✅ stopped at 14:48:08; by 14:50:41 the open folder read *This folder is empty*, and back returned to *Files*, where the placement had gone |
+
+Found, then withdrawn:
+
+5. ✅ **Withdrawn: a harness artefact, not a defect.** This run recorded that Control sent the relay nothing from
+   the sign-up (14:39:20) to its relaunch (14:45:58), and that Drive's pushes meanwhile drew `401`s from a realm the
+   relay did not have. But the Control that took the sign-up had been started with a plain `simctl launch` and no
+   `SIMCTL_CHILD_TENSHU_DEV_RELAY`, so it synced against a relay other than the local one (the harness note above),
+   and the relaunch at 14:45:58 was the first Control here to reach the local relay. Re-run the same day on a fresh
+   simulator, with Control launched with the variables and signed up while it ran: commerce answered verify, mint
+   and token at 15:14:42, and in the same second Control's usage read drew a `401`, the 401 repair created the realm
+   (`POST /sync/realm` `201`, 200 ms later) and six `POST /sync/push` followed. The running process registers its
+   realm at once. Both sides now say when they wait: `SyncScheduler` logs each change of its personal push
+   permission with the clause that holds it (*personal pushes held (storage gate shut, ...)*), and
+   `RealmRegistrar.ensureRegistered` logs each new reason it skips genesis (*genesis skipped: already registered
+   (latch)* after the repair had set the latch), once per reason rather than per tick.
+

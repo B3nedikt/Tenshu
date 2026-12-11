@@ -37,7 +37,8 @@ Checked against the iOS code on 2026-10-17 (`ios/photos-ios/Sources`, `tenshu-sd
 
 | Claim | Evidence |
 |---|---|
-| Needs Tenshu Control on the same device | route 1: `ios/photos-ios/project.yml`; the connect-to-Control wall in `ios/photos-ios/Sources/PhotosIosApp.swift` |
+| Works on its own; sync needs Tenshu Control | `ios/photos-ios/Sources/PhotosIosApp.swift` (`ConnectToControlView(setUpHere:)`); `ios/ios-onboarding/Sources/ConnectToControlView.swift`, `SetUpHere.swift` (recovery phrase); `docs/proposals/ios-standalone-first-launch.md` §4.5, §9.6, §9.7 |
+| Drive's photo backup needs sync; photos added in Drive appear without it | `libs/app-ingest/src/commonMain/kotlin/app/tenshu/ingest/backup/SyncedFolderController.kt` (`evaluateBackupGate`: no storage pauses backup); `services/storage/storage-service-proxy/src/commonMain/kotlin/org/tenshu/storage/proxy/StorageCapacityHolder.kt` (`ensureWithinQuota`: an upload proceeds local-only); the library is every media file (`apps/photos/photos-shared-logic/src/commonMain/kotlin/app/tenshu/photos/data/TenshuPhotosRepository.kt`, `isMedia()`) |
 | Photos does not read the photo library; Drive backs up | no `NSPhotoLibraryUsageDescription`, no PhotoKit (`ios/photos-ios/project.yml`); `ios/photos-ios/README.md`; `docs/proposals/photos-ios.md` PIO-D5 |
 | Mosaic, day, month, year; scrubber | `ios/photos-ios/Sources/LibraryScreen.swift`, `FeedScrubberView.swift` |
 | Full screen, zoom, swipe; date, details, albums | `PhotoViewerScreen.swift`, `ZoomableImage.swift`, `AboutSheetView.swift` |

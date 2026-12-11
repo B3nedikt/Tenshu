@@ -59,15 +59,27 @@ struct RecoveryPhraseView: View {
     /// and this screen's whole purpose is that the phrase gets *seen* (`§5b.12` — never being
     /// asked is how a realm lost its master identity).
     let requireAuthToReveal: Bool
+    /// Told once the words are on screen, and once loading found no phrase to show (a joiner): the
+    /// two answers a caller that waits for the user to have seen the phrase needs.
+    var onRevealed: () -> Void = {}
+    var onNoPhrase: () -> Void = {}
 
     @StateObject private var model = RecoveryPhraseModel()
     @State private var revealed: Bool
     @Environment(\.scenePhase) private var scenePhase
 
-    init(startRevealed: Bool, caption: String, requireAuthToReveal: Bool = false) {
+    init(
+        startRevealed: Bool,
+        caption: String,
+        requireAuthToReveal: Bool = false,
+        onRevealed: @escaping () -> Void = {},
+        onNoPhrase: @escaping () -> Void = {}
+    ) {
         self.startRevealed = startRevealed
         self.caption = caption
         self.requireAuthToReveal = requireAuthToReveal
+        self.onRevealed = onRevealed
+        self.onNoPhrase = onNoPhrase
         _revealed = State(initialValue: startRevealed)
     }
 
@@ -77,11 +89,13 @@ struct RecoveryPhraseView: View {
     private func reveal() {
         guard requireAuthToReveal else {
             revealed = true
+            onRevealed()
             return
         }
         Task {
             if await Reauth.confirm(reason: ReauthStrings.recoveryPhraseReason) {
                 revealed = true
+                onRevealed()
             }
         }
     }
@@ -122,7 +136,10 @@ struct RecoveryPhraseView: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .task { await model.load() }
+        .task {
+            await model.load()
+            if model.phrase == nil { onNoPhrase() } else if revealed { onRevealed() }
+        }
         // ⚠ Re-conceal when the app leaves the foreground, or the gate is a formality: a phrase
         // left on screen rides into the app-switcher snapshot and into whoever picks the device up
         // next. `.inactive`, not `.background` — iOS takes that snapshot on the way out, so waiting
@@ -143,6 +160,9 @@ struct RecoveryPhraseView: View {
 
 /// The Settings destination — the row that was a placeholder.
 struct RecoveryPhraseScreen: View {
+    /// Told once the words are on screen (or there are none to show).
+    var onSeen: () -> Void = {}
+
     var body: some View {
         Form {
             Section {
@@ -151,6 +171,8 @@ struct RecoveryPhraseScreen: View {
                     caption: RecoveryPhraseStrings.settingsCaption,
                     // Ph-reauth: the Settings route is the one an unattended phone exposes.
                     requireAuthToReveal: true,
+                    onRevealed: onSeen,
+                    onNoPhrase: onSeen
                 )
             } header: {
                 Text(RecoveryPhraseStrings.title)
@@ -178,4 +200,54 @@ enum RecoveryPhraseStrings {
     static let noPhrase = String(localized: "This device joined your account from another device, so it doesn't hold the recovery phrase. Open Recovery phrase on the device you first set up.")
     static let onboardingSkip = String(localized: "I'll do this later")
     static let onboardingDone = String(localized: "I've saved it")
+    static let beforeSyncTitle = String(localized: "Before you turn on sync")
+    static let beforeSyncBody = String(localized: "Write down your recovery phrase first. Once your data syncs, these 24 words are how you get it back if you lose this iPhone.")
+}
+
+/// Turn on sync's first step on a phone a Tenshu app set up (`ios-standalone-first-launch.md` §4.4,
+/// v0.10): the app showed no phrase, because with nothing synced it restored nothing. Here it starts
+/// to, so the words come before the sign-in, and the sign-in waits until they have been on screen.
+///
+/// ⚠⚠ Decided once, when the flow opens, from `StandalonePrompts.phraseAcknowledged`, never from the
+/// Home row's armed flag: RG-1 can miss an app's realm (see `phraseAcknowledged`). Control's own
+/// genesis acknowledges on *I've saved it*. Seeing the phrase here clears the Home row too.
+/// ⚠ A read that fails is not a joiner: only `residentPhraseState() == "none"` lets the step pass
+/// with no words, so a bridge failure keeps the button disabled rather than skipping the step.
+struct TurnOnSyncFlow: View {
+    @State private var phraseOwed = !StandalonePrompts.shared.phraseAcknowledged
+    @State private var seen = false
+
+    var body: some View {
+        if phraseOwed {
+            Form {
+                Section {
+                    RecoveryPhraseView(
+                        startRevealed: false,
+                        caption: RecoveryPhraseStrings.settingsCaption,
+                        requireAuthToReveal: true,
+                        onRevealed: { seen = true },
+                        onNoPhrase: { seen = ControlSurface.shared.residentPhraseState() == "none" }
+                    )
+                } header: {
+                    Text(RecoveryPhraseStrings.title)
+                } footer: {
+                    Text(RecoveryPhraseStrings.settingsFooter)
+                }
+                Section {
+                    Button(RecoveryPhraseStrings.onboardingDone) {
+                        StandalonePrompts.shared.phraseSeen()
+                        phraseOwed = false
+                    }
+                    .disabled(!seen)
+                } header: {
+                    Text(RecoveryPhraseStrings.beforeSyncBody)
+                        .textCase(nil)
+                }
+            }
+            .navigationTitle(RecoveryPhraseStrings.beforeSyncTitle)
+            .navigationBarTitleDisplayMode(.inline)
+        } else {
+            SignInView()
+        }
+    }
 }

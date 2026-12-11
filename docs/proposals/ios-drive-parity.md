@@ -320,8 +320,10 @@ P6 needs P1c (a sync cycle to schedule); P7 last.
   `DriveLocalRuntime.install()` reads `RealmKeyMaterialBridge`, pre-seeds Drive's storage
   delegate with Control's `DEVICE_ID` + A4 blob **before** the `SyncManagerImpl` constructs
   (its deviceId/A4 are read from storage at construction), then adopts via
-  `initializeWithKeys` + sets `realmRelayRegistered` / `joinedFundedRealm` (both already true
-  realm-wide — Control registered; the realm is owner-funded). With `isEnabled()` true, the
+  `initializeWithKeys` + sets `realmRelayRegistered` / `joinedFundedRealm` (⚠ since
+  2026-12-08 both are Control's own state from the material, `false` with no account and `true` when the item is
+  absent: `drive-shared-placements.md` §17.5–§17.6. ⚠⚠ Never `joinedFundedRealm = true` unconditionally: with no
+  account the app pushes its personal realm, gets `401`, and tells the user the device was disconnected). With `isEnabled()` true, the
   **standard machinery lights up**: save observers emit realm-sealed blocks, the scheduler
   drains them to the relay with the A4-signed JWT, pulls ingest via `SyncProcessor`. No
   parallel sync path, and adoption is durable (the joiner payload persists in Drive's sealed

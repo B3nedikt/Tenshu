@@ -1,13 +1,13 @@
 # Build the sync-relay fat-jar image and push it to GitHub Container Registry.
 #
 # This is the CI half of the "prebuilt-image" deploy path
-# (docs/how-to/deploy-relay-digitalocean.md): the heavy multi-module Gradle build
+# (docs/how-to/run-the-relay.md): the heavy multi-module Gradle build
 # runs here on a GitHub-hosted runner (plenty of RAM — no on-box build, no 4GB
-# droplet OOM), and the droplet just `docker compose pull`s the result.
+# box OOM), and the box just `docker compose pull`s the result.
 #
 # Cost: free + unlimited on public repos; private repos use the account's free
 # Actions minutes allowance. You can produce the same image locally instead with
-# deploy/build-and-push.sh — the droplet doesn't care which built it.
+# deploy/build-and-push.sh — the box doesn't care which built it.
 #
 # House Rule #1 is untouched: this only compiles the relay; nothing here decrypts
 # user data.
@@ -125,7 +125,7 @@ jobs:
           context: .
           file: servers/sync-relay-server/Dockerfile
           # ⚠⚠ Both architectures, and the `prebuilt` target is what makes that free. Every current
-          # deploy target is amd64 — the DigitalOcean droplets and Scaleway's DEV1/PRO2 line — so
+          # deploy target is amd64 — the OVH d2 and Scaleway DEV1/PRO2 instances — so
           # arm64 here is insurance, not a requirement: it costs nothing because the artefact built
           # above is architecture-independent and `prebuilt` is COPY + metadata over a multi-arch
           # base. Building the `full` target for arm64 instead would run Gradle under QEMU (~45 min,

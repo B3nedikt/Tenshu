@@ -1,1 +1,1 @@
-Halte deine Dateien und Fotos verschlüsselt und auf all deinen Geräten synchron. Nur deine eigenen Geräte können sie lesen. Braucht Tenshu Control auf demselben Gerät.
+Deine Dateien und Fotos, Ende-zu-Ende-verschlüsselt auf deinem iPhone. Funktioniert für sich allein; mit Tenshu Control synchronisierst du sie auf all deine Geräte.

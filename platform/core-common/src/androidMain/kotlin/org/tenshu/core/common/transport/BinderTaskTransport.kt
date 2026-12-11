@@ -189,6 +189,17 @@ class BinderTaskTransport internal constructor(
     override fun bindPending(): Boolean = bindInFlight && !isConnected
 
     /**
+     * The platform said no to the last [bind] of a first-party Control — see
+     * [TaskTransport.bindRefused]. Set where `bindService` refuses or throws; cleared where it accepts
+     * and when a binder lands. ⚠ Never set for an absent or impostor Control: [bind] turns those away
+     * before asking the platform, and `controlInstalled` already names the absent case.
+     */
+    @Volatile
+    private var bindRefusedByPlatform: Boolean = false
+
+    override fun bindRefused(): Boolean = bindRefusedByPlatform && !isConnected
+
+    /**
      * Completed by [ServiceConnection.onServiceConnected]; awaited by
      * [awaitConnected]. Recreated on disconnect/unbind so a subsequent await
      * blocks again until the next connection. `@Volatile` because it is written
@@ -304,6 +315,7 @@ class BinderTaskTransport internal constructor(
             proxyService = proxy
             isConnected = true
             bindInFlight = false
+            bindRefusedByPlatform = false
             // After a disconnect the restarted proxy's StreamRegistry is empty, so every stream this
             // client holds is subscribed to nothing (`core-client-resubscription.md`). On a first
             // connect nobody was turned away from there is nothing to replay and nobody waiting.
@@ -369,6 +381,7 @@ class BinderTaskTransport internal constructor(
         // location fixes, health data — would go to it (threat model T-C-20). Refused exactly like
         // an absent Control, which is also what `isFirstParty` answers when Control is not there.
         if (!controlIsFirstParty()) {
+            bindRefusedByPlatform = false
             reconnectEdge.turnedAway()
             return
         }
@@ -388,8 +401,13 @@ class BinderTaskTransport internal constructor(
         } catch (e: RuntimeException) {
             // A throw (SecurityException) means no callback will ever settle it.
             bindInFlight = false
+            bindRefusedByPlatform = true
             throw e
         }
+        // ⚠⚠ With a first-party Control installed (checked above), `false` is the platform refusing
+        // to start it — on MIUI/HyperOS and other vendor skins, Control missing from the autostart
+        // list; on any device, Control disabled. Either way waiting does not fix it.
+        bindRefusedByPlatform = !bound
         if (!bound) {
             bindInFlight = false
             // ⚠⚠ **A `false` return still leaves the ServiceConnection registered**, and the

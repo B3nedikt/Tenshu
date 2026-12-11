@@ -1,5 +1,6 @@
 package app.tenshu.contacts.ui
 
+import app.tenshu.ui.feedback.appControlBlockedLabel
 import app.tenshu.ui.feedback.SyncActivityCapsule
 import app.tenshu.ui.feedback.rememberSyncActivity
 import org.tenshu.sync.client.anyCatchUpHeartbeat
@@ -285,6 +286,7 @@ fun App(repository: ContactsRepository = koinInject()) {
                             ControlInstallRoute.SameChannelAsThisApp ->
                                 stringResource(Res.string.contacts_control_not_installed_other_channel)
                         }
+                        UnreachableReason.Blocked -> appControlBlockedLabel()
                         UnreachableReason.Transport, null -> stringResource(Res.string.contacts_control_unreachable)
                     },
                     icon = controlBannerIcon(controlReason),

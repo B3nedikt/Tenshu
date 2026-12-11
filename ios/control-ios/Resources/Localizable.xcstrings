@@ -299,6 +299,17 @@
         }
       }
     },
+    "Before you turn on sync" : {
+      "comment" : "Control RecoveryPhraseStrings.beforeSyncTitle",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bevor du Sync einschaltest"
+          }
+        }
+      }
+    },
     "By continuing you accept our terms of use and confirm that you are 16 or older. How we handle your data is explained in our privacy policy." : {
       "comment" : "Control SignInStrings.legalNotice",
       "localizations" : {
@@ -1367,6 +1378,17 @@
         }
       }
     },
+    "Once sync is on, it’s how you get your data back if you lose this iPhone." : {
+      "comment" : "Control Home prompt detail",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sobald Sync an ist, bekommst du mit ihr deine Daten zurück, wenn du dieses iPhone verlierst."
+          }
+        }
+      }
+    },
     "Open Control" : {
       "comment" : "Sync strip (ios-storage RealmStorageBanner)",
       "localizations" : {
@@ -1759,6 +1781,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Widerrufen"
+          }
+        }
+      }
+    },
+    "Saved on this iPhone only. Deleting the Tenshu apps deletes it." : {
+      "comment" : "Sync strip: no storage plan, no Tenshu Control installed, and no App Store link to it yet",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nur auf diesem iPhone gespeichert. Wenn du die Tenshu-Apps löschst, sind die Daten weg."
           }
         }
       }
@@ -2602,6 +2635,17 @@
         }
       }
     },
+    "Write down your recovery phrase first. Once your data syncs, these 24 words are how you get it back if you lose this iPhone." : {
+      "comment" : "Control RecoveryPhraseStrings.beforeSyncBody",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schreib zuerst deine Wiederherstellungsphrase auf. Sobald deine Daten synchronisiert werden, bekommst du sie mit diesen 24 Wörtern zurück, wenn du dieses iPhone verlierst."
+          }
+        }
+      }
+    },
     "Write these words down and keep them somewhere safe. They are the only way back into your account if you lose every device." : {
       "comment" : "Control RecoveryPhraseStrings.onboardingCaption",
       "localizations" : {
@@ -2765,6 +2809,72 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "tenshu://join..."
+          }
+        }
+      }
+    },
+    "Saved on this iPhone only. Deleting the Tenshu apps deletes it. Get Tenshu Control to sync and back it up." : {
+      "comment" : "Sync strip: no storage plan and no Tenshu Control installed (ios-standalone-first-launch.md §4.5)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nur auf diesem iPhone gespeichert. Wenn du die Tenshu-Apps löschst, sind die Daten weg. Mit Tenshu Control kannst du sie synchronisieren und sichern."
+          }
+        }
+      }
+    },
+    "Get Tenshu Control" : {
+      "comment" : "Onboarding / sync strip: opens Tenshu Control's App Store page",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tenshu Control laden"
+          }
+        }
+      }
+    },
+    "Finish setting up" : {
+      "comment" : "Control Home: prompts after a Tenshu app set this phone up (ios-standalone-first-launch.md §4.6)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einrichtung abschließen"
+          }
+        }
+      }
+    },
+    "Hide" : {
+      "comment" : "Control Home: hides the finish-setting-up prompts",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ausblenden"
+          }
+        }
+      }
+    },
+    "Back up your recovery phrase" : {
+      "comment" : "Control Home prompt",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wiederherstellungsphrase sichern"
+          }
+        }
+      }
+    },
+    "Back up this iPhone’s data and use it on your other devices." : {
+      "comment" : "Control Home prompt detail",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sichere die Daten dieses iPhones und nutze sie auf deinen anderen Geräten."
           }
         }
       }

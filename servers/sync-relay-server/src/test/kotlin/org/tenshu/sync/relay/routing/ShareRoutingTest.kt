@@ -118,6 +118,25 @@ class ShareRoutingTest {
     }
 
     @Test
+    fun devMode_post_withAChunkCountPastTheCap_isRejected() = testApplication {
+        application { testModule(knownDevices = KnownDevicesStore()) }
+        for (bad in listOf(-1, MAX_SHARE_CHUNK_COUNT + 1, Int.MAX_VALUE)) {
+            val post = client.post("/share") {
+                contentType(ContentType.Application.Json)
+                header("X-Dev-Owner", "alice")
+                setBody(descriptorJson("share-count-$bad".replace("-", "x"), chunkCount = bad))
+            }
+            assertEquals(HttpStatusCode.BadRequest, post.status, "chunkCount=$bad must be refused")
+        }
+        val atCap = client.post("/share") {
+            contentType(ContentType.Application.Json)
+            header("X-Dev-Owner", "alice")
+            setBody(descriptorJson("share-at-cap", chunkCount = MAX_SHARE_CHUNK_COUNT))
+        }
+        assertEquals(HttpStatusCode.Created, atCap.status)
+    }
+
+    @Test
     fun devMode_putChunk_pastTheDeclaredCount_isRejected() = testApplication {
         application { testModule(knownDevices = KnownDevicesStore()) }
         client.post("/share") {

@@ -1,9 +1,9 @@
 # Provider + Terraform pins for the Tenshu apex on Scaleway.
 #
-# ⚠⚠ This is a PARALLEL module to `deploy/digitalocean-apex/`, not a replacement, and that is
-# deliberate. The DO apex is LIVE. Converting that module in place would orphan its state and leave a
-# `terraform apply` pointed at production with a provider it no longer matches. Stand this up beside
-# it, verify, then cut DNS over and destroy the old one — in that order.
+# ⚠⚠ A PARALLEL module to the box it replaced, not a conversion of it, and that is deliberate:
+# converting a live module in place would orphan its state and leave a `terraform apply` pointed at
+# production with a provider it no longer matches. Stand up beside, verify, cut DNS, then destroy the
+# old one — in that order.
 
 terraform {
   required_version = ">= 1.6.0"

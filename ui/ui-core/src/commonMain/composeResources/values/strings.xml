@@ -77,6 +77,9 @@
     <string name="error_metered_network_refused">Not downloaded: you are on a metered connection.</string>
     <!-- AppControlCheckingGate (ADR 0025 §8.6): shared by every app root, so it lives here once. -->
     <string name="control_checking_title">Checking Tenshu Control…</string>
+    <!-- UnreachableReason.Blocked: the phone refused to start Control (MIUI/HyperOS autostart, or Control disabled). -->
+    <string name="control_blocked_title">Tenshu Control can't start</string>
+    <string name="control_blocked_body">Your phone stopped Tenshu Control from starting, so this app can't load your data. Open Control. To keep it from happening again, let Control start automatically and remove its battery restrictions in your phone's settings.</string>
     <string name="control_checking_timed_out_title">Can't confirm Tenshu Control is set up</string>
     <string name="control_checking_timed_out_body">Tenshu Control is answering, but hasn't confirmed this device's setup yet. Open Control to check it, then try again.</string>
     <string name="control_checking_retry">Try again</string>

@@ -39,13 +39,19 @@ export async function personalEntryAt(path: string): Promise<boolean | null> {
   }
 }
 
-// Which of the given folder paths still exist; `null` when that could not be told.
+// Which of the given paths still hold a FOLDER; `null` when that could not be told. ⚠ A file now at a
+// deleted folder's path is not a parent: counting it would hide the placement from the top level,
+// and a file cannot be opened to reach it.
 export async function existingFolders(paths: readonly string[]): Promise<Set<string> | null> {
   const found = new Set<string>()
   for (const path of paths) {
-    const there = await personalEntryAt(path)
-    if (there === null) return null
-    if (there) found.add(path)
+    try {
+      const r = await details(path)
+      if (!r.ok) return null
+      if (r.row?.isFolder) found.add(path)
+    } catch {
+      return null
+    }
   }
   return found
 }

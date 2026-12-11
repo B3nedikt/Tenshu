@@ -184,13 +184,15 @@ fun MailScreen(
                     )
                 }
                 is Open.Composer -> OwnedPane(pane) {
+                    val composer = koinViewModel<ComposeViewModel>(parameters = { parametersOf(pane.draftId, pane.reply) })
                     ComposePane(
-                        viewModel = koinViewModel<ComposeViewModel>(parameters = { parametersOf(pane.draftId, pane.reply) }),
+                        viewModel = composer,
                         closeRequested = afterComposer != null,
                         onDone = { done ->
                             val next = afterComposer
                             afterComposer = null
                             if (open == pane) open = null
+                            viewModel.composerClosed(done, composer.messageId)
                             next?.invoke()
                             // Sending queued the message; this delivers it, and outlives the composer.
                             if (done == ComposeDone.SENT) viewModel.refresh()

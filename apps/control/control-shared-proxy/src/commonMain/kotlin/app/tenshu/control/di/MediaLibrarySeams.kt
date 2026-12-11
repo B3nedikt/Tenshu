@@ -186,14 +186,16 @@ val fileLiveDocuments: LiveDocuments =
  * ⚠⚠ **OCR is chosen per walk** (`drive-content-search.md` CS5-D5): [ocrExtractors] read the walk's
  * documents only while [ocrAllowed] answers yes, and their ids differ from [extractors]', so every
  * stamp says which set read it. ⚠ Asked again before each OCR read (CS5-D7): a switch-off mid-walk
- * leaves the document unread, never read from pixels without consent.
+ * leaves the document unread, never read from pixels without consent. ⚠ [ocrExtractors] itself is
+ * asked per walk too: where the engine is a downloaded model, it is there from the first walk after
+ * the download (CS5-D25).
  */
 fun controlDocumentSource(
     files: FileDatabase,
     extractors: TextExtractors,
     liveDocuments: LiveDocuments,
-    /** The extractors with OCR, or `null` where this build cannot read scans. */
-    ocrExtractors: TextExtractors? = null,
+    /** The extractors with OCR, or `null` while this device cannot read scans. Asked once per walk. */
+    ocrExtractors: () -> TextExtractors? = { null },
     /** Whether `TEXT_IN_IMAGES` is on for this realm and this device, asked per walk and per read. */
     ocrAllowed: suspend (SessionContext) -> Boolean = { false },
     /**
@@ -206,8 +208,9 @@ fun controlDocumentSource(
     confirm: suspend (SessionContext, FileDatabase, String, String) -> Boolean =
         { context, store, path, contentId -> context.confirmsContent(store, path, contentId) },
 ): DocumentSource = DocumentSource { sessionContext ->
-    val readsPixels = ocrExtractors != null && ocrAllowed(sessionContext)
-    val set = if (readsPixels) ocrExtractors!! else extractors
+    val ocr = ocrExtractors()
+    val readsPixels = ocr != null && ocrAllowed(sessionContext)
+    val set = if (readsPixels) ocr!! else extractors
     val marked = markedContents(sessionContext)
     val library = sessionContext.walkDocumentLibrary { name, contentId ->
         set.forName(name) != null || (contentId != null && contentId in marked)
@@ -293,7 +296,11 @@ const val PLATFORM_TEXT_EXTRACTORS: String = "platformTextExtractors"
 
 /**
  * The Koin name a platform module binds its extractors that can also read scans under (CS5-D4):
- * each replaces the one of [PLATFORM_TEXT_EXTRACTORS] for the same format. ⚠ Bound only where the
- * engine runs (macOS); absent everywhere else.
+ * each replaces the one of [PLATFORM_TEXT_EXTRACTORS] for the same format. ⚠ Asked per walk: where
+ * the engine is a downloaded model (CS-5c) the list is empty until it lands (CS5-D25). Absent where
+ * no engine can run at all.
  */
 const val PLATFORM_OCR_TEXT_EXTRACTORS: String = "platformOcrTextExtractors"
+
+/** The Koin name of the downloaded text-recognition engine (`drive-content-search.md` §26), where one runs. */
+const val TEXT_RECOGNISER: String = "textRecogniser"

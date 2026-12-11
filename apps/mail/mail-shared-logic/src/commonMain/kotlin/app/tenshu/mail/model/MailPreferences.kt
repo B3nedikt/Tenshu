@@ -1,0 +1,28 @@
+package app.tenshu.mail.model
+
+import org.tenshu.preference.Preference
+import org.tenshu.preference.PreferenceScope
+import org.tenshu.preference.StringListAdapter
+
+/** Mail's preference declarations (`docs/proposals/mail-private-email-service.md` §3.9). */
+object MailPreferences {
+
+    /**
+     * The contacts whose messages load their remote images without asking, by contact key
+     * fingerprint (§3.9 *Showing an HTML body*).
+     *
+     * ⚠⚠ **Fingerprints only, never an address.** A received message's sender fingerprint is the
+     * contact whose sealed message it was, so it cannot be claimed by anyone else; an internet
+     * `From` address can be written by anyone, and a sender trusted by address would let any
+     * stranger who names it learn when the user opens their mail.
+     *
+     * ⚠ `REALM`-scoped, so the choice follows the user to every device. The whole list is one row:
+     * two devices changing it at once keep the later write.
+     */
+    val ImagesAlwaysFrom = Preference(
+        id = "mail.images.alwaysFrom",
+        scope = PreferenceScope.REALM,
+        default = emptyList<String>(),
+        adapter = StringListAdapter,
+    )
+}

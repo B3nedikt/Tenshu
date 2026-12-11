@@ -481,7 +481,11 @@ interface ModelsConsents {
  */
 interface ModelsRepository : ModelsConsents {
 
-    /** What this platform's repository can do. Fixed for the process. */
+    /**
+     * What this platform's repository can do. Fixed for the process, but for
+     * [ModelsCapabilities.readsTextInImagesHere]: a downloaded engine turns that on while Control runs
+     * (`drive-content-search.md` CS5-D25), so the screen asks again with each model list.
+     */
     val capabilities: ModelsCapabilities
 
     /**
@@ -630,7 +634,7 @@ class ClientModelsRepository(
     private val consentHalf: ClientModelsConsents = ClientModelsConsents(client, devices, controlModelsCapabilities(documentIndex).features),
 ) : ModelsRepository, ModelsConsents by consentHalf {
 
-    override val capabilities: ModelsCapabilities = controlModelsCapabilities(documentIndex)
+    override val capabilities: ModelsCapabilities get() = controlModelsCapabilities(documentIndex)
 
     override fun lastCoverage(): Flow<IndexCoverage?> = coverage?.coverage ?: flowOf(null)
 

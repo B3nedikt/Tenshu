@@ -35,6 +35,8 @@ struct FilesView: View {
     // `item`-bound sheet carries the target file's path/name; `deleteTarget` drives a confirm alert.
     @State private var rowSheet: RowSheet?
     @StateObject private var moveUndo = MoveUndoModel()
+    /// Sharing is offered only where it can work (`SyncAvailability`).
+    @ObservedObject private var sharing = SyncAvailability.shared
     @State private var deleteTarget: FileUiModel?
 
     init(folderPath: String, title: String, isRoot: Bool) {
@@ -588,7 +590,9 @@ struct FilesView: View {
     // navigating into them.
     @ViewBuilder
     private func rowMenu(_ file: FileUiModel) -> some View {
-        if file.isFolder {
+        if !sharing.available {
+            // No Control and no plan: sharing cannot work here, so it is not offered.
+        } else if file.isFolder {
             Button {
                 rowSheet = .manageAccess(path: file.path, name: file.name)
             } label: {
@@ -719,7 +723,7 @@ struct FilesView: View {
                 }
                 .accessibilityIdentifier("settings")
             }
-        } else {
+        } else if sharing.available {
             // Inside a folder: share it / see who it is shared with.
             ToolbarItem(placement: .topBarTrailing) {
                 Button { showingManageAccess = true } label: {

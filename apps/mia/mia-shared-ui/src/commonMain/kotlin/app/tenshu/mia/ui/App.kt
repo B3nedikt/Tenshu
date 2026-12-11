@@ -1,5 +1,7 @@
 package app.tenshu.mia.ui
 
+import app.tenshu.ui.feedback.appControlBlockedLabel
+import app.tenshu.ui.feedback.appControlBlockedTitle
 import app.tenshu.ui.feedback.SyncActivityCapsule
 import app.tenshu.ui.feedback.rememberSyncActivity
 import org.tenshu.sync.client.anyCatchUpHeartbeat
@@ -110,6 +112,20 @@ fun App(
         AppControlUnavailableWall(
             title = stringResource(Res.string.mia_control_wall_title),
             body = stringResource(Res.string.mia_control_not_set_up),
+            icon = controlBannerIcon(reason),
+            actionLabel = wallAction?.let { stringResource(Res.string.mia_control_open_action) },
+            onAction = wallAction?.onClick,
+        )
+        return
+    }
+    // ⚠⚠ The phone refused to start Control (vendor autostart, or Control disabled). Unlike a
+    // transport outage it does not recover by waiting, so it walls like `NotInstalled`; the offer is
+    // to open Control, and the words name the phone setting that keeps it working.
+    if (reason == UnreachableReason.Blocked) {
+        val wallAction = rememberControlBannerAction(reason)
+        AppControlUnavailableWall(
+            title = appControlBlockedTitle(),
+            body = appControlBlockedLabel(),
             icon = controlBannerIcon(reason),
             actionLabel = wallAction?.let { stringResource(Res.string.mia_control_open_action) },
             onAction = wallAction?.onClick,

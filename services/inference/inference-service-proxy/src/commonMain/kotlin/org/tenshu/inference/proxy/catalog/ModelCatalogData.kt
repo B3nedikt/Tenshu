@@ -64,6 +64,21 @@ object ModelArtifactRole {
      * [FACE_EMBEDDER]'s, stored in `pets.log` only.
      */
     const val PET_EMBEDDER: String = "petEmbedder"
+
+    /**
+     * CS-5c (`drive-content-search.md` §26): the text **detector**, a DB model that finds where the
+     * lines of text are on a page.
+     */
+    const val TEXT_DETECTOR: String = "textDetector"
+
+    /** CS-5c: the text **recogniser**, a CTC model that reads one cropped line. */
+    const val TEXT_RECOGNISER: String = "textRecogniser"
+
+    /**
+     * CS-5c: the recogniser's characters, one per line. ⚠⚠ Its own file, never the model's
+     * metadata, which mangles its 4-byte entries (CS5-D30).
+     */
+    const val TEXT_DICTIONARY: String = "textDictionary"
 }
 
 /**

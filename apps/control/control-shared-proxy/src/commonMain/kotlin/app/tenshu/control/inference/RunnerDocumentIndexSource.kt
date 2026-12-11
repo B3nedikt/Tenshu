@@ -16,8 +16,11 @@ class RunnerDocumentIndexSource(
     runner: DocumentPassRunner,
     progress: IndexProgressHolder,
     override val indexedHere: Boolean,
-    override val readsTextInImages: Boolean = false,
+    /** Asked each time: a downloaded engine can land or go while Control runs (CS5-D25). */
+    private val readsTextInImagesNow: () -> Boolean = { false },
 ) : DocumentIndexSource {
+
+    override val readsTextInImages: Boolean get() = readsTextInImagesNow()
 
     override val progress: Flow<IndexPassPosition?> =
         progress.progress.map { snapshot -> snapshot?.let { IndexPassPosition(done = it.done, total = it.total) } }

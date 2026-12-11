@@ -245,6 +245,12 @@ class ControlReachability(
      */
     private val bindPending: (() -> Boolean)? = null,
     /**
+     * `TenshuClient.proxyBindRefused` — the platform refused to start an installed Control. Read on
+     * the same cadence as [controlInstalled], and only while unreachable; turns the outage into
+     * [UnreachableReason.Blocked]. Absent, a blocked Control reads as [UnreachableReason.Transport].
+     */
+    private val bindRefused: (() -> Boolean)? = null,
+    /**
      * The longest a pending bind can hold back a launch-time *not connected* ([PENDING_BIND_CAP_MS]).
      * ⚠ A cap, not a guess at the connect time: a Control stuck starting (crash-looping in
      * `onCreate`) keeps its bind pending for good, and must still be reported.
@@ -282,6 +288,9 @@ class ControlReachability(
 
     /** Last answer from [controlInstalled]; `null` until asked, and whenever it cannot tell. */
     private val _controlInstalled = MutableStateFlow<Boolean?>(null)
+
+    /** Last answer from [bindRefused], refreshed with [_controlInstalled]. */
+    private val _bindRefused = MutableStateFlow(false)
 
     /**
      * Last answer from [controlHasRealm]; `null` until asked, whenever it cannot tell, and
@@ -421,6 +430,7 @@ class ControlReachability(
     private data class ControlPresence(
         val installed: Boolean?,
         val verdict: RealmVerdict,
+        val bindRefused: Boolean = false,
     )
 
     /**
@@ -430,8 +440,8 @@ class ControlReachability(
      * realm, and says PENDING while nothing has answered — both of which the roots must cover.
      */
     private val presence: Flow<ControlPresence> =
-        combine(_controlInstalled, _realmVerdict) { installed, verdict ->
-            ControlPresence(installed, verdict)
+        combine(_controlInstalled, _realmVerdict, _bindRefused) { installed, verdict, refused ->
+            ControlPresence(installed, verdict, refused)
         }
 
     private val skewSources: Flow<SkewSources> =
@@ -467,7 +477,7 @@ class ControlReachability(
                 SkewSources(schemaSkew?.value, answerUnreadable?.value ?: false),
                 schemaFence?.value ?: emptyList(),
                 proxyHost?.value,
-                ControlPresence(_controlInstalled.value, _realmVerdict.value),
+                ControlPresence(_controlInstalled.value, _realmVerdict.value, _bindRefused.value),
             )
         },
         changes = combine(
@@ -497,6 +507,9 @@ class ControlReachability(
             // true forever. Above [UnreachableReason.Transport] because it *is* a transport
             // outage, refined: same dead channel, one knowable cause, different words.
             reachable == false && control.installed == false -> UnreachableReason.NotInstalled
+            // ⚠ The other refinement of transport, and only with Control known to be installed: a
+            // refusal of an app that is not there is [UnreachableReason.NotInstalled]'s to name.
+            reachable == false && control.installed == true && control.bindRefused -> UnreachableReason.Blocked
             reachable == false -> UnreachableReason.Transport
             // ⚠⚠ On the REACHABLE branch, and for exactly the reason the fence below is. An
             // unreadable *answer* means the proxy is answering — so `reachable` is `true`, and
@@ -693,7 +706,12 @@ class ControlReachability(
                         refreshControlInstalled()
                         // Skip the round trip entirely while the channel is known down: it can
                         // only fail, and the transport already told us the answer it would give.
-                        if (transportConnected?.value == false) continue
+                        // ⚠⚠ Except while the platform refuses the bind ([UnreachableReason.Blocked]).
+                        // Then nothing else retries it: the walled apps have unmounted every read,
+                        // and opening Control from the wall resumes this Activity without running
+                        // `init()` again. The probe's call is what binds again (the executor binds
+                        // before a call on a dead channel), and a refused bind fails fast.
+                        if (transportConnected?.value == false && !_bindRefused.value) continue
                         if (probeWithinDeadline()) {
                             // A launch held past the grace is an outage for this purpose: a call
                             // made in it may have given up on the connect wait, and only a
@@ -837,6 +855,8 @@ class ControlReachability(
      * there — `ui-core`'s `ControlLauncher` carries the same warning).
      */
     private suspend fun refreshControlInstalled() {
+        // A local field read, so it never throws and needs no channel.
+        _bindRefused.value = bindRefused?.invoke() == true
         val probe = controlInstalled ?: return
         _controlInstalled.value = try {
             probe()

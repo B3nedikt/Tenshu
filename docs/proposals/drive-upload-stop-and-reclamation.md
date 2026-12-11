@@ -521,7 +521,7 @@ looked like an outage.
 
 **Fixed durably**, not just on the box: an `x-logging` anchor (`50m` × 5 = 250 MB/container) now
 applies to all five services across `servers/sync-relay-server/`, `servers/commerce-service/` and `web/apex/` —
-all three had the identical defect. Runbook: `deploy-relay-digitalocean.md` §"Disk: there are two
+all three had the identical defect. Runbook: `run-the-relay.md` §"Disk: there are two
 of them".
 
 ⚠⚠ **A logging policy binds at container *creation*.** The containers running today were created
@@ -539,7 +539,7 @@ frequent manual image ships.
 ⚠⚠ **One container is still uncapped and cannot be fixed from this repo:** commerce's Postgres is
 declared only in the on-box `commerce.override.yml`, and **a YAML anchor does not cross compose
 files**. Harmless today (18 MB on a 77 G disk) but it is the same defect —
-[`deploy-commerce-digitalocean.md`](../how-to/deploy-commerce-digitalocean.md) §"The Postgres sidecar
+[`deploy-commerce.md`](../how-to/deploy-commerce.md) §"The Postgres sidecar
 lives outside the repo".
 
 ⚠⚠ **Restarting Postgres left the app pool holding dead sockets, and its own stats hid it.** After
@@ -2010,7 +2010,7 @@ only reading it end to end, or a test that does, will tell you.
 
 | Phase | What | Gated on |
 |---|---|---|
-| **ST-0** | **Disk alerting** at ~75/90 % on **both** disks (§4.6), not just the data volume. ⭐ Smallest item here, and the one that turns the next outage into a scheduled decision. ✅ The runbook half is done — `resize2fs`, image prune and the two-disk table are in `deploy-relay-digitalocean.md` | — do first |
+| **ST-0** | **Disk alerting** at ~75/90 % on **both** disks (§4.6), not just the data volume. ⭐ Smallest item here, and the one that turns the next outage into a scheduled decision. ✅ The runbook half is done — `resize2fs`, image prune and the two-disk table are in `run-the-relay.md` | — do first |
 | **ST-0b** | ✅ **DONE** — `x-logging` (250 MB/container) across all three compose files (§4.6), plus the commerce Postgres via its cloud-init template. ⚠ Binds at container creation; all three boxes recreated | — |
 | **ST-0c** | ✅ **DONE** — commerce `GET /health` round-trips the store, so a dead pool reads as 503 instead of a cheerful 200 (§4.6) | — |
 | **ST-0d** | ✅ **DONE** — the relay's `GET /health` writes to the blob volume and deletes it, so a full disk reads as 503. ⚠⚠ Does **not** probe the DB: one lock over one SQLite connection would make a *busy* relay report as *down* (§4.7) | — |

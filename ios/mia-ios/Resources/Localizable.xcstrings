@@ -397,6 +397,17 @@
         }
       }
     },
+    "Saved on this iPhone only. Deleting the Tenshu apps deletes it." : {
+      "comment" : "Sync strip: no storage plan, no Tenshu Control installed, and no App Store link to it yet",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nur auf diesem iPhone gespeichert. Wenn du die Tenshu-Apps löschst, sind die Daten weg."
+          }
+        }
+      }
+    },
     "Set Up Tenshu Control" : {
       "comment" : "Onboarding title",
       "localizations" : {
@@ -635,6 +646,105 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Fragen zu deinen eigenen Dateien, Fotos, Orten und deinem Kalender zu beantworten"
+          }
+        }
+      }
+    },
+    "Welcome to %@" : {
+      "comment" : "Onboarding: first-run chooser title; the app's name",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Willkommen bei %@"
+          }
+        }
+      }
+    },
+    "Your data stays end-to-end encrypted on this iPhone. Add Tenshu Control at any time to sync and back it up." : {
+      "comment" : "Onboarding: first-run chooser body",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine Daten bleiben Ende-zu-Ende-verschlüsselt auf diesem iPhone. Mit Tenshu Control kannst du sie jederzeit synchronisieren und sichern."
+          }
+        }
+      }
+    },
+    "Start Using %@" : {
+      "comment" : "Onboarding: first-run chooser primary button; the app's name",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ verwenden"
+          }
+        }
+      }
+    },
+    "Already use Tenshu on another device, or have a recovery phrase?" : {
+      "comment" : "Onboarding: first-run chooser, above the Control button",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du nutzt Tenshu schon auf einem anderen Gerät oder hast eine Wiederherstellungsphrase?"
+          }
+        }
+      }
+    },
+    "Another Tenshu app is setting up this iPhone. Try again in a moment." : {
+      "comment" : "Onboarding: setup refused, another app is minting",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eine andere Tenshu-App richtet dieses iPhone gerade ein. Versuche es gleich noch einmal."
+          }
+        }
+      }
+    },
+    "Tenshu is locked on this iPhone. Unlock it in Tenshu Control." : {
+      "comment" : "Onboarding: setup refused, the realm is locked in Control",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tenshu ist auf diesem iPhone gesperrt. Entsperre es in Tenshu Control."
+          }
+        }
+      }
+    },
+    "Tenshu is being removed from this iPhone. Finish in Tenshu Control." : {
+      "comment" : "Onboarding: setup refused, a forget is under way",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tenshu wird gerade von diesem iPhone entfernt. Schließe den Vorgang in Tenshu Control ab."
+          }
+        }
+      }
+    },
+    "%@ couldn’t be set up. Try again." : {
+      "comment" : "Onboarding: setup failed; the app's name",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ konnte nicht eingerichtet werden. Versuche es erneut."
+          }
+        }
+      }
+    },
+    "Saved on this iPhone only. Deleting the Tenshu apps deletes it. Get Tenshu Control to sync and back it up." : {
+      "comment" : "Sync strip: no storage plan and no Tenshu Control installed (ios-standalone-first-launch.md §4.5)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nur auf diesem iPhone gespeichert. Wenn du die Tenshu-Apps löschst, sind die Daten weg. Mit Tenshu Control kannst du sie synchronisieren und sichern."
           }
         }
       }

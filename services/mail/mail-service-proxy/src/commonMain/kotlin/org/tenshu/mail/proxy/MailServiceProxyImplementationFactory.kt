@@ -7,6 +7,7 @@ import org.tenshu.mail.GetMailAttachmentBytes
 import org.tenshu.mail.GetMailAttachmentData
 import org.tenshu.mail.MailService
 import org.tenshu.mail.MoveMailMessage
+import org.tenshu.mail.PublishMailDraft
 import org.tenshu.mail.RemoveMailAttachment
 import org.tenshu.mail.SaveMailDraft
 import org.tenshu.mail.SendMailMessage
@@ -16,6 +17,7 @@ import org.tenshu.mail.proxy.impl.AddMailAttachmentImplementation
 import org.tenshu.mail.proxy.impl.DeleteMailMessageImplementation
 import org.tenshu.mail.proxy.impl.GetMailAttachmentBytesImplementation
 import org.tenshu.mail.proxy.impl.GetMailAttachmentDataImplementation
+import org.tenshu.mail.proxy.impl.PublishMailDraftImplementation
 import org.tenshu.mail.proxy.impl.RemoveMailAttachmentImplementation
 import org.tenshu.mail.proxy.impl.MoveMailMessageImplementation
 import org.tenshu.mail.proxy.impl.SaveMailDraftImplementation
@@ -52,6 +54,7 @@ fun mailServiceProxyImplementationFactory(
     SyncMail.ID -> SyncMailImplementation(components)
     AddMailAttachment.ID -> AddMailAttachmentImplementation(components)
     RemoveMailAttachment.ID -> RemoveMailAttachmentImplementation(components)
+    PublishMailDraft.ID -> PublishMailDraftImplementation(components)
     GetMailAttachmentData.ID -> GetMailAttachmentDataImplementation(components)
     CreateMailLabel.ID -> CreateMailLabelImplementation(components.nowEpochMs)
     UpdateMailLabel.ID -> UpdateMailLabelImplementation(components.nowEpochMs)

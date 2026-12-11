@@ -3,7 +3,9 @@ package org.tenshu.sync.relay.routing
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
+import io.ktor.client.request.header
 import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.server.testing.testApplication
@@ -18,7 +20,7 @@ import kotlin.test.assertTrue
 
 /**
  * Per-IP rate limiting on the unauthenticated `POST /sync/realm` bootstrap
- * (`RelayConfig.genesisRateLimitPerHour`; docs/how-to/deploy-relay-digitalocean.md §"DDoS &
+ * (`RelayConfig.genesisRateLimitPerHour`; docs/how-to/relay-abuse-resistance.md §"DDoS &
  * abuse"). The limiter counts on route entry, before the handler — so the cap holds regardless of
  * whether the body would have produced a 201/400/409. We send minimal bodies and only assert the
  * gate: requests within the budget pass through to the handler (here: 400 missing-field), the next
@@ -59,6 +61,26 @@ class GenesisRateLimitTest {
         val limited = client.postRealm()
         assertEquals(HttpStatusCode.TooManyRequests, limited.status)
         limited.bodyAsText()
+    }
+
+    @Test
+    fun rotatingAddressesInsideOneIpv6Slash64ShareOneBudget() = testApplication {
+        // ⚠⚠ The cap once keyed on the full address (and lived in Ktor's unbounded registry), so a
+        // host rotating through its own /64 had a fresh budget per request.
+        application {
+            testModule(config = config(limit = 2), knownDevices = KnownDevicesStore(), realmStore = RealmStore())
+        }
+        suspend fun from(address: String) = client.post("/sync/realm") {
+            header("X-Forwarded-For", address)
+            contentType(ContentType.Application.Json)
+            setBody("""{"ownerId": "x"}""")
+        }
+
+        repeat(2) { assertNotEquals(HttpStatusCode.TooManyRequests, from("2001:db8:1:2::${it + 1}").status) }
+        val limited = from("2001:db8:1:2::ffff")
+        assertEquals(HttpStatusCode.TooManyRequests, limited.status)
+        assertTrue(limited.headers[HttpHeaders.RetryAfter] != null, "429 carries Retry-After")
+        assertNotEquals(HttpStatusCode.TooManyRequests, from("2001:db8:1:3::1").status, "another /64 is another budget")
     }
 
     @Test

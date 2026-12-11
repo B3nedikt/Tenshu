@@ -22,6 +22,7 @@ import org.tenshu.mail.deleteMailMessage
 import org.tenshu.mail.getMailAttachmentData
 import org.tenshu.mail.proxy.impl.publishMailContent
 import org.tenshu.mail.proxy.impl.toEnvelope
+import org.tenshu.mail.publishMailDraft
 import org.tenshu.mail.removeMailAttachment
 import org.tenshu.mail.saveMailDraft
 import org.tenshu.mail.sendMailMessage
@@ -289,6 +290,22 @@ class MailBodyTest {
         alice.proxy.sessionContext.publishMailContent(alicesComponents(holder, alice))
         val body = alice.proxy.bodyPieceOf("m1")!!
         assertEquals(listOf(body.blobId.get()), plane.published.map { it.third })
+    }
+
+    /** Closing the composer publishes that draft's body now, and no other draft's. */
+    @Test
+    fun publishingADraftPublishesItsBodyOnly_once() = runTest {
+        val (holder, plane) = recordingEmitterHolder()
+        val alice = MailTestWorld(backgroundScope).user("alice", blockEmitterHolder = holder)
+        alice.draft("m1", body = longText)
+        alice.draft("m2", body = longText)
+        assertEquals(emptyList(), plane.published, "an autosave published")
+
+        ok(alice.service().publishMailDraft("m1"), "publishMailDraft")
+        assertEquals(listOf(alice.proxy.bodyPieceOf("m1")!!.blobId.get()), plane.published.map { it.third })
+
+        ok(alice.service().publishMailDraft("m1"), "again")
+        assertEquals(1, plane.published.size, "published twice")
     }
 
     private fun alicesComponents(holder: org.tenshu.sync.common.SyncBlockEmitterHolder, user: MailTestUser) = MailProxyComponents(

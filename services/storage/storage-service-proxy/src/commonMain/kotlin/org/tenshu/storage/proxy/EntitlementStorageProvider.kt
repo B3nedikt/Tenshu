@@ -3,6 +3,7 @@ package org.tenshu.storage.proxy
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlin.concurrent.Volatile
 import org.tenshu.core.common.entitlement.StorageTiers
 import org.tenshu.identity.Entitlement
 
@@ -127,5 +128,26 @@ class EntitlementStorageProvider : StorageProvider {
 
     fun update(next: StorageFigures) {
         figures.value = next
+    }
+
+    /** Set by the reader [initEntitlementStorageReader] installs for this provider; `null` until then. */
+    @Volatile
+    private var rederiver: (() -> Unit)? = null
+
+    internal fun installRederiver(block: () -> Unit) {
+        rederiver = block
+    }
+
+    /**
+     * Re-read the stored entitlement now and re-derive the figures from it, on the reader's scope.
+     * Only dispatches, so a main-thread caller may call it; a no-op before a reader is installed.
+     *
+     * ⚠⚠ For a row **another process** wrote into a shared store: the reader re-derives on the saves
+     * its own proxy sees, so on iOS route 1, where Control mints the entitlement in its process into
+     * the shared replica, an app's figures (and with them its personal push gate) would otherwise
+     * stay as they were seeded until the app relaunched. Route-1 apps call this at each foreground.
+     */
+    fun rederive() {
+        rederiver?.invoke()
     }
 }

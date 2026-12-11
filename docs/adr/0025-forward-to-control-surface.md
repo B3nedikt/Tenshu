@@ -1,6 +1,6 @@
 # ADR 0025 — Every first-party app offers one route back to Control, on every platform
 
-- **Status:** Accepted. Vocabulary + detection shipped 2026-08-25 (`UnreachableReason.NotInstalled`,
+- **Status:** Accepted. §Decision 9 (2026-12-10): `Blocked`, a phone refusing to start Control. Vocabulary + detection shipped 2026-08-25 (`UnreachableReason.NotInstalled`,
   the tri-state presence probe, the shared banner posture); **all nine apps** carry it; Android device pass
   2026-08-26; store-link mechanism + per-copy channel detection 2026-08-26 (§Decision 6/7) — no link
   is configured anywhere yet, by design. The Compose full-screen wall (`AppControlUnavailableWall`)
@@ -56,6 +56,7 @@ platform.**
 |---|---|---|
 | `NotInstalled` | installing Control | words that say so; the store route when there is one (§6) |
 | `Transport` | itself, *or* by opening Control | today's banner + **Open Control**, where a route exists |
+| `Blocked` | opening Control, *kept* by a phone setting | one shared sentence + **Open Control**; a wall where the app walls (§9) |
 | `Skew` | updating a named binary | SK-1's wording, unchanged; **Update** where a page exists (below) |
 | `Fenced` | updating a named binary | SK-3's wording, unchanged; **Update** where a page exists (below) |
 
@@ -561,6 +562,33 @@ the shell-only wall never touched. Fit did exactly that: `HealthImportBootstrap`
   | All apps | Schema announce / session preflight | same as Mia's |
 
   iOS is unchanged: its route-1 runtimes wire no realm probe, so the verdict is `UNKNOWN` there.
+
+**9. `Blocked`: the phone refused to start an installed Control.** *(Amendment, 2026-12-10, from a
+tester on Xiaomi who registered on the web, opened the Android apps, and watched a screen that never
+loaded.)*
+
+MIUI/HyperOS, and to varying degrees ColorOS, EMUI, Funtouch and Samsung, let one app start another
+only when the target is on the vendor's autostart list. Every first-party app reaches the user's data
+by binding Control, so on those phones a stopped Control means every other app is refused. That
+reached the user as `Transport`, whose words promise recovery by waiting. Nothing recovers it.
+
+- **Detection is known, never inferred.** `BinderTaskTransport` records a `bindService` that returns
+  `false` (or throws) for a first-party Control (`TaskTransport.bindRefused`), and
+  `ControlReachability` reports `Blocked` only when that coincides with `controlInstalled == true`.
+  Absent or impostor Control is turned away before the platform is asked, so it stays `NotInstalled`.
+  An accepted bind that never lands stays `Transport`. ⚠ Unverified on a Xiaomi device: the
+  evidence that MIUI's autostart block surfaces as a `false` return is second-hand. If it turns out
+  to accept the bind and never deliver, `Blocked` will not fire and the case stays `Transport`.
+- **Words are shared** (`appControlBlockedLabel`, `:ui-core`): nothing in them is app-specific, and
+  they name the phone setting rather than ask the user to wait. `waitingWillFix(Blocked)` is `false`.
+- **Posture** follows §1b's test, not the platform: Drive, Home and Mia, which wall for Control
+  trouble and hide transient outages, wall for `Blocked`; the banner apps show their banner.
+- **Control asks, once.** On phones by a maker on `isRestrictiveMaker`'s list, Control's Android
+  `PlatformFirstRunPrompt` asks on Home after set-up to allow autostart and remove battery
+  restrictions, opening the vendor screen (`VendorBackgroundSettings`, shared with Fit) or the app
+  page as fallback. Settings keeps a row for it. ⚠ Control does **not** take
+  `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`: Play rejects it as a reliability measure
+  (`how-to/play-store-declarations.md` §2), and Doze is not what blocks the bind.
 
 ## Consequences
 

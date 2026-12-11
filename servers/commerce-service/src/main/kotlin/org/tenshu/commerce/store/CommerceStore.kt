@@ -324,6 +324,15 @@ interface CommerceStore {
 
     fun getSession(tokenHash: String): Session?
 
+    /**
+     * Move an EXISTING session's expiry to [expiresAt]; false when there is no such session.
+     *
+     * ⚠⚠ Never an upsert. The refresh used [createSession], whose upsert re-inserted a session that
+     * account erasure or a sign-out had deleted between the refresh's read and its write — the
+     * session came back for an account that no longer had one (threat model T-CB-20).
+     */
+    fun extendSession(tokenHash: String, expiresAt: Long): Boolean
+
     fun deleteSession(tokenHash: String)
 
     /**
@@ -425,6 +434,10 @@ interface CommerceStore {
      * (`commerce-accounts-and-sessions.md` §5.2 — append-only, ~10-year retention, survives account
      * erasure; a trigger in `CommerceDatabase` refuses `UPDATE`/`DELETE`). Returns the stored row
      * with its assigned number.
+     *
+     * ⚠⚠ Idempotent per [InvoiceDraft.stripeInvoiceId]: when an invoice for that Stripe invoice
+     * already exists it is returned and nothing is written, however many callers race (threat model
+     * T-CB-19). A row is permanent, so a second one for one payment could never be removed.
      */
     fun appendInvoice(draft: InvoiceDraft): Invoice
 
@@ -675,7 +688,19 @@ data class Session(
     val createdAt: Long,
     val expiresAt: Long,
 ) {
-    fun isValid(nowMs: Long): Boolean = nowMs <= expiresAt
+    /**
+     * Within its sliding expiry AND its absolute lifetime. ⚠ The lifetime is checked here, not only where
+     * the refresh caps the expiry: a session refreshed before the cap existed can carry an expiry past it.
+     */
+    fun isValid(nowMs: Long): Boolean = nowMs <= expiresAt && nowMs <= createdAt + MAX_LIFETIME_MS
+
+    companion object {
+        /**
+         * The longest a session lives from sign-in, however often it is refreshed. The sliding TTL alone
+         * let an active token renew forever (threat model T-CB-20).
+         */
+        const val MAX_LIFETIME_MS: Long = 180L * 24 * 60 * 60 * 1000
+    }
 }
 
 data class Acceptance(

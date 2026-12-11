@@ -22,6 +22,8 @@ struct FileDetailView: View {
     @State private var showingRename = false
     @State private var showingMove = false
     @State private var showingShareLink = false
+    /// Sharing is offered only where it can work (`SyncAvailability`).
+    @ObservedObject private var sharing = SyncAvailability.shared
 
     init(
         path: String,
@@ -83,8 +85,10 @@ struct FileDetailView: View {
                 Button { showingMove = true } label: {
                     Label("Move", systemImage: "folder")
                 }
-                Button { showingShareLink = true } label: {
-                    Label("Share Link", systemImage: "link")
+                if sharing.available {
+                    Button { showingShareLink = true } label: {
+                        Label("Share Link", systemImage: "link")
+                    }
                 }
                 Button(role: .destructive) {
                     model.delete()

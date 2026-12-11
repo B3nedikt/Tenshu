@@ -563,7 +563,8 @@ POST /commerce/account/register   { email, tosVersion, privacyVersion } → 202,
 POST /commerce/account/verify     { email, code, ownerId } → 200 { sessionToken } + binds owner
 POST /commerce/account/claim      { email, ownerId }       → 202, sends OTP   (re-bind, §3.4)  ⚠ REMOVED 2026-10-13
 POST /commerce/entitlement/redeem { code, ownerId }        → 200 (mints) | 403
-POST /commerce/account/session    { sessionToken }         → 200 (refresh) | 401
+POST /commerce/account/session    { sessionToken }         → 200 (refresh, capped at 180 d from sign-in) | 401
+POST /commerce/account/signout    { sessionToken, everywhere? } → 200 always   (2026-12-09, T-CB-20)
 POST /commerce/account/delete/request { sessionToken | email } → 202, mails a deletion code   (§9.7)
 POST /commerce/account/delete/confirm { sessionToken | email, code } → 200 deleted | 401       (§9.7)
 ```

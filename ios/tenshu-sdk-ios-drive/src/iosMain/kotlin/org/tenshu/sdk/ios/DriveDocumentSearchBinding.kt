@@ -47,11 +47,18 @@ class DriveDocumentSearchBinding internal constructor(internal val viewModel: Mo
     /**
      * *Read text in scans and images* for the realm (§23). ⚠ Moves this device's answer with it, as
      * [setOn] does; the view model keeps the order.
+     *
+     * ⚠⚠ On goes through [ModelsViewModel.turnOn], which turns *Search inside documents* on here
+     * first where it is off ([DocumentSearchSettings.imagesNeedDocumentsHere]): scans are read into
+     * the document index, so alone they read nothing (`drive-content-search.md` §26.6). The screen
+     * asks before it presses.
      */
-    fun setImagesOn(on: Boolean) = viewModel.setRealmConsent(InferenceCapability.TEXT_IN_IMAGES, on)
+    fun setImagesOn(on: Boolean) =
+        if (on) viewModel.turnOn(InferenceCapability.TEXT_IN_IMAGES) else viewModel.setRealmConsent(InferenceCapability.TEXT_IN_IMAGES, false)
 
-    /** This device's own answer for scans and images. */
-    fun setImagesOnHere(on: Boolean) = viewModel.setDeviceConsent(InferenceCapability.TEXT_IN_IMAGES, on)
+    /** This device's own answer for scans and images. ⚠ On is [setImagesOn]'s, for its reason. */
+    fun setImagesOnHere(on: Boolean) =
+        if (on) viewModel.turnOn(InferenceCapability.TEXT_IN_IMAGES) else viewModel.setDeviceConsent(InferenceCapability.TEXT_IN_IMAGES, false)
 
     fun indexNow() = viewModel.indexDocumentsNow()
 
@@ -89,6 +96,11 @@ data class DocumentSearchSettings(
     val imagesOn: Boolean,
     /** This device may read them. */
     val imagesOnHere: Boolean,
+    /**
+     * Switching scans on here also turns on *Search inside documents* here, which is off: the
+     * screen asks first, naming it and its cost.
+     */
+    val imagesNeedDocumentsHere: Boolean,
     /** `null` where this graph has no index: no status and no *Index now*. */
     val line: DocumentIndexLine?,
     val done: Int,
@@ -142,6 +154,7 @@ internal fun documentSearchSettings(state: ModelsUiState): DocumentSearchSetting
         imagesReadHere = state.capabilities.readsTextInImagesHere,
         imagesOn = images?.realm == true,
         imagesOnHere = images?.device == true,
+        imagesNeedDocumentsHere = state.alsoTurnsOn(InferenceCapability.TEXT_IN_IMAGES) != null,
         line = line,
         done = documents?.done ?: 0,
         total = documents?.total ?: 0,

@@ -19,6 +19,7 @@ import org.tenshu.core.common.delegate.InMemorySecureStorageDelegate
 import org.tenshu.core.common.epc.RealmKeyMaterial
 import org.tenshu.core.common.proxy.db.ObjectStore
 import org.tenshu.sync.common.SyncManager
+import org.tenshu.sync.proxy.personalRealmOnRelay
 import org.tenshu.viewmodel.test.OwnedViewModels
 import platform.Foundation.NSTemporaryDirectory
 import platform.Foundation.create
@@ -30,6 +31,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
@@ -275,6 +277,80 @@ class DriveLocalRuntimeTest {
             delegate.getString(org.tenshu.sync.proxy.SyncManagerImpl.Keys.DEVICE_ID) != "stale-copy",
             "the bridge's separate id copy is never written as this device's id",
         )
+    }
+
+    @OptIn(ExperimentalEncodingApi::class)
+    private fun materialOnRelay(onRelay: Boolean?): RealmKeyMaterial {
+        val a4Public = Random.nextBytes(32)
+        return RealmKeyMaterial(
+            sharedIdentityKey = Random.nextBytes(32),
+            sharedVolumeKey = Random.nextBytes(32),
+            deviceSigningBlob = (Base64.encode(a4Public) + "|" + Base64.encode(Random.nextBytes(32))).encodeToByteArray(),
+            ownerId = "relay-state-owner",
+            deviceId = deviceIdForPublicKey(a4Public),
+            personalRealmOnRelay = onRelay,
+        )
+    }
+
+    /**
+     * ⚠⚠ `drive-shared-placements.md` §17.5 on iOS route 1: the app's runtime reads Control's real relay state, so a
+     * member with no account ends a stopped share and a `401` marks its acceptance, as on Android.
+     */
+    @Test
+    fun aControlWithNoAccount_leavesTheAppsPersonalRealmOffTheRelay() {
+        val runtime = DriveLocalRuntime.assemble(
+            tempReplicaDir(), InMemorySecureStorageDelegate(), materialOnRelay(false), relayBaseUrl = "http://127.0.0.1:1",
+        )
+        val syncManager = runtime.koin.get<SyncManager>()
+        assertFalse(syncManager.realmRelayRegistered)
+        assertFalse(syncManager.personalRealmOnRelay())
+        assertFalse(syncManager.joinedFundedRealm, "the personal push gate stays shut, as Control's is")
+    }
+
+    @Test
+    fun aControlOnTheRelay_holdsThePersonalPushGateOpen() {
+        val runtime = DriveLocalRuntime.assemble(
+            tempReplicaDir(), InMemorySecureStorageDelegate(), materialOnRelay(true), relayBaseUrl = "http://127.0.0.1:1",
+        )
+        assertTrue(runtime.koin.get<SyncManager>().joinedFundedRealm)
+    }
+
+    /** ⚠⚠ An older Control publishes no state: its apps keep pushing, as they did before the state existed. */
+    @Test
+    fun materialWithoutTheState_holdsThePersonalPushGateOpen() {
+        val runtime = DriveLocalRuntime.assemble(
+            tempReplicaDir(), InMemorySecureStorageDelegate(), materialOnRelay(null), relayBaseUrl = "http://127.0.0.1:1",
+        )
+        assertTrue(runtime.koin.get<SyncManager>().joinedFundedRealm)
+    }
+
+    /** ⚠ A stale `"0"` (Control published before its account) is overridden by the first personal pull. */
+    @Test
+    fun aPersonalPullAfterAStaleOffTheRelay_putsTheAppOnIt() {
+        val runtime = DriveLocalRuntime.assemble(
+            tempReplicaDir(), InMemorySecureStorageDelegate(), materialOnRelay(false), relayBaseUrl = "http://127.0.0.1:1",
+        )
+        val syncManager = runtime.koin.get<SyncManager>()
+        syncManager.lastSyncTimestamp = 5L
+
+        assertTrue(syncManager.personalRealmOnRelay())
+    }
+
+    @Test
+    fun aControlOnTheRelay_putsTheAppOnIt() {
+        val runtime = DriveLocalRuntime.assemble(
+            tempReplicaDir(), InMemorySecureStorageDelegate(), materialOnRelay(true), relayBaseUrl = "http://127.0.0.1:1",
+        )
+        assertTrue(runtime.koin.get<SyncManager>().personalRealmOnRelay())
+    }
+
+    /** ⚠⚠ An older Control publishes no state: read as on the relay, the direction that deletes nothing early. */
+    @Test
+    fun materialWithoutTheState_readsAsOnTheRelay() {
+        val runtime = DriveLocalRuntime.assemble(
+            tempReplicaDir(), InMemorySecureStorageDelegate(), materialOnRelay(null), relayBaseUrl = "http://127.0.0.1:1",
+        )
+        assertTrue(runtime.koin.get<SyncManager>().personalRealmOnRelay())
     }
 
     @OptIn(ExperimentalEncodingApi::class)

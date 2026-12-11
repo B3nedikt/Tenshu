@@ -216,7 +216,7 @@ fun ModelsScreenContent(
         AlertDialog(
             onDismissRequest = onDismissFeatureOffer,
             title = { Text("Turn on \"${consentHeadline(offer)}\" on this device?") },
-            text = { Text(featureDescription(offer, state.capabilities.readsTextInImagesHere)) },
+            text = { Text(featureOfferText(offer, state.featureOfferAlsoTurnsOn, state.capabilities.readsTextInImagesHere)) },
             confirmButton = { TextButton(onClick = onAcceptFeatureOffer) { Text("Turn on") } },
             dismissButton = { TextButton(onClick = onDismissFeatureOffer) { Text("Not now") } },
         )
@@ -542,6 +542,24 @@ internal fun consentIcon(capability: InferenceCapability): ImageVector = when (c
     InferenceCapability.TEXT_IN_DOCUMENTS, InferenceCapability.TEXT_IN_IMAGES -> Icons.Default.Description
     else -> Icons.Default.ImageSearch
 }
+
+/**
+ * The feature question's text (§38.3). ⚠⚠ Says what the yes also turns on ([featurePrerequisite]), and
+ * what THAT costs, in the words its own switch would: consent is given to what the user was told, and
+ * the same press writes both features.
+ */
+internal fun featureOfferText(
+    offer: InferenceCapability,
+    alsoTurnsOn: InferenceCapability?,
+    readsTextInImagesHere: Boolean = true,
+): String {
+    val description = featureDescription(offer, readsTextInImagesHere)
+    return alsoTurnsOn?.let { "$description\n\n${alsoTurnsOnText(it, readsTextInImagesHere)}" } ?: description
+}
+
+/** What a yes also switches on here ([ModelsUiState.alsoTurnsOn]), and what that one costs. */
+internal fun alsoTurnsOnText(alsoTurnsOn: InferenceCapability, readsTextInImagesHere: Boolean = true): String =
+    "This also turns on \"${consentHeadline(alsoTurnsOn)}\" on this device. ${featureDescription(alsoTurnsOn, readsTextInImagesHere)}"
 
 /**
  * What a feature does and what it costs — the feature screen's opening text, and the whole of the

@@ -18,6 +18,8 @@ import io.ktor.utils.io.writeFully
 import kotlinx.serialization.Serializable
 import org.tenshu.core.Data
 import org.tenshu.core.InternalError
+import org.tenshu.core.TError
+import org.tenshu.storage.NoStorageError
 import org.tenshu.core.TResult
 import org.tenshu.core.core.TContext
 import org.tenshu.sync.common.ShareRelayClient
@@ -161,9 +163,18 @@ class RestShareRelayClient(
      * A relay refusal, as an [InternalError] so the error recorder keeps the status and the relay's
      * reason (it drops a `GenericError`'s message by design). A share that failed with nothing but
      * `error_generic` on the phone and an empty Errors row could not be diagnosed without this.
+     *
+     * ⚠ One exception: `402 entitlement_required`, the account has no storage plan at all (a phone
+     * set up without Tenshu Control, `ios-standalone-first-launch.md`). That is [NoStorageError], what
+     * the share op's own capacity check throws, so the sheet can say sharing needs sync. ⚠⚠ Only that
+     * reason: the relay also answers 402 for a stale entitlement (`entitlement_invalid`), a member's
+     * write and a stopped realm, none of which "set up storage" fixes, so those keep their reason.
      */
-    private suspend fun refused(verb: String, response: HttpResponse): InternalError {
+    private suspend fun refused(verb: String, response: HttpResponse): TError {
         val reason = runCatching { response.bodyAsText().take(MAX_REASON_CHARS) }.getOrNull().orEmpty()
+        if (response.status == HttpStatusCode.PaymentRequired && NO_ENTITLEMENT.containsMatchIn(reason)) {
+            return NoStorageError.create(context)
+        }
         return InternalError.create(context, "$verb refused: ${response.status} $reason".trimEnd())
     }
 
@@ -200,3 +211,6 @@ class RestShareRelayClient(
         val maxOpens: Int? = null,
     )
 }
+
+/** The relay's body for a share write from an account with no plan: `{"error":"entitlement_required"}`. */
+private val NO_ENTITLEMENT = Regex(""""error"\s*:\s*"entitlement_required"""")

@@ -20,6 +20,7 @@ class CommerceConfigWebOriginTest {
             "SMTP_HOST" -> "smtp.example.test"
             "SMTP_FROM" -> "no-reply@tenshu.app"
             "WEB_APP_ORIGIN" -> origin
+            "DATABASE_URL" -> "jdbc:postgresql://db.example.test/commerce"
             else -> null
         }
     }

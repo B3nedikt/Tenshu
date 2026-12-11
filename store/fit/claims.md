@@ -46,7 +46,7 @@ under the repo root; a bare file name is in `ios/fit-ios/Sources/`.
 
 | Claim | Evidence |
 |---|---|
-| Needs Tenshu Control on the same device | `ios/fit-ios/Sources/FitIosApp.swift` (the Set Up Tenshu Control gate); `FitLocalRuntime.kt` (route 1, over Control's shared-Keychain key material) |
+| Works on its own; sync needs Tenshu Control | `ios/fit-ios/Sources/FitIosApp.swift` (`ControlSetUpGate(setUpHere:)`); `ios/ios-onboarding/Sources/ConnectToControlView.swift`, `SetUpHere.swift` (recovery phrase); `docs/proposals/ios-standalone-first-launch.md` §4.5, §9.6, §9.7 |
 | Record run, walk, ride, strength; time, distance, pace, steps; GPS route | `ios/fit-ios/Sources/RecordView.swift`; `IosRecordingEngine.kt` (CoreLocation, CMPedometer) |
 | Bluetooth heart rate strap | `IosRecordingEngine.kt` (GATT Heart Rate 0x180D/0x2A37); `RecordView.swift` Connect |
 | Recorded workouts added to Apple Health | `apps/fit/fit-shared-data/.../IosHealthKitWorkoutWriter.kt` (type, start, end only) |

@@ -1,6 +1,7 @@
 package app.tenshu.fit.ui.components
 
 import app.tenshu.fit.shared.resources.fit_update_action
+import app.tenshu.ui.feedback.appControlBlockedLabel
 import app.tenshu.ui.feedback.appControlCheckingLabel
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -98,6 +99,7 @@ fun ControlUnreachableBanner(
             ControlInstallRoute.SameChannelAsThisApp ->
                 stringResource(Res.string.fit_control_not_installed_other_channel)
         }
+        UnreachableReason.Blocked -> appControlBlockedLabel()
         UnreachableReason.Transport, null -> stringResource(Res.string.fit_control_unreachable_text)
     }
     ErrorBanner(

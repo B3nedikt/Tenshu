@@ -3,6 +3,7 @@ package app.tenshu.mail.model
 import app.tenshu.error.ErrorCopyKey
 import org.tenshu.mail.MailLabel
 import org.tenshu.mail.MailBodyFormat
+import org.tenshu.mail.MailDocument
 import org.tenshu.mail.MailHtml
 
 /**
@@ -98,7 +99,7 @@ data class MailMessageDetail(
     val bodyFormat: String = "",
     /**
      * The piece that holds the whole body, read like an attachment, or `null` when [body] is all of
-     * it. ⚠ Shown only through [readableBody]: an HTML body is never rendered.
+     * it. ⚠ Shown only through [readableBody] and, for HTML, [readableDocument].
      */
     val fullBodyId: String? = null,
     /**
@@ -106,6 +107,12 @@ data class MailMessageDetail(
      * not be read on this device yet. ⚠⚠ Such a detail must never seed a composer.
      */
     val wholeBody: Boolean = true,
+    /**
+     * An HTML body read whole, as text and structure for the screen to render, or `null`: then
+     * [body] is what is shown. [body] stays the plain-text reading, which a reply quotes and a
+     * search reads.
+     */
+    val document: MailDocument? = null,
 )
 
 /**
@@ -116,6 +123,13 @@ fun readableBody(bodyFormat: String, bytes: ByteArray): String {
     val text = bytes.decodeToString()
     return if (bodyFormat == MailBodyFormat.HTML) MailHtml.toPlainText(text) else text
 }
+
+/**
+ * The bytes of an HTML full body as text and structure to render, through `MailHtml.toDocument`,
+ * which keeps no image source and no link but a web one; `null` for any other format.
+ */
+fun readableDocument(bodyFormat: String, bytes: ByteArray): MailDocument? =
+    if (bodyFormat == MailBodyFormat.HTML) MailHtml.toDocument(bytes.decodeToString()) else null
 
 /** A contact a message can be addressed to. */
 data class MailContactOption(val fingerprint: String, val name: String)

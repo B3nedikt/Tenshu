@@ -253,6 +253,35 @@
         { "role": "faceEmbedder", "path": "auraface-v1-int8/1/coreml/auraface_fp16.mlpackage.tar",
           "sha256": "d503f893c01153ae9fbc241973c797578b537d9dd4e6962d3326ec71a5c3b80c", "byteSize": 130631680 }
       ]
+    },
+    {
+      "id": "ppocr-v5-mobile-latin",
+      "name": "Text in images (PP-OCRv5 mobile, Latin)",
+      "version": 1,
+      "capabilities": ["textInImages"],
+      "runtime": "onnx+ocr",
+      "artifactVersion": 1,
+      "licence": "Apache-2.0",
+      "artifacts": [
+        {
+          "role": "textDetector",
+          "path": "ppocr-v5-mobile-latin/1/ch_PP-OCRv5_det_mobile.onnx",
+          "sha256": "4d97c44a20d30a81aad087d6a396b08f786c4635742afc391f6621f5c6ae78ae",
+          "byteSize": 4819576
+        },
+        {
+          "role": "textRecogniser",
+          "path": "ppocr-v5-mobile-latin/1/latin_PP-OCRv5_rec_mobile.onnx",
+          "sha256": "b20bd37c168a570f583afbc8cd7925603890efbcdc000a59e22c269d160b5f5a",
+          "byteSize": 7904513
+        },
+        {
+          "role": "textDictionary",
+          "path": "ppocr-v5-mobile-latin/1/ppocrv5_latin_dict.txt",
+          "sha256": "3c0a8a79b612653c25f765271714f71281e4e955962c153e272b7b8c1d2b13ff",
+          "byteSize": 1634
+        }
+      ]
     }
   ]
 }

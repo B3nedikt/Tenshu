@@ -36,24 +36,32 @@ class JwtAuthenticator(
 ) {
 
     /**
-     * The client this call is attributed to for failure accounting. Behind Caddy the socket peer is
-     * always the proxy, so this is only meaningful with `XForwardedHeaders` installed — see
-     * [AuthFailureLimiter]. Falls back to the socket peer on a direct/dev bind.
+     * The client this call is attributed to for failure accounting: its IP, an IPv6 one by its /64
+     * ([clientNetworkKey]) so one host cannot rotate addresses inside its own prefix for a fresh
+     * budget. Behind Caddy the socket peer is always the proxy, so this is only meaningful with
+     * `XForwardedHeaders` installed — see [AuthFailureLimiter]. Falls back to the socket peer on a
+     * direct/dev bind.
      */
-    private fun clientKey(call: ApplicationCall): String = call.request.origin.remoteAddress
+    private fun clientKey(call: ApplicationCall): String = clientNetworkKey(call.request.origin.remoteAddress)
 
     /** Advisory only; the client's own backoff is what actually paces it. */
     private val retryAfterSeconds = "60"
 
     /**
-     * Answer a failed authentication, charging it to the caller's budget.
+     * Answer a failed authentication, charging it to the caller's IP.
      *
-     * ⚠ Every `401` path goes through here rather than calling `respond` directly: the budget is
-     * only meaningful if it sees *all* the failures, and a new failure branch added later would
-     * otherwise silently escape accounting.
+     * ⚠⚠ Every `401` path goes through here rather than calling `respond` directly: the budget is
+     * only meaningful if it sees *all* the failures. It once saw only the header-less ones — a
+     * bad signature, an unknown device and an expired token all answered directly — so the storm
+     * it exists for (a device whose registration is gone, i.e. unknown device) was never counted.
      */
-    private suspend fun rejectUnauthorized(call: ApplicationCall, reason: String): JwtClaims? {
+    private suspend fun rejectUnauthorized(
+        call: ApplicationCall,
+        reason: String,
+        throttled: Boolean,
+    ): JwtClaims? {
         authFailureLimiter.recordFailure(clientKey(call))
+        if (throttled) call.response.header(HttpHeaders.RetryAfter, retryAfterSeconds)
         call.respond(HttpStatusCode.Unauthorized, reason)
         return null
     }
@@ -68,25 +76,23 @@ class JwtAuthenticator(
      *   - bad signature / tampered payload → 401
      *   - expired / not-yet-valid → 401
      *   - wrong alg / malformed token → 400
+     *
+     * ⚠⚠ A token naming a registered device is ALWAYS verified, whatever any budget says. Every
+     * way of answering one unverified is a lockout lever for whoever shares the device's address
+     * (CGNAT, a café): refusing an over-budget IP's tokens cost the whole address to a few hundred
+     * header-less requests, and a per-claimed-device bucket cost one device to anyone forging its
+     * `(iss, sub)`. Past the IP's budget the answer is the same honest `401` (never `429` — see
+     * [AuthFailureLimiter]) plus `Retry-After`.
      */
     suspend fun require(call: ApplicationCall): JwtClaims? {
-        // ⚠⚠ Before any parsing or signature verification: past its budget this caller gets the
-        // same honest 401 without the relay doing the Ed25519 work. The status is deliberately
-        // NOT 429 — the client keys its backoff, its "device not recognised" state and its
-        // self-repair off a 401, so answering anything else would silence all three and re-create
-        // the storm this bounds. See [AuthFailureLimiter].
-        if (authFailureLimiter.isOverBudget(clientKey(call))) {
-            call.response.header(HttpHeaders.RetryAfter, retryAfterSeconds)
-            call.respond(HttpStatusCode.Unauthorized, "Invalid token")
-            return null
-        }
+        val ipOverBudget = authFailureLimiter.isOverBudget(clientKey(call))
         val authHeader = call.request.headers["Authorization"]
         if (authHeader == null || !authHeader.startsWith("Bearer ")) {
-            return rejectUnauthorized(call, "Missing or malformed Authorization header")
+            return rejectUnauthorized(call, "Missing or malformed Authorization header", throttled = ipOverBudget)
         }
         val token = authHeader.removePrefix("Bearer ").trim()
         if (token.isEmpty()) {
-            return rejectUnauthorized(call, "Empty bearer token")
+            return rejectUnauthorized(call, "Empty bearer token", throttled = ipOverBudget)
         }
 
         // We don't know the device's public key until the JWT's claims are parsed, so we
@@ -95,9 +101,6 @@ class JwtAuthenticator(
         // claims-shaped state inside the verifier callback. The callback is only invoked
         // for EdDSA-tagged tokens (`decodeJwt` enforces alg pinning before signing-input
         // construction).
-        var resolvedKey: ByteArray? = null
-        var unknownDevice = false
-
         return try {
             decodeJwt(
                 token = token,
@@ -114,12 +117,8 @@ class JwtAuthenticator(
                     val ownerId = quickField(payloadJson, "iss") ?: return@decodeJwt false
                     val deviceId = quickField(payloadJson, "sub") ?: return@decodeJwt false
 
-                    val publicKey = knownDevices.getPublicKey(ownerId, deviceId)
-                    if (publicKey == null) {
-                        unknownDevice = true
-                        return@decodeJwt false
-                    }
-                    resolvedKey = publicKey
+                    // An unknown device costs a lookup, never a signature verification.
+                    val publicKey = knownDevices.getPublicKey(ownerId, deviceId) ?: return@decodeJwt false
                     ed25519.verify(publicKey, message, signature)
                 }
             )
@@ -132,14 +131,11 @@ class JwtAuthenticator(
         } catch (e: JwtVerificationFailure.SignatureMismatch) {
             // Don't distinguish "unknown device" from "bad signature" in the response —
             // both look the same to a probing attacker.
-            call.respond(HttpStatusCode.Unauthorized, "Invalid token")
-            null
+            rejectUnauthorized(call, "Invalid token", throttled = ipOverBudget)
         } catch (e: JwtVerificationFailure.Expired) {
-            call.respond(HttpStatusCode.Unauthorized, "Token expired")
-            null
+            rejectUnauthorized(call, "Token expired", throttled = ipOverBudget)
         } catch (e: JwtVerificationFailure.NotYetValid) {
-            call.respond(HttpStatusCode.Unauthorized, "Token not yet valid")
-            null
+            rejectUnauthorized(call, "Token not yet valid", throttled = ipOverBudget)
         } catch (e: JwtVerificationFailure.ClaimMissing) {
             call.respond(HttpStatusCode.BadRequest, "Required claim missing: ${e.name}")
             null

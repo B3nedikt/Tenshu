@@ -1,5 +1,6 @@
 package org.tenshu.commerce
 
+import org.tenshu.core.common.entitlement.StorageTiers
 import org.tenshu.identity.EntitlementSignature
 import java.util.Base64
 import kotlin.test.Test
@@ -40,11 +41,38 @@ class CommerceConfigTest {
                     // refusal itself is covered in CommerceConfigEmailTest.
                     "SMTP_HOST" to "smtp.example.test",
                     "SMTP_FROM" to "no-reply@tenshu.app",
+                    "DATABASE_URL" to "jdbc:postgresql://db.example.test/commerce",
                 )
             )
         )
         config.validate()
         assertTrue(config.issuerSeed.contentEquals(seed))
+    }
+
+    private fun nonDev(redemptionCodes: String) = CommerceConfig.fromEnv(
+        env(
+            mapOf(
+                "DEV_MODE" to "false",
+                "ISSUER_SEED" to Base64.getEncoder().encodeToString(ByteArray(32) { (it + 7).toByte() }),
+                "SMTP_HOST" to "smtp.example.test",
+                "SMTP_FROM" to "no-reply@tenshu.app",
+                "DATABASE_URL" to "jdbc:postgresql://db.example.test/commerce",
+                "REDEMPTION_CODES" to redemptionCodes,
+            )
+        )
+    )
+
+    @Test
+    fun aShortRedemptionCode_isRefusedOutsideDevMode_withoutNamingIt() {
+        // T-CB-18: the per-client budget bounds one source, so a code must be unguessable on its own.
+        val error = assertFailsWith<InvalidCommerceConfigException> {
+            nonDev("${"x".repeat(CommerceConfig.MIN_REDEMPTION_CODE_LENGTH)}:tenshu.drive.premium:1,FOUNDER-1:tenshu.drive.premium:1").validate()
+        }
+        assertTrue("entry 2" in error.message.orEmpty())
+        assertTrue("FOUNDER-1" !in error.message.orEmpty(), "a code grants storage and is never logged")
+
+        nonDev("${"x".repeat(CommerceConfig.MIN_REDEMPTION_CODE_LENGTH)}:tenshu.drive.premium:1").validate()
+        CommerceConfig.fromEnv(env(mapOf("REDEMPTION_CODES" to "SHORT:tenshu.drive.premium:1"))).validate()
     }
 
     @Test
@@ -101,5 +129,51 @@ class CommerceConfigTest {
         )
         assertEquals(day, CommerceConfig.fromEnv(env(mapOf("ACCOUNT_CLOSURE_DUE_ROUNDING_MS" to "${day * 2}"))).accountClosureDueRoundingMs)
         assertEquals(day, CommerceConfig.fromEnv { null }.accountClosureDueRoundingMs)
+    }
+
+    @Test
+    fun productionWithoutADatabase_isRefused_insteadOfRunningInMemory() {
+        // ⚠⚠ The in-memory store loses every account and statutory invoice at the next restart.
+        val error = assertFailsWith<InvalidCommerceConfigException> {
+            CommerceConfig.fromEnv(
+                env(
+                    mapOf(
+                        "DEV_MODE" to "false",
+                        "ISSUER_SEED" to Base64.getEncoder().encodeToString(ByteArray(32) { (it + 7).toByte() }),
+                        "SMTP_HOST" to "smtp.example.test",
+                        "SMTP_FROM" to "no-reply@tenshu.app",
+                    )
+                )
+            ).validate()
+        }
+        assertTrue("DATABASE_URL" in error.message.orEmpty(), "the message must name the fix")
+        CommerceConfig.fromEnv { null }.validate() // an unconfigured dev run keeps its in-memory store
+    }
+
+    @Test
+    fun aProductTheDeploymentDoesNotSell_isRefused_evenInDevMode() {
+        // ⚠⚠ An unknown product id was minted as the top tier (threat model T-CB-21): a typo is 2 TiB.
+        val code = "x".repeat(CommerceConfig.MIN_REDEMPTION_CODE_LENGTH)
+        val typo = assertFailsWith<InvalidCommerceConfigException> {
+            CommerceConfig.fromEnv(env(mapOf("REDEMPTION_CODES" to "$code:tenshu.drive.premuim:1"))).validate()
+        }
+        assertTrue("tenshu.drive.premuim" in typo.message.orEmpty() && code !in typo.message.orEmpty())
+        assertFailsWith<InvalidCommerceConfigException> {
+            CommerceConfig.fromEnv(env(mapOf("STRIPE_PRICE_IDS" to "tenshu.drive.basik=price_1"))).validate()
+        }
+        assertFailsWith<InvalidCommerceConfigException> {
+            CommerceConfig.fromEnv(
+                env(mapOf("GOOGLE_PLAY_SERVICE_ACCOUNT_JSON" to "{}", "GOOGLE_PLAY_RTDN_TOKEN" to "t", "GOOGLE_PLAY_PRODUCTS" to "basic_monthly=tenshu.drive.basci")),
+            ).validate()
+        }
+        CommerceConfig.fromEnv(env(mapOf("REDEMPTION_CODES" to "$code:tenshu.drive.basic:1", "STRIPE_PRICE_IDS" to "tenshu.drive.premium=price_1"))).validate()
+    }
+
+    @Test
+    fun anUnknownTierIsCredentialedAsFree_neverAsTheTopTier() {
+        val top = 2L shl 40
+        assertEquals(StorageTiers.FREE_BYTES, ProductCatalog.credentialQuotaBytes("tenshu.drive.unknown", ProductCatalog.PREMIUM, top))
+        assertEquals(StorageTiers.BASIC_BYTES, ProductCatalog.credentialQuotaBytes(ProductCatalog.BASIC, ProductCatalog.PREMIUM, top))
+        assertEquals(top, ProductCatalog.credentialQuotaBytes("tenshu.drive.custom", "tenshu.drive.custom", top), "a configured top tier keeps its quota")
     }
 }

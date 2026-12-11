@@ -1,13 +1,16 @@
-Tenshu Calendar needs Tenshu Control installed and set up on the same device first. Control holds the encryption keys; Calendar cannot open without it.
+Tenshu Calendar works on its own. No other app is needed to review it.
 
-To review:
-1. Install Tenshu Control and open it. Tap "Start fresh on this device", then "Continue", then "I've saved it".
-2. Open Tenshu Calendar. It shows "Month", "Agenda" and "Calendars".
-3. Tap "+" to create an event, then "Save". Open an event to "Edit" or "Delete event".
-4. On "Calendars": "New calendar" creates one, and "Subscribe to a calendar" takes an https or webcal address. A calendar's menu has "Import or export…" for .ics files, through the system file picker.
+To review, from a fresh install:
+1. Open Tenshu Calendar. It shows "Welcome to Calendar". Tap "Start Using Calendar".
+2. Calendar sets up the encryption keys on the device, which takes a few seconds.
+3. Calendar shows "Month", "Agenda" and "Calendars".
+4. Tap "+" to create an event, then "Save". Open an event to "Edit" or "Delete event".
+5. On "Calendars": "New calendar" creates one, and "Subscribe to a calendar" takes an https or webcal address. A calendar's menu has "Import or export…" for .ics files, through the system file picker.
 
-Permissions: notifications only, for event reminders. iOS asks only when you tap "Turn on reminders" in the "Reminders" section of the Calendars tab. Calendar does not read the system calendar.
+Permissions, each asked only when used: notifications, when you tap "Turn on reminders" in the "Reminders" section of the Calendars tab; and calendar access, when you tap "Copy from this iPhone" on the Calendars tab, which copies one calendar the iPhone already has into Tenshu Calendar. The copy stays on the device, end-to-end encrypted; nothing is read before you pick a calendar.
 
-Everything works on one device without an account. "Turn on sync" in Control is optional: it asks for an email address and then a 6-digit code. To try it without a mailbox, use the sign-in details in App Review Information: enter the user name as the email address and the password as the code (no email is sent to that address). Any address you can receive mail at also works, and a new account is free.
+Everything works on one device without an account. Without sync, a strip says the data is saved on this iPhone only; that is expected.
+
+Sync is optional and lives in Tenshu Control, a separate free app. To try it, install Tenshu Control (app.tenshu.control.ios) and open it: it picks up what Calendar set up and opens on its Home screen. Tap "Turn on sync" (under "Finish setting up"). Control first shows the 24-word recovery phrase, which from then on restores the synced data on a new device: tap "Show my recovery phrase", confirm with Face ID or the passcode, then tap "I've saved it" and "Sign in or create": it asks for an email address and then a 6-digit code. To try it without a mailbox, use the sign-in details in App Review Information: enter the user name as the email address and the password as the code (no email is sent to that address). Any address you can receive mail at also works, and a new account is free.
 
 All events are end-to-end encrypted on the device before they reach our servers; the servers cannot read them.

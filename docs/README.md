@@ -108,11 +108,11 @@ Always-relevant guidance for writing platform-shaped code.
 - [`how-to/move-to-ovh.md`](how-to/move-to-ovh.md) — Scaleway → OVHcloud for relay, commerce and apex by copying the running boxes (`deploy/ovh-*`), a short window, DNS on Cloudflare; ⚠ the OVH free credit lasts 90 days.
 - [`how-to/back-up-the-commerce-database.md`](how-to/back-up-the-commerce-database.md) — commerce's nightly Postgres backup and restore.
 - [`how-to/box-health.md`](how-to/box-health.md) — disk checks and backup pings to a healthchecks.io dead man's switch on the three production boxes (`deploy/box-health/install.sh`); why: a full disk silently stopped commerce's backups for 23 days.
-- [`how-to/deploy-apex-digitalocean.md`](how-to/deploy-apex-digitalocean.md) — deploying the apex web frontend (Terraform); production until [`how-to/move-apex-to-scaleway.md`](how-to/move-apex-to-scaleway.md) runs.
+- [`how-to/deploy-apex.md`](how-to/deploy-apex.md) — deploying the apex web frontend: the build, the relay URL, the construction and signup gates, shipping an image.
 - [`how-to/move-tiles-to-cloudflare.md`](how-to/move-tiles-to-cloudflare.md) — moving the tiles bucket to Cloudflare R2 on the hostname clients already use.
-- [`how-to/deploy-commerce-digitalocean.md`](how-to/deploy-commerce-digitalocean.md) — ⚠ RETIRED box; its relay-enforcement section still applies, on the Scaleway relay.
-- [`how-to/deploy-relay-digitalocean.md`](how-to/deploy-relay-digitalocean.md) — ⚠ RETIRED box; kept for its DDoS & abuse notes, which code cites. Never `apply` the module.
-- [`how-to/deploy-relay-fly.md`](how-to/deploy-relay-fly.md) — deploying the sync relay to Fly.io.
+- [`how-to/deploy-commerce.md`](how-to/deploy-commerce.md) — standing up the commerce issuer and turning on relay enforcement, the admin console, Stripe test mode.
+- [`how-to/run-the-relay.md`](how-to/run-the-relay.md) — operating the sync relay on any host: config contract, `/health`, the two disks, shipping an image.
+- [`how-to/relay-abuse-resistance.md`](how-to/relay-abuse-resistance.md) — the relay's DDoS & abuse-resistance design (rate limits, failed-auth budget, the CDN decision), which code and the threat model cite.
 - [`how-to/deploy-dev-lab-scaleway.md`](how-to/deploy-dev-lab-scaleway.md) — the isolated dev plane
   on Scaleway: the seven manual steps (separate Project, ⚠⚠ SSH key *before* first boot, API key,
   DNS delegation, PAT) and the Scaleway failures that are silent rather than loud.

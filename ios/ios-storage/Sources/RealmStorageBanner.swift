@@ -24,6 +24,7 @@ import TenshuSdk
 /// path out at all.
 struct RealmStorageBanner: View {
     @StateObject private var model = RealmStorageModel()
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         // ⚠ One container with ONE observation on it, whether or not there is text. The bar and
@@ -58,7 +59,15 @@ struct RealmStorageBanner: View {
             // is an ordinary state — and a button that goes nowhere is worse than no button.
             // ⚠ The label is Kotlin's (SS-1b): *Manage storage* for storage, *Open Control* for a
             // device Control must unlock or add again, none for offline, which recovers by itself.
-            if model.canOpenControl, let label = model.actionLabel {
+            // ⚠ A standalone phone (`ios-standalone-first-launch.md` §4.5): no Control to open, so the
+            // button is Control's App Store page, and none while that page is not configured.
+            if model.offersControlStore {
+                if let store = ControlAppStore.url, let label = model.actionLabel {
+                    Button(label) { openURL(store) }
+                        .font(.footnote.weight(.semibold))
+                        .fixedSize()
+                }
+            } else if model.canOpenControl, let label = model.actionLabel {
                 Button(label) { RealmStorageSurface.shared.openControlServices() }
                     .font(.footnote.weight(.semibold))
                     .fixedSize()
@@ -103,6 +112,8 @@ final class RealmStorageModel: ObservableObject {
     @Published var isError = false
     @Published var actionLabel: String?
     @Published var canOpenControl = false
+    /// The strip is a standalone phone's (no Control installed): its button is Control's App Store page.
+    @Published var offersControlStore = false
 
     /// Which call of [observe] owns the published values: a cancelled call unwinds some time after
     /// its replacement has started, and must not publish over it.
@@ -118,13 +129,15 @@ final class RealmStorageModel: ObservableObject {
     func observe() async {
         run += 1
         let mine = run
-        canOpenControl = RealmStorageSurface.shared.canOpenControl()
+        let controlInstalled = RealmStorageSurface.shared.canOpenControl()
+        canOpenControl = controlInstalled
         await withTaskGroup(of: Void.self) { group in
             group.addTask { @MainActor in
-                for await strip in RealmStorageSurface.shared.observeStrip() {
+                for await strip in RealmStorageSurface.shared.observeStrip(controlInstalled: controlInstalled) {
                     guard self.run == mine else { return }
                     self.text = strip.map(SyncStripWords.text)
                     self.actionLabel = strip.flatMap(SyncStripWords.actionLabel)
+                    self.offersControlStore = strip?.key == "this_iphone_only"
                 }
             }
             group.addTask { @MainActor in
@@ -154,6 +167,12 @@ enum SyncStripWords {
             return String(localized: "Storage full. Your data stays on this device and nothing is deleted, but it can't sync until you free up space or get more.")
         case "no_plan":
             return String(localized: "Not syncing. This device has no storage plan, so your data stays on this device. Set up storage to sync across your devices.")
+        case "this_iphone_only":
+            // ⚠ Names Control only when there is a store link to get it from (`ControlAppStore`).
+            if ControlAppStore.url == nil {
+                return String(localized: "Saved on this iPhone only. Deleting the Tenshu apps deletes it.")
+            }
+            return String(localized: "Saved on this iPhone only. Deleting the Tenshu apps deletes it. Get Tenshu Control to sync and back it up.")
         case "locked":
             return String(localized: "Tenshu is locked. Unlock Control to sync with your other devices.")
         case "device_unrecognized":
@@ -173,6 +192,7 @@ enum SyncStripWords {
         case "Set up storage": return String(localized: "Set up storage")
         case "Manage storage": return String(localized: "Manage storage")
         case "Open Control": return String(localized: "Open Control")
+        case "Get Tenshu Control": return String(localized: "Get Tenshu Control")
         case let other?: return other
         }
     }

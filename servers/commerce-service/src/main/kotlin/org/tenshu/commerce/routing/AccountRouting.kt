@@ -20,6 +20,7 @@ import org.tenshu.commerce.ProductCatalog
 import org.tenshu.commerce.RateLimiter
 import org.tenshu.commerce.ReviewSignIn
 import org.tenshu.commerce.SessionTokens
+import org.tenshu.commerce.clientNetworkKey
 import org.tenshu.commerce.emailDomain
 import org.tenshu.commerce.shortId
 import org.tenshu.commerce.store.Acceptance
@@ -27,6 +28,7 @@ import org.tenshu.commerce.store.CommerceStore
 import org.tenshu.commerce.store.EntitlementHistory
 import org.tenshu.commerce.store.EntitlementSource
 import org.tenshu.commerce.store.ErasedAccounts
+import org.tenshu.commerce.store.Session
 import org.tenshu.commerce.SignupCap
 import org.tenshu.commerce.TurnstileVerifier
 import org.tenshu.commerce.isBrowserCall
@@ -264,11 +266,42 @@ fun Route.configureAccountRouting(
             call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "unauthorized"))
             return@post
         }
-        // Refresh: slide the expiry forward so an active client stays signed in.
-        store.createSession(tokenHash, session.accountId, createdAt = session.createdAt, expiresAt = nowMs + sessionTtlMs)
+        // Refresh: slide the expiry forward so an active client stays signed in — but never past the
+        // session's absolute lifetime, or a token taken from a lost device renews for as long as the
+        // thief keeps using it. Past that the client signs in again with an emailed code.
+        val expiresAt = minOf(nowMs + sessionTtlMs, session.createdAt + MAX_SESSION_LIFETIME_MS)
+        // ⚠⚠ UPDATE-only: a sign-out or an erasure that deleted the row since the read above wins.
+        if (expiresAt < nowMs || !store.extendSession(tokenHash, expiresAt)) {
+            store.deleteSession(tokenHash)
+            call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "unauthorized"))
+            return@post
+        }
         call.respond(HttpStatusCode.OK, mapOf("status" to "ok"))
     }
+
+    // Sign-out: ends this session, or with `everywhere` every session of its account (a lost device).
+    // Always 200, so a caller learns nothing about tokens it does not hold.
+    post("/commerce/account/signout") {
+        val request = runCatching { call.receive<SignOutRequest>() }.getOrNull()
+        if (request == null || request.sessionToken.isBlank()) {
+            call.respond(HttpStatusCode.BadRequest, mapOf("error" to "bad_request"))
+            return@post
+        }
+        val tokenHash = SessionTokens.hash(request.sessionToken)
+        val session = store.getSession(tokenHash)
+        // ⚠ Only a live session speaks for its account: an expired row (deleted only once presented)
+        // from an old backup must not end every session the user has now.
+        if (session != null && request.everywhere && session.isValid(now())) {
+            store.deleteSessionsForAccount(session.accountId)
+        } else {
+            store.deleteSession(tokenHash)
+        }
+        call.respond(HttpStatusCode.OK, mapOf("status" to "signed_out"))
+    }
 }
+
+/** [Session.MAX_LIFETIME_MS], under the name the refresh uses. */
+internal const val MAX_SESSION_LIFETIME_MS: Long = Session.MAX_LIFETIME_MS
 
 /**
  * The abuse budgets applied by [configureAccountRouting] (`commerce-end-to-end-dry-run.md` CE-2).
@@ -289,6 +322,12 @@ class AccountRateLimits(
     private val verifyPerEmail: RateLimiter,
     private val sendGlobal: RateLimiter = RateLimiter(limit = 0, windowMs = DAY_MS),
     private val onGlobalSpent: () -> Unit = {},
+    /**
+     * ⚠⚠ One source's share of a day. Without it the hourly per-IP budget let a single address spend
+     * the whole service-wide daily one by itself (20/h against 200/day: ten hours), after which
+     * nobody could sign in or delete an account until the day rolled (threat model T-CB-11).
+     */
+    private val sendPerSourcePerDay: RateLimiter = RateLimiter(limit = 0, windowMs = DAY_MS),
 ) {
     /**
      * Spend one unit of **both** send budgets, or neither.
@@ -305,22 +344,30 @@ class AccountRateLimits(
      * The order still matters and is still IP-first: checking the recipient's budget first would
      * let an abusive source burn a *victim's* budget and lock them out of their own signup.
      *
-     * ⚠ Peek-then-spend is not atomic across the two limiters — two concurrent requests can both
-     * observe room and both commit, overshooting a budget by one. Accepted: these are coarse cost
-     * bounds, and one extra email is not a failure mode worth a lock for.
+     * ⚠⚠ Serialised. Peek-then-spend unlocked let a parallel burst pass every peek before any charge,
+     * so a budget overshot by the size of the burst, not by one: enough to spend a source's daily
+     * share, and the global day, at once. The section is a few map operations and never suspends.
      */
     fun allowSend(ip: String, email: String, nowMs: Long): Boolean {
         val inbox = inboxKey(email)
-        if (!sendPerIp.wouldAllow(ip, nowMs)) return false
-        if (!sendPerEmail.wouldAllow(inbox, nowMs)) return false
-        if (!sendGlobal.wouldAllow(GLOBAL_KEY, nowMs)) {
-            onGlobalSpent()
-            return false
+        // ⚠ The network, not the address: an IPv6 subscriber holds a whole /64, and keyed per address
+        // it had a fresh budget for every one of its 2^64 addresses.
+        val source = clientNetworkKey(ip)
+        val globalSpent = synchronized(this) {
+            if (!sendPerIp.wouldAllow(source, nowMs)) return false
+            if (!sendPerSourcePerDay.wouldAllow(source, nowMs)) return false
+            if (!sendPerEmail.wouldAllow(inbox, nowMs)) return false
+            if (sendGlobal.wouldAllow(GLOBAL_KEY, nowMs)) {
+                sendPerIp.tryAcquire(source, nowMs)
+                sendPerSourcePerDay.tryAcquire(source, nowMs)
+                sendPerEmail.tryAcquire(inbox, nowMs)
+                sendGlobal.tryAcquire(GLOBAL_KEY, nowMs)
+                return true
+            }
+            true
         }
-        sendPerIp.tryAcquire(ip, nowMs)
-        sendPerEmail.tryAcquire(inbox, nowMs)
-        sendGlobal.tryAcquire(GLOBAL_KEY, nowMs)
-        return true
+        if (globalSpent) onGlobalSpent() // outside the lock: it alerts
+        return false
     }
 
     fun allowVerify(email: String, nowMs: Long): Boolean = verifyPerEmail.tryAcquire(email, nowMs)
@@ -350,7 +397,16 @@ class AccountRateLimits(
             verifyPerEmail = RateLimiter(verifyPerEmailPerHour, HOUR_MS, onTableFull = onTableFull),
             sendGlobal = RateLimiter(sendGlobalPerDay, DAY_MS),
             onGlobalSpent = onGlobalSpent,
+            // A tenth of the global day per source, so spending it all takes ten sources, not one.
+            sendPerSourcePerDay = RateLimiter(
+                if (sendGlobalPerDay > 0) maxOf(1, sendGlobalPerDay / SOURCES_TO_SPEND_THE_DAY) else 0,
+                DAY_MS,
+                onTableFull = onTableFull,
+            ),
         )
+
+        /** How many distinct sources it takes to spend the service-wide daily send budget. */
+        const val SOURCES_TO_SPEND_THE_DAY = 10
 
         /**
          * The mailbox an address delivers to, as far as we can tell from its spelling: lower-cased,
@@ -474,3 +530,6 @@ data class VerifyResponse(val sessionToken: String)
 
 @Serializable
 data class SessionRequest(val sessionToken: String)
+
+@Serializable
+data class SignOutRequest(val sessionToken: String, val everywhere: Boolean = false)

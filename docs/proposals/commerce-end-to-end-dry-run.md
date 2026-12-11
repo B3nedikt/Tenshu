@@ -77,7 +77,7 @@ default hides is a fairly complete plane.
 ### 0.4 Ops
 
 Terraform for the commerce droplet, `redeploy-commerce.sh`, `reset-test-data.sh`,
-`deploy-commerce-digitalocean.md`, and the `reset-and-commerce-test.md` runbook — all **built**,
+`deploy-commerce.md`, and the `reset-and-commerce-test.md` runbook — all **built**,
 all pointed at a **deployed droplet**.
 
 ---

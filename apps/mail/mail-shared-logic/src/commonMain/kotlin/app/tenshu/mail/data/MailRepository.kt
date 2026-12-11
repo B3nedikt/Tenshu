@@ -42,6 +42,28 @@ interface MailRepository {
      */
     fun searchable(): Flow<List<MailSearchEntry>>
 
+    /**
+     * The contacts whose remote images load without asking, by fingerprint
+     * (`MailPreferences.ImagesAlwaysFrom`). ⚠⚠ Starts empty, and a failed read is empty: an
+     * unknown answer never loads an image the user did not ask for.
+     */
+    fun imagesAlwaysFrom(): Flow<Set<String>>
+
+    /**
+     * Adds the contact [fingerprint] to the contacts whose remote images load without asking, or
+     * takes them off it. ⚠⚠ Changes the list as stored, read just before, never a copy the caller
+     * holds: a write from a list not yet read would drop every other contact on every device.
+     * `false` when the list could not be read or the write did not land; nothing changed then.
+     */
+    suspend fun setImagesAlwaysFrom(fingerprint: String, always: Boolean): Boolean
+
+    /**
+     * Make the draft [messageId]'s whole body and attachments reachable from the user's other
+     * devices now, rather than at the next mail sync. Fire and forget: a draft not published here
+     * is published by the next sync.
+     */
+    suspend fun publishDraft(messageId: String)
+
     /** The contacts mail can be addressed to, by name. */
     fun contacts(): Flow<List<MailContactOption>>
 

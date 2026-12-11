@@ -1,13 +1,18 @@
 Tenshu Maps zeigt deine Orte auf einer Karte, die auf deinem Gerät gezeichnet wird, aus Kartenregionen, die du herunterlädst und behältst. Maps nutzt nie deinen Standort.
 
-TENSHU MAPS BRAUCHT TENSHU CONTROL
-Tenshu Control verwahrt deine Schlüssel und verbindet deine Geräte. Installiere Tenshu Control aus dem App Store und richte es zuerst ein, dann öffne Maps. Maps findet Control von selbst.
-Deine Orte kommen aus Tenshu Timeline: Die Orte, die Timeline aufzeichnet, erscheinen in Maps, auf diesem Gerät und auf deinen anderen.
+FUNKTIONIERT FÜR SICH ALLEIN
+Öffne Maps und leg los. Maps richtet deine Schlüssel für die Verschlüsselung in wenigen Sekunden auf diesem iPhone ein, und alles bleibt hier Ende-zu-Ende-verschlüsselt.
+Deine Orte kommen aus Tenshu Timeline: Installiere Timeline auch auf diesem iPhone, dann erscheinen die Orte, die es aufzeichnet, in Maps. Beide Apps nutzen dieselben Schlüssel, egal welche du zuerst öffnest.
 
 WAS DU TUN KANNST
 - Deine Orte in einer Liste sehen und einen öffnen, um ihn auf der Karte zu sehen.
 - Die Karte einer Region herunterladen, um sie auf deinem Gerät zu behalten, und sie löschen, wenn du sie nicht mehr brauchst. Maps zeigt die Karte nur dort, wo du eine Region heruntergeladen hast.
 - Stattdessen Apple Maps verwenden, wenn du möchtest. Es ist aus, bis du es einschaltest.
+
+SYNCHRONISIEREN MIT TENSHU CONTROL
+Tenshu Control ist eine kostenlose, optionale App, die deine Geräte verbindet. Installiere sie, wann du möchtest: Sie übernimmt, was Maps eingerichtet hat, und nichts muss verschoben oder neu eingerichtet werden. Wenn du die Synchronisierung in Control einschaltest, kannst du außerdem:
+- Die Orte sehen, die Timeline auf deinen anderen Geräten aufgezeichnet hat.
+- Maps auf deinen anderen Geräten öffnen und dort deine Orte finden.
 
 WIE MAPS DEINE ORTE PRIVAT HÄLT
 - Maps nutzt nie deinen Standort.
@@ -18,8 +23,7 @@ WIE MAPS DEINE ORTE PRIVAT HÄLT
 
 VORAUSSETZUNGEN
 - iOS 16 oder neuer, auf iPhone oder iPad.
-- Tenshu Control, eingerichtet auf demselben Gerät.
 - Tenshu Timeline, um die Orte aufzuzeichnen, die Maps zeigt.
-- Zum Synchronisieren zwischen Geräten: ein Speicherplan. Der kostenlose Plan hat 5 GB.
+- Zum Synchronisieren zwischen Geräten: Tenshu Control auf diesem Gerät und ein Speicherplan. Der kostenlose Plan hat 5 GB.
 
 Hilfe und häufige Probleme: tenshu.app/apps/maps/support/ios/de

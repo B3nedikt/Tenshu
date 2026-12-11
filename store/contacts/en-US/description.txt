@@ -1,15 +1,19 @@
-Tenshu Contacts shows the people in your Tenshu realm, encrypted and in sync across your devices. Only your own devices can read them.
+Tenshu Contacts shows the people in your Tenshu realm, end-to-end encrypted on your iPhone. Add Tenshu Control, a free app, whenever you want them in sync across your devices.
 
-TENSHU CONTACTS NEEDS TENSHU CONTROL
-Tenshu Control holds your keys and connects your devices. Install Tenshu Control from the App Store and set it up first, then open Contacts. Contacts finds Control on its own.
-On iPhone and iPad, Contacts shows the contacts you added in Tenshu Contacts on your other devices, and the people who accepted your invitation. You cannot add or edit a contact on iPhone or iPad yet.
+WORKS ON ITS OWN
+Open Contacts and start using it. Contacts sets up your encryption keys on this iPhone in a few seconds, and everything stays end-to-end encrypted here.
+On iPhone and iPad, Contacts shows the contacts you added in Tenshu Contacts on your other devices, and the people who accepted your invitation. You cannot add or edit a contact on iPhone or iPad yet, so on this iPhone alone the list stays empty.
 
 WHAT YOU CAN DO
+- Set the name the other Tenshu apps show for you.
+
+ADD SYNC WITH TENSHU CONTROL
+Tenshu Control is a free, optional app that connects your devices. Install it whenever you like: it picks up what Contacts set up, and nothing has to be moved or set up again. With sync turned on in Control, you can also:
+- See the contacts from your other devices, and the people who accepted your invitation.
 - Find a contact by name, phone number, email address or organization.
 - See a contact's phone numbers, email addresses, organization and notes.
 - Verify a person you connected with: compare a six-digit code with them, and see a warning when their key changes.
 - Find possible duplicates, choose the one to keep, and merge them.
-- Set the name the other Tenshu apps show for you.
 
 HOW CONTACTS KEEPS YOUR CONTACTS PRIVATE
 - Your contacts are encrypted on your device before they are uploaded. Tenshu's servers store only encrypted data, and they don't have the keys to read it.
@@ -20,7 +24,6 @@ HOW CONTACTS KEEPS YOUR CONTACTS PRIVATE
 
 REQUIREMENTS
 - iOS 16 or later, on iPhone or iPad.
-- Tenshu Control, set up on the same device.
-- To sync between devices: a storage plan. The free plan has 5 GB.
+- To sync between devices: Tenshu Control on this device, and a storage plan. The free plan has 5 GB.
 
 Help and common problems: tenshu.app/apps/contacts/support/ios/en

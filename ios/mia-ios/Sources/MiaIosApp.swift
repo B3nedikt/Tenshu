@@ -43,7 +43,11 @@ struct MiaShippingRoot: View {
             provisioning: provisioning,
             appName: "Mia",
             purpose: "answer questions about your own files, photos, places and calendar",
-            onRecheck: { adopt() }
+            onRecheck: { adopt() },
+            setUpHere: {
+                let outcome = try await MiaLocalRuntime.shared.setUpStandalone()
+                return SetUpHereResult(route: outcome.route)
+            }
         ) {
             MiaRootView()
         }

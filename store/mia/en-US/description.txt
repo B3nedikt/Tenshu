@@ -1,22 +1,26 @@
 Tenshu Mia answers questions about your own Tenshu data: your photos, files, places, workouts and calendar. It shows you what it found.
 
-TENSHU MIA NEEDS TENSHU CONTROL
-Tenshu Control holds your keys and connects your devices. Install Tenshu Control from the App Store and set it up first, then open Mia. Mia finds Control on its own.
-Mia answers from the data your other Tenshu apps keep, so install the apps you want to ask about.
+WORKS ON ITS OWN
+Open Mia and start using it. Mia sets up your encryption keys on this iPhone in a few seconds, and everything stays end-to-end encrypted here.
+Mia answers from the data your other Tenshu apps keep on this iPhone, so install the apps you want to ask about. They all share the same keys, whichever you open first.
 
 WHAT YOU CAN DO
 - Type a question about your photos, files, places, workouts or calendar, and see what Mia found.
 - Read your earlier questions and answers again in History, until you close Mia.
 
+ADD SYNC WITH TENSHU CONTROL
+Tenshu Control is a free, optional app that connects your devices. Install it whenever you like: it picks up what Mia set up, and nothing has to be moved or set up again. With sync turned on in Control, you can also:
+- Ask about what your Tenshu apps keep on your other devices.
+
 Mia is an early preview. It understands simple questions in English, and there is no AI model behind it yet. It only reads your data and never changes anything. On a new device there is little to find, so most answers say that nothing matched.
 
 HOW MIA KEEPS YOUR QUESTIONS PRIVATE
 - Your questions are answered on your iPhone or iPad, and are not sent to a server or an AI service.
-- Mia has no voice input and does not use the microphone.
+- Mia listens only after you tap the microphone, and turns what you say into text on your iPhone or iPad, so your voice never leaves it.
 - Your chats are not saved: they are gone when you close Mia.
 
 REQUIREMENTS
 - iOS 16 or later, on iPhone or iPad.
-- Tenshu Control, set up on the same device.
+- To sync between devices: Tenshu Control on this device, and a storage plan. The free plan has 5 GB.
 
 Help and common problems: tenshu.app/apps/mia/support/ios/en

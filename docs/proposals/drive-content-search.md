@@ -10,7 +10,7 @@ amounts count.** ⭐ **On iOS too (§23), in Drive's own process, with the switc
 text layer's text, indexes marked contents from it, and withdraws it under a realm-wide off
 (§24.7–§24.9); CS-3b adds the OCR slot under `TEXT_IN_IMAGES`, silent like the rest of OCR (§24.10); the text is DEFLATE-compressed before sealing (§24.11). ⭐ Seen across a Mac and a phone for a PDF's layer; ⭐ The scans switch is now offered wherever there is an index and opened from inside *Search inside documents*, so a phone finds a scan a Mac read (CS5-D22, §24.13); ⭐ seen on a Mac and a phone, with both realm-wide offs withdrawing across them (§24.14).**
 ⭐ **CS-4 (§25): Word, Excel, PowerPoint and OpenDocument files are read on every platform, by one
-reader in common code.** Designed, not built: an OCR model off Apple platforms (CS-5c, §26) and search on the web (CS-6, §27).
+reader in common code.** ⭐ **CS-5c phase 1 (§26.6): Linux and Windows read scans and images with a downloaded PP-OCR model** (published in the catalog 2026-12-09); ⭐ **phase 2 (§26.7): Android too**, at a smaller detector cap. Designed, not built: search on the web (CS-6, §27).
 CS-0 (as-built §11): Drive's search shows pictures that look like the query, from the index Photos
 already built. CS-1 (as-built §10): the device-local text pipeline. ⚠⚠ **The text pipeline works
 and no device runs it**: the document pass has no production call site (§10.5) and no screen
@@ -244,7 +244,7 @@ Amend [`threat-model.md`](../sync/threat-model.md) in the slice that creates eac
 | Phase | Scope | What it proves |
 |---|---|---|
 | **CS-0** ✅ *built, §11* | Drive search merges `photosLike` hits; unavailable reasons as a hint | The three-section result UI, with zero new indexing |
-| **CS-1** ✅ *built, §10 — ⚠ the pass is not scheduled* | `TEXT_IN_DOCUMENTS`, plain-text extractor, the local index, the op, the pass | The whole pipeline, with a fake extractor first — the IN-4b method |
+| **CS-1** ✅ *built, §10; scheduled on Android and desktop, §14* | `TEXT_IN_DOCUMENTS`, plain-text extractor, the local index, the op, the pass | The whole pipeline, with a fake extractor first — the IN-4b method |
 | **CS-2** ◐ *desktop and Android 15+ readers built, §12, §20* | PDF text layer on desktop, iOS and Android 35+; Mia's plan and grant | Real documents; the first measured throughput and text sizes |
 | **CS-3** ✅ *built, §24.7–§24.10* | The synced text derivative + threat-model amendment | A phone searches a PDF it never downloaded |
 | **CS-4** ✅ *built, §25* | OOXML / ODF extraction | Office documents, one `commonMain` implementation |
@@ -2739,16 +2739,20 @@ on the phone all three stayed *Online only* throughout, so every hit there came 
   the results from before the off; a different word, then the same one, asked again and showed
   the refusal. Harmless to a person (the screen was already showing those hits), but ⚠⚠ a
   withdrawal check must change the query between searches, or it records a result from before.
-- ⚠ **Where the receipt's amount went is not shown.** The Mac's withdrawal pass reported
-  `mentionsDeleted=0`. `readiness` runs the same deletion first (`forgetWithdrawnOcrText`) and logs
-  no count, and the Models screen asks it, so the deletion may have happened there; this run did
-  not look at the mention rows.
+- **Where the receipt's amount went.** The Mac's withdrawal pass reported `mentionsDeleted=0`
+  because `readiness` (the "is there a pass to run" check the scheduler's tick, the Models screen
+  and *Index now* all ask) runs the same deletion first, under the pass's lock, and then logged no
+  count. ⭐ Settled after the run, not on a device: `aRealmOff_deletesTheScansMentions_withoutTheIndexThatReadThem`
+  drives the realm off through readiness alone, and removing readiness's call fails it (and two
+  more). Readiness now logs `DocumentIndexPass -> readiness withdrew scans: mentionsDeleted=… mentionsKept=…`
+  (and `withdrew documents` for a realm-wide documents off) whenever it deletes or keeps a row,
+  date rows included as in the pass's line, so the next run sees the count where it happens.
 - **Format 2.** Not observable from outside: the relay holds ciphertext, and the codec writes
   format 2 only when it is smaller (CS3-D7b), so a short reading may travel as format 1. §24.12
   already read compressed blobs across these two platforms.
 
-**What is still not true:** the phone was an emulator; no hub; the amount mentions' withdrawal across
-devices is unchecked (above); no iPhone took part.
+**What is still not true:** the phone was an emulator; no hub; the amount mentions' withdrawal is
+pinned by a test, but no device has yet shown its count (above); no iPhone took part.
 
 ---
 
@@ -2866,7 +2870,11 @@ independent reference.
 
 ## 26. CS-5c — design: an OCR model off Apple platforms (2026-12-08)
 
-**Status:** design only; nothing built. Android, Linux and Windows read no pixels today (CS5-D1).
+**Status:** ⭐ **Phase 1 built (§26.6): Linux and Windows read scans and images with the model, once
+it is downloaded.** ⭐ The catalog entry is published (2026-12-09), so Settings → Models on those
+desktops offers it. Measured on
+synthetic material (§26.5). ⭐ **Phase 2 built (§26.7): Android reads them too**, with the detector
+capped at 1024 px; ⚠ a real phone's seconds and memory are still owed (§26.3).
 Since CS5-D22 (§24.13) they already find what a Mac or an iPhone read, so this engine matters most
 to an account with no Apple device in it.
 
@@ -2909,6 +2917,8 @@ Elsewhere we ship our own.
   it asks the consent (CS5-D5). The screen's words follow it (CS5-D22).
 - **CS5-D26 — The engine's stamp is the model's revision.** `PageOcr.id` names the catalog
   revision, so a new model re-reads every OCR'd document once, exactly as a new Vision revision does.
+  As built it also names the reading's version (`+reading2`), so a change to how the same model
+  reads does too (§26.6).
 - **CS5-D27 — Everything after the engine is reused.** `OcrLayout` (CS5-D3) rebuilds lines from the
   recogniser's boxes; the amount rules and precision bar (CS5-D8) take its confidences; the caps
   (30 pages, 60 s, 32 MiB, 60 megapixels) stand. Desktop renders scans with PDFBox and decodes
@@ -2917,17 +2927,29 @@ Elsewhere we ship our own.
   so ⚠ OCR would give Android 14 and earlier their first way to read a scanned PDF, while a PDF's
   text layer still needs API 35 (§20).
 - **CS5-D28 — Latin script first.** The Latin recogniser covers English, German and the other
-  Latin-script languages; other scripts are further catalog entries, not code.
+  Latin-script languages; other scripts are further catalog entries, not code. ⚠ PP-OCRv6 ships
+  one multilingual recogniser (tiny, small, medium) that may make this one entry; not measured (§26.5).
+- **CS5-D29 — The adapter hands `OcrLayout` the text's box, never the detector's.** A DB detector
+  returns its kernel grown by the unclip ratio so the recogniser's crop has margin, and that box is
+  1.2–1.8× the line pitch. ⚠⚠ Given to `OcrLayout` as it is, it joins rows: at a 1024-pixel cap the
+  line above's amount landed on a total line twice, a wrong total (CS5-D8's worst case). Trimmed to
+  0.55 of its height (and as much off its length) none did at any cap, and the receipts' totals rose
+  (§26.5). The crop keeps the full box. ⚠ A test owes this: a dense receipt through the adapter and
+  `OcrLayout` with no total taken from its neighbour.
+- **CS5-D30 — The dictionary is its own file, never the model's metadata.** The ONNX `character`
+  metadata mangles the 4-byte UTF-8 entries and loses one (501 for 502), which shifts nothing only
+  because they are last. The catalog ships the dictionary beside the recogniser, and loading fails
+  unless the model's classes are the dictionary plus blank and space.
 
 ### 26.3 Owed before building
 
-- **Licenses, checked on the actual files**: the model weights' own terms, not only the repository's.
-- **Sizes and speed, measured**: download size per model (expected in the low tens of MB, not
-  measured), seconds per page and per photo on a mid-range phone and on a desktop, and the peak
-  memory of the detector at the render size.
-- **Quality against Vision** on the same scans and receipts §18/§19 were checked with: word recall
-  on scans, and the amount precision CS5-D8 demands. ⚠ A worse engine that invents amounts is worse
-  than none: below the bar it reads text but writes no amounts.
+- ~~**Licenses, checked on the actual files**~~ done (§26.5).
+- **Sizes and speed**: ~~download size, desktop seconds and peak memory~~ done (§26.5). ⚠ Still owed:
+  seconds and peak memory **on a mid-range phone** (an emulator is not one), which sets Android's
+  detector cap or tiling.
+- **Quality against Vision**: ~~on synthetic scans and receipts~~ done (§26.5). ⚠ Still owed: real
+  scans and photos. A worse engine that invents amounts is worse than none: below the bar it reads
+  text but writes no amounts.
 - **Where it runs on Android**: in the idle-and-charging pass, holding the pass slot (§14). ⚠ No
   foreground work for OCR.
 
@@ -2937,6 +2959,232 @@ Elsewhere we ship our own.
    rendering and decoding exist.
 2. Android: the image extractor and the scan renderer.
 3. Web: only as part of CS-6b (§27), if browsers publish at all.
+
+### 26.5 Measured (2026-12-09)
+
+A throwaway harness, not in the tree: the detector and recogniser on ONNX Runtime **1.22.0's JVM jar
+(the version Control ships)**, CPU only, on an M4 Pro, with RapidOCR's settings (detector side ≥ 736,
+threshold 0.3, box 0.5, unclip 1.6; recogniser height 48, batch 6, score ≥ 0.5; no orientation
+classifier). Vision ran as `MacTextVision` runs it (accurate, language correction). ⚠⚠ Both engines'
+pieces went through the tree's own `OcrLayout.text` and `AmountRules.find`, so the amounts are the
+ones a device would write. The material is generated, with its text known: 8 A4 pages at 200 dpi
+(serif and sans, gray paper, up to 1.2° skew, noise, JPEG) and 8 thermal receipts photographed on a
+surface (monospace, faded, tilted 2–6°, two of them small). No user document was used.
+
+**The files.** `ch_PP-OCRv5_det_mobile.onnx` (4.8 MB, the multilingual detector) and
+`latin_PP-OCRv5_rec_mobile.onnx` (7.9 MB), with `ppocrv5_latin_dict.txt` (502 characters, 1.6 KB):
+**12.7 MB** in all, from RapidOCR's ModelScope repository at v3.10.0, both matching its published
+SHA-256. **Licenses:** Apache-2.0 on PaddlePaddle's own model cards for both weights, and on
+RapidOCR's ONNX conversion.
+
+**Quality**, both through `OcrLayout` and `AmountRules`:
+
+| Engine | Scan words | Scan amounts / totals | Receipt words | Receipt amounts / totals | Wrong amounts |
+|---|---|---|---|---|---|
+| Vision | 100% | 48/48, 8/8 | 94.6% | 51/64, 3/8 | 0 |
+| PP-OCR, full size | 99.9% | 48/48, 8/8 | 95.4% | 53/64, 3/8 | 0 |
+| PP-OCR, ≤ 1024 px, boxes trimmed (CS5-D29) | 99.3% | 48/48, 8/8 | 95.8% | 56/64, 4/8 | 0 |
+| PP-OCR, ≤ 1024 px, boxes as detected | 99.3% | 48/48, 7/8 | 95.8% | 54/64, 4/8 | **2 wrong totals** |
+
+- ⭐ **No engine read a wrong digit as money.** The one wrong total was layout, fixed by CS5-D29.
+- The receipt totals both engines miss are the same ones: tilts past `OcrLayout`'s levelling
+  (about 6°, CS5-D12) split the price from its label. An `OcrLayout` matter, not an engine one.
+- On the small receipts PP-OCR reads a decimal comma as a full stop (`42.68`), and Vision does
+  too; `AmountRules` takes either mark, so the amount is right.
+
+**Speed** (median per image, PP-OCR on CPU; Vision on the Neural Engine):
+
+| | Receipt photo | A4 page |
+|---|---|---|
+| Vision | ~80 ms | ~95 ms |
+| PP-OCR ≤ 1600 px, 4 threads / 1 thread | 0.55 s / 1.0 s | 0.78 s / 1.6 s |
+| PP-OCR ≤ 1024 px, 4 threads / 1 thread | 0.38 s / 0.79 s | 0.59 s / 1.1 s |
+
+So Vision stays on Apple platforms (CS5-D23): it is free, on the device, and about ten times faster.
+
+**Memory.** ⚠⚠ The detector dominates, at about 350 bytes per pixel of its input: native memory
+above a bare JVM is about **0.45–0.55 GB with the input capped at 1024 px and about 1 GB at 1600 px**
+(uncapped, a 200-dpi A4 page is 1664 × 2336). ONNX Runtime's arena off saved about a quarter with
+identical output. Capping at 1600 px read the A4 pages identically; 1024 px lost 8 of 1122 scan
+words, and those pages' text is 26–36 px at 200 dpi. ⚠ Desktop can take 1600; Android needs the
+phone measurement (§26.3) to choose between a cap near 1024 and a tiled detector, whose peak stays
+flat whatever the page.
+
+**Not measured:** a phone; real scans and photos; PP-OCRv6, whose one multilingual recogniser could
+replace CS5-D28's per-script entries.
+
+### 26.6 As built — phase 1, desktop off a Mac (2026-12-09)
+
+- **The engine** is `:inference-service-proxy`'s (CS5-D23): `TextRecogniser` in common code, with
+  `OnnxTextRecogniser` (onnxMain) running the pipeline of `TextDetection` (input size, DB boxes,
+  CS5-D29's `layoutBox`) and `TextLineReading` (crops, CTC, CS5-D30's `alphabet`), both pure and in
+  common code so Android's phase reuses them. RapidOCR's settings, as §26.5 measured, with the
+  detector's long side capped at 1600 px and ONNX Runtime's CPU arena off (`OnnxSessionFactory(cpuArena
+  = false)`). ⚠ Sessions open once per located file set and a reading holds the engine's lock; a
+  model whose shape or dictionary does not fit is refused once and stays refused for that file set.
+- **The catalog entry** `ppocr-v5-mobile-latin` v1: three artifacts, roles `textDetector`,
+  `textRecogniser`, `textDictionary`, serving `textInImages`, runtime **`onnx+ocr`**. ⚠⚠ Only a
+  desktop that is not a Mac claims that runtime (`supportedModelRuntimes`): a Mac reads with Vision
+  and is never offered the download. Android claims it too since phase 2 (§26.7).
+  `TextRecognitionCatalogEntryTest` holds the entry to the descriptor. The files come from RapidOCR's
+  ModelScope repository at tag v3.10.0 (no commit pinned, so the entry carries no `source`).
+- **Located** by `OnnxModelFiles.textRecognitionLocator`: the installed entry, else a side-load of
+  all three files under `<content root>/inference/models/` at the described sizes. ⚠ All three from
+  one source, never a mix; another installed version is refused, not answered by a side-load.
+- **CS5-D25, as built:** not a flow but **asked per use**. The desktop binds
+  `PLATFORM_OCR_TEXT_EXTRACTORS` as a Koin `factory` (Vision on a Mac; the model elsewhere, once
+  located; else nothing); `controlDocumentSource` takes the OCR set as a function asked once per walk;
+  `RunnerDocumentIndexSource.readsTextInImages` and `ClientModelsRepository.capabilities` are getters,
+  and the Models screen re-reads the capabilities with each model list. So a model that lands is read
+  from the next walk, and the switch's words change on the screen, with no restart.
+- **CS5-D26, as built:** `RecogniserPageOcr` (Control, common code) adapts the engine to `PageOcr`
+  with `id` = the engine's revision, taken when the walk begins: the model's
+  (`ppocr-v5-mobile-latin-1`) and the reading's, `+reading2` since vertical lines (below). ⚠ Bump
+  `TextLineReading.VERSION` whenever the same model reads the same pixels differently, or documents
+  an older reading stamped are never read again.
+- **Tests:** the pipeline (`TextRecognitionPipelineTest`), the locator, the catalog entry, the
+  wiring (`ContentSearchWiringTest`, with the engine stood in, since the real one reads the user's
+  model store), an engine that will not open being refused until its files change
+  (`OnnxTextRecogniserTest`), a model landing between two walks (`ContentSearchSeamsTest`), the screen
+  (`ModelsViewModelTest`), and CS5-D29 on §26.5's measured page (`RecogniserPageOcrTest`). Each guard
+  was checked by a mutant. `OnnxTextRecogniserRealTest` runs the real weights on a drawn page, behind
+  `-Dtenshu.inference.textRecognition=<directory of the three side-load files>`.
+- ⭐ **A line set vertically is read (fixed 2026-12-10).** `TextDetection.orient` lays every box's
+  width along the direction nearest horizontal, so a vertical line gives a tall, narrow crop, which
+  upright reads as noise. Seen on a real scan: lines set up a margin were not read, while Apple
+  Vision read them. Now a crop at least `TextLineReading.TALL` (1.5, as PP-OCR's reference) times
+  taller than wide is read three ways, upright and turned a quarter either way, since such a line
+  can run up or down the page; `TextLineReading.kept` keeps the most confident, and a tie goes to
+  upright. ⚠ Upright stays a candidate because a single tall character (`1`, `7`, `l`) is a tall crop
+  too, and ⚠ a turned reading counts only at two characters or more
+  (`TextLineReading.MIN_TURNED_CHARACTERS`): measured over three fonts and four sizes, a lone large
+  monospaced `l`, nothing upright, read turned as a confident `7`; a lone `1` was never harmed. ⚠ A line read turned is handed on with its box turned (`TextLineReading.box`, CS5-D29), or the
+  layout box trims its long side to a sliver. On the same scan, PP-OCR's text grew to about the
+  length of Vision's, the vertical readings at the page's mean confidence and the other pieces
+  unchanged. The cost is two more crops for each tall region only; ⚠ a page turned 90° has only tall
+  regions, so its recognition takes about three times as long, nearer the per-document OCR budget.
+  ⚠ Still not handled: a **whole page** turned 90°, or a photo whose orientation lives only in its
+  EXIF (ImageIO ignores it), where every line is tall; it is now read three times rather than
+  missed, but the layout still sees the page sideways. No orientation classifier.
+- ⭐ **One real scan, read (2026-12-10)**: the shipped `PdfBoxTextExtractor` with the PP-OCR model,
+  on a scanned PDF with no text layer, gave OCR text holding about four in five of the words Apple
+  Vision reads from the same pages, before the vertical-line fix above. Besides the vertical lines, the misses are short lines that
+  are mostly numbers. Numbers agree less often than words, partly in how they are split (a postcode
+  without its country prefix, a phone number broken differently), which a search for the number
+  itself still finds. Real photos are still owed.
+- ⚠ Boxes are not clipped to the image: a line at the edge can reach `OcrLayout` with a negative
+  `left` or `top`. Crops are safe (sampling clamps).
+- ⭐ **Published 2026-12-09:** the catalog was re-signed with the entry (every earlier entry
+  byte-identical, its artifacts re-staged from the CDN against their published digests). Checked
+  from outside: the served catalog and signature equal the signed ones, the signature verifies
+  against `MODEL_CATALOG_PUBLIC_KEY_HEX`, and all three files answer a ranged GET with 206.
+- ⭐ **Seen on Linux (2026-12-09)**, in the Ubuntu 24.04 arm64 test VM (GNOME, Wayland), Control and
+  Drive run from source on a fresh local-only realm: Settings → Models listed *Text in images
+  (PP-OCRv5 mobile, Latin), 12.1 MB* from the published catalog; it downloaded in seconds and the
+  three files landed at their described sizes; *Read text in scans and images* then used the words
+  for a device that reads with its own text recognition. A generated invoice scan (a PDF with no
+  text layer) and a generated receipt photo (tilted 3°) were uploaded in Drive and *Index now* ran:
+  `walked=2 indexed=2`, six amounts written, both stamped `pdfOcr-` / `imageOcr-ppocr-v5-mobile-latin-1`
+  with source `ocr`. Drive's search found each by a word that exists only in its pixels, with the
+  snippet read correctly.
+- ⭐ **Seen in a packaged build too (2026-12-09)**: the 1.0.6 suite built with
+  `scripts/linux-package.sh`, installed under `/opt/tenshu` in the same VM, run on a fresh realm. The
+  model downloaded and the same two files were read and found (`walked=2 indexed=2`, six amounts,
+  stamps naming `ppocr-v5-mobile-latin-1`). ONNX Runtime's two libraries were mapped from
+  `/opt/tenshu/control/lib/app/native/onnxruntime/`, never unpacked to `/tmp`; Drive was admitted by
+  the real peer gate. §38.3's feature question did come up after the download.
+- ⚠⚠ **Found there and fixed: "Turn on" in that question did not make the device read.**
+  `acceptFeatureOffer` wrote the consents of *Read text in scans and images* only, and that feature
+  needs *Search inside documents*, which stays off on a fresh device: the screen said *On* over a
+  feature that read nothing. Now `featurePrerequisite` names that dependency. A yes writes the
+  prerequisite's two consents FIRST when it is off here (`ModelsUiState.featureOfferAlsoTurnsOn`), and
+  the offered feature's only once both were saved; a failed prerequisite write leaves the scans off
+  and says so. The question names the prerequisite and what it costs, in its own switch's words,
+  before the user answers, because the press writes it. Pinned by `ModelsViewModelTest`
+  (`aYesToReadingScansAlsoTurnsOnSearchInsideDocumentsFirst`, `…WithDocumentsOnWritesOnlyTheScans`,
+  `aYesWhosePrerequisiteWasNotSavedLeavesTheScansOff`) and
+  `ModelsScreenTextTest.theFeatureQuestionNamesThePrerequisiteItTurnsOn`. ⚠ These pin the consent
+  writes, not that a pass then runs; that half is the walk's own consent check (CS5-D5).
+- ⚠⚠ **The same gap by hand, fixed too.** The scans switch on the *Search inside documents* screen is
+  shown whenever documents has any yes in the realm, including a realm yes with this device's
+  documents switch off, so switching scans on there left documents off here. Now the switch asks
+  first when `ModelsUiState.alsoTurnsOn` names a prerequisite that is off here: *Turn on "Read text in
+  scans and images"?*, with the same sentence the question adds (`alsoTurnsOnText`: the
+  prerequisite's name and its own switch's description). The yes calls `ModelsViewModel.turnOn`, the
+  one writer both paths share (`acceptFeatureOffer` is `turnOn` after closing the question), so the
+  order and the stop on a failed prerequisite write are the same code. With documents already on
+  here the switch asks nothing and writes as before. Pinned by `ModelsViewModelTest`
+  (`turningScansOnByHandTurnsOnSearchInsideDocumentsFirst`,
+  `turningScansOnByHandWhosePrerequisiteWasNotSavedLeavesThemOff`) and `ScansNestedUnderDocumentsTest`
+  (`theScansSwitchWithDocumentsOffHereAsksToTurnBothOn`, `cancellingTheScansQuestionWritesNothing`,
+  `theScansSwitchWithDocumentsOnHereAsksNothing`, `theScansQuestionSaysWhatItAlsoTurnsOn`).
+  ⚠⚠ `turnOn` ignores a second press for the same feature while its prerequisite is written: the
+  screen already shows the prerequisite on, so that press would otherwise write the scans ahead of
+  the prerequisite's answer, and over a failed one. And after the prerequisite is saved it checks
+  again that it is still on here, so documents switched off in that window leave the scans off. Every
+  scans *on* on this screen therefore goes through `turnOn`, asked or not (`aSecondPressWhileDocumentsAreWrittenWritesNothingMore`,
+  `documentsSwitchedOffWhileTheirOnIsWrittenLeaveTheScansOff`).
+  ⚠⚠ **iOS Drive had the same gap and is fixed with it.** Its own *Search inside documents* screen
+  (§22) draws the scans switches while documents is on in the realm, with *Index on this device*
+  possibly off. Both scans switches now go on through `turnOn` (`DriveDocumentSearchBinding`), and the
+  SwiftUI screen asks first while `DocumentSearchSettings.imagesNeedDocumentsHere` holds, in its own
+  catalog's words (English and German). Pinned by
+  `DriveDocumentSearchTest.theScansSwitch_withDocumentsOffHere_turnsThemOnFirst`, both switches.
+  ⭐ **Seen on a simulator (2026-12-09)**: iOS 27.2, an iPhone onboarded offline by
+  `scripts/store-screenshots.sh drive --offline --keep-sims`. With *Search inside documents* on and
+  *Index on this device* off, either scans switch asks *Turn on reading scans and images?* in the
+  catalog's words; dismissing it changes nothing; *Turn on* switches *Index on this device* on with
+  both scans switches. With *Index on this device* already on, *Read on this device* switches on
+  without asking. ⚠ The question is a popover with no Cancel button on this iOS: tapping outside
+  dismisses it, as with the screen's turn-off questions.
+  ⭐ **Rechecked in the packaged Linux build (2026-12-10)**: the 1.0.6 suite from `68c717cb8`, built
+  with `scripts/linux-package.sh` in the arm64 VM, on a fresh realm. After the model download §38.3's
+  question named *Search inside documents* as well, and one *Turn on* left both features *On for this
+  device*. By hand, with both off here, the scans switch asked first; *Cancel* left it off and *Turn
+  on* switched both on. *Index now* then ran a document pass with `noConsent=0`.
+  ⚠ Switching *documents* off later, with scans on, is a choice the user makes on purpose and is not
+  undone: the scans row then says it reads only while documents is on (`thisDeviceSupportingText`).
+- ⚠ **Owed:** x86-64 and Windows; real scans and photos (§26.3).
+
+### 26.7 As built — phase 2, Android (2026-12-10)
+
+- **The readers**, in `:file-service-proxy` androidMain, the desktop pair's twins over the same
+  `PageOcr` seam:
+  - `AndroidPdfOcrTextExtractor`: the framework's `PdfRenderer`, a page rendered on white at
+    200 dpi, its long edge capped at 3000 px, the bytes in a `memfd` as in the text-layer reader (§20).
+    ⚠⚠ It replaces `AndroidPdfTextExtractor` while `TEXT_IN_IMAGES` is on, so it reads the text
+    layer too, on Android 15 and later. ⚠⚠ **Before 15 every page counts as a scan** (CS5-D27):
+    the first way Android 14 and earlier read a PDF at all, up to 30 pages, and a born-digital PDF
+    there is read by the model. Its id says which (`androidPdfOcr-pixelsOnly-…`), so a phone that
+    moves to 15 reads its PDFs again from their text. ⚠⚠ **Bound from Android 11 only**:
+    `memfd_create` starts there, and below it every PDF threw a `NoSuchMethodError` no catch takes
+    (found in review). Android 7–10 read images, not scans.
+  - `AndroidImageOcrTextExtractor`: `BitmapFactory`, refused past 60 MP from the header alone, then
+    decoded at the largest power-of-two reduction that keeps the long edge at least 3000 px.
+    ⚠⚠ **Turned upright from EXIF first** (`ExifUpright`): a phone's camera stores most photos
+    sideways and `BitmapFactory` ignores the tag, so a portrait receipt would be all vertical lines.
+    ⚠ HEIC is claimed from Android 9 only, where `BitmapFactory` decodes it: before, it would be
+    stamped unreadable for good.
+  - The formats, the 200 dpi, the 3000 px edge, the 60 MP and the 30-page and 60 s caps now live once
+    in common `OcrImages`, which the desktop readers read too.
+- **The engine**: `OnnxTextRecogniser` in Control's Android graph (`TEXT_RECOGNISER`), the
+  readers bound per walk under `PLATFORM_OCR_TEXT_EXTRACTORS` through `RecogniserPageOcr` (empty
+  until the model is here, CS5-D25), and the runtime `onnx+ocr` added to Android's
+  `supportedModelRuntimes`, so Settings → Models offers the download. ⚠⚠ **The detector is capped
+  at 1024 px** (`TextDetection.MAX_SIDE_PHONE`), about half the memory of desktop's 1600 for 8 of
+  1122 words on §26.5's scans. ⚠ Chosen from the desktop's figures: the phone measurement (§26.3)
+  may still move it, or call for tiling.
+- **Where it runs**: inside the document pass like every reader, so in the scheduled pass's
+  conditions (§14) and *Index now*'s; nothing runs it in the foreground.
+- **Tests**: `AndroidOcrTextExtractorsTest` (device: upright from EXIF, grey on white, the caps, a
+  scan page from pixels beside a layer page with the amounts from the layer, pixels-only before 15,
+  engine failure as *not now*); `OcrImagesTest` (host: the render and decode sizes);
+  `ContentSearchWiringTest` (Android's binding, cap and runtime); `TextRecognitionCatalogEntryTest`
+  (Android now sees the entry). ⭐ `TextRecognitionDeviceCheckTest`, opt-in on a pushed model: the
+  real model on Android's ONNX Runtime at the 1024 cap read all four lines of a drawn receipt page on
+  an API 37 emulator, in about 0.9 s of host time (not a phone figure).
+- ⚠ **Owed:** a mid-range phone's seconds and peak memory (§26.3), which settle the cap; real
+  photos; the whole flow (download, pass, search hit) on a device.
 
 ---
 

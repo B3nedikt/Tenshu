@@ -194,6 +194,62 @@ class DriveDocumentSearchTest {
         assertTrue(binding.current().on && binding.current().onHere, "the document switch is untouched")
     }
 
+    /**
+     * ⚠⚠ §26.6: with *Search inside documents* on in the realm but off on this phone, the scans switch
+     * is drawn, and an on alone would read nothing. The screen is told to ask, and either on writes
+     * this phone's documents answer first.
+     */
+    @Test
+    fun theScansSwitch_withDocumentsOffHere_turnsThemOnFirst() = vmTest(dispatcher) { vms ->
+        for (pressHere in listOf(false, true)) {
+            val writes = mutableListOf<String>()
+            val stored = kotlinx.coroutines.flow.MutableStateFlow(
+                listOf(
+                    CapabilityConsent(InferenceCapability.TEXT_IN_DOCUMENTS, realm = true),
+                    CapabilityConsent(InferenceCapability.TEXT_IN_IMAGES, realm = pressHere),
+                ),
+            )
+            val consents = object : ModelsConsents {
+                override fun consents(): Flow<List<CapabilityConsent>> = stored
+                override suspend fun setRealmConsent(capability: InferenceCapability, allowed: Boolean): Boolean {
+                    writes += "$capability realm=$allowed"
+                    stored.value = stored.value.map { if (it.capability == capability) it.copy(realm = allowed) else it }
+                    return true
+                }
+                override suspend fun setDeviceConsent(capability: InferenceCapability, allowed: Boolean): Boolean {
+                    writes += "$capability device=$allowed"
+                    stored.value = stored.value.map { if (it.capability == capability) it.copy(device = allowed) else it }
+                    return true
+                }
+            }
+            val readsScans = object : DocumentIndexSource {
+                override val indexedHere = true
+                override val readsTextInImages = true
+                override val progress: Flow<IndexPassPosition?> = flowOf(null)
+                override val lastPass: Flow<LastDocumentPass?> = flowOf(null)
+                override suspend fun standing(): DocumentIndexStanding? = null
+            }
+            val pause = object : IndexingPause {
+                override fun paused(): Flow<Boolean> = flowOf(false)
+                override suspend fun set(paused: Boolean) = Unit
+            }
+            val vm = vms.own(ModelsViewModel(DocumentSearchRepository(consents, readsScans, pause) { IndexStartOutcome.Started }, forTheModelsScreen = false))
+            val binding = DriveDocumentSearchBinding(vm)
+            advanceUntilIdle()
+            assertTrue(binding.current().imagesNeedDocumentsHere, "the screen asks first")
+
+            if (pressHere) binding.setImagesOnHere(true) else binding.setImagesOn(true)
+            advanceUntilIdle()
+            assertEquals(
+                listOf("TEXT_IN_DOCUMENTS realm=true", "TEXT_IN_DOCUMENTS device=true", "TEXT_IN_IMAGES realm=true", "TEXT_IN_IMAGES device=true"),
+                writes,
+                "pressHere=$pressHere",
+            )
+            assertTrue(binding.current().onHere && binding.current().imagesOnHere)
+            assertFalse(binding.current().imagesNeedDocumentsHere)
+        }
+    }
+
     /** CS5-D22: a phone that reads no scans is offered the switch too, said as finding what others read. */
     @Test
     fun theScansSwitch_isOfferedWhereScansAreNotRead_inOtherWords() {

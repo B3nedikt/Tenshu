@@ -66,18 +66,16 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import org.tenshu.core.TResult
-import org.tenshu.core.common.epc.RealmKeyMaterial
 import org.tenshu.core.common.epc.CommerceSessionBridge
 import org.tenshu.core.common.epc.RealmKeyMaterialBridge
 import org.tenshu.sync.client.syncService
 import org.tenshu.sync.revokeDevice
 import org.tenshu.sync.common.SyncManager
 import org.tenshu.sync.proxy.pendingTombstoneCount
+import org.tenshu.sync.proxy.personalRealmOnRelay
 import org.tenshu.sync.proxy.purgeOutboundQueues
 import platform.Foundation.NSDate
 import platform.Foundation.timeIntervalSince1970
-import kotlin.io.encoding.Base64
-import kotlin.io.encoding.ExperimentalEncodingApi
 import app.tenshu.control.ui.screens.sync.AddDeviceMode
 import app.tenshu.control.ui.screens.sync.PairingStep
 import app.tenshu.control.ui.screens.sync.PairingWizardUiState
@@ -103,6 +101,7 @@ import org.koin.core.qualifier.named
 import org.koin.dsl.module
 import org.tenshu.core.common.TenshuClient
 import org.tenshu.core.common.delegate.InMemorySecureStorageDelegate
+import org.tenshu.core.common.delegate.ControlCustodyKeychain
 import org.tenshu.core.common.delegate.IosSecureStorageDelegate
 import org.tenshu.core.common.epc.ControlSessionProvisioner
 import org.tenshu.sync.proxy.SyncManagerImpl
@@ -299,7 +298,15 @@ object ControlSurface {
         // ⚠ `RealmStorageSurface` is deliberately not installed here: Control mounts no storage
         // bar, and its capsule is told so (`showsStorageBar: false`).
         SyncActivitySurface.install(client, hostAppId = org.tenshu.sync.RuntimeIdentity.CONTROL_APP_ID)
-        installedSyncRepository = koin.get()
+        // ⚠⚠ `ios-standalone-first-launch.md` §9.9: no genesis, recovery or join over an identity a
+        // Tenshu app already made in the shared custody, and a new realm or a recovery holds the claim.
+        // ⚠ An identity this graph's own manager holds is Control's (a genesis whose relay step failed,
+        // then retried): only one it does not hold is an app's.
+        installedSyncRepository = GenesisGuardedSyncRepository(
+            koin.get(),
+            foreignIdentity = { hasResidentIdentity() && !koin.get<SyncManager>().isEnabled() },
+            claim = ::takeStandaloneClaim,
+        )
         installedBiometricDelegate = koin.get()
         installedHostPairingMonitor = koin.get<HostPairingMonitor>()
         installedRealmDataClient = koin.get()
@@ -932,29 +939,25 @@ object ControlSurface {
      * confirm Drive reads the *same* bytes. ⚠ Durably shares realm key material with a second first-party
      * app — see the threat-model A4-custody + realm-content-key-sharing amendment.
      */
-    @OptIn(ExperimentalEncodingApi::class)
     fun publishRealmKeysToSharedKeychain(): String {
         val koin = realRuntimeKoin ?: return "no real runtime"
-        val syncManager = koin.get<SyncManager>()
-        val context = syncManager.currentRealmContext() ?: return "no realm context (locked / not set up)"
-        val a4 = syncManager.getDeviceSigningKeyPair()
-        val deviceBlob = Base64.encode(a4.publicKey) + "|" + Base64.encode(a4.privateKey)
-        // A13: the realm encryption keypair — what seals contact invites; derivable here
-        // (unlocked host) or held (joiner). Without it Drive's sharing cluster is read-only.
-        val a13 = syncManager.getRealmEncryptionKeyPair()
-        val material = RealmKeyMaterial(
-            sharedIdentityKey = context.derivedKeys.sharedIdentityKey,
-            sharedVolumeKey = context.derivedKeys.sharedVolumeKey,
-            deviceSigningBlob = deviceBlob.encodeToByteArray(),
-            ownerId = context.ownerId,
-            deviceId = context.deviceId,
-            realmEncryptionPublicKey = a13?.publicKey,
-            realmEncryptionPrivateKey = a13?.privateKey,
-        )
-        if (!RealmKeyMaterialBridge.publish(material)) return "publish failed"
-        return "published  id=${RealmKeyMaterialBridge.fingerprint(material.sharedIdentityKey)}" +
-            "  vol=${RealmKeyMaterialBridge.fingerprint(material.sharedVolumeKey)}" +
-            "  a4=${RealmKeyMaterialBridge.fingerprint(material.deviceSigningBlob)}"
+        val result = RealmKeyMaterialPublisher.publish(koin.get<SyncManager>())
+        // §9.4: a bridge published by an unlocked Control means no forget is under way. A forget that
+        // stopped half-way (or the `-clearDriveSession` harness) would otherwise leave the marker
+        // beside live custody for good, and every app would read the phone as being removed.
+        if (result.startsWith("published")) runCatching { DeviceCustody.endForget() }
+        return result
+    }
+
+    /** RG-1 (§4.6): whether the App Group install sentinel is there — it outlives Control, not the last Tenshu app. */
+    fun appGroupInstallSentinel(): Boolean = DeviceCustody.installSentinelPresent()
+
+    /** RG-1 (§4.6): write the App Group install sentinel beside Control's own. */
+    fun markAppGroupInstallSentinel(): Boolean = DeviceCustody.markInstallSentinel()
+
+    /** DEBUG harness: mark a forget under way, so `-clearDriveSession` reads to the apps as the teardown it stands in for. */
+    fun beginForgetForHarness() {
+        DeviceCustody.beginForget()
     }
 
     // ---- Device pairing --------------------------------------------------------------------
@@ -1243,6 +1246,54 @@ object ControlSurface {
     }.getOrNull()
 
     /**
+     * The standalone claim for Control's genesis or recovery (§9.9): its release, or null when an app
+     * holds it. ⚠⚠ With no shared group resolved, Control's custody is its own (S1's move did not
+     * happen, and Control "keeps working as it did"): no app can see or write it, and the claim, which
+     * lives in that group, could only ever be refused. A refusal there would fail every genesis.
+     */
+    private fun takeStandaloneClaim(): (() -> Unit)? {
+        if (ControlCustodyKeychain.accessGroup == null) return {}
+        val held = org.tenshu.core.common.delegate.StandaloneClaim.take() ?: return null
+        return { org.tenshu.core.common.delegate.StandaloneClaim.release(held) }
+    }
+
+    /**
+     * ⚠⚠ `ios-standalone-first-launch.md` §9.9: an identity in the shared custody that this graph's
+     * `SyncManager` has not loaded, loaded now. The manager reads the custody once, when it is built,
+     * so Control that sat on Welcome while Drive set the phone up holds no keys for Drive's realm.
+     * ⚠ The landing key does not see this: it reads the owner id from the slot when the session has
+     * none, so it already answers "active". Hence the question is asked here, not of the landing key.
+     *
+     * Starts the construction-time load (the phrase's Argon2id stretch runs in the background, as at a
+     * cold start, and an already running load is joined, not doubled) and returns at once. True when
+     * there was such an identity and a load is under way: the caller's cue that it was not Control's
+     * own (Control's genesis loads its identity before writing it). False with no graph, no identity,
+     * or a manager that already holds one.
+     */
+    fun adoptResidentIdentity(): Boolean {
+        val syncManager = realRuntimeKoin?.getOrNull<SyncManager>() ?: return false
+        if (syncManager.isEnabled() || !hasResidentIdentity()) return false
+        // Control's own genesis or recovery, between its custody write and its keys: not an app's.
+        if ((installedSyncRepository as? GenesisGuardedSyncRepository)?.running == true) return false
+        (syncManager as? SyncManagerImpl)?.loadPersistedIdentity(contained = true)
+        println("[rg1] an identity this graph had not loaded: loading it")
+        return true
+    }
+
+    /**
+     * After [adoptResidentIdentity]: waits for that load (the phrase's stretch, a few seconds) and
+     * answers whether the manager now holds the identity. ⚠ False means custody holds an identity
+     * Control cannot load (a joiner payload that does not decode, a phrase `initialize` refuses):
+     * every way off Welcome is refused over it, so the caller routes to RG-1's gate (§9.9).
+     */
+    suspend fun residentIdentityLoaded(): Boolean {
+        val syncManager = realRuntimeKoin?.getOrNull<SyncManager>() ?: return false
+        if (syncManager.isEnabled()) return true
+        (syncManager as? SyncManagerImpl)?.loadPersistedIdentity(contained = true)?.join()
+        return syncManager.isEnabled()
+    }
+
+    /**
      * Does this device already hold a realm identity at rest? (The reinstall gate's detector,
      * `ios-identity-reinstall-gate.md` §9.)
      *
@@ -1260,10 +1311,7 @@ object ControlSurface {
         val crypto = koinApplication {
             modules(org.tenshu.core.common.security.cryptoBackendsModule())
         }.koin
-        val delegate = IosSecureStorageDelegate(
-            aead = crypto.get(),
-            serviceName = "app.tenshu.control.ios.secure-storage",
-        )
+        val delegate = ControlCustodyKeychain.delegate(crypto.get())
         // OWNER_ID is the realm-membership marker: DEVICE_ID alone can exist on a device that never
         // reached a realm, and the gate is about resuming a REALM, not about having booted before.
         return runCatching {
@@ -1379,10 +1427,7 @@ object ControlSurface {
         val crypto = koinApplication {
             modules(org.tenshu.core.common.security.cryptoBackendsModule())
         }.koin
-        return IosSecureStorageDelegate(
-            aead = crypto.get(),
-            serviceName = "app.tenshu.control.ios.secure-storage",
-        )
+        return ControlCustodyKeychain.delegate(crypto.get())
     }
 
     /**
@@ -1417,6 +1462,13 @@ object ControlSurface {
      * routes back to onboarding.
      */
     suspend fun wipeDeviceState(): String {
+        // ⚠⚠ `ios-standalone-first-launch.md` §9.4: the forget marker goes in FIRST, before the bridge
+        // is cleared. From then until custody is gone, an app that sees "bridge gone, custody present"
+        // knows the identity is being removed and must not publish it again; a forget that stops
+        // half-way leaves the marker, and the apps say so.
+        runCatching { DeviceCustody.beginForget() }.onFailure {
+            println("[wipe] ⚠ the forget marker could not be written (${it.message}): an app may republish the identity mid-forget")
+        }
         // Revoke the route-1 apps' custody FIRST (threat model A4), before anything that can fail,
         // suspend or be killed. They read the identity only through [RealmKeyMaterialBridge];
         // Control itself never does, so nothing below needs it. Cleared last, a sibling that
@@ -1438,10 +1490,7 @@ object ControlSurface {
         val crypto = koinApplication {
             modules(org.tenshu.core.common.security.cryptoBackendsModule())
         }.koin
-        val delegate = IosSecureStorageDelegate(
-            aead = crypto.get(),
-            serviceName = "app.tenshu.control.ios.secure-storage",
-        )
+        val delegate = ControlCustodyKeychain.delegate(crypto.get())
         // `ios-identity-reinstall-gate.md` §4: drop what this device staged to send, BETWEEN the
         // retirement and the key purge.
         //
@@ -1476,9 +1525,12 @@ object ControlSurface {
             runCatching { delegate.remove(CommercePublisherClient.STORAGE_KEY) }
         }
         if (!replicaWipe.custodyMayGo) {
+            // The marker stays with the custody it marks: the forget is still owed.
             println("[wipe] ⚠⚠ NOT FINISHED, custody kept: ${replicaWipe.note} ($queueNote)")
             return "⚠ not finished — ${replicaWipe.note}; try again — $retirement — $RELAUNCH_CONTROL"
         }
+        // Custody is gone: so is the reason for the marker.
+        runCatching { DeviceCustody.endForget() }
         println(
             "[wipe] device state purged (${keys.size} custody slots + mock account + drive handoff" +
                 " + $queueNote + ${replicaWipe.note})",

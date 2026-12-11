@@ -27,6 +27,8 @@ package app.tenshu.reachability
 fun waitingWillFix(reason: UnreachableReason?): Boolean = when (reason) {
     is UnreachableReason.Skew, is UnreachableReason.Fenced -> false
     UnreachableReason.NotInstalled -> false
+    // ⚠ The phone keeps refusing until the user opens Control or allows it to start on its own.
+    UnreachableReason.Blocked -> false
     // ⚠ Nothing on the device creates a realm by waiting (ADR 0025 §Decision 8).
     UnreachableReason.NotSetUp -> false
     // Transient: the realm read is in flight and retried on a backoff.

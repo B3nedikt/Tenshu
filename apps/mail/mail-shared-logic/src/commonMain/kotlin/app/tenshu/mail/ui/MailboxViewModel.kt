@@ -177,6 +177,19 @@ class MailboxViewModel(private val repository: MailRepository) : ViewModel() {
 
     fun dismissProblem() = _uiState.update { it.copy(problem = null) }
 
+    /**
+     * The composer closed with [done]. A close the user did not ask for (the draft is gone, its body
+     * is not here, or it is HTML) is said on the problem line, so the composer never vanishes unexplained.
+     */
+    /**
+     * The composer of the draft [messageId] closed with [done]. A draft kept by closing is made
+     * openable on the user's other devices now, from here because this outlives the composer.
+     */
+    fun composerClosed(done: ComposeDone, messageId: String) {
+        if (done in UNASKED_CLOSES) _uiState.update { it.copy(problem = MailProblem.DraftNotOpened(done)) }
+        if (done == ComposeDone.SAVED) viewModelScope.launch { repository.publishDraft(messageId) }
+    }
+
     fun dismissSync() = _uiState.update { it.copy(lastSync = null) }
 
     private fun viewMessages(threadId: String): List<MailMessageSummary> =
@@ -309,3 +322,6 @@ object MailActions {
         return (system + userFolders.map { it.labelId }).filterNot { here.size == 1 && it in here }
     }
 }
+
+/** How a composer can close without the user asking it to. */
+private val UNASKED_CLOSES = setOf(ComposeDone.MISSING, ComposeDone.BODY_NOT_HERE, ComposeDone.FORMATTED)

@@ -293,7 +293,7 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
     // just works; point it at a local dev relay via the `TENSHU_RELAY_URL` env var or
     // `-Dtenshu.relayUrl` system property (e.g. `TENSHU_RELAY_URL=http://localhost:8080
     // ./gradlew :control-desktop:run`). Mirrors the relay server's own env-driven config
-    // (docs/how-to/deploy-relay-fly.md).
+    // (docs/how-to/run-the-relay.md).
     single(named("syncRelayUrl")) {
         System.getenv("TENSHU_RELAY_URL")?.takeIf { it.isNotBlank() }
             ?: System.getProperty("tenshu.relayUrl")?.takeIf { it.isNotBlank() }
@@ -442,15 +442,29 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
     }
     // CS-5a/5b (`drive-content-search.md` §18, §19): on macOS the same reader also reads a scan's
     // pages with Vision, and images are read as one page each, used by the walk only while
-    // `TEXT_IN_IMAGES` is on. ⚠ Empty off macOS, and on a JDK without FFM: there every read would
-    // fail, so this device reads no pixels and the switch says it finds what others read (CS5-D22).
-    single<List<org.tenshu.file.proxy.TextExtractor>>(named(PLATFORM_OCR_TEXT_EXTRACTORS)) {
+    // `TEXT_IN_IMAGES` is on. ⚠ Empty on a Mac whose JDK has no FFM: there every read would fail, so
+    // this device reads no pixels and the switch says it finds what others read (CS5-D22).
+    // CS-5c (§26): on Windows and Linux the readers run the downloaded model instead, once it is
+    // there. ⚠⚠ A `factory`, asked per walk and per Models screen: the model can land or go while
+    // Control runs (CS5-D25), and the readers name its revision (CS5-D26). ⚠ Decided by the OS, never
+    // by whether Vision loaded: a Mac is never offered the model (`supportedModelRuntimes`), so it
+    // never looks for one.
+    factory<List<org.tenshu.file.proxy.TextExtractor>>(named(PLATFORM_OCR_TEXT_EXTRACTORS)) {
         val vision = org.tenshu.file.proxy.jvm.VisionPageOcr
-        if (vision.isAvailable) {
-            listOf(org.tenshu.file.proxy.jvm.PdfBoxTextExtractor(ocr = vision), org.tenshu.file.proxy.jvm.ImageOcrTextExtractor(vision))
-        } else {
-            emptyList()
+        when {
+            isMacOsHost() && vision.isAvailable ->
+                listOf(org.tenshu.file.proxy.jvm.PdfBoxTextExtractor(ocr = vision), org.tenshu.file.proxy.jvm.ImageOcrTextExtractor(vision))
+            isMacOsHost() -> emptyList()
+            else -> app.tenshu.control.inference.RecogniserPageOcr.current(get(named(TEXT_RECOGNISER)))?.let { model ->
+                listOf(org.tenshu.file.proxy.jvm.PdfBoxTextExtractor(ocr = model), org.tenshu.file.proxy.jvm.ImageOcrTextExtractor(model))
+            }.orEmpty()
         }
+    }
+    // CS-5c: ONE engine, so its sessions open once and a reading holds its lock.
+    single<org.tenshu.inference.proxy.TextRecogniser>(named(TEXT_RECOGNISER)) {
+        org.tenshu.inference.proxy.onnx.OnnxTextRecogniser(
+            locate = OnnxModelFiles.textRecognitionLocator(get(), desktopContentRoot(get(named("platformPackageName")))),
+        )
     }
 
     single<org.tenshu.inference.proxy.TextIndex> {
@@ -823,7 +837,12 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
     // detects and ORT embeds, and only macOS has Vision. Decided at run time, because this one build
     // also ships to Windows and Linux, which are offered no face entry they could not run.
     single<Set<String>>(named("supportedModelRuntimes")) {
-        if (MacFaces.runsHere) SUPPORTED_RUNTIMES + FaceModel.ONNX_VISION_RUNTIME else SUPPORTED_RUNTIMES
+        when {
+            MacFaces.runsHere -> SUPPORTED_RUNTIMES + FaceModel.ONNX_VISION_RUNTIME
+            // CS-5c: the text model, only where the OS lends no engine of its own (CS5-D23).
+            !isMacOsHost() -> SUPPORTED_RUNTIMES + org.tenshu.inference.proxy.onnx.TextRecognitionModel.RUNTIME
+            else -> SUPPORTED_RUNTIMES
+        }
     }
     // §32 — on AC power, no low-battery warning, five minutes without input, each read from the
     // machine (`desktopIndexingConditions`). ⚠ A fact the machine does not offer is unknown, and

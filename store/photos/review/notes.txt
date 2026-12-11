@@ -1,15 +1,19 @@
-Tenshu Photos needs Tenshu Control installed and set up on the same device first. Control holds the encryption keys; Photos cannot open without it. Photos shows the photos and videos that Tenshu Drive backs up, so Tenshu Drive is needed to put photos in the library.
+Tenshu Photos works on its own. No other app is needed to open and review it.
 
-To review:
-1. Install Tenshu Control and open it. Tap "Start fresh on this device", then "Continue", then "I've saved it".
-2. Install Tenshu Drive, open it, and back up a few photos from the photo library (Drive asks for photo library access; Photos never does).
-3. Open Tenshu Photos. The "Library" tab shows the backed-up photos. Select photos to "Add to Album" or "Move to Trash"; open one and use "More" for the same actions.
+To review, from a fresh install:
+1. Open Tenshu Photos. It shows "Welcome to Photos". Tap "Start Using Photos".
+2. Photos sets up the encryption keys on the device, which takes a few seconds.
+3. Photos shows "Library", "Collections" and "Search". With only Photos installed the Library shows "No Photos Yet"; that is expected. Photos does not read the system photo library.
 4. "Collections" → "New album" creates an album. "Search" searches the library.
 
-With no photos backed up, the Library shows "No Photos Yet"; that is expected.
+To fill the library, install Tenshu Drive on the same device: it uses the keys Photos set up. In Drive, tap "+" → "Choose Photo" and pick a few photos (the system photo picker: no permission is asked, and Photos never asks for one). Open Photos again: the Library shows them. Select photos to "Add to Album" or "Move to Trash"; open one and use "More" for the same actions. This works without sync.
 
-Permissions: Photos asks for none. It does not access the system photo library; that is Drive's backup.
+Drive's automatic photo backup ("Photo Backup") needs sync turned on: without a storage plan it reads "Paused: storage full", which there means no storage plan yet, not a full one.
 
-Everything works on one device without an account. "Turn on sync" in Control is optional: it asks for an email address and then a 6-digit code. To try it without a mailbox, use the sign-in details in App Review Information: enter the user name as the email address and the password as the code (no email is sent to that address). Any address you can receive mail at also works, and a new account is free.
+Permissions: Photos asks for none. It does not access the system photo library; that is Drive's.
+
+Without sync, a strip says the data is saved on this iPhone only; that is expected.
+
+Sync is optional and lives in Tenshu Control, a separate free app. To try it, install Tenshu Control (app.tenshu.control.ios) and open it: it picks up what Photos set up and opens on its Home screen. Tap "Turn on sync" (under "Finish setting up"). Control first shows the 24-word recovery phrase, which from then on restores the synced data on a new device: tap "Show my recovery phrase", confirm with Face ID or the passcode, then tap "I've saved it" and "Sign in or create": it asks for an email address and then a 6-digit code. To try it without a mailbox, use the sign-in details in App Review Information: enter the user name as the email address and the password as the code (no email is sent to that address). Any address you can receive mail at also works, and a new account is free.
 
 All photos are end-to-end encrypted on the device before they reach our servers; the servers cannot read them.

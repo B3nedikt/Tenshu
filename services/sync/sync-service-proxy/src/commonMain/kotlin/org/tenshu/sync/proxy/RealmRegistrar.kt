@@ -55,17 +55,21 @@ class RealmRegistrar(
      * simply retries on a later tick.
      */
     suspend fun ensureRegistered(): TResult<Data?>? {
-        if (!syncManager.isEnabled()) return null
+        if (!syncManager.isEnabled()) return skipped("no realm derived")
 
         // Once-ever: the persistent latch, plus a prior successful pull
         // (lastSyncTimestamp > 0) which proves the realm + this device are already
         // registered — how a joiner, which never runs genesis, latches. Either ⇒ skip.
-        if (syncManager.realmRelayRegistered || syncManager.lastSyncTimestamp > 0) {
+        // The latch is read first so a latched device skips the cursor's store read. The reason names which
+        // one held, never the cursor's value: that moves with every pull, and would make each tick a new reason.
+        if (syncManager.realmRelayRegistered) return skipped("already registered (latch)")
+        if (syncManager.lastSyncTimestamp > 0) {
             syncManager.realmRelayRegistered = true
-            return null
+            return skipped("already registered (pulled before)")
         }
 
-        val master = syncManager.currentMasterKeyPair ?: return null
+        val master = syncManager.currentMasterKeyPair ?: return skipped("no master key in memory")
+        lastSkip = null
 
         val deviceKeyPair = syncManager.getDeviceSigningKeyPair()
         val deviceId = syncManager.currentDeviceId
@@ -97,6 +101,18 @@ class RealmRegistrar(
             syncManager.realmRelayRegistered = true
         }
         return result
+    }
+
+    // The last reason [ensureRegistered] skipped, so each reason is logged once rather than every tick:
+    // a skip that never ends is how a realm stays off the relay with nothing saying why.
+    private var lastSkip: String? = null
+
+    private fun skipped(reason: String): TResult<Data?>? {
+        if (reason != lastSkip) {
+            lastSkip = reason
+            println("RealmRegistrar -> genesis skipped: $reason")
+        }
+        return null
     }
 
     /**
@@ -241,4 +257,4 @@ class RealmRegistrar(
  * that only a registered device gets. ⚠ `false` is the state of a device with no account yet: the relay refuses its
  * personal token (`401`), and no other device of the user can exist to sync with.
  */
-internal fun SyncManager.personalRealmOnRelay(): Boolean = realmRelayRegistered || lastSyncTimestamp > 0
+fun SyncManager.personalRealmOnRelay(): Boolean = realmRelayRegistered || lastSyncTimestamp > 0

@@ -195,6 +195,45 @@ object OnnxModelFiles {
         }
     }
 
+    /**
+     * The text-recognition engine's three files (`drive-content-search.md` CS5-D24): **installed
+     * first** (the entry's own, digest-checked at download), the side-load names second, resolved per
+     * call so a download or a removal takes effect on the next walk (CS5-D25).
+     *
+     * ⚠⚠ All three from one source or none: a detector from the store beside a side-loaded
+     * dictionary is a pair nothing verified together. ⚠⚠ Another installed version, or a file whose
+     * size is not the descriptor's, is **null**, never the side-load: the stamp names [model]'s
+     * revision, and another engine must not read under it.
+     */
+    fun textRecognitionLocator(
+        store: ModelStore,
+        root: File,
+        model: TextRecognitionModel = TextRecognitionModel.PpOcrV5MobileLatin,
+    ): () -> TextRecognitionFiles? {
+        fun sized(file: File, artifact: TextRecognitionModel.Artifact): String? =
+            file.takeIf { it.isFile && it.length() == artifact.byteSize }?.absolutePath
+        val sideLoad: () -> TextRecognitionFiles? = {
+            val directory = File(root, DIRECTORY)
+            val paths = model.artifacts.map { sized(File(directory, it.sideLoadName), it) }
+            if (paths.any { it == null }) null else TextRecognitionFiles(paths[0]!!, paths[1]!!, paths[2]!!)
+        }
+        return locate@{
+            val index: List<InstalledModelData> = try {
+                store.installed()
+            } catch (unreadable: ModelIndexUnreadableException) {
+                return@locate null
+            }
+            val installed = index.firstOrNull { it.modelId == model.modelId } ?: return@locate sideLoad()
+            if (installed.modelVersion != model.modelVersion) return@locate null
+            val files = model.artifacts.map { artifact ->
+                installed.artifacts.firstOrNull { it.role == artifact.role }?.let { File(root, it.localPath) }
+            }
+            if (files.any { it == null || !it.isFile }) return@locate sideLoad()
+            val paths = model.artifacts.zip(files).map { (artifact, file) -> sized(file!!, artifact) }
+            if (paths.any { it == null }) null else TextRecognitionFiles(paths[0]!!, paths[1]!!, paths[2]!!)
+        }
+    }
+
     private fun locatorFor(root: File, name: () -> String): () -> String? = {
         File(File(root, DIRECTORY), name()).takeIf { it.isFile }?.absolutePath
     }

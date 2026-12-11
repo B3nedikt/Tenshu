@@ -48,7 +48,7 @@ under the repo root; a bare file name is in `ios/timeline-ios/Sources/`.
 
 | Claim | Evidence |
 |---|---|
-| Needs Tenshu Control on the same device | `ios/timeline-ios/Sources/TimelineIosApp.swift` (`ControlSetUpGate`); shared Keychain + App Group in `Timeline.entitlements` |
+| Works on its own; sync needs Tenshu Control | `ios/timeline-ios/Sources/TimelineIosApp.swift` (`ControlSetUpGate(setUpHere:)`); `ios/ios-onboarding/Sources/ConnectToControlView.swift`, `SetUpHere.swift` (recovery phrase); `docs/proposals/ios-standalone-first-launch.md` §4.5, §9.6, §9.7 |
 | Record places and trips; Always permission; visit + significant-change wakes; short trips missed | `SettingsView.swift`; `IosLocationCapture.kt` (`requestAlwaysAuthorization`, `startMonitoringVisits`, `startMonitoringSignificantLocationChanges`, and its own note on short walks); no `UIBackgroundModes` |
 | Day feed; trip route, distance, duration, mode | `TimelineHomeView.swift`; `MomentDetailView.swift`; modes from `apps/timeline/timeline-shared-data/.../MovementSegmenter.kt` |
 | Multi-day trip suggestion, accept or not | `TimelineHomeView.swift` ("Read as a trip" / "Not a trip"); `TripDetailView.swift` |

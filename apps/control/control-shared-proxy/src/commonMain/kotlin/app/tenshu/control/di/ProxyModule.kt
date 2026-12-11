@@ -308,8 +308,9 @@ fun org.koin.core.scope.Scope.contentSearchIfIndexedHere(): ContentSearchCompone
 /**
  * The extractors the document walk uses while `TEXT_IN_IMAGES` is on (`drive-content-search.md`
  * CS5-D4/D5): every format's, with each one the platform binds under [PLATFORM_OCR_TEXT_EXTRACTORS]
- * in place of its plain twin. `null` — no scan is ever read — where the platform binds none, or
- * there is no text index to put the text in.
+ * in place of its plain twin. `null` — no scan is read — where the platform binds none, or none
+ * yet (a model not downloaded, CS5-D25), or there is no text index to put the text in. ⚠ Ask it per
+ * use, never once: the platform's answer can change while the graph lives.
  */
 fun org.koin.core.scope.Scope.ocrTextExtractors(): TextExtractors? {
     if (getOrNull<TextIndex>() == null) return null
@@ -641,7 +642,7 @@ fun buildProxyModule(): org.koin.core.module.Module = module {
             files = get<FileDatabase>(),
             extractors = get(),
             liveDocuments = get(),
-            ocrExtractors = ocrTextExtractors(),
+            ocrExtractors = { ocrTextExtractors() },
             ocrAllowed = { context ->
                 context.hasInferenceConsent(org.tenshu.inference.InferenceCapability.TEXT_IN_IMAGES, syncManager.currentDeviceId)
             },
@@ -707,7 +708,7 @@ fun buildProxyModule(): org.koin.core.module.Module = module {
             runner = get(),
             progress = get(named(DOCUMENT_INDEX_PROGRESS)),
             indexedHere = getOrNull<TextIndex>() != null,
-            readsTextInImages = ocrTextExtractors() != null,
+            readsTextInImagesNow = { ocrTextExtractors() != null },
         )
     }
 

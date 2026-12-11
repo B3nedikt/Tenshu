@@ -17,10 +17,12 @@ import org.tenshu.mail.SyncMail
 import org.tenshu.mail.AddMailAttachment
 import org.tenshu.mail.GetMailAttachmentBytes
 import org.tenshu.mail.GetMailAttachmentData
+import org.tenshu.mail.PublishMailDraft
 import org.tenshu.mail.RemoveMailAttachment
 import org.tenshu.mail.client.impl.AddMailAttachmentRo
 import org.tenshu.mail.client.impl.GetMailAttachmentBytesRo
 import org.tenshu.mail.client.impl.GetMailAttachmentDataRo
+import org.tenshu.mail.client.impl.PublishMailDraftRo
 import org.tenshu.mail.client.impl.RemoveMailAttachmentRo
 import org.tenshu.mail.client.impl.DeleteMailMessageRo
 import org.tenshu.mail.client.impl.MailServiceRo
@@ -94,6 +96,12 @@ val mailServiceClientModule = tModule {
         interfaceClass = RemoveMailAttachment::class,
         protocolSchema = RemoveMailAttachment.Schema,
         roFactory = ::RemoveMailAttachmentRo
+    )
+
+    operation(
+        interfaceClass = PublishMailDraft::class,
+        protocolSchema = PublishMailDraft.Schema,
+        roFactory = ::PublishMailDraftRo
     )
 
     operation(

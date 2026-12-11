@@ -12,9 +12,10 @@ This module owns that surface once.
 
 | File | Role |
 |---|---|
-| `Sources/ConnectToControlView.swift` | The **blocking** screen: *Set Up Tenshu Control*, with the deep-link → App Store routing. |
+| `Sources/ConnectToControlView.swift` | Given `setUpHere`, the **first-run chooser** (set this phone up in the app, or go to Control to join or restore; `ios-standalone-first-launch.md` §4.4). Without it, the forward-to-Control screen: *Set Up Tenshu Control*, with the deep-link → App Store routing. ⚠ Every route-1 app passes `setUpHere` (App Review 4.2.3(i)). |
 | `Sources/ControlNotConnectedBanner.swift` | The **non-blocking** bar: says why the screens are empty, and carries a *Set up* button that presents the screen above as a sheet. |
-| `Sources/ControlSetUpGate.swift` | The **root gate**: the blocking screen until Control has provisioned the app, the app after (ADR 0022 §Decision 6). |
+| `Sources/ControlSetUpGate.swift` | The **root gate**: the first-run screen until the app is provisioned, the app after (ADR 0022 §Decisions 6 and 7). |
+| `Sources/SetUpHere.swift` | `SetUpHereResult`: the route the app's setup returned. No recovery phrase: Control shows it before turning on sync (`ios-standalone-first-launch.md` §9.10). |
 | `Sources/ControlLink.swift` | `Control.url` (the `tenshu-control://setup` scheme) + `Control.appStoreURL` (build-setting driven). |
 | `onboarding.yml` | XcodeGen fragment — the `ControlOnboardingApp` target template. |
 

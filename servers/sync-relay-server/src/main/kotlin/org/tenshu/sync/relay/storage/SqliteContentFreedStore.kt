@@ -38,15 +38,17 @@ class SqliteContentFreedStore(
 
             // 2. Queue every ref of the content, with its byte count from the blob index (0 when the index
             // has no row: the drain then reports 0 freed for it, and deletes whatever bytes exist).
-            // ⚠ OR IGNORE: a ref already queued (an operator enqueue, or a second content sharing the
-            // chunk) keeps its original enqueue time.
+            // ⚠ A ref already queued keeps its original enqueue time, but becomes a FREE row: an operator
+            // row's caution (paused behind an edge-only content, rescued by a read) is for a ref that might be
+            // live, and a ref this free just took the description from is not (T-R-18).
             conn.prepareStatement(
                 """
-                INSERT OR IGNORE INTO content_free_queue(owner_id, ref, enqueued_at, byte_len)
-                SELECT r.owner_id, r.ref, ?, COALESCE(b.byte_len, 0)
+                INSERT INTO content_free_queue(owner_id, ref, enqueued_at, byte_len, origin)
+                SELECT r.owner_id, r.ref, ?, COALESCE(b.byte_len, 0), '${FreeQueueOrigin.FREE}'
                 FROM content_ref r
                 LEFT JOIN content_blob b ON b.owner_id = r.owner_id AND b.ref = r.ref
                 WHERE r.owner_id = ? AND r.content_id = ?
+                ON CONFLICT(owner_id, ref) DO UPDATE SET origin = excluded.origin
                 """.trimIndent(),
             ).use { ps ->
                 ps.setLong(1, nowMs)

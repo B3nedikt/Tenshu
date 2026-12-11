@@ -21,6 +21,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 /**
@@ -209,6 +210,103 @@ class SqliteSyncMailboxTest {
         }
     }
 
+    /** Whether [marker] occurs anywhere in the database file or its WAL. */
+    private fun fileHolds(marker: ByteArray): Boolean = listOf(dbFile, File("${dbFile.absolutePath}-wal"))
+        .filter { it.exists() }
+        .any { f -> val bytes = f.readBytes(); (0..bytes.size - marker.size).any { i -> marker.indices.all { bytes[i + it] == marker[it] } } }
+
+    private fun rawEnvelope(db: RelayDatabase, blockId: String): Pair<ByteArray, Int> = db.withConnection { conn ->
+        conn.prepareStatement("SELECT envelope, body_dropped FROM sync_block WHERE block_id = ?").use { ps ->
+            ps.setString(1, blockId)
+            ps.executeQuery().use { rs -> rs.next(); rs.getBytes(1) to rs.getInt(2) }
+        }
+    }
+
+    private fun ByteArray.contains(needle: ByteArray): Boolean =
+        (0..size - needle.size).any { i -> needle.indices.all { this[i + it] == needle[it] } }
+
+    @Test
+    fun aDroppedBody_isGoneFromTheRow_andFromTheFile() {
+        // ⚠⚠ T-R-17: a drop that only set a flag left the whole ciphertext in the row, the file and backups.
+        val marker = "CIPHERTEXT-OF-A-DELETED-FILE".encodeToByteArray()
+        val payload = ByteArray(0).let { var p = it; repeat(400) { p += marker }; p } // spans overflow pages
+        RelayDatabase(url).use { db ->
+            val ctx = ctx()
+            val mb = SqliteSyncMailbox(db, RelayBinaryCodec())
+            mb.pushBlock("alice", SyncBlock.create(
+                context = ctx, blockId = "big", ownerId = "alice",
+                hlc = HybridLogicalClock.create(ctx, 100L, 0, "deviceA"),
+                encryptedPayload = payload, targetEntityIdHash = "H1",
+            ))
+            db.withConnection { c -> c.createStatement().use { it.execute("PRAGMA wal_checkpoint(TRUNCATE)") } }
+            assertTrue(fileHolds(marker), "the fixture must be visible in the file before the drop")
+
+            assertEquals(1, mb.dropBodiesFor("alice", "H1", tombstoneHlcPhysical = 200L))
+            val (envelope, flag) = rawEnvelope(db, "big")
+            assertTrue(!envelope.contains(marker), "the row no longer holds the ciphertext")
+            assertEquals(BODY_SCRUBBED, flag)
+            assertEquals("big", mb.getChanges("alice", 0).blocks.single().blockId.get(), "the envelope survives")
+
+            db.withConnection { c -> c.createStatement().use { it.execute("PRAGMA wal_checkpoint(TRUNCATE)") } }
+            assertTrue(!fileHolds(marker), "nor does any page of the file (secure_delete)")
+        }
+    }
+
+    @Test
+    fun aBodyDroppedByAnOlderRelay_isScrubbedAtStartup() {
+        val marker = "LEGACY-DROPPED-CIPHERTEXT".encodeToByteArray()
+        RelayDatabase(url).use { db ->
+            val ctx = ctx()
+            val mb = SqliteSyncMailbox(db, RelayBinaryCodec())
+            mb.pushBlock("alice", SyncBlock.create(
+                context = ctx, blockId = "old", ownerId = "alice",
+                hlc = HybridLogicalClock.create(ctx, 100L, 0, "deviceA"),
+                encryptedPayload = marker, targetEntityIdHash = "H1",
+            ))
+            mb.pushBlock("alice", block(ctx, "alice", "kept", 100L, "H2"))
+            // What a pre-fix relay left behind: flagged, ciphertext still inside.
+            db.withConnection { c -> c.createStatement().use { it.executeUpdate("UPDATE sync_block SET body_dropped = $BODY_DROPPED_LEGACY WHERE block_id = 'old'") } }
+            assertTrue(rawEnvelope(db, "old").first.contains(marker))
+        }
+        RelayDatabase(url).use { db ->
+            val mb = SqliteSyncMailbox(db, RelayBinaryCodec())
+            val (envelope, flag) = rawEnvelope(db, "old")
+            assertTrue(!envelope.contains(marker), "the next start rewrites it")
+            assertEquals(BODY_SCRUBBED, flag)
+            assertEquals(setOf("old"), mb.droppedBlockIds("alice"))
+            assertContentEquals("payload-kept".encodeToByteArray(), rawEnvelope(db, "kept").first.let {
+                mb.getChanges("alice", 0).blocks.single { b -> b.blockId.get() == "kept" }.encryptedPayload.get()
+            }, "a live row is untouched")
+            assertEquals(0, mb.scrubLegacyDroppedBodies(), "and a second pass finds nothing")
+        }
+    }
+
+    @Test
+    fun aLegacyRowThatWillNotParse_doesNotStopTheRelayStarting() {
+        val marker = "SCRUB-ME".encodeToByteArray()
+        RelayDatabase(url).use { db ->
+            val ctx = ctx()
+            val mb = SqliteSyncMailbox(db, RelayBinaryCodec())
+            mb.pushBlock("alice", block(ctx, "alice", "corrupt", 100L, "H1"))
+            mb.pushBlock("alice", SyncBlock.create(
+                context = ctx, blockId = "fine", ownerId = "alice",
+                hlc = HybridLogicalClock.create(ctx, 101L, 0, "deviceA"),
+                encryptedPayload = marker, targetEntityIdHash = "H1",
+            ))
+            db.withConnection { c ->
+                c.createStatement().use {
+                    it.executeUpdate("UPDATE sync_block SET body_dropped = $BODY_DROPPED_LEGACY")
+                    it.executeUpdate("UPDATE sync_block SET envelope = X'00FF00' WHERE block_id = 'corrupt'")
+                }
+            }
+        }
+        RelayDatabase(url).use { db ->
+            val mb = SqliteSyncMailbox(db, RelayBinaryCodec()) // ⚠ must not throw
+            assertTrue(!rawEnvelope(db, "fine").first.contains(marker), "the other rows are still scrubbed")
+            assertEquals(0, mb.scrubLegacyDroppedBodies(), "and the corrupt one is passed, not retried for ever")
+        }
+    }
+
     @Test
     fun fetchEntityBlocks_filtersByHash() {
         RelayDatabase(url).use { db ->
@@ -222,6 +320,76 @@ class SqliteSyncMailboxTest {
     }
 
     // --- builders (mirror SyncMailboxGcTest) ---
+
+    @Test
+    fun largeBlocksCutAPageByBytes_andTheLogStillPagesLosslesslyInBothDirections() {
+        // ⚠⚠ The row cap alone was no memory bound: a block may be up to 64 MiB, so a pull of 500 of
+        // them was 32 GiB under the global lock. Six blocks of 12 MiB against a 32 MiB budget must
+        // arrive three per page (the third crosses the budget), with `hasMore` exact.
+        RelayDatabase(url).use { db ->
+            val ctx = ctx()
+            val mb = SqliteSyncMailbox(db, RelayBinaryCodec())
+            val big = ByteArray(12 * 1024 * 1024) { it.toByte() }
+            repeat(6) { i ->
+                mb.pushBlock(
+                    "alice",
+                    SyncBlock.create(
+                        context = ctx,
+                        blockId = "big-$i",
+                        ownerId = "alice",
+                        hlc = HybridLogicalClock.create(ctx, 100L + i, 0, "deviceA"),
+                        encryptedPayload = big,
+                        targetEntityIdHash = "H-BIG",
+                    ),
+                )
+            }
+
+            val first = mb.getSyncLog("alice", sinceTimestamp = 0)
+            assertEquals(listOf("big-0", "big-1", "big-2"), first.blocks.map { it.blockId.get() })
+            assertTrue(first.hasMore)
+            val second = mb.getSyncLog("alice", sinceTimestamp = first.nextCursor)
+            assertEquals(listOf("big-3", "big-4", "big-5"), second.blocks.map { it.blockId.get() })
+            assertTrue(!second.hasMore, "an exactly-full final page is not truncated")
+
+            val newest = mb.getSyncLogBefore("alice", beforeSeq = Long.MAX_VALUE)
+            assertEquals(listOf("big-3", "big-4", "big-5"), newest.blocks.map { it.blockId.get() })
+            assertTrue(newest.hasMore)
+
+            val legacy = mb.getChanges("alice", sinceTimestamp = 0)
+            assertEquals(3, legacy.blocks.size)
+
+            // ⚠⚠ The entity fetch is never cut: an older block may be a file's only manifest.
+            assertEquals((0..5).map { "big-$it" }, mb.fetchEntityBlocks("alice", "H-BIG").map { it.blockId.get() })
+        }
+    }
+
+    @Test
+    fun anEntityHistoryPastTheCeilingIsRefused_neverTruncated() {
+        RelayDatabase(url).use { db ->
+            val ctx = ctx()
+            val mb = SqliteSyncMailbox(db, RelayBinaryCodec())
+            val big = ByteArray(48 * 1024 * 1024)
+            repeat(3) { i ->
+                mb.pushBlock("alice", SyncBlock.create(ctx, "e-$i", "alice", HybridLogicalClock.create(ctx, 1L + i, 0, "d"), big, "H-E"))
+            }
+            assertFailsWith<EntityHistoryTooLargeException> { mb.fetchEntityBlocks("alice", "H-E") }
+        }
+    }
+
+    @Test
+    fun oneBlockLargerThanTheWholeBudgetStillMakesProgress() {
+        RelayDatabase(url).use { db ->
+            val ctx = ctx()
+            val mb = SqliteSyncMailbox(db, RelayBinaryCodec())
+            val huge = ByteArray((SYNC_LOG_PAGE_BYTES + 1).toInt())
+            mb.pushBlock("alice", SyncBlock.create(ctx, "huge", "alice", HybridLogicalClock.create(ctx, 1L, 0, "d"), huge, "H"))
+            mb.pushBlock("alice", block(ctx, "alice", "small", 2L, "H2"))
+
+            val page = mb.getSyncLog("alice", sinceTimestamp = 0)
+            assertEquals(listOf("huge"), page.blocks.map { it.blockId.get() })
+            assertTrue(page.hasMore)
+        }
+    }
 
     private fun ctx(): TContext {
         val ctx = object : TContext {
