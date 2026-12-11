@@ -117,6 +117,10 @@ describe('Linux download pages', () => {
     expect(drive.indexOf('data-fingerprint>')).toBeLessThan(drive.indexOf('data-install-commands'))
     expect(drive.indexOf('stop here')).toBeLessThan(drive.indexOf('data-install-commands'))
     expect(repositoryOf(drive)).not.toContain('apt install')
+    // Who has Control already skips the repository: told so first, before any command.
+    expect(drive).toContain('Already have Tenshu Control on this PC? Then Tenshu\'s repository is set up already, and <code>sudo apt install tenshu-drive</code> is all you need.')
+    expect(drive.indexOf('<h2 id="install">')).toBeLessThan(drive.indexOf('data-install-again'))
+    expect(drive.indexOf('data-install-again')).toBeLessThan(drive.indexOf('data-repository-commands'))
     const uninstall = drive.slice(drive.indexOf('<h2 id="uninstall">'))
     expect(uninstall.indexOf('Forget this device')).toBeLessThan(uninstall.indexOf('sudo apt remove tenshu-control'))
     expect(uninstall.indexOf('sudo apt remove tenshu-control')).toBeLessThan(uninstall.indexOf('~/.tenshu'))
@@ -127,6 +131,7 @@ describe('Linux download pages', () => {
     const control = article(fileOf(site.files, 'apps/control/download/linux/en/index.html'))
     expect(commandsOf(control).split('\n').at(-1)).toBe('sudo apt install tenshu-archive-keyring tenshu-control')
     expect(control).toContain('Download: 142 MB on amd64 and 130 MB on arm64')
+    expect(control).not.toContain('data-install-again')
     // The list of all apps marks the unreleased ones.
     expect(control).toContain('<a href="/apps/drive/download/linux/en">Tenshu Drive</a></li>')
     expect(control).toContain('<a href="/apps/photos/download/linux/en">Tenshu Photos</a> · not available yet</li>')

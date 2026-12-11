@@ -50,6 +50,15 @@
         <package android:name="app.tenshu.maps.android" />
         <package android:name="app.tenshu.fit.android" />
         <package android:name="app.tenshu.home.android" />
+        <!-- Vendor autostart screens (ui-core VendorBackgroundSettings), launched only on the user's
+             tap. Visibility for the package-pinned ColorOS action, and for anything that later asks
+             whether one of these screens exists. -->
+        <package android:name="com.miui.securitycenter" />
+        <package android:name="com.coloros.safecenter" />
+        <package android:name="com.oppo.safe" />
+        <package android:name="com.oplus.battery" />
+        <package android:name="com.huawei.systemmanager" />
+        <package android:name="com.vivo.permissionmanager" />
     </queries>
 
     <!--

@@ -445,17 +445,13 @@ The procedures and their manual steps are in `docs/how-to/back-up-the-relay-data
 is an open item for the launch review: the ICO's "beyond use" guidance accepts erased data lingering
 in backups only if it is never put back into use.
 
-### The redeem route has no request budget, and codes are stored as unsalted SHA-256 (2026-11-25)
+### Redemption codes are stored as unsalted SHA-256 (2026-11-25)
 
-`POST /commerce/entitlement/redeem` is unauthenticated and unlimited, and `redemption_code.code_hash`
-is `sha256(code)` with no salt or pepper. Neither is a defect while every seeded code is long and
-random; both become one the day a short code is seeded (threat model T-CB-18, residual 1 and 2).
-Owed: a per-IP budget on **failed** redeems, built the way the OTP budgets are, which is why it was
-not folded into the T-CB-18 fix: a budget here has a knob (`CommerceConfig`, its hand-written
-`equals`/`hashCode`/`toString`, the compose `environment:` line `ComposeEnvPassthroughTest` demands,
-the startup log line), not a constant. Then either a keyed hash (HMAC under a commerce secret, with a
-re-seed, since `REDEMPTION_CODES` is re-imported at startup anyway) or a minimum code length enforced
-in `parseRedemptionSeeds`. **S** for the budget, **S** for the length floor.
+`redemption_code.code_hash` is `sha256(code)` with no salt or pepper (threat model T-CB-18, residual 2).
+The failed-redeem budget (`REDEEM_FAILED_PER_IP_PER_HOUR`) and the 16-character floor on seeded codes
+landed 2026-12-09, so an online search is bounded; an offline one after a database leak is bounded only
+by the code's own entropy, and a memorable 16-character code passes the floor. Owed: a keyed hash (HMAC
+under a commerce secret, with a re-seed, since `REDEMPTION_CODES` is re-imported at startup anyway). **S.**
 
 ### No operator path erases a commerce account (2026-10-28)
 
@@ -472,7 +468,7 @@ prefix, calls `eraseAccount` then `SubscriptionCanceller`). **S.**
 
 ⚠ `servers/commerce-service/docker-compose.yml` must forward every key `CommerceConfig` reads (a dropped `WEB_APP_ORIGIN` made production refuse every browser call); `ComposeEnvPassthroughTest` in `:commerce-service` fails when a new `getenv(...)` has no compose line. Add the compose line in the same change as the read.
 
-What is open: with `ADMIN_TOTP_SECRET` and `ADMIN_BIND_HOST`/`ADMIN_PORT` now forwarded, the production console can be turned on with two factors, but it binds `127.0.0.1` inside the container and its port is not published. So it is reachable only from inside the container (`docker exec`): the container runs no sshd, and a host tunnel would need `ADMIN_BIND_HOST=0.0.0.0` plus the container IP. The runbook section that describes a two-factor production console (`docs/how-to/deploy-commerce-digitalocean.md` §"The admin console needs two factors") does not say how to reach it. ⚠ The box's `deploy.env` already carries an `ADMIN_TOTP_SECRET` line from cloud-init that used to be ignored. It now reaches the container, and a value that is not valid base32 stops commerce from starting, so check it before the first redeploy with this compose.
+What is open: with `ADMIN_TOTP_SECRET` and `ADMIN_BIND_HOST`/`ADMIN_PORT` now forwarded, the production console can be turned on with two factors, but it binds `127.0.0.1` inside the container and its port is not published. So it is reachable only from inside the container (`docker exec`): the container runs no sshd, and a host tunnel would need `ADMIN_BIND_HOST=0.0.0.0` plus the container IP. The runbook section that describes a two-factor production console (`docs/how-to/deploy-commerce.md` §"The admin console needs two factors") does not say how to reach it. ⚠ The box's `deploy.env` already carries an `ADMIN_TOTP_SECRET` line from cloud-init that used to be ignored. It now reaches the container, and a value that is not valid base32 stops commerce from starting, so check it before the first redeploy with this compose.
 
 ### A full disk crashes an iOS app instead of failing the write (2026-10-23)
 

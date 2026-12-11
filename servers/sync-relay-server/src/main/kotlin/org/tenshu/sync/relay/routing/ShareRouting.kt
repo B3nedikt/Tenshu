@@ -78,7 +78,12 @@ fun Route.configureShareRouting(
             }
             val sealedMeta = runCatching { Base64.getUrlDecoder().decode(body.sealedMeta) }.getOrNull()
             // ⚠ The takedown route accepts only this shape, so nothing else may be created.
-            if (!SHARE_ID_SHAPE.matches(body.shareId) || body.chunkCount < 0 ||
+            // ⚠⚠ `chunkCount` is bounded above, not only below: the GC, a takedown and an account's
+            // erasure each materialise one key per declared chunk, so an unbounded count is an
+            // out-of-memory error on every pass — and erasure deletes the row only after its bytes,
+            // so it would repeat on every closure retry.
+            if (!SHARE_ID_SHAPE.matches(body.shareId) ||
+                body.chunkCount !in 0..MAX_SHARE_CHUNK_COUNT || body.chunkHashes.size > body.chunkCount ||
                 sealedMeta == null || sealedMeta.isEmpty() || sealedMeta.size > MAX_SEALED_META_BYTES
             ) {
                 call.respond(HttpStatusCode.BadRequest, "Invalid share descriptor")
@@ -246,6 +251,13 @@ fun Route.configureShareRouting(
  * file-content plane (§3.3); 8 MiB gives generous headroom.
  */
 internal const val MAX_SHARE_CHUNK_BYTES: Int = 8 * 1024 * 1024
+
+/**
+ * Ceiling on a share's declared `chunkCount`: one shared file of 256 GiB at the sharer's
+ * 2 MiB chunk (`SHARE_UPLOAD_CHUNK_BYTES`). A descriptor past it is refused at create,
+ * since every reclaim path walks `0 until chunkCount`.
+ */
+internal const val MAX_SHARE_CHUNK_COUNT: Int = 131_072
 
 /**
  * Ceiling on the decoded `sealedMeta` blob. A real one is a 256-byte bucket plus the AEAD's

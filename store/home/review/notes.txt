@@ -1,13 +1,14 @@
-Tenshu Home needs Tenshu Control installed and set up on the same device first. Control holds the encryption keys; Home cannot open without it.
+Tenshu Home works on its own. No other app is needed to review it.
 
-To review:
-1. Install Tenshu Control and open it. Tap "Start fresh on this device", then "Continue", then "I've saved it".
-2. Open Tenshu Home. It shows "Home", "Automations", "Activity" and "Settings".
+To review, from a fresh install:
+1. Open Tenshu Home. It shows "Welcome to Home". Tap "Start Using Home".
+2. Home sets up the encryption keys on the device, which takes a few seconds.
+3. Home shows "Home", "Automations", "Activity" and "Settings".
 
-What works today: Home on iPhone shows the devices, automations and activity that a Tenshu Hub in the user's realm reports. It is read-only: adding devices and editing automations are not available on iPhone yet, and the app says so. Without a Hub, the screens are empty.
+What works today: Home on iPhone shows the devices, automations and activity that a Tenshu Hub in the user's realm reports. It is read-only: adding devices and editing automations are not available on iPhone yet, and the app says so. A Hub's reports reach the iPhone through sync, so on a device with only Home installed the screens are empty; that is expected. Without sync, a strip says the data is saved on this iPhone only.
 
 Permissions: none. Home does not use HomeKit.
 
-"Turn on sync" in Control is optional: it asks for an email address and then a 6-digit code. To try it without a mailbox, use the sign-in details in App Review Information: enter the user name as the email address and the password as the code (no email is sent to that address). Any address you can receive mail at also works, and a new account is free.
+Sync is optional and lives in Tenshu Control, a separate free app. To try it, install Tenshu Control (app.tenshu.control.ios) and open it: it picks up what Tenshu Home set up and opens on Control's own Home screen. Tap "Turn on sync" (under "Finish setting up"). Control first shows the 24-word recovery phrase, which from then on restores the synced data on a new device: tap "Show my recovery phrase", confirm with Face ID or the passcode, then tap "I've saved it" and "Sign in or create": it asks for an email address and then a 6-digit code. To try it without a mailbox, use the sign-in details in App Review Information: enter the user name as the email address and the password as the code (no email is sent to that address). Any address you can receive mail at also works, and a new account is free.
 
 All data is end-to-end encrypted on the device before it reaches our servers; the servers cannot read it.

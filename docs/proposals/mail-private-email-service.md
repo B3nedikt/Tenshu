@@ -1,6 +1,6 @@
 # Private mail — a Proton-style mail service on Tenshu
 
-**Status:** v0.14 (2026-12-07; v0.14 builds labels, Starred and user folders, in place at version 1 (§3.6 *Labels, starred and user folders*, §3.9); v0.13 moves long and HTML bodies and attachment bytes onto the realm's content plane, so every device of the user gets them, and reshapes `MailMessage` and `MailAttachment` **in place at version 1** by the maintainer's decision (§3.6 *Toward parity* item 1, §3.8); v0.12 corrects this line and the M0 row, records that the version-1 shape is in released builds (§3.6), and holds Mail out of any release until it reaches parity (§9); v0.11 adds a desktop Mail app, §3.9; v0.10 wires the service into Control, §3.6; v0.9 adds attachments, §3.8; v0.8 the click-throughs and the parity shape, §3.6). **M0's exit criterion is met on the local stack**: two paired users exchanged mail with an attachment in the desktop Mail app, and one of them on a second device (§3.9). Built and tested: the mail server (`:mail-server`,
+**Status:** v0.19 (2026-12-11; v0.19 publishes a draft's body when its composer closes (§3.8); v0.18 connects an image fetch only to an address its check passed (§3.9 *Showing an HTML body*); v0.17 can always load a contact's images (§3.9 *Showing an HTML body*); v0.16 loads a message's remote images when the user asks; v0.15 renders an HTML body from a sanitised document that loads nothing; v0.14 builds labels, Starred and user folders, in place at version 1 (§3.6 *Labels, starred and user folders*, §3.9); v0.13 moves long and HTML bodies and attachment bytes onto the realm's content plane, so every device of the user gets them, and reshapes `MailMessage` and `MailAttachment` **in place at version 1** by the maintainer's decision (§3.6 *Toward parity* item 1, §3.8); v0.12 corrects this line and the M0 row, records that the version-1 shape is in released builds (§3.6), and holds Mail out of any release until it reaches parity (§9); v0.11 adds a desktop Mail app, §3.9; v0.10 wires the service into Control, §3.6; v0.9 adds attachments, §3.8; v0.8 the click-throughs and the parity shape, §3.6). **M0's exit criterion is met on the local stack**: two paired users exchanged mail with an attachment in the desktop Mail app, and one of them on a second device (§3.9). Built and tested: the mail server (`:mail-server`,
 §3.5), the message model and local operations (`:mail-service`, §3.6), and sending and collecting
 between two contacts, end to end through the real server (§3.7), and attachments and long or
 HTML bodies (§3.8): over the relay's share plane between users, and on the realm's content plane
@@ -824,10 +824,12 @@ The durable copy of a piece is the realm's, not a device's:
 
 - **Publishing.** `publishMailContent` hands every piece of every message's **current** content
   that this device holds whole, and has not published yet, to `ensureContentOnRelay` (rows
-  drained first, then the bytes). It runs after `AddMailAttachment` and at the start and end of
-  every `SyncMail`, with or without a mail server. So a draft's attachments reach the user's
-  other devices at once, its body at the next `SyncMail` (an autosave publishes nothing), and a
-  received message's bytes as soon as the collecting device has fetched them from the share.
+  drained first, then the bytes). It runs after `AddMailAttachment`, when a composer closes
+  keeping its draft (`PublishMailDraft`, for that draft only), and at the start and end of every
+  `SyncMail`, with or without a mail server. So a draft's attachments reach the user's other
+  devices at once, its body when its composer closes or at the next `SyncMail` (an autosave
+  publishes nothing: each one is a new version of the body, and publishing each would leave a
+  blob per pause on the relay), and a received message's bytes as soon as the collecting device has fetched them from the share.
   ⚠ Idempotent across devices: content already resolvable is not uploaded again, only this row's
   edge is declared. A local marker (`/.mail/published/{blobId}`) keeps a device from asking again.
 - **Pulling.** `GetMailAttachmentData` returns this device's copy, else resolves
@@ -1063,6 +1065,80 @@ showed:
 - A failure reaches the screen as an error copy key and, for a refused parameter, the service's
   reason code. The words are the app's.
 
+#### Showing an HTML body (built 2026-12-10)
+
+An open conversation renders an HTML body once it has read the whole of it. Until then it shows
+the row's plain start, as before. Code: `MailHtml.toDocument` reads the body into a `MailDocument`
+(`:mail-service`), and `MailDocumentView` renders that (`:mail-shared-ui`). The view never touches
+the HTML itself.
+
+- ⚠⚠ **The document is the sanitiser.** It holds text, paragraphs, headings (h1 to h6), lists with
+  their bullets or numbers, quotes, preformatted text, rules, and bold, italic, underline, strike
+  and code runs. Nothing else survives: no style sheet, no `style` or `class`, no frame, form or
+  script, and no attribute but a link's `href` and an image's `alt` and `src`. An image's source
+  is kept only when it is `https`, and is loaded only when the user asks (below).
+- ⚠⚠ **A link keeps its target only when it is `http` or `https`**, checked after removing white
+  space and control characters as a browser does, so `java\nscript:` is caught, and invisible
+  format characters (zero-width space, byte-order mark), so the target asked about is the one that
+  opens. Every other scheme (`javascript:`, `data:`, `file:`, `cid:`, relative) leaves its text as
+  plain text. `mailto:` is dropped too, until a click on one can open the composer. ⚠ So is a
+  target with a user part (`https://bank.example@other.example/`), which reads as one host and
+  opens another.
+- ⚠⚠ **A click on a link asks first** (`LinkConfirmation`) and shows the host on its own line,
+  then the whole target. The text of a link is the sender's and can name a different place from
+  the one it opens. ⚠ A host in another script is shown as written, not as punycode.
+- ⚠⚠ **No image is loaded until the user asks, for that message.** Until then an image is a
+  placeholder with its `alt` text, and a line under the body says the images are not loaded, so
+  the sender cannot tell the message was opened (§4, *Remote content is a tracking channel*), with
+  a **Load images** button when any of them has an `https` source. A click fetches that message's
+  (at most 50, four at a time, never another message's) through `MailImages` and draws them in
+  place, at their own size up to 560 by 800 dp; an `http`, `data:` or `cid:` image stays a
+  placeholder, and the line under the body says whether the images loaded or could not be. The
+  open conversation keeps what it fetched, so a message scrolled away and back is not fetched
+  again, and keeps at most 40 million pixels of images in all (160 MB); past that an image stays a
+  placeholder. The choice for one message is not remembered: a conversation opened again asks
+  again.
+- ⚠⚠ **A contact's images can always load** (**Always load from Ana**, beside **Load images**).
+  The contact's key fingerprint goes into `MailPreferences.ImagesAlwaysFrom`, a `REALM`
+  preference, so the choice follows the user to every device; their mail then loads its images
+  when it opens, and a line under it says so with **Ask each time** to undo it. ⚠⚠ Only a contact
+  can be trusted: a received message's sender fingerprint is the contact whose sealed message it
+  was (`MailExchangeTest` pins that another contact cannot claim it), while an internet sender's
+  address is whatever the message says, so internet senders are never offered this. ⚠ Until the
+  list is read, and when it cannot be, nobody is on it, so an unknown answer never loads an image.
+  ⚠⚠ A change reads the stored list just before writing it and adds or removes one contact, so a
+  screen that never got the list cannot write it back empty; a change that did not land is taken
+  back on screen. ⚠ The whole list is one row: two devices changing it at the same moment keep the
+  later write.
+- ⚠⚠ **What one fetch may do** (`DesktopMailImages`): `https` only, to a host whose every
+  address is public (not this device, a private or link-local range, or an IPv6 form that carries
+  an IPv4 address to a gateway: 6to4, NAT64), so a mail cannot make this device send requests into
+  its own network (a router's admin page, a local service); never through a proxy, which would
+  connect somewhere the check did not; no cookies, no `Referer`, a generic `User-Agent`; at most
+  three redirects, each checked as the first request was; at most 5 MiB read, and 30 s for all of
+  it, so a server sending a byte at a time is given up on; and an image of at most 16 million
+  pixels decoded, read from its header before any pixel is, then kept at most 1,600 px on its
+  longer side. ⚠⚠ The connection goes only to an address the check passed: the HTTP client's
+  (OkHttp) one lookup of the host *is* the check, so a name that answers with a public address
+  once and a private one next (DNS rebinding) is refused at the lookup the connection uses. The
+  host is checked as the client reads it (percent-escapes decoded, full-width digits and dots
+  mapped), since a host that comes out as a literal address is connected to with no lookup; and
+  every socket the client opens refuses a non-public address as well, whatever route led to it.
+  Closing the conversation cancels a request in flight. Decoding is Skia's alone, on a sender's bytes, as in any mail client that shows
+  images.
+- Tables are read cell by cell, in order. Mail uses tables mostly for layout, and a grid would
+  give a contact's markup control over the screen's width.
+- ⚠ **Bounded against a layout bomb.** Quotes and lists deeper than six are shown at six; past
+  4,000 blocks the rest of the body runs on in the last block, a line per block, in the kind that
+  block had; past 1,000 runs in a block the rest of its text is one plain run, never a styled or
+  linked one; and more than one empty line in a row, or a break before any text, is dropped. Only
+  a quoted block is measured twice (its bars need its height).
+- ⚠⚠ **Linear in the body's length**, like `toPlainText`: tags, attributes and quoted values are
+  each read once, with no search that runs to the end of the body, and nothing that has run on
+  past the block cap is scanned again. `MailDocumentTest` pins the speed on 2 MiB of unclosed
+  tags, quotes, comments and nesting, and on a run-on block that opens with a long blank stretch.
+- The message's `body` stays the plain-text reading. A reply quotes it and a search reads it.
+
 #### Search (built 2026-12-07)
 
 A field above the conversation list searches the whole mailbox as the user types. Results replace
@@ -1229,6 +1305,10 @@ What it showed that no test had:
   reach the relay in.** Measured by `MailMessageMergeSyncSystemTest`, which runs each case with
   the earlier change pushed first and with the later one pushed first:
   - A mark-read on the phone and an archive on the tablet both survive on both.
+  - So do a star on one and a move on the other, a mark-read on one and a user label applied on
+    the other, and one label removed on one while another is applied on the other. These pass
+    through two row types, the message and its membership rows (*Labels, starred and user
+    folders*), and each device's message row and every membership row are asserted equal.
   - A message collected by two devices is filed, read, and carries the earlier receipt on both,
     including when the freshly collected copy is the one pushed first.
   - With three devices, where A archives and pushes last, B marks read and pushes first, and C
@@ -1294,32 +1374,40 @@ What it showed that no test had:
 - An Android and an iOS shell, and with them an icon and a store listing.
 - A thread index, before a mailbox is large.
 - Opening an attachment in place; today it is saved to a file the user chooses.
-- ⚠ **HTML is shown as plain text, never rendered** (2026-12-07): the conversation shows the
-  row's start of an off-row body, then the whole body once read from this device or the content
-  plane, through `MailHtml.toPlainText`, which drops scripts, styles, images and link targets, so
-  nothing in it can load or run. Rendering HTML safely (sanitised, no remote content, with a
-  "load images" choice) is owed. ⚠⚠ `toPlainText` is **linear** in the body's length: the body is
-  a contact's, and a pattern that rescans the rest from every unclosed `<` or `<script>` froze the
-  conversation for minutes on a crafted body (`MailHtmlTest` pins both the speed and the reading).
+- Remote images load per message when asked, or always for a contact the user chose
+  (§3.9 *Showing an HTML body*). Owed: a mobile shell's own `MailImages`; a fetch
+  through a proxy, so the sender does not learn the reader's IP (§4); and showing an inline
+  (`cid:`) image, an attachment of the message, which needs no fetch at all.
+- Styles and colours in an HTML body are dropped, and tables are read cell by cell. A `mailto:`
+  link is plain text; owed: open the composer from it.
 - ⚠⚠ **An HTML draft is not opened in the composer** (`ComposeDone.FORMATTED`): the composer edits
   plain text, so its first autosave would write the text reading over the markup. Nothing in the
   app writes an HTML draft yet; `saveMailDraft(htmlBody = …)` is the service's. Owed: an HTML
   editor, or a choice to continue the draft as plain text.
 - ⚠⚠ **A draft whose whole body is not on this device yet is not opened** (`ComposeDone.BODY_NOT_HERE`;
-  the row's start of it would be saved back as the whole body). That is every long or HTML draft
-  written on another device until that device's next `SyncMail` publishes it. Owed: tell the user
-  why the composer closed, and publish a draft's body sooner.
-- ⚠ **An open conversation keeps the row's start until a row changes.** It reads the whole body
-  when the conversation's rows emit, and a body arriving on the content plane is not a row change,
-  so a message whose body was not published yet shows its start, unmarked, until something else
-  in the thread changes. Owed: read again when the content arrives, and mark a start as one.
+  the row's start of it would be saved back as the whole body). That is every long plain-text
+  draft (an HTML one is refused first, `FORMATTED`) still open in a composer on another device,
+  or closed there while that device could not reach the relay; it is published when that
+  composer closes (`PublishMailDraft`, from the mailbox so that closing never waits on the
+  upload), or else at that device's next `SyncMail`. The mailbox's problem line says so
+  (`MailboxViewModel.composerClosed`).
+- ⚠ **A whole body is read again on a timer, not when it arrives.** Publishing a body changes no
+  row on the reading device, so the thread does not emit when it lands. An open conversation that
+  could not read a whole body shows the row's start, marked as a start (`wholeBody = false`) once a
+  read has come back without it, and reads again after 5 s, doubling to once a minute, while it is
+  open and still shows that message: one Control call, and usually one content-plane request to
+  the relay, per waiting body.
+  Owed: a signal from the content plane when a piece arrives, which would replace the timer.
 - More of the panes under test: `MailScreenTest` renders the mailbox, opening a conversation, leaving a
-  composer, and the themed surface, and `LabelDialogsTest` the "Label as…" dialog. The attachment
-  rows and the other dialogs are not rendered by any test.
+  composer, and the themed surface, and `LabelDialogsTest` the "Label as…" dialog. `MailDialogsTest`
+  renders the attachment rows (name, size, Save writing the bytes through `MailFiles.save`, and the
+  three ways a save fails), the delete-for-good confirmation, "Move to…" (the folders offered to
+  received and to own mail, moving, Cancel), "Label as…" from the pane with *Also archive*, and the
+  label editor (new label, new folder inside another, rename and notify, move up and down, and the
+  delete confirmation for a label and a folder). Still unrendered: the composer's attachment rows
+  and its pick-a-file path.
 - A live run after any change to the exchange: both above were done once, by hand.
-- A composer that closes because its draft was sent or deleted elsewhere says nothing about why.
 - Signing a paired device in to the account from Mail; today the notice points at Control.
-- A sync-level test of two devices changing different registers of one message.
 
 ## 4. Security posture — the claims we may make
 
@@ -1473,7 +1561,7 @@ Owes counsel before M2 (the first internet-facing phase):
 | **M0** | `:mail-server` (built, §3.5); the message model (built, §3.6); send and collect (built, §3.7); wiring into Control (built, §3.6); the Mail app on desktop (built, §3.9) | two paired users exchange mail with attachments; no edge exists. ✅ Met on the local stack, 2026-11-25 (§3.9) |
 | **M1** | `:mail-edge` inbound: MX, rspamd, seal-on-arrival, durable handoff; address registry | mail from Gmail and Outlook.com arrives on our domain; crash test shows no `250`-then-loss |
 | **M2** | Outbound via smarthost, paid entitlement, rate limits, separate stream, DMARC enforcing | inbox placement at Gmail, Outlook.com and Yahoo measured and acceptable; threat-model A47 landed |
-| **M3** | All platforms; device-local search (desktop built, §3.9 *Search*); remote-content blocking; spam feedback from client | parity with M0–M2 everywhere |
+| **M3** | All platforms; device-local search (desktop built, §3.9 *Search*); remote-content blocking (desktop built, §3.9 *Showing an HTML body*); spam feedback from client | parity with M0–M2 everywhere |
 | **M2b** | OpenPGP **receive**: per-address OpenPGP key, WKD publication, PGP/MIME + inline decryption and signature checks on the device (§12.2) | mail from Proton to a Tenshu address arrives encrypted without the sender doing anything; edge logs show ciphertext only |
 | **M4** | OpenPGP **send** (§12.3); custom domains; IMAP/SMTP bridge in Control | each is separable; order by demand. OpenPGP send exits on the §12.5 matrix passing in both directions |
 | **M5** | Own sending IPs (if volume justifies) | warm-up done, feedback programs enrolled |

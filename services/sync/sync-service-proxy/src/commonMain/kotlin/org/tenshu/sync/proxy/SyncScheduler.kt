@@ -388,6 +388,9 @@ class SyncScheduler(
     // matching on that exception's message would be the fragile alternative.
     private var mergedLaneSupported: Boolean = true
 
+    // The personal push permission last logged, so a change is said once, not every tick.
+    private var lastPushAllowed: Boolean? = null
+
     /**
      * Whether this proxy has an implementation for [GetSyncLog] at all — asked, not inferred
      * from a thrown error. One map lookup against the same factory `execute` would consult.
@@ -1395,9 +1398,18 @@ class SyncScheduler(
         // ⚠ A removal naming THIS device stays below, after its tombstone: it cuts our own JWT.
         drainDeviceAccessRevocations(selfRemoval = false)
 
-        val pushAllowed = storageGate.shouldSync() &&
+        val gateOpen = storageGate.shouldSync()
+        val pushAllowed = gateOpen &&
             !entitlementBackoff.isBackingOff() &&
             !registrationBackoff.isBackingOff()
+        if (pushAllowed != lastPushAllowed) {
+            lastPushAllowed = pushAllowed
+            println(
+                "SyncScheduler -> personal pushes ${if (pushAllowed) "allowed" else "held"} (storage gate " +
+                    "${if (gateOpen) "open" else "shut"}, entitlement back-off ${entitlementBackoff.isBackingOff()}, " +
+                    "registration back-off ${registrationBackoff.isBackingOff()})"
+            )
+        }
         if (pushAllowed) {
             // 0. Lazy realm genesis (ADR 0019): a realm created local-only
             // (no subscription) isn't registered on the relay yet. With relay

@@ -59,17 +59,19 @@ platform :ios do
       key_filepath: ENV["ASC_KEY_PATH"]
     )
     with_screenshots = screenshots?(dir, options)
-    # App Review Information only on `review_info:true` (store-push.sh --review-info). deliver sets
-    # demo_account_required=false whenever it writes these details without a demo account, which would
-    # wipe the sign-in entered by hand on every push, so a normal push must not write them at all:
-    # drop the assembled notes so deliver's loader finds nothing and skips the section.
+    # App Review Information only on `review_info:true` (store-push.sh --review-info), and always with
+    # the demo account: deliver sets demo_account_required=false whenever it writes these details
+    # without one, which would wipe the sign-in App Review uses. A normal push writes none of it: drop
+    # the assembled notes so deliver's loader finds nothing and skips the section.
     review_info =
       if options[:review_info].to_s == "true"
         {
           first_name: ENV.fetch("ASC_REVIEW_FIRST_NAME"),
           last_name: ENV.fetch("ASC_REVIEW_LAST_NAME"),
           email_address: ENV.fetch("ASC_REVIEW_EMAIL"),
-          phone_number: ENV.fetch("ASC_REVIEW_PHONE")
+          phone_number: ENV.fetch("ASC_REVIEW_PHONE"),
+          demo_user: ENV.fetch("ASC_REVIEW_DEMO_USER"),
+          demo_password: ENV.fetch("ASC_REVIEW_DEMO_PASSWORD")
         }
       else
         FileUtils.rm_rf(File.join(dir, "metadata", "review_information"))

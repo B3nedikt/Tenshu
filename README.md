@@ -1,30 +1,16 @@
 # Tenshu
 
 Tenshu is an open-source app ecosystem and Kotlin Multiplatform technology stack that puts users
-in control of their data. Apps built on Tenshu cannot reach the internet directly — they go
-through a *proxy* app on the user's own device. The user decides, per app, what data and which
+in control of their data. Apps built on Tenshu cannot reach the internet directly. Instead, they
+go through a *proxy* app on the user's own device. The user decides, per app, what data and which
 services that proxy is allowed to expose, and the proxy keeps the user's data end-to-end
 encrypted as it syncs between their devices.
 
-This repository holds the platform's core libraries, the feature services, the relay
-server that backs E2EE sync, and the first-party apps that consume them — `Drive` (files),
-`Control` (the proxy / control plane), and a growing set of others (Maps, Timeline, Calendar,
-Contacts, Fit, Photos, Home, Mia).
-
-> **Status.** Version 1.0.1 is out on Google Play; the App Store and Mac App Store builds follow. The
-> core type system, 21 feature services, the binary protocol, the sync relay and its content
-> plane, pairing, recovery-from-phrase and cross-user shared realms are all implemented and
-> exercised by tests. Platforms: **Android** (Google Play) and **macOS** (Mac App Store for
-> Control and Drive, notarized downloads for all ten apps); **iOS** runs the first-party apps on
-> the in-process "route 1" runtime; **web** (`web/`) is a TypeScript/React frontend over a
-> KMP→JS SDK. Windows and Linux desktop builds run from source. The broader vision —
-> Tenshu Rei, the Mia IPA platform, the Hub device, the app store and the App Console — is
-> described in the [Tenshu White Paper](docs/whitepaper.adoc); some of it (Hub, Mia, commerce)
-> now has code here, most of it does not.
->
-> For the current state of any individual track, the design doc under
-> [`docs/proposals/`](docs/proposals) is the source of truth — [`docs/README.md`](docs/README.md)
-> is the curated index, and [`AGENTS.md`](AGENTS.md) routes to the ~40 live ones.
+This repository holds the platform's core libraries, the feature services, the relay server that
+backs end-to-end encrypted sync, and the first-party apps built on them: `Drive` (files),
+`Control` (the proxy and control plane), Maps, Timeline, Calendar, Contacts, Fit, Photos, Home
+and Mia. The apps run on Android, iOS, macOS, Windows and Linux, and the web frontend lives in
+`web/`.
 
 ---
 

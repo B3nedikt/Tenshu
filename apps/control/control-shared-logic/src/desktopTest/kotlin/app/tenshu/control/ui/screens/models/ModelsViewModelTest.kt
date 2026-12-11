@@ -78,6 +78,8 @@ class ModelsViewModelTest {
         /** ⚠ `null`: a read that never answers. The default is the stored seed, every switch off. */
         private val consentsInitially: List<CapabilityConsent>? = listOf(CapabilityConsent(InferenceCapability.SEMANTIC_IMAGE_SEARCH)),
         private val realmWriteSucceeds: Boolean = true,
+        /** This capability's realm write fails, whatever [realmWriteSucceeds] says. */
+        private val realmWriteFailsFor: InferenceCapability? = null,
         /** ⚠ `false` is a device with no id yet — the one case consent must refuse rather than fake. */
         private val deviceWriteSucceeds: Boolean = true,
         /**
@@ -131,7 +133,8 @@ class ModelsViewModelTest {
             return documentStart
         }
 
-        override val capabilities = ControlModelsCapabilities
+        /** ⚠ A `var`: a downloaded engine changes what the device reads while Control runs (CS5-D25). */
+        override var capabilities: ModelsCapabilities = ControlModelsCapabilities
 
         private val fetching = mutableMapOf<String, ModelBytes?>()
         private val last = mutableMapOf<String, LastDownload>()
@@ -256,8 +259,9 @@ class ModelsViewModelTest {
             realmWrites += capability to allowed
             awaitFirstGate()
             landed += "realm:$allowed"
-            if (realmWriteSucceeds) store(capability) { it.copy(realm = allowed) }
-            return realmWriteSucceeds
+            val saved = realmWriteSucceeds && capability != realmWriteFailsFor
+            if (saved) store(capability) { it.copy(realm = allowed) }
+            return saved
         }
 
         override suspend fun setDeviceConsent(capability: InferenceCapability, allowed: Boolean): Boolean {
@@ -286,6 +290,25 @@ class ModelsViewModelTest {
     private val laptop = OtherDeviceConsent("dev-laptop", "Laptop", allowed = true)
     private val tablet = OtherDeviceConsent("dev-tablet", "Tablet", allowed = true)
     private val hub = OtherDeviceConsent("dev-hub", "Hub", allowed = false)
+
+    /**
+     * ⚠⚠ `drive-content-search.md` CS5-D25: the OCR model lands while the screen is open, and the
+     * text-in-images switch then says this device reads scans, without leaving the screen.
+     */
+    @Test
+    fun whatThisDeviceReadsIsAskedAgainWithEachModelList() = vmTest { vms ->
+        val repo = FakeRepo(listOf(model()))
+        val vm = vms.own(ModelsViewModel(repo))
+        advanceUntilIdle()
+        assertEquals(false, vm.uiState.value.capabilities.readsTextInImagesHere)
+
+        repo.capabilities = ControlModelsCapabilities.copy(readsTextInImagesHere = true)
+        // The list moves as the install lands: here, what the model serves.
+        repo.state.value = repo.state.value.copy(serves = mapOf("ocr" to listOf(InferenceCapability.TEXT_IN_IMAGES.id)))
+        advanceUntilIdle()
+
+        assertEquals(true, vm.uiState.value.capabilities.readsTextInImagesHere)
+    }
 
     /**
      * ⚠⚠ §38.2 — *Turn off everywhere* clears this device, then every other device that holds a
@@ -443,6 +466,148 @@ class ModelsViewModelTest {
         advanceUntilIdle()
         assertNull(vm.uiState.value.featureOffer)
         assertEquals(listOf("realm:true", "device:true"), repo.landed)
+    }
+
+    /**
+     * ⚠⚠ `drive-content-search.md` §26.6 — the OCR model's question on a fresh device. Scans are read
+     * into the document index, so a yes that left *Search inside documents* off read nothing, under a
+     * switch that said *On*. The yes turns the prerequisite on first, and the question names it.
+     */
+    @Test
+    fun aYesToReadingScansAlsoTurnsOnSearchInsideDocumentsFirst() = vmTest { vms ->
+        val repo = FakeRepo(
+            listOf(model(id = "ocr", capabilityIds = listOf(scans.id))),
+            consentsInitially = listOf(CapabilityConsent(documents), CapabilityConsent(scans)),
+        )
+        val vm = vms.own(ModelsViewModel(repo))
+        advanceUntilIdle()
+
+        vm.download("ocr")
+        advanceUntilIdle()
+        assertEquals(scans, vm.uiState.value.featureOffer)
+        assertEquals(documents, vm.uiState.value.featureOfferAlsoTurnsOn)
+
+        vm.acceptFeatureOffer()
+        advanceUntilIdle()
+        assertEquals(listOf(documents to true, scans to true), repo.realmWrites)
+        assertEquals(listOf(documents to true, scans to true), repo.deviceWrites)
+        assertTrue(vm.uiState.value.consents.all { it.realm && it.device }, "a feature was left off: ${vm.uiState.value.consents}")
+    }
+
+    /**
+     * ⚠⚠ A prerequisite that was not saved stops the yes there: scans switched on over documents
+     * that stayed off is the state the yes exists to prevent. The failure is said.
+     */
+    @Test
+    fun aYesWhosePrerequisiteWasNotSavedLeavesTheScansOff() = vmTest { vms ->
+        val repo = FakeRepo(
+            listOf(model(id = "ocr", capabilityIds = listOf(scans.id))),
+            consentsInitially = listOf(CapabilityConsent(documents), CapabilityConsent(scans)),
+            realmWriteFailsFor = documents,
+        )
+        val vm = vms.own(ModelsViewModel(repo))
+        advanceUntilIdle()
+        vm.download("ocr")
+        advanceUntilIdle()
+
+        vm.acceptFeatureOffer()
+        advanceUntilIdle()
+        assertEquals(listOf(documents to true), repo.realmWrites)
+        assertFalse(vm.uiState.value.consents.single { it.capability == scans }.realm, "scans were switched on over documents")
+        assertEquals(ModelsMessage.ConsentNotSaved, vm.uiState.value.message)
+    }
+
+    /**
+     * ⚠⚠ §26.6 — the scans switch by hand: the same order as the question's yes, documents first,
+     * because the screen's yes is this call.
+     */
+    @Test
+    fun turningScansOnByHandTurnsOnSearchInsideDocumentsFirst() = vmTest { vms ->
+        val repo = FakeRepo(emptyList(), consentsInitially = listOf(CapabilityConsent(documents), CapabilityConsent(scans)))
+        val vm = vms.own(ModelsViewModel(repo))
+        advanceUntilIdle()
+        assertEquals(documents, vm.uiState.value.alsoTurnsOn(scans))
+        assertNull(vm.uiState.value.alsoTurnsOn(documents), "documents needs nothing")
+
+        vm.turnOn(scans)
+        advanceUntilIdle()
+        assertEquals(listOf(documents to true, scans to true), repo.realmWrites)
+        assertEquals(listOf(documents to true, scans to true), repo.deviceWrites)
+        assertNull(vm.uiState.value.alsoTurnsOn(scans), "once on, nothing more to turn on")
+    }
+
+    /**
+     * ⚠⚠ A second press while documents is written: the screen already shows documents on, so
+     * without the guard it would write the scans ahead of the documents answer, and over a failed one.
+     */
+    @Test
+    fun aSecondPressWhileDocumentsAreWrittenWritesNothingMore() = vmTest { vms ->
+        val repo = FakeRepo(
+            emptyList(),
+            consentsInitially = listOf(CapabilityConsent(documents), CapabilityConsent(scans)),
+            realmWriteFailsFor = documents,
+        )
+        val vm = vms.own(ModelsViewModel(repo))
+        advanceUntilIdle()
+
+        vm.turnOn(scans)
+        vm.turnOn(scans)
+        advanceUntilIdle()
+        assertEquals(listOf(documents to true), repo.realmWrites)
+        assertFalse(vm.uiState.value.consents.single { it.capability == scans }.realm, "scans over documents that failed")
+    }
+
+    /** ⚠ Documents switched off here while their on was written: the scans stay off. */
+    @Test
+    fun documentsSwitchedOffWhileTheirOnIsWrittenLeaveTheScansOff() = vmTest { vms ->
+        val repo = FakeRepo(emptyList(), consentsInitially = listOf(CapabilityConsent(documents), CapabilityConsent(scans)))
+        val vm = vms.own(ModelsViewModel(repo))
+        advanceUntilIdle()
+
+        vm.turnOn(scans)
+        vm.setDeviceConsent(documents, false)
+        advanceUntilIdle()
+        assertEquals(listOf(documents to true), repo.realmWrites)
+        assertFalse(vm.uiState.value.consents.single { it.capability == scans }.realm, "scans over documents off here")
+    }
+
+    /** A failed documents write leaves the scans off by hand too, and is said. */
+    @Test
+    fun turningScansOnByHandWhosePrerequisiteWasNotSavedLeavesThemOff() = vmTest { vms ->
+        val repo = FakeRepo(
+            emptyList(),
+            consentsInitially = listOf(CapabilityConsent(documents), CapabilityConsent(scans)),
+            realmWriteFailsFor = documents,
+        )
+        val vm = vms.own(ModelsViewModel(repo))
+        advanceUntilIdle()
+
+        vm.turnOn(scans)
+        advanceUntilIdle()
+        assertEquals(listOf(documents to true), repo.realmWrites)
+        assertFalse(vm.uiState.value.consents.single { it.capability == scans }.realm)
+        assertEquals(ModelsMessage.ConsentNotSaved, vm.uiState.value.message)
+    }
+
+    /** ⚠ Only what is off: with documents already on here, the yes writes the scans switch alone. */
+    @Test
+    fun aYesToReadingScansWithDocumentsOnWritesOnlyTheScans() = vmTest { vms ->
+        val repo = FakeRepo(
+            listOf(model(id = "ocr", capabilityIds = listOf(scans.id))),
+            consentsInitially = listOf(CapabilityConsent(documents, realm = true, device = true), CapabilityConsent(scans)),
+        )
+        val vm = vms.own(ModelsViewModel(repo))
+        advanceUntilIdle()
+
+        vm.download("ocr")
+        advanceUntilIdle()
+        assertEquals(scans, vm.uiState.value.featureOffer)
+        assertNull(vm.uiState.value.featureOfferAlsoTurnsOn)
+
+        vm.acceptFeatureOffer()
+        advanceUntilIdle()
+        assertEquals(listOf(scans to true), repo.realmWrites)
+        assertEquals(listOf(scans to true), repo.deviceWrites)
     }
 
     /** "Not now" writes nothing and stops asking. */
@@ -1256,6 +1421,8 @@ class ModelsViewModelTest {
     // ─── IN-D3's switches.
 
     private val search = InferenceCapability.SEMANTIC_IMAGE_SEARCH
+    private val documents = InferenceCapability.TEXT_IN_DOCUMENTS
+    private val scans = InferenceCapability.TEXT_IN_IMAGES
 
     private fun ModelsViewModel.consent() = uiState.value.consents.single { it.capability == search }
 

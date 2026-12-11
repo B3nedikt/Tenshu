@@ -8,11 +8,14 @@ import app.tenshu.mail.model.MailMessageDetail
 import app.tenshu.mail.model.MailResult
 import app.tenshu.mail.model.MailThreads
 import app.tenshu.mail.model.readableBody
+import app.tenshu.mail.model.readableDocument
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import org.tenshu.mail.MailDocument
 import org.tenshu.mail.MailFolder
 import org.tenshu.mail.MailLabel
 
@@ -29,6 +32,11 @@ data class ConversationUiState(
     /** The conversation is no longer in this folder (moved, deleted): the screen should close. */
     val gone: Boolean = false,
     val problem: MailProblem? = null,
+    /**
+     * The contacts whose remote images load without asking, by fingerprint. ⚠ Empty until read,
+     * and empty if the read fails: an unknown answer never loads an image.
+     */
+    val imagesAlwaysFrom: Set<String> = emptySet(),
 ) {
     /** Starred if any message here is. */
     val starred: Boolean get() = messages.any { MailLabel.STARRED in it.summary.labels }
@@ -52,6 +60,9 @@ class ConversationViewModel(
     private val view: MailView = label?.let(MailView::Label) ?: MailView.Folder(folder)
 
     private val _uiState = MutableStateFlow(ConversationUiState(folder = folder, label = label))
+
+    /** The contacts whose images load without asking, as last read: what a failed change goes back to. */
+    private var imagesAlwaysFromRead: Set<String> = emptySet()
     val uiState: StateFlow<ConversationUiState> = _uiState.asStateFlow()
 
     /** Messages this screen has already marked read, so "mark unread" is not undone by the next emission. */
@@ -61,10 +72,13 @@ class ConversationViewModel(
      * Full bodies read so far, by `MailMessageDetail.fullBodyId`. A body piece's id names one
      * version of the content, so an entry never goes stale.
      */
-    private val fullBodies = HashMap<String, String>()
+    private val fullBodies = HashMap<String, ReadBody>()
 
     /** Full bodies being read now, so a re-emission does not read one twice. */
     private val reading = HashSet<String>()
+
+    /** Full bodies a read has come back without, so their start is shown as a start. */
+    private val notHere = HashSet<String>()
 
     /**
      * Whether any answer has shown a message here. ⚠ Only then is an empty answer "gone": the
@@ -77,12 +91,16 @@ class ConversationViewModel(
     init {
         viewModelScope.launch { repository.labels().collect { labels -> _uiState.update { it.copy(labels = labels) } } }
         viewModelScope.launch {
+            repository.imagesAlwaysFrom().collect { senders ->
+                imagesAlwaysFromRead = senders
+                _uiState.update { it.copy(imagesAlwaysFrom = senders) }
+            }
+        }
+        viewModelScope.launch {
             repository.thread(threadId).collect { thread ->
                 val counted = MailActions.rowMessages(thread.map { it.summary }, threadId, view).map { it.messageId }.toSet()
                 val messages = thread.filter { it.summary.messageId in counted }.map(::withFullBody)
                 shown = shown || messages.isNotEmpty()
-                messages.filter { it.fullBodyId != null && it.fullBodyId !in fullBodies }
-                    .forEach { readFullBody(it.fullBodyId!!, it.bodyFormat) }
                 _uiState.update {
                     it.copy(
                         // The conversation is named by its first message, as every mail client does.
@@ -92,6 +110,10 @@ class ConversationViewModel(
                         gone = it.gone || (shown && messages.isEmpty()),
                     )
                 }
+                // After the update, so a read that landed before this block ended would fill these
+                // messages. Not reachable today: a nested launch waits for this block on Main.
+                messages.filter { it.fullBodyId != null && it.fullBodyId !in fullBodies }
+                    .forEach { readFullBody(it.fullBodyId!!, it.bodyFormat) }
                 // Opening a conversation reads what is in this view, and only that.
                 val inView = MailActions.viewMessages(messages.map { it.summary }, threadId, view).map { it.messageId }.toSet()
                 val unread = messages.filter { !it.summary.read && it.summary.messageId in inView && markedRead.add(it.summary.messageId) }
@@ -100,23 +122,44 @@ class ConversationViewModel(
         }
     }
 
-    /** [message] with its whole body, once it has been read; until then the row's start of it. */
-    private fun withFullBody(message: MailMessageDetail): MailMessageDetail =
-        message.fullBodyId?.let { fullBodies[it] }?.let { message.copy(body = it) } ?: message
+    /**
+     * [message] with its whole body once it has been read; until then the row's start of it, with
+     * `wholeBody = false` once a read has come back without the rest, so the screen says it is a
+     * start. A body still being read for the first time is not marked: it is usually on this device.
+     */
+    private fun withFullBody(message: MailMessageDetail): MailMessageDetail {
+        val bodyId = message.fullBodyId ?: return message.copy(wholeBody = true)
+        val full = fullBodies[bodyId] ?: return message.copy(wholeBody = bodyId !in notHere)
+        return message.copy(body = full.text, document = full.document, wholeBody = true)
+    }
 
     /**
-     * Reads one full body, from this device or the content plane, and shows it. ⚠ Quiet when it is
-     * not here yet: the row's start of the body stays on screen, which is the whole of what the
-     * user can be shown until it arrives.
+     * Reads one full body, from this device or the content plane, and shows it. While it is not
+     * there, or the read fails (Control unreachable, the piece's row not synced yet), the row's start
+     * stays on screen and the body is read again, sooner at first, then once every
+     * [MAX_BODY_RETRY_MS], for as long as this conversation is open and still shows it.
+     *
+     * ⚠⚠ Nothing else would read it again: the writing device publishing the body changes no row
+     * here, so the thread does not emit when it arrives.
      */
     private fun readFullBody(bodyId: String, format: String) {
         if (!reading.add(bodyId)) return
         viewModelScope.launch {
-            val bytes = (repository.attachmentData(bodyId) as? MailResult.Success)?.value
+            var wait = FIRST_BODY_RETRY_MS
+            while (true) {
+                val bytes = (repository.attachmentData(bodyId) as? MailResult.Success)?.value
+                if (bytes != null) {
+                    fullBodies[bodyId] = ReadBody(readableBody(format, bytes), readableDocument(format, bytes))
+                    _uiState.update { state -> state.copy(messages = state.messages.map(::withFullBody)) }
+                    break
+                }
+                if (notHere.add(bodyId)) _uiState.update { state -> state.copy(messages = state.messages.map(::withFullBody)) }
+                delay(wait)
+                wait = minOf(wait * 2, MAX_BODY_RETRY_MS)
+                // A new version of the content names another piece; a message gone names none.
+                if (_uiState.value.messages.none { it.fullBodyId == bodyId }) break
+            }
             reading -= bodyId
-            if (bytes == null) return@launch
-            fullBodies[bodyId] = readableBody(format, bytes)
-            _uiState.update { state -> state.copy(messages = state.messages.map(::withFullBody)) }
         }
     }
 
@@ -220,6 +263,27 @@ class ConversationViewModel(
     fun dismissProblem() = _uiState.update { it.copy(problem = null) }
 
     /**
+     * Whether the remote images of mail from the contact [fingerprint] load without asking. Shown
+     * at once, and put back to the list last read if the write did not land.
+     *
+     * ⚠⚠ Only a contact's key fingerprint is ever stored (`MailPreferences.ImagesAlwaysFrom`):
+     * a blank one, which is how an internet sender is told apart, is refused.
+     */
+    fun setImagesAlwaysFrom(fingerprint: String, always: Boolean) {
+        if (fingerprint.isBlank()) return
+        val shown = _uiState.value.imagesAlwaysFrom
+        if ((fingerprint in shown) == always) return
+        _uiState.update { it.copy(imagesAlwaysFrom = if (always) it.imagesAlwaysFrom + fingerprint else it.imagesAlwaysFrom - fingerprint) }
+        viewModelScope.launch {
+            // A write that did not land changes nothing stored, so no read follows to correct
+            // the screen: put back what was last read.
+            if (!repository.setImagesAlwaysFrom(fingerprint, always)) {
+                _uiState.update { it.copy(imagesAlwaysFrom = imagesAlwaysFromRead) }
+            }
+        }
+    }
+
+    /**
      * ⚠ Move, read and delete act on the messages in the folder this was opened from (or the
      * labelled ones, from a label), never the borrowed ones.
      */
@@ -235,3 +299,12 @@ class ConversationViewModel(
         }
     }
 }
+
+/** The first wait before a whole body that was not there is read again; each wait doubles. */
+private const val FIRST_BODY_RETRY_MS = 5_000L
+
+/** The longest wait between two reads of a whole body that is not there yet. */
+private const val MAX_BODY_RETRY_MS = 60_000L
+
+/** A whole body as read: its plain text, and for HTML its document. */
+private class ReadBody(val text: String, val document: MailDocument?)

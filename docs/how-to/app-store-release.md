@@ -24,21 +24,20 @@ Android (Play) and the Mac App Store are separate tracks: Play is phase S5 and h
 (`desktop-macos-distribution.md` D11/D12 and §4.3.2; the sandbox spike is deleted and the production
 Control and Drive builds carry the App Review question).
 
-## 1. The order — Control first, alone
+## 1. The order — each app on its own
 
-⚠⚠ **Every other app needs Control installed on the same device, so App Review must be able to
-install Control from the App Store.** A reviewer of Drive cannot install a Control that is only in
-TestFlight, and the "Get Tenshu Control" screen of every other app says *not on the App Store yet*
-while `TENSHU_CONTROL_APP_STORE_ID` is empty (`ios/ios-onboarding/onboarding.yml`, ADR 0022/0025: on iOS
-a store link is offered exactly when the id is configured). So:
+⚠⚠ **No app may need Control** (guideline 4.2.3(i): an app must work on its own; Apple rejected
+Drive 1.0.1 for requiring Control). Every route-1 app sets the phone up itself on a fresh install
+(`ios-standalone-first-launch.md`), so any app can be submitted alone, and its review notes start
+from a fresh install with no other Tenshu app. Control adds sync, and is named only as that.
 
-1. Submit **Control** on its own. It needs no other app.
-2. When Control is approved, **release it** (an approved app held for manual release is not
-   downloadable, so a reviewer still cannot install it).
-3. Set `TENSHU_CONTROL_APP_STORE_ID` to Control's Apple ID (App Store Connect → App Information →
-   *Apple ID*, a number) in `ios/ios-onboarding/onboarding.yml`, in a PR, and archive and upload a new
-   build of each other app from that commit.
-4. Submit those builds. Drive first: Photos shows what Drive's backup put in the realm.
+⚠ While `TENSHU_CONTROL_APP_STORE_ID` is empty the apps leave every "Get Tenshu Control" out (the
+welcome screen's footer, the storage strip's last sentence) (`ios/ios-onboarding/onboarding.yml`, ADR 0022/0025: on iOS a
+store link is offered exactly when the id is configured). Once Control is released, set it to
+Control's Apple ID (App Store Connect → App Information → *Apple ID*, a number) in a PR, and archive
+the other apps from that commit. An approved Control held for manual release is not downloadable.
+⚠ Not before: set while Control is still in review, every link opens a "not available" page for as
+long as Apple takes (decided 2026-12-11, for Drive's resubmission).
 
 ⚠ **Hold back the apps a reviewer cannot exercise on one device.** An app that does little is
 rejected under guideline 4.2 (minimum functionality) or 2.1 (app completeness). Read from the Swift
@@ -48,7 +47,7 @@ sources on 2026-10-17 (release configuration; every `DEV_HARNESS` path is compil
 |---|---|---|
 | Calendar | events, calendars, subscriptions, `.ics` import/export, reminders | submit |
 | Fit | Apple Health import, record and save a workout | submit |
-| Photos | albums; the library fills from Drive's backup | submit after Drive |
+| Photos | albums; the library is empty alone and fills only from Drive on the same phone (no PhotoKit) | ⚠ hold back: an empty app that needs another (4.2 / 4.2.3(i)) |
 | Timeline | turn capture on; until iOS delivers a visit, minutes after leaving a place, the feed shows an empty state that says why | ⚠ risky: a reviewer who does not carry the device sees an empty app |
 | Maps | lists are empty (places come from Timeline), "Saved" cannot save, "Contribute" is a stub, the map shows only the bundled Florence demo tiles, and region download says it is not available | ⚠ hold back |
 | Contacts | rename yourself; no add-contact and no invitation UI on iPhone | ⚠ hold back |
@@ -129,7 +128,7 @@ production deployments.
 - [ ] Availability: untick "Make this app available on Mac (iPhone and iPad apps on Apple silicon)" and Apple Vision Pro
 - [ ] export compliance: "uses encryption — standard algorithms", France covered (ANSSI 34767729); or the build's code is set
 - [ ] content rights: third-party content? (Maps, Timeline and Fit draw OpenStreetMap-derived tiles, attributed in the map: yes, with the right to use it; the others: no)
-- [ ] App Review Information: contact + notes set once with `scripts/store-push.sh <app> --review-info` (§5.1); then the demo account by hand (sign-in required: Yes)
+- [ ] App Review Information: contact, notes and the demo account (sign-in required: Yes) set once with `scripts/store-push.sh <app> --review-info` (§5.1)
 - [ ] Version Release: manual release (so Control's id can be set before the others ship, §1)
 - [ ] Distribution → Add for Review → Submit (⚠ not TestFlight → External Testing, §4)
 
@@ -240,22 +239,22 @@ the file is missing or over 4000 characters, and when anything else is in `revie
 deliver would also read `first_name.txt`, `last_name.txt`, `phone_number.txt`, `email_address.txt`,
 `demo_user.txt` and `demo_password.txt` from the same folder. **None of them is committed**: the
 contact is personal data and this repository is public, and a demo password in it would be
-published. The contact comes from the Keychain on `--review-info` (store-listings.md §5); the demo
-account is entered by hand.
+published. The contact and the demo account (§5.2) come from the Keychain on `--review-info`
+(store-listings.md §5).
 
-⚠⚠ **Any `--review-info` push turns *Sign-in required* OFF** — deliver sets
-`demo_account_required=false` whenever it writes review details without a demo account. So after one
-(the first per app, or any later notes edit) re-enter the demo account in App Store Connect. A plain
-push never touches the section.
+⚠⚠ **A `--review-info` push always carries the demo account.** deliver sets
+`demo_account_required=false` whenever it writes review details without one, which wipes the sign-in
+App Review uses, so `store-push.sh` refuses `--review-info` unless the Keychain (or
+`ASC_REVIEW_DEMO_USER`/`_PASSWORD`) holds it. A plain push never touches the section.
 
 ⚠ Control, Drive, Fit, Calendar, Contacts and Photos are pushable today (`PUSHED_APPS` in
 `scripts/store-listing.py`). The other four notes are ready for the PR that completes their listings;
 until then, paste them into the console.
 
-**What the notes say, for every app:** install Tenshu Control first and set it up ("Start fresh on
-this device", "Continue", "I've saved it"); then open the app; what to look at; that everything
-reviewable works on one device without an account; that "Turn on sync" in Control is optional and
-signs in with an emailed one-time code; and that the data is end-to-end encrypted, so we cannot see
+**What the notes say, for every app:** open the app on a fresh install (no other Tenshu app) and set
+it up there (the recovery phrase, "I've Written It Down"); what to look at; that everything
+reviewable works on one device without an account; that sync is optional, through Tenshu Control,
+which signs in with an emailed one-time code; and that the data is end-to-end encrypted, so we cannot see
 or restore it from the server. Per app they add the permission prompts and when they appear.
 
 ### 5.2 Does App Review need a demo account?

@@ -66,6 +66,10 @@ kotlin {
                 // (they are file concepts). Acyclic — :file-service depends only on :core and its
                 // siblings, never on sync — and it was already a commonTest dependency here.
                 implementation(project(":file-service"))
+                // A share write the relay refuses for want of a storage plan is `NoStorageError`, the
+                // error the share op's own capacity check throws. Acyclic: :storage-service depends
+                // on :core alone.
+                implementation(project(":storage-service"))
                 implementation(libs.kotlinx.coroutines)
                 api(libs.ktorClientCore)
                 api(libs.ktorClientContentNegotiation)

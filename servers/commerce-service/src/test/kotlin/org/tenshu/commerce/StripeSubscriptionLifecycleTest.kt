@@ -26,7 +26,7 @@ import kotlin.test.assertTrue
 
 /**
  * The Stripe subscription lifecycle across **both** events the deployment subscribes to
- * (`deploy-commerce-digitalocean.md` step 2) — WC-1b.
+ * (`deploy-commerce.md` step 2) — WC-1b.
  *
  * Two field-mapping defects lived here and were **entangled**, which is why they are fixed and
  * tested together:

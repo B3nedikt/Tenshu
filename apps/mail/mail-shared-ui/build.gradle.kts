@@ -46,6 +46,8 @@ kotlin {
             dependencies {
                 // `Dispatchers.Swing`: an AWT `FileDialog` is modal and must open on the event thread.
                 implementation(libs.kotlinx.coroutines.swing)
+                // Remote images: its `Dns` hook makes the address checked the address connected to.
+                implementation(libs.okhttp)
             }
         }
         getByName("desktopTest") {

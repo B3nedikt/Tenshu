@@ -49,6 +49,18 @@ class ControlBannerPostureTest {
         )
     }
 
+    /**
+     * ⚠ A blocked Control is installed: starting it by hand is what recovers it, and a store link
+     * would send the user to install an app they already have.
+     */
+    @Test
+    fun aBlockedControlOffersToOpenIt() {
+        assertEquals(
+            ControlBannerAction.Kind.OPEN_CONTROL,
+            bannerActionKind(UnreachableReason.Blocked, store, none),
+        )
+    }
+
     @Test
     fun anAbsentControlWithAStoreOffersToGetIt() {
         assertEquals(

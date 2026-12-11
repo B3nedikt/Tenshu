@@ -598,6 +598,12 @@
     <string name="drive_documents_root_title">Tenshu Drive</string>
     <string name="settings_drive_documents_headline">Anderen Apps das Öffnen deiner Drive-Dateien erlauben</string>
     <string name="settings_drive_documents_support">Zeigt Tenshu Drive, wenn eine App dich eine Datei auswählen lässt. Apps erhalten nur die Dateien, die du auswählst.</string>
+    <string name="settings_background_headline">Control selbst starten lassen</string>
+    <string name="settings_background_support">Deine anderen Tenshu-Apps greifen über Control auf deine Daten zu. Erlaube den Autostart und hebe die Akku-Beschränkungen auf, damit sie weiter funktionieren.</string>
+    <string name="background_prompt_title">Tenshu Control aktiv halten?</string>
+    <string name="background_prompt_body">Deine anderen Tenshu-Apps greifen über Control auf deine Daten zu. Dieses Telefon kann Apps am Starten im Hintergrund hindern, und dann können diese Apps nichts laden. Erlaube Control im nächsten Bildschirm den Autostart, falls dein Telefon das anbietet, und stelle seine Akkunutzung auf uneingeschränkt.</string>
+    <string name="background_prompt_accept">Einstellungen öffnen</string>
+    <string name="background_prompt_decline">Nicht jetzt</string>
 
     <string name="unlock_settings_title">Entsperren</string>
     <string name="unlock_settings_headline">Mit Biometrie entsperren</string>

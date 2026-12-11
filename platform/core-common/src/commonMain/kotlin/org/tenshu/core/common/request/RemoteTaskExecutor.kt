@@ -39,6 +39,9 @@ interface RemoteTaskExecutor : AsyncTaskExecutor {
     /** See `TaskTransport.bindPending` — forwarded for `TenshuClient.proxyBindPending`. */
     fun bindPending(): Boolean = false
 
+    /** See `TaskTransport.bindRefused` — forwarded for `TenshuClient.proxyBindRefused`. */
+    fun bindRefused(): Boolean = false
+
     /** See `TaskTransport.ping` — forwarded for `TenshuClient.proxyAlive`. Default `null`. */
     suspend fun ping(): Boolean? = null
 }

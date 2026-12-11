@@ -1,7 +1,7 @@
-Tenshu Fit zeichnet deine Trainings auf und holt deine Aktivität aus Apple Health, verschlüsselt und auf all deinen Geräten synchron. Nur deine eigenen Geräte können sie lesen.
+Tenshu Fit zeichnet deine Trainings auf und holt deine Aktivität aus Apple Health, Ende-zu-Ende-verschlüsselt auf deinem iPhone. Mit Tenshu Control, einer kostenlosen App, synchronisierst du sie jederzeit auf all deinen Geräten.
 
-TENSHU FIT BRAUCHT TENSHU CONTROL
-Tenshu Control verwahrt deine Schlüssel und verbindet deine Geräte. Installiere Tenshu Control aus dem App Store und richte es zuerst ein, dann öffne Fit. Fit findet Control von selbst.
+FUNKTIONIERT FÜR SICH ALLEIN
+Öffne Fit und leg los. Fit richtet deine Schlüssel für die Verschlüsselung in wenigen Sekunden auf diesem iPhone ein, und alles bleibt hier Ende-zu-Ende-verschlüsselt.
 
 WAS DU TUN KANNST
 - Einen Lauf, einen Spaziergang, eine Radfahrt oder ein Krafttraining aufzeichnen. Unterwegs siehst du Zeit, Distanz, Pace und Schritte, dazu die Route per GPS.
@@ -12,6 +12,11 @@ WAS DU TUN KANNST
 - Auf deine Trainings zurückblicken, jedes mit Route, Runden und Herzfrequenz, und einfache Trends über die Zeit sehen.
 - Ein Tagesziel für aktive Minuten festlegen.
 - Für Trainingskarten Apple Maps verwenden, wenn du möchtest. Es ist aus, bis du es einschaltest.
+
+SYNCHRONISIEREN MIT TENSHU CONTROL
+Tenshu Control ist eine kostenlose, optionale App, die deine Geräte verbindet. Installiere sie, wann du möchtest: Sie übernimmt, was Fit eingerichtet hat, und nichts muss verschoben oder neu eingerichtet werden. Wenn du die Synchronisierung in Control einschaltest, kannst du außerdem:
+- Fit auf deinen anderen Geräten öffnen und dort deine Trainings und deine Aktivität finden.
+- Eine verschlüsselte Kopie deiner Trainings auf den Servern von Tenshu behalten, damit sie mit diesem Gerät nicht verloren gehen.
 
 Fit hilft dir, deine Aktivität im Blick zu behalten. Es ist kein Medizinprodukt und gibt keine medizinischen Ratschläge.
 
@@ -25,7 +30,6 @@ WIE FIT DEINE DATEN PRIVAT HÄLT
 
 VORAUSSETZUNGEN
 - iOS 16 oder neuer, auf iPhone. Auf dem iPad braucht Apple Health iPadOS 17 oder neuer.
-- Tenshu Control, eingerichtet auf demselben Gerät.
-- Zum Synchronisieren zwischen Geräten: ein Speicherplan. Der kostenlose Plan hat 5 GB.
+- Zum Synchronisieren zwischen Geräten: Tenshu Control auf diesem Gerät und ein Speicherplan. Der kostenlose Plan hat 5 GB.
 
 Hilfe und häufige Probleme: tenshu.app/apps/fit/support/ios/de

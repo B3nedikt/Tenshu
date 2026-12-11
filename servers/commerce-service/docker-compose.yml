@@ -155,6 +155,8 @@ services:
       OTP_SEND_PER_EMAIL_PER_HOUR: "${OTP_SEND_PER_EMAIL_PER_HOUR:-5}"
       OTP_SEND_GLOBAL_PER_DAY: "${OTP_SEND_GLOBAL_PER_DAY:-200}"
       OTP_VERIFY_PER_EMAIL_PER_HOUR: "${OTP_VERIFY_PER_EMAIL_PER_HOUR:-20}"
+      # Failed `/commerce/entitlement/redeem` calls per client (IPv6 per /64) per hour (T-CB-18).
+      REDEEM_FAILED_PER_IP_PER_HOUR: "${REDEEM_FAILED_PER_IP_PER_HOUR:-10}"
       # Per-address cap on FAILED one-time-code checks per rolling 24 h, across /verify and
       # /delete/confirm and every code issued (D15, T-CB-13). Persisted, so a restart does not reset
       # it. `<= 0` disables.

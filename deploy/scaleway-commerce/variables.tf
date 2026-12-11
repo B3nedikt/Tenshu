@@ -376,7 +376,7 @@ variable "admin_token" {
     CONTAINER's loopback (ADMIN_BIND_HOST defaults to 127.0.0.1) and compose publishes no
     host port for the commerce service, so a tunnel lands on the droplet's loopback where
     nothing listens. Join the container's network namespace instead — the recipe is in
-    docs/how-to/deploy-commerce-digitalocean.md, "The admin console needs two factors".
+    docs/how-to/deploy-commerce.md, "The admin console needs two factors".
     Keep it OFF public DNS (D8).
   EOT
   type        = string

@@ -1,7 +1,7 @@
-Tenshu Calendar keeps your events and reminders encrypted and in sync across your devices. Only your own devices can read them.
+Tenshu Calendar keeps your events and reminders end-to-end encrypted on your iPhone. Add Tenshu Control, a free app, whenever you want them in sync across your devices.
 
-TENSHU CALENDAR NEEDS TENSHU CONTROL
-Tenshu Control holds your keys and connects your devices. Install Tenshu Control from the App Store and set it up first, then open Calendar. Calendar finds Control on its own.
+WORKS ON ITS OWN
+Open Calendar and start using it. Calendar sets up your encryption keys on this iPhone in a few seconds, and everything stays end-to-end encrypted here.
 
 WHAT YOU CAN DO
 - See your month, or a list of what is coming up.
@@ -11,16 +11,20 @@ WHAT YOU CAN DO
 - Subscribe to a calendar by its web address, such as public holidays or a team schedule. It updates on its own, and you can pause it.
 - Import an .ics file into a calendar, or export a calendar as an .ics file.
 
+ADD SYNC WITH TENSHU CONTROL
+Tenshu Control is a free, optional app that connects your devices. Install it whenever you like: it picks up what Calendar set up, and nothing has to be moved or set up again. With sync turned on in Control, you can also:
+- Open Calendar on your other devices and find the same calendars and events there.
+- Keep an encrypted copy of your calendars on Tenshu's servers, so they are not lost with this device.
+
 HOW CALENDAR KEEPS YOUR EVENTS PRIVATE
 - Your events and calendars are encrypted on your device before they are uploaded. Tenshu's servers store only encrypted data, and they don't have the keys to read it.
 - The server can still see some facts it needs to sync: how much you store, how many devices you have, and when they sync.
 - When you subscribe to a calendar, your device downloads it directly from its publisher, and the publisher sees your IP address. Each of your devices downloads it for itself.
-- Calendar does not read the other calendars on your device.
+- Calendar reads the other calendars on your iPhone only when you pick one to copy in, and the copy stays end-to-end encrypted.
 - Without a storage plan, your events stay on this device.
 
 REQUIREMENTS
 - iOS 16 or later, on iPhone or iPad.
-- Tenshu Control, set up on the same device.
-- To sync between devices: a storage plan. The free plan has 5 GB.
+- To sync between devices: Tenshu Control on this device, and a storage plan. The free plan has 5 GB.
 
 Help and common problems: tenshu.app/apps/calendar/support/ios/en

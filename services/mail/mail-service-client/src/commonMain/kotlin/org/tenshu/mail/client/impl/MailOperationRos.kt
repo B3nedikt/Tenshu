@@ -16,6 +16,7 @@ import org.tenshu.mail.DeleteMailMessage
 import org.tenshu.mail.GetMailAttachmentData
 import org.tenshu.mail.MailSyncResult
 import org.tenshu.mail.MoveMailMessage
+import org.tenshu.mail.PublishMailDraft
 import org.tenshu.mail.RemoveMailAttachment
 import org.tenshu.mail.SaveMailDraft
 import org.tenshu.mail.SendMailMessage
@@ -150,6 +151,18 @@ internal class RemoveMailAttachmentRo(
         buildMap {
             put(RemoveMailAttachment.Params.MESSAGE_ID, messageId.toTString(context))
             put(RemoveMailAttachment.Params.ATTACHMENT_ID, attachmentId.toTString(context))
+        }
+    )
+}
+
+internal class PublishMailDraftRo(
+    requestChain: RequestChain,
+    context: TContext,
+) : OperationRo(requestChain, context), PublishMailDraft {
+
+    override fun publishMailDraft(messageId: String): RequestObject = send(
+        buildMap {
+            put(PublishMailDraft.Params.MESSAGE_ID, messageId.toTString(context))
         }
     )
 }

@@ -168,8 +168,10 @@ class AccountErasureSchemaTest {
 
     /** Generic rows everywhere, plus real bytes and the in-memory state generic SQL cannot reach. */
     private fun seedOwner(relay: Relay, owner: String) {
-        seedEveryTable(owner)
+        // Bytes before the generic rows: those include an `erased_realm` row, and a PUT for an erased
+        // owner is refused at commit.
         relay.content.put(owner, "ref-$owner", byteArrayOf(9, 9, 9), nowMs = 1_000)
+        seedEveryTable(owner)
         relay.shares.create(shareRecord("share-$owner", owner))
         relay.shares.putChunk("share-$owner", 0, byteArrayOf(7))
         relay.shares.putChunk("share-$owner", 1, byteArrayOf(8))

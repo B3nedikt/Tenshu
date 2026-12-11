@@ -24,7 +24,7 @@ crash-reporting dependency in `mia-ios` or `tenshu-sdk-ios-mia`.
 | Apple data type | Answer | Source |
 |---|---|---|
 | User Content → Other User Content (questions, chat history) | not collected: the query planner is a grammar on the device (`mia-query-layer.md`, "there is still no model"); history is stored end-to-end encrypted | House Rule 1 |
-| Audio, Search History | not collected: no dictation on iOS (no Speech, no microphone) | `allowed_sensitive_for` (AVFoundation only) |
+| Audio, Search History | not collected: dictation runs on the device only (`requiresOnDeviceRecognition`), audio and text stay on it | `OnDeviceSpeechEngine.swift`; `allowed_sensitive_for` (AVFoundation, Speech) |
 | Everything else | not collected | |
 
 ⚠ Mia is not usable by testers yet. **The day a cloud model answers questions, this file and the

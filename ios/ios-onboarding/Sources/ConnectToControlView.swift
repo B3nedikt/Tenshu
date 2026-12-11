@@ -34,9 +34,19 @@ struct ConnectToControlView: View {
     var onRecheck: () -> Void
     /// DEV_HARNESS-only affordance to fake provisioning. Nil = no dev row.
     var devStub: (() -> Void)? = nil
+    /// `ios-standalone-first-launch.md` §4.4: set this phone up in the app itself, with no Control.
+    /// Given, the screen is the first-run chooser (start here, or go to Control to join or restore);
+    /// nil, it is the forward-to-Control screen alone.
+    var setUpHere: (() async throws -> SetUpHereResult)? = nil
 
     @Environment(\.openURL) private var openURL
     @State private var controlMissing = false
+    @State private var setUp: SetUpState = .idle
+
+    /// The chooser's own state. Where it lands next is the host's recheck, on the bridge.
+    private enum SetUpState: Equatable {
+        case idle, running, waiting, locked, removing, failed
+    }
 
     /// Control is missing AND we cannot offer the Store — the honest dead-end.
     /// ⚠ Distinguished from `controlMissing` alone so we never render a "Get" button
@@ -44,6 +54,135 @@ struct ConnectToControlView: View {
     private var storeUnavailable: Bool { controlMissing && Control.appStoreURL == nil }
 
     var body: some View {
+        if let setUpHere {
+            chooser(setUpHere)
+        } else {
+            forwardToControl
+        }
+    }
+
+    // MARK: - The first-run chooser (§4.4)
+
+    private func chooser(_ setUpHere: @escaping () async throws -> SetUpHereResult) -> some View {
+        VStack(spacing: 20) {
+            Spacer()
+
+            Image(systemName: "lock.shield")
+                .font(.system(size: 64))
+                .foregroundStyle(Color.accentColor)
+
+            Text("Welcome to \(appName)")
+                .font(.title.bold())
+                .multilineTextAlignment(.center)
+
+            Text("Your data stays end-to-end encrypted on this iPhone. Add Tenshu Control at any time to sync and back it up.")
+                .font(.body)
+                .multilineTextAlignment(.center)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 32)
+
+            setUpStatus
+
+            Button {
+                run(setUpHere)
+            } label: {
+                Group {
+                    if setUp == .running {
+                        ProgressView()
+                    } else {
+                        Text("Start Using \(appName)")
+                    }
+                }
+                .font(.headline)
+                .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .disabled(setUp == .running)
+            .padding(.horizontal, 32)
+
+            Spacer()
+
+            // ⚠ Not shown while Control is missing and has no store link (its App Store id unset):
+            // a disabled button names an app the reader cannot get (`app-store-release.md` §1).
+            if !storeUnavailable {
+            VStack(spacing: 8) {
+                Text("Already use Tenshu on another device, or have a recovery phrase?")
+                    .font(.footnote)
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(.secondary)
+                Button {
+                    openControl()
+                } label: {
+                    controlMissing ? Text("Get Tenshu Control") : Text("Open Tenshu Control")
+                }
+                .font(.footnote.weight(.semibold))
+                .disabled(setUp == .running)
+            }
+            .padding(.horizontal, 32)
+            .padding(.bottom, 16)
+            }
+
+            #if DEV_HARNESS
+            if let devStub { devStubControls(devStub) }
+            #endif
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding()
+    }
+
+    /// One line for a setup that did not land. Each case its own literal (see the type's note).
+    @ViewBuilder private var setUpStatus: some View {
+        switch setUp {
+        case .idle, .running:
+            EmptyView()
+        case .waiting:
+            Label("Another Tenshu app is setting up this iPhone. Try again in a moment.", systemImage: "hourglass")
+                .statusLine()
+        case .locked:
+            Label("Tenshu is locked on this iPhone. Unlock it in Tenshu Control.", systemImage: "lock")
+                .statusLine()
+        case .removing:
+            Label("Tenshu is being removed from this iPhone. Finish in Tenshu Control.", systemImage: "trash")
+                .statusLine()
+        case .failed:
+            Label("\(appName) couldn’t be set up. Try again.", systemImage: "exclamationmark.triangle")
+                .statusLine()
+        }
+    }
+
+    private func run(_ setUpHere: @escaping () async throws -> SetUpHereResult) {
+        guard setUp != .running else { return }
+        setUp = .running
+        Task { @MainActor in
+            let result: SetUpHereResult
+            do {
+                result = try await setUpHere()
+            } catch {
+                print("[standalone] \(appName): setup threw \(error)")
+                setUp = .failed
+                return
+            }
+            print("[standalone] \(appName): \(result.route)")
+            switch result.route {
+            case "ready":
+                setUp = .idle
+                onRecheck()
+            case "wait":
+                setUp = .waiting
+            case "locked":
+                setUp = .locked
+            case "removing":
+                setUp = .removing
+            default:
+                setUp = .failed
+            }
+        }
+    }
+
+    // MARK: - Forward to Control (ADR 0022)
+
+    private var forwardToControl: some View {
         VStack(spacing: 20) {
             Spacer()
 
@@ -142,4 +281,13 @@ struct ConnectToControlView: View {
         .padding(.bottom, 8)
     }
     #endif
+}
+
+private extension View {
+    func statusLine() -> some View {
+        self.font(.footnote)
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 32)
+    }
 }

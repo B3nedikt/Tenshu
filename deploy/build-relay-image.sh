@@ -133,9 +133,8 @@ Image is on $SHIP_HOST but NOTHING is running it yet.
     && docker compose -f servers/sync-relay-server/docker-compose.yml \\
          --env-file /opt/tenshu/deploy.env up -d --force-recreate relay"
 
-Then mirror the tag into deploy/scaleway-relay/terraform.tfvars (relay_image_tag) — the relay runs
-on Scaleway; deploy/digitalocean is the retired box — or a rebuilt instance comes up on whatever is
-pinned there.
+Then mirror the tag into deploy/scaleway-relay/terraform.tfvars (relay_image_tag), or a rebuilt
+instance comes up on whatever is pinned there.
 ⚠ A --ship-only tag is on this one disk and not in GHCR, so a rebuilt instance cannot pull it at
 all. Pinning it in tfvars is only reproducible once it has also been pushed (--push).
 EOF

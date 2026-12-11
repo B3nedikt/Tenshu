@@ -1,9 +1,8 @@
 # Provider + Terraform pins for Tenshu commerce on Scaleway.
 #
-# ⚠⚠ A SEPARATE module from `deploy/digitalocean-commerce/` (the retired box), not a conversion of it,
-# and that is deliberate: converting a live module in place would orphan its state and leave a
-# `terraform apply` pointed at production with a provider it no longer matches. This one is now
-# production — a mistaken apply is a billing outage. Any future move repeats the pattern: stand up
+# ⚠⚠ A SEPARATE module from the box it replaced, not a conversion of it, and that is deliberate:
+# converting a live module in place would orphan its state and leave a `terraform apply` pointed at
+# production with a provider it no longer matches. Any future move repeats the pattern: stand up
 # beside, verify, move the data, cut DNS, destroy the old one — in that order.
 
 terraform {

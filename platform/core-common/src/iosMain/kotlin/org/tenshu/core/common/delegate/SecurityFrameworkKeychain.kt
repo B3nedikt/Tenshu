@@ -31,8 +31,11 @@ import platform.Security.SecAccessControlRef
 import platform.Security.SecItemAdd
 import platform.Security.SecItemCopyMatching
 import platform.Security.SecItemDelete
+import platform.Security.errSecDuplicateItem
+import platform.Security.errSecItemNotFound
 import platform.Security.errSecSuccess
 import platform.Security.kSecAttrAccessControl
+import platform.Security.kSecAttrAccessGroup
 import platform.Security.kSecAttrAccessible
 import platform.Security.kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
 import platform.Security.kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly
@@ -63,12 +66,20 @@ import platform.Security.kSecAccessControlUserPresence
  * This mirrors the desktop split, where the real-Keychain behaviour is likewise out of the Kotlin
  * fake-helper tests (`docs/proposals/desktop-masterkeystore.md` §8 Slice 2a).
  *
+ * **[accessGroup].** Null keeps the historical behaviour: an add lands in the app's FIRST
+ * entitlement group (its private one), and a read or delete matches the item in EVERY group the app
+ * can see. Non-null pins every query to that one group, and a failed add then THROWS instead of
+ * being dropped: the realm-custody bucket lives in the shared first-party group
+ * (`ios-standalone-first-launch.md` §4.2), and a custody write that silently went nowhere, or
+ * silently went app-local, is the lost-identity case. See [ControlCustodyKeychain].
+ *
  * CoreFoundation objects created here are `+1`-owned and released after the `Sec*` call retains what
  * it needs (the mutable query dictionary retains every value added to it, so the per-value temporaries
  * are released as soon as they're inserted).
  */
 internal class SecurityFrameworkKeychain(
     private val service: String,
+    private val accessGroup: String? = null,
 ) : IosKeychain {
 
     override fun put(account: String, data: ByteArray, protection: KeychainProtection) {
@@ -98,11 +109,18 @@ internal class SecurityFrameworkKeychain(
             }
         }
 
-        SecItemAdd(query, null)
+        val status = SecItemAdd(query, null)
 
         if (cfData != null) CFRelease(cfData)
         if (access != null) CFRelease(access)
         CFRelease(query)
+
+        // Ungrouped: unchanged (a failed add reads back as "no value"). Grouped: never silent. The
+        // custody bucket's writers reach here through proxy ops (the executor's catch-all turns this
+        // into a failed TResult) or under `runCatching` (Control's wipe), so it surfaces as an error.
+        check(accessGroup == null || status == errSecSuccess) {
+            "Keychain add failed in access group $accessGroup (status $status)"
+        }
     }
 
     override fun get(account: String): ByteArray? = memScoped {
@@ -129,6 +147,39 @@ internal class SecurityFrameworkKeychain(
         bytes
     }
 
+    /**
+     * Add [data] under [account] only if no item is there: one `SecItemAdd`, never a delete first, so
+     * two processes adding at once cannot both succeed. `true` added, `false` an item was already
+     * there (`errSecDuplicateItem`), `null` any other failure.
+     */
+    fun addIfAbsent(account: String, data: ByteArray): Boolean? {
+        val query = baseQuery(account) ?: return null
+        val cfData = makeCFData(data)
+        CFDictionaryAddValue(query, kSecValueData, cfData)
+        CFDictionaryAddValue(query, kSecAttrAccessible, kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly)
+        val status = SecItemAdd(query, null)
+        if (cfData != null) CFRelease(cfData)
+        CFRelease(query)
+        return when (status) {
+            errSecSuccess -> true
+            errSecDuplicateItem -> false
+            else -> null
+        }
+    }
+
+    override fun exists(account: String): Boolean? = memScoped {
+        val query = baseQuery(account) ?: return null
+        CFDictionaryAddValue(query, kSecMatchLimit, kSecMatchLimitOne)
+        // No kSecReturn* key: the item's existence alone, its data never read.
+        val status = SecItemCopyMatching(query, null)
+        CFRelease(query)
+        when (status) {
+            errSecSuccess -> true
+            errSecItemNotFound -> false
+            else -> null
+        }
+    }
+
     override fun delete(account: String) {
         val query = baseQuery(account) ?: return
         SecItemDelete(query)
@@ -153,6 +204,11 @@ internal class SecurityFrameworkKeychain(
         CFDictionaryAddValue(dict, kSecAttrAccount, cfAccount)
         if (cfAccount != null) CFRelease(cfAccount)
 
+        if (accessGroup != null) {
+            val cfGroup = CFStringCreateWithCString(null, accessGroup, kCFStringEncodingUTF8)
+            CFDictionaryAddValue(dict, kSecAttrAccessGroup, cfGroup)
+            if (cfGroup != null) CFRelease(cfGroup)
+        }
         return dict
     }
 

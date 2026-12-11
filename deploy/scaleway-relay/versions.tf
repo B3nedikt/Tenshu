@@ -1,9 +1,8 @@
 # Provider + Terraform pins for the Tenshu sync relay on Scaleway.
 #
-# ⚠⚠ A SEPARATE module from `deploy/digitalocean/` (the retired relay), not a conversion of it, and
-# that is deliberate: converting a live module in place would orphan its state and leave a
-# `terraform apply` pointed at production with a provider it no longer matches. This one is now
-# production. Any future move repeats the pattern — stand up beside, verify, move the data, cut DNS,
+# ⚠⚠ A SEPARATE module from the box it replaced, not a conversion of it, and that is deliberate:
+# converting a live module in place would orphan its state and leave a `terraform apply` pointed at
+# production with a provider it no longer matches. Any future move repeats the pattern — stand up beside, verify, move the data, cut DNS,
 # destroy the old one — in that order.
 
 terraform {

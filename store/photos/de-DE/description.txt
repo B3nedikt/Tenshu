@@ -1,8 +1,8 @@
-Tenshu Photos zeigt deine Fotos und Videos in einer Mediathek, auf jedem deiner Geräte gleich. Sie werden verschlüsselt, bevor sie das Gerät verlassen, das sie sichert, und nur deine eigenen Geräte können sie lesen.
+Tenshu Photos zeigt deine Fotos und Videos in einer Ende-zu-Ende-verschlüsselten Mediathek auf deinem iPhone. Mit Tenshu Control, einer kostenlosen App, siehst du dieselbe Mediathek auf jedem deiner Geräte.
 
-TENSHU PHOTOS BRAUCHT TENSHU CONTROL
-Tenshu Control verwahrt deine Schlüssel und verbindet deine Geräte. Installiere Tenshu Control aus dem App Store und richte es zuerst ein, dann öffne Photos. Photos findet Control von selbst.
-Photos liest deine Fotomediathek nicht selbst. Tenshu Drive sichert deine Fotos, und Photos zeigt, was Drive gesichert hat, von diesem Gerät und von deinen anderen. Um von diesem iPhone oder iPad zu sichern, installiere auch Tenshu Drive.
+FUNKTIONIERT FÜR SICH ALLEIN
+Öffne Photos und leg los. Photos richtet deine Schlüssel für die Verschlüsselung in wenigen Sekunden auf diesem iPhone ein, und alles bleibt hier Ende-zu-Ende-verschlüsselt.
+Photos liest deine Fotomediathek nicht selbst. Es zeigt die Fotos und Videos in deinem Tenshu Drive, deshalb beginnt es für sich allein mit einer leeren Mediathek. Installiere auch Tenshu Drive auf diesem iPhone: Die Fotos und Videos, die du in Drive hinzufügst, erscheinen in Photos. Beide Apps nutzen dieselben Schlüssel, egal welche du zuerst öffnest.
 
 WAS DU TUN KANNST
 - Deine Mediathek als Mosaik oder nach Tag, Monat oder Jahr durchstöbern und mit dem Scrubber durch die Jahre springen.
@@ -12,6 +12,11 @@ WAS DU TUN KANNST
 - Fotos in den Papierkorb legen, wiederherstellen oder endgültig löschen.
 - Deine Fotos nach Dateinamen durchsuchen.
 
+SYNCHRONISIEREN MIT TENSHU CONTROL
+Tenshu Control ist eine kostenlose, optionale App, die deine Geräte verbindet. Installiere sie, wann du möchtest: Sie übernimmt, was Photos eingerichtet hat, und nichts muss verschoben oder neu eingerichtet werden. Wenn du die Synchronisierung in Control einschaltest, kannst du außerdem:
+- Deine Fotomediathek mit Tenshu Drive sichern, von diesem iPhone oder iPad und von deinen anderen Geräten.
+- Dieselbe Mediathek, dieselben Alben und Favoriten auf jedem deiner Geräte sehen.
+
 WIE PHOTOS DEINE FOTOS PRIVAT HÄLT
 - Deine Fotos werden auf deinem Gerät verschlüsselt, bevor sie hochgeladen werden. Die Server von Tenshu speichern nur verschlüsselte Daten und haben nicht die Schlüssel, um sie zu lesen.
 - Auch deine Alben und Favoriten sind verschlüsselt. Einige Fakten, die der Server zum Synchronisieren braucht, sieht er trotzdem: wie viel du speicherst, wie viele Geräte du hast und wann sie synchronisieren.
@@ -19,8 +24,7 @@ WIE PHOTOS DEINE FOTOS PRIVAT HÄLT
 
 VORAUSSETZUNGEN
 - iOS 16 oder neuer, auf iPhone oder iPad.
-- Tenshu Control, eingerichtet auf demselben Gerät.
-- Tenshu Drive, um Fotos von diesem Gerät zu sichern.
-- Zum Synchronisieren zwischen Geräten: ein Speicherplan. Der kostenlose Plan hat 5 GB.
+- Tenshu Drive, um Fotos von diesem Gerät hinzuzufügen und zu sichern.
+- Zum Synchronisieren zwischen Geräten und zum Sichern von Fotos: Tenshu Control auf diesem Gerät und ein Speicherplan. Der kostenlose Plan hat 5 GB.
 
 Hilfe und häufige Probleme: tenshu.app/apps/photos/support/ios/de

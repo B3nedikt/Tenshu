@@ -108,7 +108,16 @@ object RealmStorageSurface {
      * ⚠ The *decision* (which problem, if any) is still made here, once; Swift only translates the
      * [SyncStripCopy.key], and falls back to [SyncStripCopy.text] for a key it does not know.
      */
-    fun observeStrip(): Flow<SyncStripCopy?> = observeProblem().map(::stripCopy)
+    fun observeStrip(): Flow<SyncStripCopy?> = observeProblem().map { stripCopy(it) }
+
+    /**
+     * [observeStrip] for a banner that knows whether Control is installed ([canOpenControl], read by
+     * the view on the main thread). With no Control, *no plan* is the standalone phone of
+     * `ios-standalone-first-launch.md` §4.5: its words say the data is on this iPhone only and the
+     * way to sync is to get Control, not a storage plan that only Control can set up.
+     */
+    fun observeStrip(controlInstalled: Boolean): Flow<SyncStripCopy?> =
+        observeProblem().map { stripCopy(it, controlInstalled) }
 
     /**
      * Whether the banner should read as an error rather than information.
@@ -118,6 +127,20 @@ object RealmStorageSurface {
      * possible way to say "you have not paid".
      */
     fun observeIsError(): Flow<Boolean> = observeProblem().map(::stripIsError)
+
+    /**
+     * Whether this realm has a storage plan: `true`, `false`, or `null` while the figures are unknown
+     * (no client yet, or not derived). For a feature that cannot work without sync and is hidden
+     * rather than offered on a phone that has none (`ios-standalone-first-launch.md` §9.11).
+     *
+     * ⚠ Not [observeStrip]'s key: the strip shows one problem at a time, so *offline* would hide
+     * *no plan* and bring such a feature back. And unlike the strip, unknown is not "fine" here: a
+     * caller that hides on anything but `true` never flashes the feature at someone without a plan.
+     */
+    fun observeHasPlan(): Flow<Boolean?> =
+        clientFlow.flatMapLatest { client ->
+            client?.storageService?.status()?.map { it?.hasStorage?.get() } ?: flowOf(null)
+        }
 
     /**
      * The strip's button label, or `null` for none — the view offers it only when [canOpenControl].
@@ -224,7 +247,8 @@ internal fun stripText(problem: SuiteSyncProblem): String? = when (problem) {
  * One strip's words as data (see [RealmStorageSurface.observeStrip]).
  *
  * [key] is stable and names the sentence: `locked`, `device_unrecognized`, `no_plan`,
- * `storage_full`, `needs_attention` or `offline`. [used] and [limit] are a full realm's formatted
+ * `this_iphone_only` (no plan, and no Control installed), `storage_full`, `needs_attention` or
+ * `offline`. [used] and [limit] are a full realm's formatted
  * figures, both or neither. [text] and [actionLabel] are the English copy, for a key the renderer
  * does not know.
  */
@@ -236,6 +260,9 @@ class SyncStripCopy(
     val actionLabel: String?,
 )
 
+/** [SyncStripCopy.key] of a standalone phone's *no plan* (`ios-standalone-first-launch.md` §4.5). */
+internal const val THIS_IPHONE_ONLY = "this_iphone_only"
+
 internal fun stripKey(problem: SuiteSyncProblem): String? = when (problem) {
     SuiteSyncProblem.None, is SuiteSyncProblem.Control -> null
     is SuiteSyncProblem.StorageFull -> "storage_full"
@@ -246,7 +273,23 @@ internal fun stripKey(problem: SuiteSyncProblem): String? = when (problem) {
     SuiteSyncProblem.Offline -> "offline"
 }
 
-internal fun stripCopy(problem: SuiteSyncProblem): SyncStripCopy? {
+/**
+ * ⚠⚠ [controlInstalled] false is read as "not installed" only because every route-1 app declares
+ * `tenshu-control` in `LSApplicationQueriesSchemes` (each `project.yml`): without that entry
+ * `canOpenURL` says false for an installed Control too, and this strip would tell its owner to
+ * install an app they have (ADR 0025's tri-state presence).
+ */
+internal fun stripCopy(problem: SuiteSyncProblem, controlInstalled: Boolean = true): SyncStripCopy? {
+    if (problem == SuiteSyncProblem.NoPlan && !controlInstalled) {
+        return SyncStripCopy(
+            key = THIS_IPHONE_ONLY,
+            used = null,
+            limit = null,
+            text = "Saved on this iPhone only. Deleting the Tenshu apps deletes it. " +
+                "Get Tenshu Control to sync and back it up.",
+            actionLabel = "Get Tenshu Control",
+        )
+    }
     val key = stripKey(problem) ?: return null
     val text = stripText(problem) ?: return null
     val full = (problem as? SuiteSyncProblem.StorageFull)?.state

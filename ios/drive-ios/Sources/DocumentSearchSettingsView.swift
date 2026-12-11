@@ -85,6 +85,7 @@ struct DocumentSearchSettingsView: View {
     @StateObject private var model = DocumentSearchModel()
     @State private var confirmingOff = false
     @State private var confirmingImagesOff = false
+    @State private var confirmingImagesOn = false
 
     var body: some View {
         List {
@@ -116,6 +117,18 @@ struct DocumentSearchSettingsView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Every device stops reading scans and images and deletes the text it read from them, and the amounts found in them.")
+        }
+        // ⚠⚠ Scans are read into the document index: with it off here, an on alone reads nothing, so the
+        // yes turns it on too and the question says so first (`drive-content-search.md` §26.6).
+        .confirmationDialog(
+            "Turn on reading scans and images?",
+            isPresented: $confirmingImagesOn,
+            titleVisibility: .visible
+        ) {
+            Button("Turn on") { model.send { $0.setImagesOn(on: true) } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This also turns on “Search inside documents” on this device, which uses its battery and storage to index documents here.")
         }
         .alert(
             noteTitle,
@@ -162,7 +175,7 @@ struct DocumentSearchSettingsView: View {
                 Toggle(isOn: Binding(
                     get: { state.imagesOn },
                     set: { on in
-                        if on { model.send { $0.setImagesOn(on: true) } } else { confirmingImagesOff = true }
+                        if !on { confirmingImagesOff = true } else if state.imagesNeedDocumentsHere { confirmingImagesOn = true } else { model.send { $0.setImagesOn(on: true) } }
                     }
                 )) {
                     Text("Read text in scans and images")
@@ -171,7 +184,9 @@ struct DocumentSearchSettingsView: View {
                 if state.imagesOn || state.imagesOnHere {
                     Toggle(isOn: Binding(
                         get: { state.imagesOnHere },
-                        set: { on in model.send { $0.setImagesOnHere(on: on) } }
+                        set: { on in
+                            if on && state.imagesNeedDocumentsHere { confirmingImagesOn = true } else { model.send { $0.setImagesOnHere(on: on) } }
+                        }
                     )) {
                         // ⚠ Two `Text`s, not one over a ternary: a `String` is not looked up in the catalog.
                         state.imagesReadHere ? Text("Read on this device") : Text("Use on this device")

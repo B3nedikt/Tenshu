@@ -1,1 +1,1 @@
-Your photo library, encrypted and the same on every device. Only your own devices can read it. Needs Tenshu Control, and Tenshu Drive to back up.
+Your photo library, encrypted, from the photos you keep in Tenshu Drive. Works on its own; add Tenshu Control to back up and see it on every device.

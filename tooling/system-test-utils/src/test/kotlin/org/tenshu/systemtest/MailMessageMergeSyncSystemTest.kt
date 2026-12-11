@@ -15,16 +15,23 @@ import org.tenshu.core.time.HybridLogicalClock
 import org.tenshu.mail.MailAttachment
 import org.tenshu.mail.MailBodyFormat
 import org.tenshu.mail.MailFolder
+import org.tenshu.mail.MailLabel
+import org.tenshu.mail.MailLabelEntry
+import org.tenshu.mail.MailLabelEntryValues
 import org.tenshu.mail.MailMessage
 import org.tenshu.mail.MailMessageValues
 import org.tenshu.mail.MailOrigin
 import org.tenshu.mail.MailParty
 import org.tenshu.mail.MailSecurity
+import org.tenshu.mail.applyMailLabel
 import org.tenshu.mail.client.mailService
+import org.tenshu.mail.createMailLabel
 import org.tenshu.mail.getMailAttachmentData
 import org.tenshu.mail.moveMailMessage
+import org.tenshu.mail.removeMailLabel
 import org.tenshu.mail.saveMailDraft
 import org.tenshu.mail.setMailMessageRead
+import org.tenshu.mail.starMailMessage
 import org.tenshu.mail.syncMail
 import org.tenshu.mail.values
 import org.tenshu.sync.approvePairingRequest
@@ -38,6 +45,7 @@ import org.tenshu.sync.proxy.WireIdResolver
 import org.tenshu.sync.startPairing
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -144,6 +152,128 @@ class MailMessageMergeSyncSystemTest {
         phone.mail.setMailMessageRead(MESSAGE, read = true).orFail("setMailMessageRead")
         sealed(phone)
         tablet.mail.moveMailMessage(MESSAGE, MailFolder.ARCHIVE).orFail("moveMailMessage")
+    }
+
+    // ── two devices, different registers: the message row and its labels ───
+    //
+    // Starred and labels are `MailLabelEntry` rows beside the message (§3.6 *Labels, starred and
+    // user folders*), so each pair below is a change to the message row on one device and to a
+    // membership row on the other, or to two membership rows. Each runs in both push orders and
+    // checks the message row and every membership row it touched on both devices.
+
+    /** The phone stars the message; the tablet, not yet synced, moves it to the archive. */
+    @Test
+    fun aStarOnOneDeviceAndAMoveOnAnother_bothSurviveOnBoth_inBothPushOrders() {
+        for (laterFirst in listOf(false, true)) {
+            devices("phone", "tablet") { (phone, tablet) ->
+                aReceivedMessageOnEveryDevice(collectedBy = phone)
+                phone.mail.starMailMessage(MESSAGE).orFail("starMailMessage")
+                sealed(phone)
+                tablet.mail.moveMailMessage(MESSAGE, MailFolder.ARCHIVE).orFail("moveMailMessage")
+                sealed(tablet)
+
+                syncInOrder(earlier = phone, later = tablet, laterFirst = laterFirst)
+
+                val case = "laterFirst=$laterFirst"
+                listOf(phone, tablet).forEach { device ->
+                    assertTrue(entryOn(device, MailLabel.STARRED).applied, "[${device.deviceId}, $case] the phone's star survives")
+                    assertEquals(MailFolder.ARCHIVE, messageOn(device).folder, "[${device.deviceId}, $case] the tablet's move survives")
+                }
+                assertBothAgree(phone, tablet, MailLabel.STARRED)
+            }
+        }
+    }
+
+    /** The phone marks the message read; the tablet, not yet synced, applies a user label to it. */
+    @Test
+    fun aReadOnOneDeviceAndALabelOnAnother_bothSurviveOnBoth_inBothPushOrders() {
+        for (laterFirst in listOf(false, true)) {
+            devices("phone", "tablet") { (phone, tablet) ->
+                aLabelOnEveryDevice(WORK, by = phone)
+                aReceivedMessageOnEveryDevice(collectedBy = phone)
+                phone.mail.setMailMessageRead(MESSAGE, read = true).orFail("setMailMessageRead")
+                sealed(phone)
+                tablet.mail.applyMailLabel(MESSAGE, WORK).orFail("applyMailLabel")
+                sealed(tablet)
+
+                syncInOrder(earlier = phone, later = tablet, laterFirst = laterFirst)
+
+                val case = "laterFirst=$laterFirst"
+                listOf(phone, tablet).forEach { device ->
+                    assertTrue(messageOn(device).read, "[${device.deviceId}, $case] the phone's mark-read survives")
+                    val entry = entryOn(device, WORK)
+                    assertTrue(entry.applied, "[${device.deviceId}, $case] the tablet's label survives")
+                    assertTrue(entry.byUser, "[${device.deviceId}, $case] as the user's")
+                }
+                assertBothAgree(phone, tablet, WORK)
+            }
+        }
+    }
+
+    /**
+     * Labelled Work everywhere. The phone takes Work off; the tablet, not yet synced, puts Home on.
+     * Two membership rows, one per label, so neither change can overwrite the other.
+     */
+    @Test
+    fun aLabelRemovedOnOneDeviceAndAnotherAddedOnAnother_bothSurviveOnBoth_inBothPushOrders() {
+        for (laterFirst in listOf(false, true)) {
+            devices("phone", "tablet") { (phone, tablet) ->
+                aLabelOnEveryDevice(WORK, by = phone)
+                aLabelOnEveryDevice(HOME, by = phone)
+                aReceivedMessageOnEveryDevice(collectedBy = phone)
+                phone.mail.applyMailLabel(MESSAGE, WORK).orFail("applyMailLabel (Work)")
+                sealed(phone)
+                system.syncUntil("every device holds Work on the message") {
+                    system.clients.all { entryOrNull(it, WORK)?.applied == true }
+                }
+                system.syncUntilQuiet()
+                aLaterMillisecond()
+
+                phone.mail.removeMailLabel(MESSAGE, WORK).orFail("removeMailLabel (Work)")
+                sealed(phone)
+                tablet.mail.applyMailLabel(MESSAGE, HOME).orFail("applyMailLabel (Home)")
+                sealed(tablet)
+
+                syncInOrder(earlier = phone, later = tablet, laterFirst = laterFirst)
+
+                val case = "laterFirst=$laterFirst"
+                listOf(phone, tablet).forEach { device ->
+                    val work = entryOn(device, WORK)
+                    assertFalse(work.applied, "[${device.deviceId}, $case] the phone's removal of Work survives")
+                    assertTrue(work.byUser, "[${device.deviceId}, $case] as the user's")
+                    assertTrue(entryOn(device, HOME).applied, "[${device.deviceId}, $case] the tablet's Home survives")
+                    // Neither label change wrote the message row.
+                    assertEquals(MailFolder.INBOX, messageOn(device).folder, "[${device.deviceId}, $case] still in the inbox")
+                }
+                assertBothAgree(phone, tablet, WORK, HOME)
+            }
+        }
+    }
+
+    /** Pushes and pulls both devices, the later change's device first when [laterFirst], then until quiet. */
+    private suspend fun syncInOrder(earlier: TestClient, later: TestClient, laterFirst: Boolean) {
+        if (laterFirst) system.sync(later, earlier) else system.sync(earlier, later)
+        system.syncUntilQuiet()
+    }
+
+    /** A user label [labelId], created on [by] and synced to every device, so each may apply it. */
+    private suspend fun aLabelOnEveryDevice(labelId: String, by: TestClient) {
+        by.mail.createMailLabel(labelId, MailLabel.Kind.LABEL, name = labelId.removePrefix("l-"), color = "")
+            .orFail("createMailLabel ($labelId)")
+        sealed(by)
+        system.syncUntil("every device holds $labelId") {
+            system.clients.all { it.sessionContext.database.getData(labelDataId(it, labelId)) != null }
+        }
+        system.syncUntilQuiet()
+        aLaterMillisecond()
+    }
+
+    /** Both devices hold the same message row and the same membership row for each of [labelIds]. */
+    private fun assertBothAgree(a: TestClient, b: TestClient, vararg labelIds: String) {
+        assertEquals(messageOn(a), messageOn(b), "both devices hold the same message row")
+        labelIds.forEach { labelId ->
+            assertEquals(entryOn(a, labelId), entryOn(b, labelId), "both devices hold the same membership row for $labelId")
+        }
     }
 
     // ── two devices, the same register ──────────────────────────────────────
@@ -549,6 +679,22 @@ class MailMessageMergeSyncSystemTest {
     private fun messageOn(client: TestClient): MailMessageValues =
         assertNotNull(rowOn(client, MESSAGE), "[${client.deviceId}] holds the message")
 
+    private fun labelDataId(client: TestClient, labelId: String): DataId =
+        DataId.StringDataId.create(context = client.sessionContext.context, type = MailLabel.ID, keyValue = labelId)
+
+    private fun entryOrNull(client: TestClient, labelId: String): MailLabelEntryValues? = (
+        client.sessionContext.database.getData(
+            DataId.StringDataId.create(
+                context = client.sessionContext.context,
+                type = MailLabelEntry.ID,
+                keyValue = MailLabelEntry.keyOf(MESSAGE, labelId),
+            )
+        ) as? MailLabelEntry
+        )?.values()
+
+    private fun entryOn(client: TestClient, labelId: String): MailLabelEntryValues =
+        assertNotNull(entryOrNull(client, labelId), "[${client.deviceId}] holds the membership row for $labelId")
+
     /**
      * The HLC of the last block [client] ingested for [MESSAGE]: the mark `SyncProcessor` measures
      * "newer" against for a `ConflictStrategy.Merge` type.
@@ -570,6 +716,8 @@ class MailMessageMergeSyncSystemTest {
     private companion object {
         const val MESSAGE = "received-1"
         const val DRAFT = "draft-1"
+        const val WORK = "l-work"
+        const val HOME = "l-home"
 
         const val SENT = 1_700_000_000_000L
         const val FIRST_RECEIPT = 1_700_000_100_000L

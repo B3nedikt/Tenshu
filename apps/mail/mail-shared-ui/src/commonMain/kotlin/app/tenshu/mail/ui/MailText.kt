@@ -47,6 +47,14 @@ fun MailProblem.text(): String = when (this) {
     MailProblem.NoRecipient -> stringResource(Res.string.mail_problem_no_recipient)
     MailProblem.AttachmentNotHereYet -> stringResource(Res.string.mail_problem_attachment_not_here)
     MailProblem.AttachmentUnavailable -> stringResource(Res.string.mail_problem_attachment_unavailable)
+    is MailProblem.DraftNotOpened -> stringResource(
+        when (why) {
+            ComposeDone.BODY_NOT_HERE -> Res.string.mail_problem_draft_not_here
+            ComposeDone.FORMATTED -> Res.string.mail_problem_draft_formatted
+            // The closes the user asked for are never a problem (`MailboxViewModel.composerClosed`).
+            ComposeDone.MISSING, ComposeDone.SENT, ComposeDone.SAVED, ComposeDone.DISCARDED -> Res.string.mail_problem_draft_missing
+        }
+    )
     is MailProblem.FileFailed -> stringResource(
         if (action == MailAction.ATTACH) Res.string.mail_problem_read_file else Res.string.mail_problem_write_file
     )

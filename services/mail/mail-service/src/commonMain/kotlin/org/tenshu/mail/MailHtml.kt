@@ -1,13 +1,14 @@
 package org.tenshu.mail
 
 /**
- * A plain-text reading of an HTML mail body (`docs/proposals/mail-private-email-service.md` §3.6).
+ * Two readings of an HTML mail body (`docs/proposals/mail-private-email-service.md` §3.6): plain
+ * text, and text with structure.
  *
- * ⚠⚠ **The only way this version shows HTML.** It never renders markup, never loads anything an
- * HTML body points at (images, style sheets, frames, fonts), and never runs a script: the result
- * is text, so there is nothing left to load or run. Links keep their text and lose their target.
+ * ⚠⚠ Neither reading loads anything an HTML body points at (images, style sheets, frames, fonts)
+ * or runs a script. [toPlainText] is text, and links lose their target; [toDocument] is text and
+ * structure, and keeps a link's target only when it is `http` or `https`.
  *
- * A pure string transform with no parser state to exploit: a malformed body yields odd text, never
+ * Pure string transforms with no parser state to exploit: a malformed body yields odd text, never
  * an error.
  */
 object MailHtml {
@@ -43,6 +44,36 @@ object MailHtml {
     private fun isHidden(code: Int): Boolean =
         (code < 0x20 && code != 0x0A && code != 0x09) || code in 0x7F..0x9F ||
             code in 0x202A..0x202E || code in 0x2066..0x2069 || code == 0x200E || code == 0x200F
+
+    /** The deepest quote or list nesting a [MailDocument] keeps; deeper is shown at this depth. */
+    const val MAX_DEPTH = 6
+
+    /** The most blocks a [MailDocument] has; the rest of a longer body runs on in the last one. */
+    const val MAX_BLOCKS = 4_000
+
+    /**
+     * [html] as text and structure, for a screen that renders it (§3.9 *Showing an HTML body*).
+     * Hidden elements and comments go as in [toPlainText]; what is left is read into paragraphs,
+     * headings, lists, quotes, preformatted text and a few inline styles, and links keep their
+     * target only when it is `http` or `https`.
+     *
+     * ⚠⚠ **Linear in the length of [html]**, like [toPlainText], and for the same reason.
+     */
+    fun toDocument(html: String): MailDocument {
+        var text = dropComments(html)
+        for (element in HIDDEN_ELEMENTS) text = dropClosedElements(text, element)
+        return MailDocumentReader(text).read()
+    }
+
+    /**
+     * [source] as an image source a renderer may load when the user asks: `https`, with no user
+     * part or invisible characters, as a [MailRun.imageSource] holds; else `null`.
+     */
+    fun safeImageSource(source: String): String? =
+        MailDocumentReader.safeLink(source)?.takeIf { it.startsWith("https://", ignoreCase = true) }
+
+    /** The host of an `http` or `https` link [target] of a [MailDocument], without its port. */
+    fun linkHost(target: String): String? = MailDocumentReader.linkHost(target)
 
     /**
      * [html] as plain text.
@@ -180,7 +211,7 @@ object MailHtml {
      * (`&amp;lt;` reads `&lt;`, `&#38;lt;` too). An unknown name stays as written. Hidden
      * characters ([isHidden]) are dropped whether written raw or as an entity.
      */
-    private fun decodeEntities(text: String): String {
+    internal fun decodeEntities(text: String): String {
         val decoded = ENTITY.replace(text) { match ->
             val (decimal, hex, name) = match.destructured
             when {

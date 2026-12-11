@@ -107,6 +107,22 @@ interface TaskTransport {
     fun bindPending(): Boolean = false
 
     /**
+     * Whether the platform **refused** the last attempt to reach Control, with a first-party Control
+     * installed (`ADR 0025`, the *blocked* case). Android: `bindService` returned `false` or threw a
+     * `SecurityException`. Cleared once a bind is accepted.
+     *
+     * ⚠⚠ Why it exists: MIUI/HyperOS and other vendor skins block one app from starting another
+     * unless the target is on the vendor's autostart list. Read as a plain outage, that tells the
+     * user to wait for something that will never recover by itself; the user's fix is in the phone's
+     * settings. A Control that is absent, or an app that only holds Control's name, is never this
+     * case: those are refused before the platform is asked.
+     *
+     * Default `false`: a transport with no such platform gate has nothing to report. ⚠ A local,
+     * non-blocking read.
+     */
+    fun bindRefused(): Boolean = false
+
+    /**
      * Whether the proxy process is **alive and answering at all**, asked without touching its store
      * (`core-client-resubscription.md` §4.10). `true` once the proxy answered; `false` when the
      * channel is gone; `null` when this transport has no such question to ask.

@@ -104,7 +104,11 @@ struct MapsShippingRoot: View {
             provisioning: provisioning,
             appName: "Maps",
             purpose: "keep the places you save end-to-end encrypted and synced across your devices",
-            onRecheck: { connect() }
+            onRecheck: { connect() },
+            setUpHere: {
+                let outcome = try await MapsLocalRuntime.shared.setUpStandalone()
+                return SetUpHereResult(route: outcome.route)
+            }
         ) {
             MapsRootView(onRecheck: { connect() })
                 .id(liveToken)

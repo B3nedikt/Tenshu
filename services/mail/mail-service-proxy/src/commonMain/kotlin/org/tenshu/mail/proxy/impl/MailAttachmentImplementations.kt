@@ -20,6 +20,7 @@ import org.tenshu.mail.MailAttachment
 import org.tenshu.mail.MailAttachmentValues
 import org.tenshu.mail.MailMessage
 import org.tenshu.mail.MailService
+import org.tenshu.mail.PublishMailDraft
 import org.tenshu.mail.RemoveMailAttachment
 import org.tenshu.mail.isBody
 import org.tenshu.mail.isUnsentDraft
@@ -233,6 +234,25 @@ internal class AddMailAttachmentImplementation(
         )
         sessionContext.writeAttachmentSet(draft, existing + added, pieces.body?.values(), store, components.nowEpochMs())
         // This draft's pieces only: the rest waits for SyncMail, so adding a file never waits on it.
+        sessionContext.publishMailContent(components, onlyMessageId = messageId)
+        return null as T
+    }
+}
+
+/** Publishes one message's pieces now (`publishMailContent`); see [PublishMailDraft]. */
+internal class PublishMailDraftImplementation(
+    private val components: MailProxyComponents,
+) : AsyncOperationImplementation {
+
+    @Suppress("UNCHECKED_CAST")
+    override suspend fun <T : Data?> execute(
+        sessionContext: SessionContext,
+        operationContext: OperationContext?,
+        implementationFactory: OperationImplementationFactory,
+        caller: Any?,
+        params: Map<String, Data>?,
+    ): T {
+        val messageId = params.read<TString>(PublishMailDraft.Params.MESSAGE_ID).get()
         sessionContext.publishMailContent(components, onlyMessageId = messageId)
         return null as T
     }

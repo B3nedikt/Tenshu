@@ -52,6 +52,8 @@ private val harnessProperties = listOf(
     "tenshu.inference.petEmbedder",
     "tenshu.inference.petReferences",
     "tenshu.inference.petPhotos",
+    // CS-5c: `OnnxTextRecogniserRealTest` — a directory holding the text engine's three side-load files.
+    "tenshu.inference.textRecognition",
 )
 
 tasks.withType<Test>().configureEach {

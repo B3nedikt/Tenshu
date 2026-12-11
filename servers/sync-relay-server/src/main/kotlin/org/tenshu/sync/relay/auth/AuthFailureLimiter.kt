@@ -1,8 +1,8 @@
 package org.tenshu.sync.relay.auth
 
 /**
- * Per-client budget for **failed** authentications, so a client that cannot authenticate stops
- * costing the relay a signature verification per request.
+ * Per-client budget for **failed** authentications: past it a failure is answered with
+ * `Retry-After`, the advisory signal for a client that cannot authenticate.
  *
  * ## Why this exists, and what it is not
  *
@@ -13,11 +13,15 @@ package org.tenshu.sync.relay.auth
  *
  * ⚠ It is also **not** a defence against volumetric floods. A rejected request still costs a TCP
  * connection, a TLS session and a Caddy round trip; only a CDN/L3-L4 layer bounds that, which is a
- * deliberately open decision (`deploy-relay-digitalocean.md` §"DDoS & abuse resistance", item 1,
+ * deliberately open decision (`relay-abuse-resistance.md` §"DDoS & abuse resistance", item 1,
  * because terminating TLS at a third party hands it device JWTs and metadata). What this bounds is
  * the *asymmetric* part: Ed25519 verification is orders of magnitude more expensive than parsing a
- * header, so an unauthenticated peer could make the relay do real cryptographic work for free.
- * Past the budget the answer is produced without touching the crypto.
+ * header. ⚠⚠ It no longer bounds that by skipping verification: [JwtAuthenticator] verifies every
+ * token that names a registered device, because any unverified answer to one is a lockout lever
+ * for whoever shares its address. The storm this was built for — a device whose registration is
+ * gone — names an *unknown* device, which costs a registry lookup and never a signature check, so
+ * the crypto cost of that storm is gone without the budget. A forger replaying bad signatures
+ * against a known device costs one verification per request, like any other authenticated work.
  *
  * ## Why the response stays `401`
  *
@@ -36,15 +40,12 @@ package org.tenshu.sync.relay.auth
  * every request shares the proxy's socket address, so `XForwardedHeaders` must be installed for the
  * key to mean anything (otherwise the bucket is global and one abuser throttles everybody).
  *
- * ⚠ **NAT is the known weakness.** Devices in one household share a public IP, so a broken device
- * can spend the budget its neighbours would have used — they would then be answered `401` without
- * verification even though their token is good. That is why the default budget is deliberately
- * generous (a real fleet in the worst state measured produces a few hundred failures an hour, not
- * thousands) and why only *failures* consume it: a healthy device authenticates successfully and
- * never touches the bucket. A finer key — the token's claimed `(iss, sub)`, which is readable
- * without verifying anything — would isolate devices behind one NAT, but is only meaningful stacked
- * *under* an IP bucket, since a forger can mint claims freely. Left as future work rather than
- * guessed at.
+ * IPv6 is keyed by its /64 (`clientNetworkKey`), the unit one subscriber is handed.
+ *
+ * ⚠ **NAT is why the budget refuses nothing by itself**: devices in one household (or one CGNAT)
+ * share a public IP, so a broken or hostile peer would otherwise spend what its neighbours' good
+ * tokens need. A bucket per *claimed* device was tried beneath the IP one and dropped the same
+ * day: a peer forging a device's `(iss, sub)` kept that one device locked out instead.
  *
  * ⚠ Unauthenticated routes are untouched: this lives inside [JwtAuthenticator], so pairing, offer,
  * genesis and recovery stay reachable at full rate. That is load-bearing, not incidental — a device
@@ -70,6 +71,8 @@ class AuthFailureLimiter(
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Bucket>): Boolean =
             size > maxTrackedKeys
     }
+
+    /** A fresh limiter with this one's budget and clock, over its own key map. */
 
     /** Whether the limiter does anything at all; `limitPerHour <= 0` disables it entirely. */
     val enabled: Boolean get() = limitPerHour > 0

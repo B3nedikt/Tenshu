@@ -166,26 +166,68 @@ class ContentSearchWiringTest {
     fun `scans are read only where an engine runs, under text in images, and the switch says so`() {
         val common = file("src/commonMain/kotlin/app/tenshu/control/di/ProxyModule.kt").readText()
         val source = Regex("""single<DocumentSource>\s*\{(.*?)\n    }""", RegexOption.DOT_MATCHES_ALL).find(common)?.groupValues?.get(1).orEmpty()
-        assertTrue(Regex("""ocrExtractors\s*=\s*ocrTextExtractors\(\)""").containsMatchIn(source), "the document source is not given the OCR extractors")
+        // ⚠ As a function, asked per walk: a downloaded engine lands while Control runs (CS5-D25).
+        assertTrue(Regex("""ocrExtractors\s*=\s*\{\s*ocrTextExtractors\(\)\s*}""").containsMatchIn(source), "the document source is not given the OCR extractors per walk")
         assertTrue(
             Regex("""ocrAllowed\s*=.*hasInferenceConsent\([^)]*TEXT_IN_IMAGES""", RegexOption.DOT_MATCHES_ALL).containsMatchIn(source),
             "the OCR walk is not gated on TEXT_IN_IMAGES consent",
         )
         assertTrue(
-            Regex("""readsTextInImages\s*=\s*ocrTextExtractors\(\)\s*!=\s*null""").containsMatchIn(common),
-            "the Models screen is not told whether scans are read here",
+            Regex("""readsTextInImagesNow\s*=\s*\{\s*ocrTextExtractors\(\)\s*!=\s*null\s*}""").containsMatchIn(common),
+            "the Models screen is not told, each time it asks, whether scans are read here",
         )
         val desktop = module("desktop")
         val binding = Regex("""named\(PLATFORM_OCR_TEXT_EXTRACTORS\)\)\s*\{(.*?)\n    }""", RegexOption.DOT_MATCHES_ALL).find(desktop)?.groupValues?.get(1)
         assertTrue(binding != null && "isAvailable" in binding && "PdfBoxTextExtractor(ocr = " in binding, "the desktop binds no guarded OCR reader")
-        assertFalse("PLATFORM_OCR_TEXT_EXTRACTORS" in module("android"), "Android has no engine (IN-D2) and must bind none")
+        // CS-5c: a factory, so a model that lands is read from the next walk, and off a Mac only.
+        assertTrue(Regex("""factory<List<[\w.]*TextExtractor>>\(named\(PLATFORM_OCR_TEXT_EXTRACTORS\)\)""").containsMatchIn(desktop), "the desktop's OCR readers are not asked per use")
+        assertTrue(binding != null && "RecogniserPageOcr.current(" in binding && Regex("""isMacOsHost\(\)\s*->\s*emptyList\(\)""").containsMatchIn(binding), "the model is not the engine off a Mac only")
+        // ⚠ And offered off a Mac only: a Mac reads with Vision and never looks for the model.
+        assertTrue(Regex("""!isMacOsHost\(\)\s*->\s*SUPPORTED_RUNTIMES\s*\+\s*[\w.]*TextRecognitionModel\.RUNTIME""").containsMatchIn(desktop), "the text model is offered where Vision reads")
+        // CS-5c (§26.7): Android reads with the downloaded model alone, asked per walk, at the phone's cap.
+        val android = module("android")
+        val androidOcr = Regex("""factory<List<[\w.]*TextExtractor>>\(named\(PLATFORM_OCR_TEXT_EXTRACTORS\)\)\s*\{(.*?)\n    }""", RegexOption.DOT_MATCHES_ALL).find(android)?.groupValues?.get(1)
+        assertTrue(
+            androidOcr != null && "RecogniserPageOcr.current(" in androidOcr &&
+                Regex("""if \([\w.]*AndroidPdfOcrTextExtractor\.isAvailable\)\s*\{\s*listOf\([\w.]*AndroidPdfOcrTextExtractor\(model\)""").containsMatchIn(androidOcr) &&
+                "AndroidImageOcrTextExtractor(model)" in androidOcr,
+            "Android binds no model-backed OCR readers, not per walk, or its PDF reader below Android 11",
+        )
+        assertTrue(Regex("""maxDetectorSide\s*=\s*[\w.]*TextDetection\.MAX_SIDE_PHONE""").containsMatchIn(android), "Android's engine is not held to the phone's detector cap")
+        assertTrue(Regex("""\+\s*[\w.]*TextRecognitionModel\.RUNTIME""").containsMatchIn(android), "the text model is not offered on Android")
         // §20: Android reads PDFs, behind the release that has the call.
-        val android = Regex("""named\(PLATFORM_TEXT_EXTRACTORS\)\)\s*\{(.*?)\n    }""", RegexOption.DOT_MATCHES_ALL).find(module("android"))?.groupValues?.get(1)
-        assertTrue(android != null && Regex("""^\s*if \((org\.tenshu\.file\.proxy\.)?AndroidPdfTextExtractor\.isAvailable\)\s*\{\s*listOf\((org\.tenshu\.file\.proxy\.)?AndroidPdfTextExtractor\(\)\)""").containsMatchIn(android), "Android binds no guarded PDF reader")
+        val androidPdf = Regex("""named\(PLATFORM_TEXT_EXTRACTORS\)\)\s*\{(.*?)\n    }""", RegexOption.DOT_MATCHES_ALL).find(android)?.groupValues?.get(1)
+        assertTrue(androidPdf != null && Regex("""^\s*if \((org\.tenshu\.file\.proxy\.)?AndroidPdfTextExtractor\.isAvailable\)\s*\{\s*listOf\((org\.tenshu\.file\.proxy\.)?AndroidPdfTextExtractor\(\)\)""").containsMatchIn(androidPdf), "Android binds no guarded PDF reader")
 
-        val koin = koinApplication { modules(buildProxyModule(), buildPlatformProxyModule()) }.koin
+        // ⚠ Asked each time, never read once into a field (CS5-D25).
+        assertTrue(
+            Regex("""override val readsTextInImages: Boolean get\(\) = readsTextInImagesNow\(\)""")
+                .containsMatchIn(file("src/commonMain/kotlin/app/tenshu/control/inference/RunnerDocumentIndexSource.kt").readText()),
+            "the document source reads whether scans are read once",
+        )
+        assertTrue(
+            Regex("""override val capabilities: ModelsCapabilities get\(\) = controlModelsCapabilities\(""")
+                .containsMatchIn(File("../control-shared-logic/src/commonMain/kotlin/app/tenshu/control/ui/screens/models/ModelsRepository.kt").readText()),
+            "the Models repository reads its capabilities once",
+        )
+
+        // ⚠⚠ The engine is a stand-in: off a Mac the real one reads the user's model store.
+        var revision: String? = null
+        val engine = object : org.tenshu.inference.proxy.TextRecogniser {
+            override fun revision(): String? = revision
+            override fun read(width: Int, height: Int, argb: IntArray) = emptyList<org.tenshu.inference.proxy.RecognisedText>()
+        }
+        val standIn = org.koin.dsl.module {
+            single<org.tenshu.inference.proxy.TextRecogniser>(org.koin.core.qualifier.named(TEXT_RECOGNISER)) { engine }
+        }
+        val koin = koinApplication { allowOverride(true); modules(buildProxyModule(), buildPlatformProxyModule(), standIn) }.koin
+        fun ocr() = koin.get<List<org.tenshu.file.proxy.TextExtractor>>(org.koin.core.qualifier.named(PLATFORM_OCR_TEXT_EXTRACTORS))
         try {
-            assertEquals(emptyList(), koin.get<List<org.tenshu.file.proxy.TextExtractor>>(org.koin.core.qualifier.named(PLATFORM_OCR_TEXT_EXTRACTORS)))
+            assertEquals(emptyList(), ocr(), "no model yet")
+            revision = "ppocr-v5-mobile-latin-1"
+            val mac = System.getProperty("os.name").orEmpty().startsWith("Mac", ignoreCase = true)
+            // This JVM has no FFM, so a Mac reads nothing; off a Mac the model that just landed reads.
+            assertEquals(if (mac) 0 else 2, ocr().size, "a model that lands is read from the next ask")
         } finally {
             koin.close()
         }

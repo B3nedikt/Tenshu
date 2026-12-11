@@ -10,9 +10,8 @@
 #                                                     the files the last --dry-run previewed; otherwise deliver
 #                                                     shows its own preview and asks before it writes.
 #   … --no-screenshots                                text only: App Store Connect's screenshots stay as they are
-#   … --review-info                                   also set App Review Information (contact + notes). Off by
-#                                                     default: deliver then forces "Sign-in required" OFF, wiping the
-#                                                     demo account entered by hand. Once per app, and after a notes edit.
+#   … --review-info                                   also set App Review Information (contact, notes and the demo
+#                                                     account, all from the Keychain). Once per app, and after a notes edit.
 #
 #   <app>      control | drive | fit | calendar | contacts | photos | timeline | mia — PUSHED_APPS in scripts/store-listing.py.
 #              maps is named but refused: its listing is copy only. Photos' landing
@@ -40,7 +39,7 @@ SCREENSHOTS=true
 REVIEW_INFO=false
 while [ $# -gt 0 ]; do
   case "$1" in
-    control|drive|fit|calendar|contacts|photos|mia|maps) [ -z "$APP" ] || { echo "store-push: one app per run" >&2; exit 2; }; APP="$1" ;;
+    control|drive|fit|calendar|contacts|photos|timeline|mia|maps) [ -z "$APP" ] || { echo "store-push: one app per run" >&2; exit 2; }; APP="$1" ;;
     --ios) STORE_KIND=ios ;;
     --android) STORE_KIND=android ;;
     --dry-run) DRY_RUN=1 ;;
@@ -112,13 +111,22 @@ if [ "$REVIEW_INFO" = true ]; then
   # The App Review contact (Apple-only, never on the product page). Personal data, so never in this
   # repo: ASC_REVIEW_* from the environment, else the macOS Keychain (account `tenshu`, services
   # asc-review-first-name / -last-name / -email / -phone). App Store Connect refuses review notes
-  # without it, so all four are required. The demo account stays manual (store-listings.md §5).
-  for field in first-name last-name email phone; do
+  # without it, so all four are required.
+  # ⚠⚠ The demo account goes with it, from the same places (ASC_REVIEW_DEMO_USER / _PASSWORD, else the
+  # Keychain's commerce-review-address-apple / commerce-review-signin-code-apple): deliver sets
+  # "Sign-in required" OFF whenever it writes these details without one, so a push missing it would
+  # wipe the account App Review signs in with. Required for the same reason, never printed.
+  for field in first-name last-name email phone demo-user demo-password; do
     var="ASC_REVIEW_$(printf '%s' "$field" | tr '[:lower:]-' '[:upper:]_')"
+    case "$field" in
+      demo-user) service=commerce-review-address-apple ;;
+      demo-password) service=commerce-review-signin-code-apple ;;
+      *) service="asc-review-$field" ;;
+    esac
     if [ -z "${!var:-}" ] && command -v security >/dev/null; then
       # ⚠ Not `-w`: it prints a value with any non-ASCII byte as bare hex ("Löbbecke" →
       # 4cc3b6626265636b65), which was pushed to App Store Connect verbatim. `-g` marks hex with `0x`.
-      raw="$(security find-generic-password -a tenshu -s "asc-review-$field" -g 2>&1 >/dev/null \
+      raw="$(security find-generic-password -a tenshu -s "$service" -g 2>&1 >/dev/null \
         | sed -n 's/^password: //p' || true)"
       case "$raw" in
         0x*) value="$(printf '%s' "${raw#0x}" | cut -d' ' -f1 | xxd -r -p)" ;;
@@ -127,9 +135,9 @@ if [ "$REVIEW_INFO" = true ]; then
       esac
       [ -n "$value" ] && export "$var=$value"
     fi
-    [ -n "${!var:-}" ] || die "$var is not set and the Keychain has no asc-review-$field (docs/how-to/store-listings.md §5)"
+    [ -n "${!var:-}" ] || die "$var is not set and the Keychain has no $service (docs/how-to/store-listings.md §5)"
   done
-  log "--review-info: setting App Review Information — ⚠ this turns 'Sign-in required' OFF; re-enter the demo account by hand after"
+  log "--review-info: setting App Review Information: contact, notes and the demo account ('Sign-in required' stays on)"
 fi
 
 VERSION="$(sed -n 's/^ *MARKETING_VERSION: *"\{0,1\}\([0-9.]*\)"\{0,1\} *$/\1/p' ios/ios-release/release.yml | head -1)"
@@ -141,6 +149,12 @@ if [ -f "$OUT/preview.stamp" ] && [ "$(cat "$OUT/preview.stamp")" = "$DIGEST" ];
   log "the files match the last preview ($OUT/Preview.html) — deliver will not ask again"
 else
   log "no preview of exactly these files — deliver shows its own and asks before it writes (or run --dry-run first)"
+fi
+# ⚠⚠ deliver's own preview writes every review field, the demo code unmasked, to fastlane/Preview.html
+# and opens it in the browser. With --review-info only a push of the files --dry-run previewed (which
+# never carries review details) may run, so that page is never rendered.
+if [ "$REVIEW_INFO" = true ] && [ "$FORCE" != true ]; then
+  die "--review-info needs a --dry-run of exactly these files first: deliver's own preview would write the demo code to disk"
 fi
 
 log "pushing $APP $VERSION to App Store Connect: metadata$([ "$SCREENSHOTS" = true ] && echo ' + screenshots'), no binary, no submission"

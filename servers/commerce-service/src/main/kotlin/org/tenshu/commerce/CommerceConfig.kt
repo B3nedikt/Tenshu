@@ -190,6 +190,11 @@ data class CommerceConfig(
     /** Per-email hourly budget on `/verify`, above the per-code [otpMaxAttempts] burn. */
     val otpVerifyPerEmailPerHour: Int = DEFAULT_OTP_VERIFY_PER_EMAIL_PER_HOUR,
     /**
+     * Per-client hourly budget on **failed** redemptions (`REDEEM_FAILED_PER_IP_PER_HOUR`, T-CB-18),
+     * IPv6 per /64. `<= 0` disables.
+     */
+    val redeemFailedPerIpPerHour: Int = DEFAULT_REDEEM_FAILED_PER_IP_PER_HOUR,
+    /**
      * Cost brake: verified new accounts per rolling 24 h (`SIGNUP_LIMIT_PER_DAY`); past it a new
      * address is mailed "sign-ups are paused" instead of a code. `<= 0` (the default) = no cap.
      * See [SignupCap] and `docs/how-to/relay-storage-ceiling.md`.
@@ -281,6 +286,46 @@ data class CommerceConfig(
         if (issuerSeed.size != ED25519_SEED_SIZE) {
             throw InvalidCommerceConfigException(
                 "ISSUER_SEED must decode to exactly $ED25519_SEED_SIZE bytes, got ${issuerSeed.size}."
+            )
+        }
+        // T-CB-18 residual: a code is as strong as its own entropy, so a short one is refused rather
+        // than seeded. ⚠ Names the entry's position only — a code grants storage and is never logged.
+        if (!devMode) {
+            redemptionSeeds.forEachIndexed { index, seed ->
+                if (seed.code.length < MIN_REDEMPTION_CODE_LENGTH) {
+                    throw InvalidCommerceConfigException(
+                        "Refusing to start: REDEMPTION_CODES entry ${index + 1} is shorter than " +
+                            "$MIN_REDEMPTION_CODE_LENGTH characters (a guessable code mints paid storage)."
+                    )
+                }
+            }
+        }
+        // ⚠⚠ A product id this deployment does not sell is a typo, and a typo used to be minted as the
+        // top tier (threat model T-CB-21). Refused here, in dev too, so it fails where it is written.
+        redemptionSeeds.forEachIndexed { index, seed ->
+            if (!ProductCatalog.isSold(seed.productId, topTierProductId)) {
+                throw InvalidCommerceConfigException(
+                    "Refusing to start: REDEMPTION_CODES entry ${index + 1} names product " +
+                        "'${seed.productId}', which is not a tier this deployment sells.",
+                )
+            }
+        }
+        stripePriceIds.keys.filterNot { ProductCatalog.isSold(it, topTierProductId) }.firstOrNull()?.let { unknown ->
+            throw InvalidCommerceConfigException(
+                "Refusing to start: STRIPE_PRICE_IDS names product '$unknown', which is not a tier this deployment sells.",
+            )
+        }
+        googlePlay?.products?.values?.filterNot { ProductCatalog.isSold(it, topTierProductId) }?.firstOrNull()?.let { unknown ->
+            throw InvalidCommerceConfigException(
+                "Refusing to start: GOOGLE_PLAY_PRODUCTS names product '$unknown', which is not a tier this deployment sells.",
+            )
+        }
+        // ⚠⚠ Production without a database used to run on the in-memory store: every account, invoice
+        // and erasure record lost at the next restart, with nothing but a startup log line to say so.
+        if (!devMode && databaseUrl == null) {
+            throw InvalidCommerceConfigException(
+                "Refusing to start: DATABASE_URL is required when DEV_MODE=false " +
+                    "(the in-memory store loses every account and statutory invoice on restart).",
             )
         }
         // The service is a *real* issuer; `tenshu.dev` is the in-process dev mock's id and must
@@ -446,6 +491,7 @@ data class CommerceConfig(
             "smtp=$smtp, otpSendPerIpPerHour=$otpSendPerIpPerHour, otpSendPerEmailPerHour=$otpSendPerEmailPerHour, " +
             "otpSendGlobalPerDay=$otpSendGlobalPerDay, " +
             "otpVerifyPerEmailPerHour=$otpVerifyPerEmailPerHour, otpFailedPerEmailPerDay=$otpFailedPerEmailPerDay, " +
+            "redeemFailedPerIpPerHour=$redeemFailedPerIpPerHour, " +
             "stripeFakeRail=$stripeFakeRail, publicBaseUrl=$publicBaseUrl, " +
             "subscriptionCancelSweepMinutes=$subscriptionCancelSweepMinutes, subscriptionCancelWindowMs=$subscriptionCancelWindowMs, " +
             "unverifiedAccountExpireSweepMinutes=$unverifiedAccountExpireSweepMinutes, " +
@@ -503,6 +549,7 @@ data class CommerceConfig(
             otpSendPerEmailPerHour == other.otpSendPerEmailPerHour &&
             otpSendGlobalPerDay == other.otpSendGlobalPerDay &&
             otpVerifyPerEmailPerHour == other.otpVerifyPerEmailPerHour &&
+            redeemFailedPerIpPerHour == other.redeemFailedPerIpPerHour &&
             stripeFakeRail == other.stripeFakeRail &&
             googlePlay == other.googlePlay &&
             publicBaseUrl == other.publicBaseUrl &&
@@ -551,6 +598,7 @@ data class CommerceConfig(
         result = 31 * result + otpSendPerEmailPerHour
         result = 31 * result + otpSendGlobalPerDay
         result = 31 * result + otpVerifyPerEmailPerHour
+        result = 31 * result + redeemFailedPerIpPerHour
         result = 31 * result + stripeFakeRail.hashCode()
         result = 31 * result + (googlePlay?.hashCode() ?: 0)
         result = 31 * result + publicBaseUrl.hashCode()
@@ -674,6 +722,19 @@ data class CommerceConfig(
         const val DEFAULT_OTP_VERIFY_PER_EMAIL_PER_HOUR = 20
 
         /**
+         * Default per-client hourly budget on failed `/commerce/entitlement/redeem` calls. A person
+         * mistypes a code a few times; a guesser is cut to 240 a day per address (or /64).
+         */
+        const val DEFAULT_REDEEM_FAILED_PER_IP_PER_HOUR = 10
+
+        /**
+         * Shortest `REDEMPTION_CODES` code a non-dev deployment accepts. The per-client budget bounds
+         * one source, not a distributed guesser, so a code must be unguessable on its own: 16
+         * characters of a random alphanumeric string is ~95 bits.
+         */
+        const val MIN_REDEMPTION_CODE_LENGTH = 16
+
+        /**
          * Default per-address cap on **failed** code checks per rolling 24 h (D15). The hourly budget
          * above alone allowed ~480 guesses a day against a known address — ≈ 16 % a year for a patient
          * attacker; this makes it 20 a day, ≈ 0.7 % a year. A real user mistypes a few times.
@@ -755,6 +816,7 @@ data class CommerceConfig(
          * | `OTP_SEND_PER_EMAIL_PER_HOUR` | `5`           | Per-inbox budget on the same routes.         |
          * | `OTP_SEND_GLOBAL_PER_DAY` | `200`             | Service-wide daily budget on them; `<= 0` disables. |
          * | `OTP_VERIFY_PER_EMAIL_PER_HOUR` | `20`        | Per-email budget on `/verify`.               |
+         * | `REDEEM_FAILED_PER_IP_PER_HOUR` | `10`        | Per-client budget on failed redeems; `<= 0` disables. |
          * | `STRIPE_MODE`          | `real`               | `fake` = the dev rail; **illegal when `DEV_MODE=false`**. |
          * | `PUBLIC_BASE_URL`      | `http://127.0.0.1:$PORT` | Origin the fake confirm page + self-webhook use. |
          * | `SUBSCRIPTION_CANCEL_SWEEP_MINUTES` | `60`   | Retry cadence for cancelling closed accounts' subs; `<= 0` disables. |
@@ -829,6 +891,8 @@ data class CommerceConfig(
                     ?: DEFAULT_OTP_SEND_GLOBAL_PER_DAY,
                 otpVerifyPerEmailPerHour = getenv("OTP_VERIFY_PER_EMAIL_PER_HOUR")?.toIntOrNull()
                     ?: DEFAULT_OTP_VERIFY_PER_EMAIL_PER_HOUR,
+                redeemFailedPerIpPerHour = getenv("REDEEM_FAILED_PER_IP_PER_HOUR")?.toIntOrNull()
+                    ?: DEFAULT_REDEEM_FAILED_PER_IP_PER_HOUR,
                 signupLimitPerDay = signupLimit(getenv("SIGNUP_LIMIT_PER_DAY"), "SIGNUP_LIMIT_PER_DAY"),
                 signupLimitTotal = signupLimit(getenv("SIGNUP_LIMIT_TOTAL"), "SIGNUP_LIMIT_TOTAL"),
                 stripeFakeRail = getenv("STRIPE_MODE")?.trim()?.equals("fake", ignoreCase = true) ?: false,

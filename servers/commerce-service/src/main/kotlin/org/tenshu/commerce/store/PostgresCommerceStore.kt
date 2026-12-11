@@ -716,6 +716,14 @@ class PostgresCommerceStore(
         }
     }
 
+    override fun extendSession(tokenHash: String, expiresAt: Long): Boolean = db.withConnection { conn ->
+        conn.prepareStatement("UPDATE session SET expires_at = ? WHERE token_hash = ?").use { ps ->
+            ps.setLong(1, expiresAt)
+            ps.setString(2, tokenHash)
+            ps.executeUpdate() == 1
+        }
+    }
+
     override fun getSession(tokenHash: String): Session? = db.withConnection { conn ->
         conn.prepareStatement("SELECT * FROM session WHERE token_hash = ?").use { ps ->
             ps.setString(1, tokenHash)
@@ -751,12 +759,14 @@ class PostgresCommerceStore(
     }
 
     override fun countActiveSessions(accountId: String, nowMs: Long): Int = db.withConnection { conn ->
-        // `>=` matches Session.isValid's inclusive expiry, so both backends agree on the boundary.
+        // Session.isValid in SQL, inclusive at both bounds so the backends agree: the sliding expiry and
+        // the absolute lifetime from sign-in.
         conn.prepareStatement(
-            "SELECT COUNT(*) FROM session WHERE account_id = ? AND expires_at >= ?",
+            "SELECT COUNT(*) FROM session WHERE account_id = ? AND expires_at >= ? AND created_at >= ?",
         ).use { ps ->
             ps.setString(1, accountId)
             ps.setLong(2, nowMs)
+            ps.setLong(3, nowMs - Session.MAX_LIFETIME_MS)
             ps.executeQuery().use { rs -> if (rs.next()) rs.getInt(1) else 0 }
         }
     }
@@ -901,6 +911,26 @@ class PostgresCommerceStore(
     }
 
     override fun appendInvoice(draft: InvoiceDraft): Invoice = db.transaction { conn ->
+        // ⚠⚠ One statutory invoice per Stripe invoice, however many deliveries race (threat model
+        // T-CB-19). The webhook's event-id check is a plain read and the event is recorded only after
+        // processing, so a retry arriving during a slow `invoice.paid` passed it, and the append-only
+        // trigger made the second invoice permanent. Serialised per Stripe id by a transaction-scoped
+        // advisory lock, then checked BEFORE `nextval` (as credit notes are), so a duplicate burns no
+        // number. Not a UNIQUE index: an existing duplicate in production would fail that migration
+        // and keep commerce from starting.
+        draft.stripeInvoiceId?.let { stripeId ->
+            conn.prepareStatement("SELECT pg_advisory_xact_lock(?, hashtext(?))").use { ps ->
+                ps.setInt(1, INVOICE_LOCK_NAMESPACE)
+                ps.setString(2, stripeId)
+                ps.executeQuery().close()
+            }
+            conn.prepareStatement(
+                "SELECT * FROM invoice WHERE stripe_invoice_id = ? ORDER BY number LIMIT 1",
+            ).use { ps ->
+                ps.setString(1, stripeId)
+                ps.executeQuery().use { rs -> if (rs.next()) return@transaction rs.toInvoice() }
+            }
+        }
         // Sequential number from a DB sequence (statutory numbering, §5.2). Append-only: a trigger
         // refuses UPDATE/DELETE on this table (CommerceDatabase.APPEND_ONLY_TABLES).
         val number = conn.prepareStatement("SELECT nextval('invoice_number_seq')").use { ps ->
@@ -1270,3 +1300,7 @@ class PostgresCommerceStore(
         }
     }
 }
+
+
+/** First key of the advisory locks [PostgresCommerceStore.appendInvoice] takes; the second is the Stripe id's hash. */
+private const val INVOICE_LOCK_NAMESPACE: Int = 0x1F01CE

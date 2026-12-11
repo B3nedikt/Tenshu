@@ -1,8 +1,8 @@
 # Build the commerce-issuer fat-jar image and push it to GitHub Container Registry.
 #
-# The CI half of the prebuilt-image deploy path (docs/how-to/deploy-commerce-digitalocean.md):
+# The CI half of the prebuilt-image deploy path (docs/how-to/deploy-commerce.md):
 # the heavy multi-module Gradle build runs here on a GitHub-hosted runner (plenty of RAM — no
-# on-box build, no small-droplet OOM), and the host just `docker compose pull`s the result.
+# on-box build, no small-box OOM), and the host just `docker compose pull`s the result.
 #
 # Mirrors .github/workflows/relay-image.yml. Separate trust boundary from the relay: this only
 # COMPILES the issuer; the private signing seed (A29) is supplied at deploy time, never baked in.
@@ -113,7 +113,7 @@ jobs:
           context: .
           file: servers/commerce-service/Dockerfile
           # ⚠⚠ Both architectures, and the `prebuilt` target is what makes that free. Every current
-          # deploy target is amd64 — the DigitalOcean droplets and Scaleway's DEV1/PRO2 line — so
+          # deploy target is amd64 — the OVH d2 and Scaleway DEV1/PRO2 instances — so
           # arm64 here is insurance, not a requirement: it costs nothing because the artefact built
           # above is architecture-independent and `prebuilt` is COPY + metadata over a multi-arch
           # base. Building the `full` target for arm64 instead would run Gradle under QEMU (~45 min,

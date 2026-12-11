@@ -150,7 +150,7 @@ sqlite3 "$DB" "SELECT id, share_id, owner_id, datetime(taken_down_at/1000,'unixe
 3. **The owner (statement of reasons, DSA Art. 17).** The terms promise it "as far as we are allowed
    to". Find the account from the `ownerId` in the answer through the commerce admin console's search,
    which matches owner ids as well as addresses (`GET /admin/users?q=<ownerId>`; how to reach the
-   console: [`deploy-commerce-digitalocean.md`](deploy-commerce-digitalocean.md) "The admin console
+   console: [`deploy-commerce.md`](deploy-commerce.md) "The admin console
    needs two factors"; that box is retired, but the steps are the same on the Scaleway commerce box,
    whose `deploy.env` carries `ADMIN_TOKEN` and `ADMIN_TOTP_SECRET`). A realm signed in with two addresses lists both. Write to the address with:
    which link (the `shareId` and the file's creation date if they ask; we do not know its name), that it

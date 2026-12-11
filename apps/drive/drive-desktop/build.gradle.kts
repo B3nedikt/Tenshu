@@ -230,7 +230,15 @@ compose.desktop {
                     // identity is its *responsible process* — this app — so without
                     // the key macOS kills us on camera access, embedded helper or
                     // not (desktop-qr-scanning.md §8; Control carries the twin key).
+                    // CFBundleDisplayName + LSHasLocalizedDisplayName: half of "Tenshu Drive" in Finder and
+                    // its File Provider sidebar entry; embedLocalizedDisplayName writes the other half.
+                    // ⚠ It must stay the FILE name: macOS shows the localized name only while the
+                    // plain one matches the bundle's name on disk.
                     extraKeysRawXml = """
+                        <key>CFBundleDisplayName</key>
+                        <string>TenshuDrive</string>
+                        <key>LSHasLocalizedDisplayName</key>
+                        <true/>
                         <key>LSApplicationCategoryType</key>
                         <string>public.app-category.productivity</string>
                         <key>NSCameraUsageDescription</key>
@@ -308,7 +316,34 @@ tasks.register("embedQrScanHelper") {
 // Both distributable *packaging* tasks pick the helpers up; each already depends
 // on createDistributable, so ordering is embed-then-package.
 tasks.matching { it.name == "packageDmg" || it.name == "packagePkg" }.configureEach {
-    dependsOn("embedImageDecodeHelper", "embedQrScanHelper", "embedFileProviderExtension")
+    dependsOn(
+        "embedImageDecodeHelper", "embedQrScanHelper", "embedFileProviderExtension", "embedLocalizedDisplayName",
+    )
+}
+
+// ── macOS: "Tenshu Drive" as the bundle's display name ─────────────────────────
+//
+// macOS names an app after its file, `TenshuDrive.app`, wherever it shows the name: Finder, the
+// File Provider sidebar entry, permission prompts. A bare CFBundleDisplayName is ignored; only a
+// LOCALIZED one counts (LSHasLocalizedDisplayName + an lproj's InfoPlist.strings), and only while
+// Info.plist's own CFBundleDisplayName still equals the file name. jpackage writes no lproj, so it is written here, before
+// signDesktopApp seals the bundle.
+tasks.register("embedLocalizedDisplayName") {
+    group = "macos"
+    description = "Writes en.lproj/InfoPlist.strings so macOS shows TenshuDrive.app as \"Tenshu Drive\"."
+    dependsOn("createDistributable")
+    val isMac = System.getProperty("os.name").startsWith("Mac", ignoreCase = true)
+    val binariesDir = layout.buildDirectory.dir("compose/binaries/main/app")
+    onlyIf { isMac }
+    doLast {
+        val app = binariesDir.get().asFile.resolve("TenshuDrive.app").takeIf { it.isDirectory }
+            ?: error("TenshuDrive.app not found under ${binariesDir.get().asFile} — did createDistributable run?")
+        val strings = File(app, "Contents/Resources/en.lproj").apply { mkdirs() }.resolve("InfoPlist.strings")
+        strings.writeText(
+            "\"CFBundleDisplayName\" = \"Tenshu Drive\";\n\"CFBundleName\" = \"TenshuDrive\";\n"
+        )
+        logger.lifecycle("Embedded localized display name → ${strings.absolutePath}")
+    }
 }
 
 // ── macOS File Provider: build + embed into TenshuDrive.app ───────────────────

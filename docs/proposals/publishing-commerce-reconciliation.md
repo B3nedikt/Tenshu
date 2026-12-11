@@ -179,7 +179,7 @@ later phase (D6).
 **Relay-side quota enforcement is a late phase; v1 unblocks itself with a whitelist.**
 
 - Real per-owner quota enforcement on the relay folds into the abuse-resistance work
-  (commerce §8 Phase 2 / the `deploy-relay-digitalocean.md` per-owner quota track). Not v1.
+  (commerce §8 Phase 2 / the `relay-abuse-resistance.md` per-owner quota track). Not v1.
 - **v1 bootstrap ("debug / founder accounts"):** the publishing service holds a configured
   **whitelist of email addresses**; a whitelisted account gets a **top-tier entitlement minted
   instantly, no payment**. This lives entirely in the commerce plane (which legitimately knows email);

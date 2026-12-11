@@ -183,7 +183,11 @@ struct TimelineShippingRoot: View {
             provisioning: provisioning,
             appName: "Timeline",
             purpose: "keep your places, moments and trips end-to-end encrypted on your own devices",
-            onRecheck: { connect() }
+            onRecheck: { connect() },
+            setUpHere: {
+                let outcome = try await TimelineLocalRuntime.shared.setUpStandalone()
+                return SetUpHereResult(route: outcome.route)
+            }
         ) {
             TimelineRootView(onRecheck: { connect() })
                 .id(liveToken)

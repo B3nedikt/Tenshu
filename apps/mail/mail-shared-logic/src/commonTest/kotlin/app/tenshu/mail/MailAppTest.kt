@@ -19,6 +19,7 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -398,5 +399,44 @@ class MailAppTest {
         val draft = alice.messages().first { it.isNotEmpty() }.single()
         assertEquals(1, draft.attachmentCount)
         assertEquals("two", alice.message(draft.messageId)?.body)
+    }
+
+    /**
+     * ⚠⚠ A whole body that is not on the content plane yet is read again while the conversation is
+     * open: its arriving changes no row here, so nothing else would ask for it. Until then the
+     * conversation shows the row's start, marked as a start.
+     */
+    @Test
+    fun a_whole_body_not_published_yet_is_read_again_and_the_start_is_marked_until_then() = vmTest { vms ->
+        val world = MailTestWorld(backgroundScope)
+        val alice = world.user("alice")
+        val bob = world.user("bob")
+        world.introduce(alice, bob)
+        val aliceMail = alice.repository()
+        val bobMail = bob.repository()
+        val long = (1..900).joinToString("\n") { "Line $it of a long body." }
+        val id = aliceMail.newDraftId()
+        ok(aliceMail.saveDraft(id, listOf(bob.fingerprint), "Long", long))
+        ok(aliceMail.send(id))
+        ok(aliceMail.sync())
+        ok(bobMail.sync())
+        val threadId = bobMail.messages().first { it.isNotEmpty() }.single().threadId
+
+        // The body reads as not here twice, as a piece not yet published does, then arrives. The
+        // thread answers once: a body arriving changes no row, so no later answer prompts a read.
+        var reads = 0
+        val notYet = object : MailRepository by bobMail {
+            override fun thread(threadId: String) = bobMail.thread(threadId).take(1)
+            override suspend fun attachmentData(attachmentId: String): MailResult<ByteArray?> =
+                if (++reads <= 2) MailResult.Success(null) else bobMail.attachmentData(attachmentId)
+        }
+        val conversation = vms.own(ConversationViewModel(notYet, threadId, MailFolder.INBOX))
+        val start = conversation.uiState.first { state -> state.messages.any { !it.wholeBody } }.messages.single()
+        assertNotNull(start.fullBodyId)
+        assertTrue(long.startsWith(start.body) && start.body != long, "the row's start, marked as a start")
+
+        val whole = conversation.uiState.first { it.messages.single().wholeBody }.messages.single()
+        assertEquals(long, whole.body)
+        assertEquals(3, reads, "read again until it arrived, and not after")
     }
 }

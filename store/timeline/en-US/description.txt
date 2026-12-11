@@ -1,7 +1,7 @@
 Tenshu Timeline records the places you visit and the trips between them, on your phone. Your timeline is encrypted before it leaves your device, and only your own devices can read it.
 
-TENSHU TIMELINE NEEDS TENSHU CONTROL
-Tenshu Control holds your keys and connects your devices. Install Tenshu Control from the App Store and set it up first, then open Timeline. Timeline finds Control on its own.
+WORKS ON ITS OWN
+Open Timeline and start using it. Timeline sets up your encryption keys on this iPhone in a few seconds, and everything stays end-to-end encrypted here.
 
 WHAT YOU CAN DO
 - Turn on Record places and trips in Settings. Timeline asks for Always location access, so it can record while it is closed. iOS wakes Timeline when you arrive somewhere or leave, so a very short trip can be missed.
@@ -9,6 +9,11 @@ WHAT YOU CAN DO
 - When a run of days looks like a journey, Timeline suggests grouping it. Accept it or say it was not a trip.
 - See all your places and their visits. Name a place, merge two that are the same, or choose the right place for a visit.
 - Use Apple Maps for the maps, if you prefer. It is off until you turn it on.
+
+ADD SYNC WITH TENSHU CONTROL
+Tenshu Control is a free, optional app that connects your devices. Install it whenever you like: it picks up what Timeline set up, and nothing has to be moved or set up again. With sync turned on in Control, you can also:
+- Open Timeline on your other devices and find your places and trips there.
+- Keep an encrypted copy of your timeline on Tenshu's servers, so it is not lost with this device.
 
 HOW TIMELINE KEEPS YOUR LOCATION PRIVATE
 - Timeline records your location only after you turn on Record places and trips.
@@ -20,7 +25,6 @@ HOW TIMELINE KEEPS YOUR LOCATION PRIVATE
 
 REQUIREMENTS
 - iOS 16 or later, on iPhone or iPad.
-- Tenshu Control, set up on the same device.
-- To sync between devices: a storage plan. The free plan has 5 GB.
+- To sync between devices: Tenshu Control on this device, and a storage plan. The free plan has 5 GB.
 
 Help and common problems: tenshu.app/apps/timeline/support/ios/en

@@ -201,8 +201,8 @@ DNS, as it went wrong the first time:
 ## 0. What you need
 
 - An AWS account.
-- Control of `tenshu.app` DNS. Today that is the DigitalOcean **Networking → Domains** panel (the
-  same zone the relay/apex records live in — see `deploy-relay-digitalocean.md`).
+- Control of `tenshu.app` DNS. The zone is on Cloudflare: records live in
+  `deploy/dns/records.json`, applied by `deploy/cloudflare-dns/` ([`move-dns-to-cloudflare.md`](move-dns-to-cloudflare.md)).
 - ~30 minutes, plus DNS propagation (minutes to a few hours), plus **up to 24 h** if you need to
   leave the SES sandbox (§5).
 

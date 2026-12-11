@@ -136,8 +136,7 @@ Image is on $SHIP_HOST but NOTHING is running it yet.
     && docker compose -f servers/commerce-service/docker-compose.yml -f /opt/tenshu/commerce.override.yml \\
          --env-file /opt/tenshu/deploy.env up -d --force-recreate commerce"
 
-Then mirror the tag into deploy/scaleway-commerce/terraform.tfvars (commerce_image_tag) — commerce
-runs on Scaleway; deploy/digitalocean-commerce is the retired box — or a rebuilt instance comes up on
-whatever is pinned there. ⚠ A --ship-only tag is not in GHCR, so pin it only once it is pushed.
+Then mirror the tag into deploy/scaleway-commerce/terraform.tfvars (commerce_image_tag), or a rebuilt
+instance comes up on whatever is pinned there. ⚠ A --ship-only tag is not in GHCR, so pin it only once it is pushed.
 EOF2
 fi

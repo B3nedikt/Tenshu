@@ -4,8 +4,12 @@
   2026-10-02 (§Decision 6): an app Control never provisioned takes the full-screen gate at
   its root** — Drive, Photos, Calendar, Contacts, Maps, Timeline, Fit, and since their
   route-1 runtimes landed the same day, Home and Mia. The banner (§Decision 5) remains for an
-  app whose route to Control dropped under a mounted shell.
-- **Date:** 2026-08-07 (amended the same day — §Decision 5; amended 2026-10-02 — §Decision 6)
+  app whose route to Control dropped under a mounted shell. ⚠⚠ **Amended 2026-12-10
+  (§Decision 7): the gate is no longer a wall.** App Review rejected Drive under 4.2.3(i) for
+  requiring Control; an unprovisioned app now offers to set this phone up itself, and Control
+  is the route for joining and restoring only.
+- **Date:** 2026-08-07 (amended the same day — §Decision 5; amended 2026-10-02 — §Decision 6;
+  amended 2026-12-10 — §Decision 7)
 - **Owner:** Benedikt
 - **Relates to:** [`docs/proposals/ios-first-party-route-1-migration.md`](../proposals/ios-first-party-route-1-migration.md),
   [`docs/proposals/ios-drive-parity.md`](../proposals/ios-drive-parity.md) §11.6,
@@ -187,6 +191,30 @@ So the rule is by **provisioning**, not by app:
 - ⚠ Verified on a device for the unprovisioned state only. The transition (set Control up,
   return to the app) rides the same `scenePhase` re-check Drive uses and was not exercised
   here.
+
+### Decision 7 (amendment, 2026-12-10) — the gate offers "set up here" first
+
+App Review rejected Drive under guideline 4.2.3(i): an app may not require another app to work.
+[`ios-standalone-first-launch.md`](../proposals/ios-standalone-first-launch.md) lets any route-1 app
+create this phone's realm itself (S2b), and §Decision 6's full-screen gate becomes the **first-run
+chooser** (§4.4 there, S3):
+
+- **Start Using \<App\>** — the app's `setUpStandalone()`: republish the bridge from this phone's
+  custody, or create the realm. The host's recheck then routes on the bridge as before. No
+  recovery phrase here: Control shows it as the first step of turning on sync (the doc's §9.10).
+- **Open / Get Tenshu Control** — joining another device, and restoring from a recovery phrase,
+  stay in Control (v1). ⚠ If review reads even this as "requires another app", pairing moves into
+  the shared surface (the doc's S5).
+
+Rules that carry over or are new:
+
+- ⚠⚠ The chooser is `ConnectToControlView(…, setUpHere:)`; `ControlSetUpGate` passes it through.
+  Without `setUpHere` the screen is the old forward-to-Control screen, so a new route-1 app that
+  forgets it ships the rejection again. Every route-1 app passes it.
+- The banner (§Decision 5) is unchanged here. A standalone phone's sync strip
+  (`RealmStorageBanner`, the storage one, not this ADR's Control banner) says *"Saved on this iPhone
+  only"* while Control is absent, with Control's App Store page as its button (the doc's §4.5,
+  §9.7).
 
 ## Consequences
 

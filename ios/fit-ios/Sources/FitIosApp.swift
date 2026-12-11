@@ -113,7 +113,11 @@ struct FitShippingRoot: View {
             provisioning: provisioning,
             appName: "Fit",
             purpose: "record and sync your workouts, end-to-end encrypted",
-            onRecheck: { connect() }
+            onRecheck: { connect() },
+            setUpHere: {
+                let outcome = try await FitLocalRuntime.shared.setUpStandalone()
+                return SetUpHereResult(route: outcome.route)
+            }
         ) {
             FitRootView()
                 .id(liveToken)

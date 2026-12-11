@@ -23,6 +23,23 @@ class RealmStorageStripTest {
         assertEquals("Open Control", stripActionLabel(SuiteSyncProblem.DeviceUnrecognized))
     }
 
+    /** `ios-standalone-first-launch.md` §4.5: a phone an app set up, with no Control to sell storage. */
+    @Test
+    fun noPlanWithNoControl_saysThisIphoneOnly_andOffersControl_neverStorage() {
+        val copy = assertNotNull(stripCopy(SuiteSyncProblem.NoPlan, controlInstalled = false))
+        assertEquals(THIS_IPHONE_ONLY, copy.key)
+        assertTrue(copy.text.startsWith("Saved on this iPhone only."), copy.text)
+        assertEquals("Get Tenshu Control", copy.actionLabel)
+        assertFalse(stripIsError(SuiteSyncProblem.NoPlan), "still information, not a fault")
+        // With Control there, the plan is what is missing.
+        assertEquals("no_plan", stripCopy(SuiteSyncProblem.NoPlan, controlInstalled = true)?.key)
+        // Every other problem reads the same either way.
+        for (problem in listOf(SuiteSyncProblem.Offline, SuiteSyncProblem.StorageFull(null), SuiteSyncProblem.Locked)) {
+            assertEquals(stripCopy(problem)?.key, stripCopy(problem, controlInstalled = false)?.key, "$problem")
+        }
+        assertNull(stripCopy(SuiteSyncProblem.None, controlInstalled = false))
+    }
+
     @Test
     fun everyProblem_hasWords_andNoneOrControlHasNone() {
         val problems = listOf(

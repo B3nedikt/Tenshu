@@ -8,25 +8,40 @@ import TenshuSdk
 struct SettingsView: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.dismiss) private var dismiss
+    /// Photo Backup needs sync (`SyncAvailability`).
+    @ObservedObject private var sync = SyncAvailability.shared
+    /// ⚠ Read once: with no Control installed Drive is not "connected through" anything, and an
+    /// *Open Tenshu Control* button would do nothing (`ios-standalone-first-launch.md` §9.11).
+    private let controlInstalled = RealmStorageSurface.shared.canOpenControl()
 
     var body: some View {
         List {
-            Section {
-                Label {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Connected through Control")
-                        Text("on this device")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+            if controlInstalled {
+                Section {
+                    Label {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Connected through Control")
+                            Text("on this device")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    } icon: {
+                        Image(systemName: "checkmark.shield.fill")
+                            .foregroundStyle(.green)
                     }
-                } icon: {
-                    Image(systemName: "checkmark.shield.fill")
-                        .foregroundStyle(.green)
+                } header: {
+                    Text("Connection")
+                } footer: {
+                    Text("Drive keeps your files end-to-end encrypted through Tenshu Control. To disconnect, open Control.")
                 }
-            } header: {
-                Text("Connection")
-            } footer: {
-                Text("Drive keeps your files end-to-end encrypted through Tenshu Control. To disconnect, open Control.")
+            } else {
+                Section {
+                    Label("Saved on this iPhone", systemImage: "lock.iphone")
+                } header: {
+                    Text("Connection")
+                } footer: {
+                    Text("Your files are end-to-end encrypted on this iPhone. Add Tenshu Control, a free app, to sync them across your devices.")
+                }
             }
 
             Section("Preferences") {
@@ -46,14 +61,24 @@ struct SettingsView: View {
                 }
             }
 
-            // P6b: photo auto-backup (Synced-Folders reframe).
-            PhotoBackupSection()
+            // P6b: photo auto-backup (Synced-Folders reframe). Hidden where it cannot run.
+            if sync.available {
+                PhotoBackupSection()
+            }
 
             Section {
-                Button {
-                    openURL(Control.url)
-                } label: {
-                    Label("Open Tenshu Control", systemImage: "arrow.up.forward.app")
+                if controlInstalled {
+                    Button {
+                        openURL(Control.url)
+                    } label: {
+                        Label("Open Tenshu Control", systemImage: "arrow.up.forward.app")
+                    }
+                } else if let store = ControlAppStore.url {
+                    Button {
+                        openURL(store)
+                    } label: {
+                        Label("Get Tenshu Control", systemImage: "arrow.down.app")
+                    }
                 }
                 // In-app privacy policy (App Store guideline 5.1.1(i)); ios/ios-release/Sources. Then the
                 // open-source notices (docs/oss-licences.md); Drive shows no third-party data.
