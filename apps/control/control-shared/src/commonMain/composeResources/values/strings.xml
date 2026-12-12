@@ -793,6 +793,13 @@
     <string name="drive_documents_root_title">Tenshu Drive</string>
     <string name="settings_drive_documents_headline">Let other apps open your Drive files</string>
     <string name="settings_drive_documents_support">Shows Tenshu Drive when an app asks you to pick a file. Apps get only the files you choose.</string>
+    <!-- Android, phones whose maker stops background apps (VendorBackgroundSettings): Control must be allowed to start on its own, or every other Tenshu app is refused when it reaches for it. -->
+    <string name="settings_background_headline">Let Control start on its own</string>
+    <string name="settings_background_support">Your other Tenshu apps reach your data through Control. Allow it to start automatically and remove its battery restrictions, so they keep working.</string>
+    <string name="background_prompt_title">Keep Tenshu Control running?</string>
+    <string name="background_prompt_body">Your other Tenshu apps reach your data through Control. This phone can stop apps from starting in the background, and then those apps can't load anything. In the next screen, allow Control to start automatically if your phone offers that, and set its battery use to unrestricted.</string>
+    <string name="background_prompt_accept">Open settings</string>
+    <string name="background_prompt_decline">Not now</string>
 
     <!-- Unlock settings — biometric toggle. -->
     <string name="unlock_settings_title">Unlock</string>

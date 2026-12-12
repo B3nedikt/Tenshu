@@ -68,6 +68,13 @@ interface TenshuClient {
     fun proxyBindPending(): Boolean = false
 
     /**
+     * Whether the platform refused the last attempt to reach an installed Control
+     * (`TaskTransport.bindRefused`). `ControlReachability` reads it to tell the user that the phone
+     * blocked Control from starting, which waiting does not fix.
+     */
+    fun proxyBindRefused(): Boolean = false
+
+    /**
      * Whether the proxy last answered with something this build **could not read** — schema skew,
      * not an outage (`CallOutcome.Unintelligible`).
      *
@@ -167,6 +174,9 @@ class DefaultTenshuClient(
 
     override fun proxyBindPending(): Boolean =
         (environment.taskExecutor as? RemoteTaskExecutor)?.bindPending() == true
+
+    override fun proxyBindRefused(): Boolean =
+        (environment.taskExecutor as? RemoteTaskExecutor)?.bindRefused() == true
 
     override fun <T : Service> getService(id: String): T = environment.getService(id)
 

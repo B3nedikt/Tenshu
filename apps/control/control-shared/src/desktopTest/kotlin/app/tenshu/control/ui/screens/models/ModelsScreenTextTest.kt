@@ -446,4 +446,16 @@ class ModelsScreenTextTest {
         assertFalse(scans.indexesPhotos)
         assertTrue(InferenceCapability.SEMANTIC_IMAGE_SEARCH.indexesPhotos)
     }
+
+    /** ⚠⚠ §38.3 — the question names what its yes also writes, and says nothing extra when it writes nothing more. */
+    @Test
+    fun theFeatureQuestionNamesThePrerequisiteItTurnsOn() {
+        val scans = InferenceCapability.TEXT_IN_IMAGES
+        val withDocuments = featureOfferText(scans, alsoTurnsOn = InferenceCapability.TEXT_IN_DOCUMENTS)
+        assertTrue(withDocuments.startsWith(featureDescription(scans)))
+        assertTrue("This also turns on \"Search inside documents\" on this device." in withDocuments, withDocuments)
+        // ⚠⚠ And what that switch costs, in its own words: the press writes it.
+        assertTrue(featureDescription(InferenceCapability.TEXT_IN_DOCUMENTS) in withDocuments, withDocuments)
+        assertEquals(featureDescription(scans), featureOfferText(scans, alsoTurnsOn = null))
+    }
 }

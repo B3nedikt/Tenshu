@@ -3,6 +3,8 @@ package org.tenshu.mail.proxy.impl
 import org.tenshu.core.Data
 import org.tenshu.core.InvalidParameter
 import org.tenshu.core.TBoolean
+import org.tenshu.core.collection.list.TList
+import org.tenshu.core.collection.list.toList
 import org.tenshu.core.TString
 import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
@@ -241,6 +243,13 @@ internal class MoveMailMessageImplementation(
     }
 }
 
+/**
+ * Marks up to [SetMailMessageRead.MAX_MESSAGE_IDS] messages read or unread, as one write batch.
+ *
+ * ⚠ An id with no message is skipped, not refused: "Mark all as read" acts on what the list showed,
+ * and a message deleted on another device since must not fail the rest. A message already as asked
+ * is left alone, so its stamp keeps the time the user last changed it.
+ */
 internal class SetMailMessageReadImplementation(
     private val nowEpochMs: () -> Long,
 ) : SyncOperationImplementation {
@@ -253,15 +262,18 @@ internal class SetMailMessageReadImplementation(
         caller: Any?,
         params: Map<String, Data>?,
     ): T {
-        val messageId = params.read<TString>(SetMailMessageRead.Params.MESSAGE_ID).get()
+        val idsParam = SetMailMessageRead.Params.MESSAGE_IDS
+        val list = params?.get(idsParam) as? TList<*> ?: throw sessionContext.invalid(idsParam, InvalidParameter.Reasons.BAD_FORMAT)
+        val messageIds = list.toList().map { (it as? TString)?.get() ?: throw sessionContext.invalid(idsParam, InvalidParameter.Reasons.BAD_FORMAT) }
+        if (messageIds.size > SetMailMessageRead.MAX_MESSAGE_IDS) throw sessionContext.invalid(idsParam, InvalidParameter.Reasons.OUT_OF_RANGE)
         val read = params.read<TBoolean>(SetMailMessageRead.Params.READ).get()
 
-        val existing = sessionContext.requireMailMessage(messageId, SetMailMessageRead.Params.MESSAGE_ID)
-        // As for a move: opening an already-read message is not a change.
-        if (existing.read.get() != read) {
-            sessionContext.saveData(
-                sessionContext.withRead(existing, read = read, nowEpochMs = nowEpochMs())
-            )
+        val now = nowEpochMs()
+        for (messageId in messageIds.distinct()) {
+            val existing = sessionContext.mailMessageById(messageId) ?: continue
+            if (existing.read.get() != read) {
+                sessionContext.saveData(sessionContext.withRead(existing, read = read, nowEpochMs = now))
+            }
         }
         return null as T
     }

@@ -41,15 +41,20 @@ fun miaServiceProxyImplementationFactory(
     actionOffer: MiaActionOffer,
     photoSearch: MiaPhotoSearchHome,
     newId: () -> String,
+    /**
+     * Which switch the document refusals name (§27.6). ⚠ Defaulted, unlike [photoSearch]: the one
+     * platform with another answer (the web) passes it, and every native graph keeps Control's.
+     */
+    documentSearch: MiaDocumentSearchHome = MiaDocumentSearchHome.CONTROL,
 ): OperationImplementation? =
     when (id) {
-        AskMia.ID -> AskMiaImplementation(actions = actions, actionOffer = actionOffer, photoSearch = photoSearch, newToken = newId)
+        AskMia.ID -> AskMiaImplementation(actions = actions, actionOffer = actionOffer, photoSearch = photoSearch, documentSearch = documentSearch, newToken = newId)
         ConfirmMiaAction.ID -> ConfirmMiaActionImplementation(actions = actions, newCommandId = newId)
         // §25: shares the registry the questions were asked into, and answers through the same
         // `AskMiaImplementation` an `askMia` would use.
         ReplyToMia.ID -> ReplyToMiaImplementation(
             actions = actions,
-            ask = AskMiaImplementation(actions = actions, actionOffer = actionOffer, photoSearch = photoSearch, newToken = newId),
+            ask = AskMiaImplementation(actions = actions, actionOffer = actionOffer, photoSearch = photoSearch, documentSearch = documentSearch, newToken = newId),
         )
         // §27: shares the registry the answers cited their files into.
         PreviewMiaHit.ID -> PreviewMiaHitImplementation(actions = actions)

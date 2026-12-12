@@ -340,6 +340,30 @@ val platformProxyModule = module {
         }
     }
 
+    // CS-5c (`drive-content-search.md` §26.7): scans and images read by the downloaded model, used
+    // by the walk only while `TEXT_IN_IMAGES` is on. ⚠⚠ A `factory`, asked per walk and per Models
+    // screen: the model can land or go while Control runs (CS5-D25), and the readers name its
+    // revision (CS5-D26). ⚠ Empty until the model is here: no other engine runs on Android (IN-D2).
+    // ⚠⚠ The PDF reader only from Android 11, where its in-memory file exists: images only below.
+    factory<List<org.tenshu.file.proxy.TextExtractor>>(named(PLATFORM_OCR_TEXT_EXTRACTORS)) {
+        app.tenshu.control.inference.RecogniserPageOcr.current(get(named(TEXT_RECOGNISER)))?.let { model ->
+            val image = org.tenshu.file.proxy.AndroidImageOcrTextExtractor(model)
+            if (org.tenshu.file.proxy.AndroidPdfOcrTextExtractor.isAvailable) {
+                listOf(org.tenshu.file.proxy.AndroidPdfOcrTextExtractor(model), image)
+            } else {
+                listOf(image)
+            }
+        }.orEmpty()
+    }
+    // CS-5c: ONE engine, so its sessions open once and a reading holds its lock. ⚠⚠ The phone's
+    // detector cap, which sets its memory (`TextDetection.MAX_SIDE_PHONE`, §26.7).
+    single<org.tenshu.inference.proxy.TextRecogniser>(named(TEXT_RECOGNISER)) {
+        org.tenshu.inference.proxy.onnx.OnnxTextRecogniser(
+            locate = OnnxModelFiles.textRecognitionLocator(get(), get<AndroidFileDatabase>().contentRootLocation()),
+            maxDetectorSide = org.tenshu.inference.proxy.onnx.TextDetection.MAX_SIDE_PHONE,
+        )
+    }
+
     single { org.tenshu.file.proxy.RootFolderSeed() }
     single<SyncManager> {
         SyncManagerImpl(
@@ -704,7 +728,10 @@ val platformProxyModule = module {
     // and therefore download nothing. ⚠ Plus the face pair (`FaceModel.RUNTIME`): MediaPipe + ONNX,
     // and only Android has MediaPipe — so the face entry is offered here and filtered out on
     // desktop by construction.
-    single<Set<String>>(named("supportedModelRuntimes")) { SUPPORTED_RUNTIMES + FaceModel.RUNTIME }
+    // ⚠ Plus the text model (CS-5c, §26.7): Android lends no OCR engine of its own (CS5-D23).
+    single<Set<String>>(named("supportedModelRuntimes")) {
+        SUPPORTED_RUNTIMES + FaceModel.RUNTIME + org.tenshu.inference.proxy.onnx.TextRecognitionModel.RUNTIME
+    }
     // §32 — charging, battery not low, screen off. Without it the pass never runs (ProxyModule).
     single<IndexingConditions>(named("indexingConditions")) { AndroidIndexingConditions(androidContext()) }
     // Whether the index pass may pull a photo's preview from the relay — never on a

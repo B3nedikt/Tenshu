@@ -6,8 +6,6 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.server.request.receive
 import io.ktor.server.response.respond
 import io.ktor.server.response.respondBytes
-import io.ktor.server.plugins.ratelimit.RateLimitName
-import io.ktor.server.plugins.ratelimit.rateLimit
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
@@ -50,6 +48,7 @@ import org.tenshu.sync.relay.SyncMailbox
 import org.tenshu.sync.relay.logId
 import org.tenshu.core.common.util.toStamp
 import org.tenshu.sync.relay.auth.JwtAuthenticator
+import org.tenshu.sync.relay.auth.refuseIfLimited
 import org.tenshu.sync.relay.auth.DeviceRegistry
 import org.tenshu.sync.relay.auth.DeviceRevocation
 import org.tenshu.sync.relay.auth.MasterDelegationVerifier
@@ -110,12 +109,11 @@ fun Route.configureSyncRouting(
      */
     contentFreeing: ContentFreeing? = null,
     /**
-     * When non-null, `POST /sync/pairing/request` and `POST /sync/pairing/hub-offer` are each wrapped
-     * in `rateLimit(pairingRequestRateLimit)` (one per-IP budget for both)
-     * — the same arrangement, and the same install/pass coupling, as `configureRealmRouting`'s
-     * `genesisRateLimit`. `null` (the default, and what tests use) mounts it unwrapped.
+     * When non-null, caps `POST /sync/pairing/request` and `POST /sync/pairing/hub-offer` per client
+     * (one budget for both; IPv6 per /64) — as `configureRealmRouting`'s `genesisRateLimiter`.
+     * `null` (the default, and what tests use) leaves them uncapped.
      */
-    pairingRequestRateLimit: RateLimitName? = null,
+    pairingRequestRateLimiter: org.tenshu.sync.relay.auth.ClientRateLimiter? = null,
     /**
      * Which devices of a shared realm are **member** devices, whose writes are refused
      * ([refuseMemberWrite]). ⚠ Must be the store `/sync/realm-member/admit` records into, so it has
@@ -649,7 +647,13 @@ fun Route.configureSyncRouting(
                 return@post
             }
 
-            val blocks = syncMailbox.fetchEntityBlocks(ownerId = ownerId, entityIdHash = entityWireId)
+            val blocks = try {
+                syncMailbox.fetchEntityBlocks(ownerId = ownerId, entityIdHash = entityWireId)
+            } catch (_: org.tenshu.sync.relay.storage.EntityHistoryTooLargeException) {
+                // Refused, never truncated: a silently partial history can drop a file's manifest.
+                call.respond(HttpStatusCode.PayloadTooLarge, "entity history exceeds the relay's fetch ceiling")
+                return@post
+            }
             val tList = blocks.toTList(context)
 
             val responseBytes = serializer.serialize(
@@ -774,10 +778,9 @@ fun Route.configureSyncRouting(
                 )
                 call.respond("OK")
             }
-            if (pairingRequestRateLimit != null) {
-                rateLimit(pairingRequestRateLimit) { post("/request") { pairingRequest() } }
-            } else {
-                post("/request") { pairingRequest() }
+            post("/request") {
+                if (pairingRequestRateLimiter.refuseIfLimited(call, "Too many pairing requests from this address")) return@post
+                pairingRequest()
             }
 
             get("/requests") {
@@ -1438,10 +1441,9 @@ fun Route.configureSyncRouting(
                 }
                 call.respond("OK")
             }
-            if (pairingRequestRateLimit != null) {
-                rateLimit(pairingRequestRateLimit) { post("/hub-offer") { hubOffer() } }
-            } else {
-                post("/hub-offer") { hubOffer() }
+            post("/hub-offer") {
+                if (pairingRequestRateLimiter.refuseIfLimited(call, "Too many pairing requests from this address")) return@post
+                hubOffer()
             }
 
 
@@ -1753,13 +1755,6 @@ internal data class PairingRequestReply(
     val signingPublicKey: String,
     val pairingSecretHash: String,
 )
-
-/**
- * Named rate-limit bucket for the unauthenticated `POST /sync/pairing/request`. Registered by
- * `Application.module` only when [RelayConfig.pairingRequestRateLimitPerHour] `> 0`, and passed to
- * [configureSyncRouting] under the same condition — as [GenesisRateLimitName] is for the bootstrap.
- */
-val PairingRequestRateLimitName = RateLimitName("pairing-request")
 
 /**
  * Base64-decodes a public key from an **unauthenticated** request, returning `null` — never

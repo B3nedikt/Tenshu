@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -36,6 +37,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -72,6 +74,9 @@ import app.tenshu.mail.model.MailboxFolder
 import app.tenshu.mail.shared.resources.*
 import kotlin.time.Clock
 import org.jetbrains.compose.resources.stringResource
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
 import org.tenshu.mail.MailFolder
@@ -89,6 +94,7 @@ private sealed interface Open {
 fun MailScreen(
     viewModel: MailboxViewModel = koinViewModel(),
     search: MailSearchViewModel = koinViewModel(),
+    files: MailFiles = koinInject(),
     /** The window is closing: save an open composer first, then [onExit]; [onExitRefused] if it cannot. */
     exitRequested: Boolean = false,
     onExit: () -> Unit = {},
@@ -103,12 +109,14 @@ fun MailScreen(
     var afterComposer by remember { mutableStateOf<(() -> Unit)?>(null) }
     // The label editor: a new label or folder of a kind, or an existing one.
     var editing by remember { mutableStateOf<LabelEditing?>(null) }
+    var editingAddresses by remember { mutableStateOf(false) }
 
     fun go(next: () -> Unit) {
         if (open is Open.Composer) afterComposer = next else next()
     }
 
     LaunchedEffect(exitRequested) { if (exitRequested) go(onExit) }
+    val scope = rememberCoroutineScope()
 
     Row(Modifier.fillMaxSize()) {
         Sidebar(
@@ -130,6 +138,12 @@ fun MailScreen(
             onCompose = { go { open = Open.Composer(++composers) } },
             onRefresh = viewModel::refresh,
             onDismissSync = viewModel::dismissSync,
+            onImport = { scope.launch { files.pickImport()?.let(viewModel::importMail) } },
+            onDismissImport = viewModel::dismissImport,
+            onOwnAddresses = {
+                viewModel.openOwnAddresses()
+                editingAddresses = true
+            },
         )
         VerticalDivider()
         Column(Modifier.width(360.dp).fillMaxHeight()) {
@@ -163,6 +177,7 @@ fun MailScreen(
                     onOpen = { openRow(it.conversation, it.folder, label = null) },
                 )
             } else {
+                if (state.unreadInView > 0) key(state.view) { MarkAllReadBar(state.unreadInView, viewModel::markAllRead) }
                 ConversationList(
                     state = state,
                     selectedKey = selectedKey,
@@ -184,13 +199,15 @@ fun MailScreen(
                     )
                 }
                 is Open.Composer -> OwnedPane(pane) {
+                    val composer = koinViewModel<ComposeViewModel>(parameters = { parametersOf(pane.draftId, pane.reply) })
                     ComposePane(
-                        viewModel = koinViewModel<ComposeViewModel>(parameters = { parametersOf(pane.draftId, pane.reply) }),
+                        viewModel = composer,
                         closeRequested = afterComposer != null,
                         onDone = { done ->
                             val next = afterComposer
                             afterComposer = null
                             if (open == pane) open = null
+                            viewModel.composerClosed(done, composer.messageId)
                             next?.invoke()
                             // Sending queued the message; this delivers it, and outlives the composer.
                             if (done == ComposeDone.SENT) viewModel.refresh()
@@ -207,6 +224,10 @@ fun MailScreen(
     }
 
     editing?.let { LabelEditor(it, state, viewModel) { editing = null } }
+    if (editingAddresses) {
+        OwnAddressesDialog(state.ownAddresses, state.ownAddressRefused, viewModel::setOwnAddress) { editingAddresses = false }
+    }
+    state.importQuestion?.let { ImportQuestionDialog(it, viewModel::answerImportQuestion, viewModel::cancelImport) }
 }
 
 /** The label editor's subject: a new label or folder of [kind], or [existing]. */
@@ -262,6 +283,9 @@ private fun Sidebar(
     onCompose: () -> Unit,
     onRefresh: () -> Unit,
     onDismissSync: () -> Unit,
+    onImport: () -> Unit,
+    onDismissImport: () -> Unit,
+    onOwnAddresses: () -> Unit,
 ) {
     Column(
         Modifier.width(240.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(12.dp),
@@ -280,6 +304,19 @@ private fun Sidebar(
             }
             Spacer(Modifier.width(8.dp))
             Text(stringResource(Res.string.mail_refresh))
+        }
+        val importing = state.importing
+        OutlinedButton(onClick = onImport, enabled = importing == null, modifier = Modifier.fillMaxWidth().testTag("mail-import")) {
+            if (importing != null) {
+                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(Res.string.mail_import_running, importing.imported))
+            } else {
+                Text(stringResource(Res.string.mail_import))
+            }
+        }
+        TextButton(onClick = onOwnAddresses, modifier = Modifier.fillMaxWidth().testTag("mail-own-addresses")) {
+            Text(stringResource(Res.string.mail_own_addresses))
         }
         Spacer(Modifier.height(8.dp))
         val viewingFolder = state.label == null
@@ -310,6 +347,19 @@ private fun Sidebar(
         state.lastSync?.let {
             Spacer(Modifier.height(8.dp))
             ProblemLine(it.text(), onDismissSync, error = false)
+        }
+        state.importNote?.let {
+            Spacer(Modifier.height(8.dp))
+            val text = when (it) {
+                ImportNote.ADDRESSES_UNREADABLE -> stringResource(Res.string.mail_import_addresses_unreadable)
+                ImportNote.ADDRESS_NOT_SAVED -> stringResource(Res.string.mail_import_address_not_saved)
+                ImportNote.LABELS_NOT_IMPORTED -> stringResource(Res.string.mail_import_labels_not_imported)
+            }
+            ProblemLine(text, onDismissImport)
+        }
+        state.lastImport?.let {
+            Spacer(Modifier.height(8.dp))
+            ProblemLine(it.text(), onDismissImport, error = it.failed + it.tooLarge > 0)
         }
     }
 }
@@ -441,10 +491,10 @@ internal fun ConversationRow(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             // Who a row is "from": in Sent and Drafts the people written to, elsewhere everyone in it.
-            val names = row.participants.map { it.label() }.distinct().joinToString(", ")
+            val names = peopleNames(row.participants)
             val who = when {
-                folder == MailFolder.SENT || folder == MailFolder.DRAFTS -> stringResource(Res.string.mail_to_prefix, names)
                 names.isEmpty() -> stringResource(Res.string.mail_you)
+                folder == MailFolder.SENT || folder == MailFolder.DRAFTS -> stringResource(Res.string.mail_to_prefix, names)
                 else -> names
             }
             Text(who, Modifier.weight(1f), fontWeight = weight, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -510,6 +560,37 @@ internal fun ConversationRow(
                 chips.take(4).forEach { LabelChip(it) }
             }
         }
+    }
+}
+
+/**
+ * "Mark all as read" over the list, shown while the view has unread mail. Asks first, naming
+ * [unread]: which messages were unread cannot be brought back. Keyed by the view, so a dialog
+ * never outlives the folder it was opened on.
+ */
+@Composable
+private fun MarkAllReadBar(unread: Int, onMarkAllRead: () -> Unit) {
+    var asking by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.End) {
+        TextButton(onClick = { asking = true }, modifier = Modifier.testTag("mark-all-read")) {
+            Text(stringResource(Res.string.mail_mark_all_read))
+        }
+    }
+    if (asking) {
+        AlertDialog(
+            onDismissRequest = { asking = false },
+            title = { Text(stringResource(Res.string.mail_mark_all_read_title)) },
+            text = {
+                Text(if (unread == 1) stringResource(Res.string.mail_mark_all_read_one) else stringResource(Res.string.mail_mark_all_read_other, unread))
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    asking = false
+                    onMarkAllRead()
+                }) { Text(stringResource(Res.string.mail_mark_all_read_confirm)) }
+            },
+            dismissButton = { TextButton(onClick = { asking = false }) { Text(stringResource(Res.string.mail_cancel)) } },
+        )
     }
 }
 

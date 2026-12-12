@@ -37,6 +37,9 @@ fun controlBannerIcon(reason: UnreachableReason?): ImageVector = when (reason) {
     // (ADR 0025 §Decision 8).
     UnreachableReason.NotSetUp, UnreachableReason.Checking -> Icons.Default.Settings
     UnreachableReason.Transport, null -> Icons.Default.CloudOff
+    // ⚠ Not cloud-off: nothing is wrong with the network, and waiting does not fix it. The fix is a
+    // setting on the phone.
+    UnreachableReason.Blocked -> Icons.Default.Settings
     is UnreachableReason.Skew, is UnreachableReason.Fenced -> Icons.Default.SystemUpdateAlt
 }
 
@@ -50,6 +53,9 @@ fun controlBannerIcon(reason: UnreachableReason?): ImageVector = when (reason) {
  *   it, so it is asleep, locked, or not running, and opening it is what recovers the state. The
  *   copy has said so ("open Control and unlock it, then come back") since fit-app.md §9.14 with
  *   nothing to tap.
+ * - [UnreachableReason.Blocked] → **open** Control. The phone refused to start it for another app,
+ *   and starting it by hand is what recovers the state now; the words point at the autostart and
+ *   battery settings that keep it recovered.
  * - [UnreachableReason.NotSetUp] → **open** Control, the same offer: it is installed and answering,
  *   and setting it up happens there (ADR 0025 §Decision 8). ⚠ Never *get* — it is installed.
  * - [UnreachableReason.NotInstalled] → **get** Control, but only when [route] is an actual
@@ -125,6 +131,7 @@ internal fun bannerActionKind(
 ): ControlBannerAction.Kind? = when {
     reason is UnreachableReason.Transport -> ControlBannerAction.Kind.OPEN_CONTROL
     reason is UnreachableReason.NotSetUp -> ControlBannerAction.Kind.OPEN_CONTROL
+    reason is UnreachableReason.Blocked -> ControlBannerAction.Kind.OPEN_CONTROL
     reason is UnreachableReason.NotInstalled && route is ControlInstallRoute.Store ->
         ControlBannerAction.Kind.GET_CONTROL
     updatePageFor(reason, updatePages) != null -> ControlBannerAction.Kind.UPDATE

@@ -181,6 +181,20 @@ class MailMessageMergerTest {
     }
 
     /**
+     * ⚠ An import's read state carries stamp `0`, so any mark of the user's wins on every device,
+     * either way; and an older client's read copy against an unread one settles on read.
+     */
+    @Test
+    fun anImportsReadStateGivesWayToTheUsersMark() = runTest {
+        val ctx = createMailProxy(backgroundScope).sessionContext
+        val importedUnread = collected(500L).copy(folder = MailFolder.ARCHIVE, read = false, readAt = 0L)
+        val importedRead = importedUnread.copy(read = true)
+        assertEquals(true, ctx.converge(importedUnread, importedRead.copy(readAt = 700L)).read, "the user's read mark lost")
+        assertEquals(false, ctx.converge(importedRead, importedUnread.copy(readAt = 700L)).read, "the user's unread mark lost")
+        assertEquals(true, ctx.converge(importedUnread, importedRead).read)
+    }
+
+    /**
      * ⭐⭐ Both devices collect the same message. The phone archives it and marks it read. The
      * laptop's untouched copy syncs afterwards. Under last-writer-wins the laptop's copy would be
      * the whole truth and the message would be back in the inbox, unread.

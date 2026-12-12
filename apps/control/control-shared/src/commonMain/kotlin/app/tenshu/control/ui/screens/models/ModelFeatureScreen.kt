@@ -59,6 +59,7 @@ fun ModelFeatureScreen(
         state = state,
         capability = capability,
         onSetRealmConsent = viewModel::setRealmConsent,
+        onTurnOn = viewModel::turnOn,
         onSetDeviceConsent = viewModel::setDeviceConsent,
         onTurnOffOtherDevice = viewModel::turnOffOtherDevice,
         onTurnOffEverywhere = viewModel::turnOffEverywhere,
@@ -81,6 +82,7 @@ fun ModelFeatureScreenContent(
     state: ModelsUiState,
     capability: InferenceCapability,
     onSetRealmConsent: (InferenceCapability, Boolean) -> Unit = { _, _ -> },
+    onTurnOn: (InferenceCapability) -> Unit = {},
     onSetDeviceConsent: (InferenceCapability, Boolean) -> Unit = { _, _ -> },
     onTurnOffOtherDevice: (InferenceCapability, String) -> Unit = { _, _ -> },
     onTurnOffEverywhere: (InferenceCapability) -> Unit = {},
@@ -128,6 +130,28 @@ fun ModelFeatureScreenContent(
             dismissButton = { TextButton(onClick = { pending = null }) { Text("Keep on") } },
         )
     }
+    // ⚠⚠ A switch that also turns on its prerequisite here asks first, naming it and its cost
+    // (`drive-content-search.md` §26.6): the yes writes both.
+    var askingOn by remember { mutableStateOf<InferenceCapability?>(null) }
+    askingOn?.let { prerequisite ->
+        AlertDialog(
+            onDismissRequest = { askingOn = null },
+            title = { Text("Turn on \"${consentHeadline(capability)}\"?") },
+            text = { Text(alsoTurnsOnText(prerequisite, readsHere)) },
+            confirmButton = { TextButton(onClick = { askingOn = null; onTurnOn(capability) }) { Text("Turn on") } },
+            dismissButton = { TextButton(onClick = { askingOn = null }) { Text("Cancel") } },
+        )
+    }
+    // ⚠ A feature with a prerequisite is always switched on through [onTurnOn], which orders the
+    // writes and ignores a second press while the first is written.
+    val turnOn = {
+        val prerequisite = state.alsoTurnsOn(capability)
+        when {
+            prerequisite != null -> askingOn = prerequisite
+            featurePrerequisite(capability) != null -> onTurnOn(capability)
+            else -> onSetRealmConsent(capability, true)
+        }
+    }
     // ⚠⚠ Asked first wherever switching off deletes (§38.2), and always for every device at once.
     val askOrTurnOff: (PendingOff) -> Unit = { what ->
         if (what is PendingOff.Everywhere || turnOffDeletes(capability)) pending = what else turnOff(what)
@@ -154,7 +178,7 @@ fun ModelFeatureScreenContent(
                     val toggle = {
                         // ⚠ Nothing acts on the seed before the answers were read.
                         if (!state.consentsRead) Unit
-                        else if (consent.device) askOrTurnOff(PendingOff.ThisDevice) else onSetRealmConsent(capability, true)
+                        else if (consent.device) askOrTurnOff(PendingOff.ThisDevice) else turnOn()
                     }
                     AppListItem(
                         headline = "This device",

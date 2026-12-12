@@ -46,7 +46,8 @@ enum class ComposeDone {
 
     /**
      * The draft is there, but its whole body is not on this device yet (it reaches the content
-     * plane at the writing device's next mail sync). Nothing was written.
+     * plane when the writing device's composer closes, or at its next mail sync). Nothing was
+     * written.
      */
     BODY_NOT_HERE,
 
@@ -90,7 +91,8 @@ class ComposeViewModel(
     val uiState: StateFlow<ComposeUiState> = _uiState.asStateFlow()
 
     /** ⚠ One id for the life of this composer, whatever a save's outcome. */
-    private val messageId: String = draftId ?: repository.newDraftId()
+    /** The draft this composer writes. */
+    val messageId: String = draftId ?: repository.newDraftId()
 
     /** Whether a row exists under [messageId]: it was opened from one, or a save went through. */
     private var written = draftId != null

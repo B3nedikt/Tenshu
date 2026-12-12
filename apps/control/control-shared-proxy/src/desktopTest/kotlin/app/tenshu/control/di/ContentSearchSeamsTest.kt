@@ -748,17 +748,26 @@ class ContentSearchSeamsTest {
     }
 
     /** The desktop source as `ProxyModule` builds it where an engine is bound. */
-    private fun Device.ocrSource(allowed: suspend (SessionContext) -> Boolean = { context ->
-        context.hasInferenceConsent(InferenceCapability.TEXT_IN_IMAGES, thisDevice)
-    }): DocumentSource {
+    private fun Device.ocrSource(
+        engineHere: () -> Boolean = { true },
+        allowed: suspend (SessionContext) -> Boolean = { context ->
+            context.hasInferenceConsent(InferenceCapability.TEXT_IN_IMAGES, thisDevice)
+        },
+    ): DocumentSource {
         val plain = TextExtractors(TextExtractors.Default.all + org.tenshu.file.proxy.jvm.PdfBoxTextExtractor())
         return controlDocumentSource(
             bytes,
             plain,
             fileLiveDocuments,
-            ocrExtractors = TextExtractors(
-                listOf(org.tenshu.file.proxy.jvm.PdfBoxTextExtractor(ocr = engine), org.tenshu.file.proxy.jvm.ImageOcrTextExtractor(engine)) + plain.all,
-            ),
+            ocrExtractors = {
+                if (engineHere()) {
+                    TextExtractors(
+                        listOf(org.tenshu.file.proxy.jvm.PdfBoxTextExtractor(ocr = engine), org.tenshu.file.proxy.jvm.ImageOcrTextExtractor(engine)) + plain.all,
+                    )
+                } else {
+                    null
+                }
+            },
             ocrAllowed = allowed,
         )
     }
@@ -792,6 +801,30 @@ class ContentSearchSeamsTest {
         val after = device.indexer.index(device.control, source.walk(device.control))
         assertEquals(1, after.empty, after.summaryLine())
         assertEquals(0, device.index.contentIdsFrom(FileTextMatch.Sources.OCR).size)
+    }
+
+    /**
+     * ⚠⚠ CS5-D25: the engine is a model that lands while Control runs. Switched on before it is
+     * there, the scan is walked as unreadable; the first walk after it lands reads it, with no
+     * restart.
+     */
+    @Test
+    fun aModelThatLandsWhileControlRuns_readsTheScanFromTheNextWalk() = runTest {
+        val device = Device(this)
+        device.seed("notes.txt" to "plain marmalade notes")
+        device.upload("scan.pdf", blankPdf())
+        device.write(InferenceCapability.TEXT_IN_IMAGES.realmConsent, true)
+        device.write(InferenceCapability.TEXT_IN_IMAGES.deviceConsent, true, deviceId = thisDevice)
+        var landed = false
+        val source = device.ocrSource(engineHere = { landed })
+
+        val before = device.indexer.index(device.control, source.walk(device.control))
+        assertEquals(1, before.empty, before.summaryLine())
+
+        landed = true
+        val after = device.indexer.index(device.control, source.walk(device.control))
+        assertEquals(1, after.indexed, after.summaryLine())
+        assertEquals(FileTextMatch.Sources.OCR, device.search("Gesamtbetrag").single().source.get())
     }
 
     /** ⚠⚠ CS5-D7: switched off between the walk and the read, a scan is left unread — never read from pixels. */

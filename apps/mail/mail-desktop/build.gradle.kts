@@ -100,7 +100,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Pkg)
             packageName = "TenshuMail"
-            packageVersion = "1.0.6"
+            packageVersion = "1.0.7"
             macOS {
                 // Pin the CFBundleIdentifier explicitly — the desktop IPC gate
                 // authenticates on the signed identifier, so it must not be left to the

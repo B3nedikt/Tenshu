@@ -6,13 +6,19 @@ import TenshuSdk
 // that actually makes Drive work on this device (not the older C3 presence token) — and:
 //
 //   provisioned → install the in-process route-1 runtime + PairedAppView (live Files)
-//   absent      → ConnectToControlView (the single forward-to-Control screen)
+//   absent      → ConnectToControlView: the first-run chooser (set up here, or go to Control)
 //
 // No QR, no SAS — a first-party app does not run its own pairing ceremony (§11.6).
 // The §10 QR+SAS pairing tab lives in the DEV_HARNESS scheme instead.
 struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var phase: Phase = .checking
+    #if DEBUG
+    /// `-standaloneSetUp` (`ios-standalone-first-launch.md` §9.5, S2b): once per launch.
+    @State private var standaloneTried = false
+    /// A setup is running: a scene-phase recheck meanwhile must not route (or deprovision) under it.
+    @State private var standaloneRunning = false
+    #endif
 
     enum Phase: Equatable {
         case checking
@@ -33,7 +39,11 @@ struct RootView: View {
                     appName: "Drive",
                     purpose: "keep your files end-to-end encrypted and synced across your devices",
                     onRecheck: recheck,
-                    devStub: Self.devStub
+                    devStub: Self.devStub,
+                    setUpHere: {
+                        let outcome = try await DriveLocalRuntime.shared.setUpStandalone()
+                        return SetUpHereResult(route: outcome.route)
+                    }
                 )
             }
         }
@@ -64,6 +74,9 @@ struct RootView: View {
     #endif
 
     private func recheck() {
+        #if DEBUG
+        if standaloneRunning { return }
+        #endif
         #if DEV_HARNESS
         // A dev EPC pairing (Pair tab) installed the live client — ride it into Files. The shipping
         // path never sets this; it routes only on the Control-provisioned key material.
@@ -88,6 +101,25 @@ struct RootView: View {
         if DriveLocalRuntime.shared.isInstalled() || DriveLocalRuntime.shared.hasResidualCustody() {
             DriveLocalRuntime.shared.deprovision()
         }
+        #if DEBUG
+        // S2b harness: with no bridge, set the realm up in Drive itself (mint, or republish from
+        // this phone's custody), then route on the bridge as above. S3 puts this behind a screen.
+        if ProcessInfo.processInfo.arguments.contains("-standaloneSetUp") && !standaloneTried {
+            standaloneTried = true
+            standaloneRunning = true
+            Task { @MainActor in
+                do {
+                    let outcome = try await DriveLocalRuntime.shared.setUpStandalone()
+                    print("[standalone] Drive: \(outcome.description())")
+                } catch {
+                    print("[standalone] Drive: threw \(error)")
+                }
+                standaloneRunning = false
+                recheck()
+            }
+            return
+        }
+        #endif
         #if DEV_HARNESS
         // Dev-stub fallback (DRIVE_DEV_PROVISION_CONTROL / "Simulate Control set-up"): Files
         // over the fakes, for UI work with no Control on the sim — the XCUITests launch through

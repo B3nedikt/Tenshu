@@ -27,6 +27,21 @@ class MailThreadsTest {
         folder = folder, read = read, draft = folder == MailFolder.DRAFTS, attachmentCount = attachments,
     )
 
+    /**
+     * The user is never one of a row's people: an own message adds whom it was written to, not
+     * its sender, and a party at one of the user's own addresses is left out.
+     */
+    @Test
+    fun the_user_is_not_among_a_rows_people() {
+        val me = MailPerson(fingerprint = "", address = "Me@Example.org", name = "Me")
+        val bo = MailPerson(fingerprint = "", address = "bo@x.example", name = "Bo")
+        val sent = message("s1", "t", MailFolder.SENT, at = 1, own = true).copy(sender = me, recipients = listOf(bo, me))
+        val row = MailThreads.conversations(listOf(sent), MailFolder.SENT).single()
+        assertEquals(listOf(bo, me), row.participants)
+        assertEquals(listOf(bo), MailThreads.withoutUser(row, setOf("me@example.org")).participants)
+        assertEquals(row, MailThreads.withoutUser(row, emptySet()))
+    }
+
     @Test
     fun an_inbox_row_counts_the_users_own_reply_in_sent() {
         val all = listOf(

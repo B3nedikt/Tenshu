@@ -24,6 +24,15 @@ write path is Phase 3.
   and the change poll.
 - `Info.plist` — extension point `com.apple.fileprovider-nonui` + principal
   class.
+- `Assets.xcassets/tenshu.cat.symbolset` — the Finder sidebar glyph: the Control tray's cat, drawn
+  as an outline to match Finder's other sidebar symbols, as a custom SF Symbol named by
+  `CFBundleIcons`/`CFBundleSymbolName` in `Info.plist`. Without one Finder draws a plain folder.
+  Regenerate with `cat-symbol.py` from `docs/design/tenshu-icons/icons/android/themed/control.svg`
+  (gitignored). ⚠ Only `Regular-M` is drawn; `actool` scales it for the other sizes, and its
+  height in the template is what sets its size in the sidebar (~19 pt, like `house`). The sidebar *name* is the host app's display
+  name, not the domain's: macOS calls the app after its file (`TenshuDrive`) unless a localized
+  name is shipped — `embedLocalizedDisplayName` in `build.gradle.kts`. ⚠ After an update, a running
+  Finder keeps the old sidebar name until it restarts (the glyph changed without one).
 - `DomainRegistrar.swift` — a **separate** tiny CLI target that registers /
   removes the `NSFileProviderDomain` (the mount + sidebar entry). Drive runs it on
   every launch.

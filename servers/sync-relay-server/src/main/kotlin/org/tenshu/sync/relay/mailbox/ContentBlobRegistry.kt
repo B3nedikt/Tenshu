@@ -36,9 +36,10 @@ interface ContentBlobRegistry : OwnerBytesStore {
      * (`sync-device-catch-up.md` §11.4.4) — depend on the replacement.
      *
      * [mayReplace], when given, is asked about the bytes currently at [ref]; `false` refuses the write
-     * with [PutResult.REFUSED_IMMUTABLE]. ⚠⚠ It runs **inside the same lock as the write**: decided
-     * outside it, a wrong body could see an empty ref, lose the race to the real chunk, and then
-     * overwrite it. It is not called when nothing is stored at [ref].
+     * with [PutResult.REFUSED_IMMUTABLE]. ⚠⚠ It runs **inside the same lock as the write** — in the
+     * durable backend a per-`(owner, ref)` lock, never the database lock, since it may read a whole
+     * blob: decided outside it, a wrong body could see an empty ref, lose the race to the real chunk,
+     * and then overwrite it. It is not called when nothing is stored at [ref].
      */
     fun put(
         ownerId: String,
@@ -57,7 +58,8 @@ interface ContentBlobRegistry : OwnerBytesStore {
      * **grows** the ref is checked on its growth (`bytesUsed - stored + new`): otherwise many tiny
      * refs overwritten with full-size bodies would grow an owner past any quota.
      *
-     * The check-then-store is atomic per owner in the durable backend (one held write lock); the
+     * The durable backend checks before writing the bytes and again, under the database lock, before
+     * committing the index row, so concurrent PUTs never leave an owner over quota; the
      * in-memory backend matches the existing per-owner-cap pattern (invites/grants) and tolerates a
      * bounded overshoot under concurrent new-ref PUTs by the same owner (≤ concurrency × the
      * per-blob cap), which the next GC sweep does not need to reconcile.

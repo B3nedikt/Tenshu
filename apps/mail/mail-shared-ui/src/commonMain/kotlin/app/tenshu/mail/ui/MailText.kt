@@ -42,11 +42,23 @@ fun MailPerson.label(): String = when {
     else -> address
 }
 
+/** [people]'s names, joined, without repeats: `""` for none. */
+@Composable
+fun peopleNames(people: List<MailPerson>): String = people.map { it.label() }.distinct().joinToString(", ")
+
 @Composable
 fun MailProblem.text(): String = when (this) {
     MailProblem.NoRecipient -> stringResource(Res.string.mail_problem_no_recipient)
     MailProblem.AttachmentNotHereYet -> stringResource(Res.string.mail_problem_attachment_not_here)
     MailProblem.AttachmentUnavailable -> stringResource(Res.string.mail_problem_attachment_unavailable)
+    is MailProblem.DraftNotOpened -> stringResource(
+        when (why) {
+            ComposeDone.BODY_NOT_HERE -> Res.string.mail_problem_draft_not_here
+            ComposeDone.FORMATTED -> Res.string.mail_problem_draft_formatted
+            // The closes the user asked for are never a problem (`MailboxViewModel.composerClosed`).
+            ComposeDone.MISSING, ComposeDone.SENT, ComposeDone.SAVED, ComposeDone.DISCARDED -> Res.string.mail_problem_draft_missing
+        }
+    )
     is MailProblem.FileFailed -> stringResource(
         if (action == MailAction.ATTACH) Res.string.mail_problem_read_file else Res.string.mail_problem_write_file
     )
@@ -77,6 +89,16 @@ fun MailProblem.text(): String = when (this) {
             if (why == null) what else "$what $why"
         }
     }
+}
+
+/** One line about an import the user asked for. */
+@Composable
+fun app.tenshu.mail.data.MailImportSummary.text(): String {
+    val done = stringResource(Res.string.mail_import_done, imported)
+    val left = tooLarge + failed
+    val notImported = if (left == 0) "" else " " + stringResource(Res.string.mail_import_some_left, left)
+    val leftDeleted = if (deleted == 0) "" else " " + stringResource(Res.string.mail_import_deleted, deleted)
+    return done + notImported + leftDeleted
 }
 
 /** One line about an exchange the user asked for. */

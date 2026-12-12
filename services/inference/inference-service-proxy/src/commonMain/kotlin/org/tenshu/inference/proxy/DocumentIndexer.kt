@@ -401,7 +401,7 @@ class DocumentIndexer(
         // ⚠ Under the pass's own lock, and skipped while a pass holds it: that pass does the same first.
         if (usable && single.tryLock()) {
             try {
-                forgetWithdrawnOcrText(sessionContext, index)
+                logWithdrawn("scans", forgetWithdrawnOcrText(sessionContext, index))
             } finally {
                 single.unlock()
             }
@@ -416,11 +416,22 @@ class DocumentIndexer(
             } catch (failure: TextIndexOutOfStep) {
                 println("DocumentIndexPass -> the withdrawn index could not be deleted: ${failure.message}")
             }
-            deleteMentionsOnRealmWithdrawal(sessionContext)
+            logWithdrawn("documents", deleteMentionsOnRealmWithdrawal(sessionContext))
             dropLocalText()
         }
         // ⚠ After consent, so a paused device that switched this off is told it is off.
         return DocumentPassReadiness.NO_CONSENT
+    }
+
+    /**
+     * ⚠ Readiness is usually first to act on a realm-wide off, so the pass after it finds nothing
+     * to delete: the count is said here or nowhere. Deleted and kept count the date rows too, as the
+     * pass's own line does.
+     */
+    private fun logWithdrawn(switch: String, outcome: AmountMentionWriter.Outcome) {
+        if (outcome.deleted > 0 || outcome.kept > 0) {
+            println("DocumentIndexPass -> readiness withdrew $switch: mentionsDeleted=${outcome.deleted} mentionsKept=${outcome.kept}")
+        }
     }
 
     /**

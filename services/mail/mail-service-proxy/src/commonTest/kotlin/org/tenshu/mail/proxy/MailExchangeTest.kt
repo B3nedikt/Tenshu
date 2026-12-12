@@ -578,7 +578,7 @@ class MailExchangeTest {
         val id = receivedMailMessageId(alice.fingerprint, "m1")
         bob.clock.nowEpochMs = 7_000L
         bob.service().moveMailMessage(id, MailFolder.ARCHIVE)
-        bob.service().setMailMessageRead(id, true)
+        bob.service().setMailMessageRead(listOf(id), true)
         world.relay.inject(mailbox, sealed)
         bob.clock.nowEpochMs = 9_000L
 

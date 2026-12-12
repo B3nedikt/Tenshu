@@ -123,4 +123,77 @@ class ScansNestedUnderDocumentsTest {
         composeTestRule.onNodeWithText(featureDescription(scans, readsTextInImagesHere = false)).assertIsDisplayed()
         composeTestRule.onNodeWithText(thisDeviceSupportingText(CapabilityConsent(scans), readsTextInImagesHere = false)).assertIsDisplayed()
     }
+
+    /**
+     * ⚠⚠ `drive-content-search.md` §26.6 — the scans switch by hand, with *Search inside documents* off
+     * on this device: scans are read into the document index, so an on alone would read nothing under
+     * a switch that said *On*. The switch asks first, naming the prerequisite and its cost, and the
+     * yes is the one call that writes both.
+     */
+    @Test
+    fun theScansSwitchWithDocumentsOffHereAsksToTurnBothOn() {
+        val realm = mutableListOf<Pair<InferenceCapability, Boolean>>()
+        val turnedOn = mutableListOf<InferenceCapability>()
+        composeTestRule.setContent {
+            ModelFeatureScreenContent(
+                state = state(documentsConsent = CapabilityConsent(documents, realm = true), readsHere = true),
+                capability = scans,
+                onSetRealmConsent = { c, on -> realm += c to on },
+                onTurnOn = { turnedOn += it },
+                onBack = {},
+            )
+        }
+        composeTestRule.onNodeWithText("This device").performClick()
+        composeTestRule.onNodeWithText(alsoTurnsOnText(documents, readsTextInImagesHere = true)).assertIsDisplayed()
+        assertEquals(emptyList(), realm + turnedOn.map { it to true }, "nothing is written before the yes")
+
+        composeTestRule.onNodeWithText("Turn on").performClick()
+        assertEquals(listOf(scans), turnedOn)
+        assertEquals(emptyList(), realm, "the scans switch was not written on its own")
+    }
+
+    @Test
+    fun cancellingTheScansQuestionWritesNothing() {
+        val calls = mutableListOf<String>()
+        composeTestRule.setContent {
+            ModelFeatureScreenContent(
+                state = state(documentsConsent = CapabilityConsent(documents)),
+                capability = scans,
+                onSetRealmConsent = { c, on -> calls += "realm:${c.id}:$on" },
+                onTurnOn = { calls += "on:${it.id}" },
+                onBack = {},
+            )
+        }
+        composeTestRule.onNodeWithText("This device").performClick()
+        composeTestRule.onNodeWithText("Cancel").performClick()
+        assertEquals(emptyList(), calls)
+    }
+
+    /** ⚠ Only what is off: with documents on here, the switch asks nothing, and still goes through `turnOn`. */
+    @Test
+    fun theScansSwitchWithDocumentsOnHereAsksNothing() {
+        val calls = mutableListOf<String>()
+        composeTestRule.setContent {
+            ModelFeatureScreenContent(
+                state = state(),
+                capability = scans,
+                onSetRealmConsent = { c, on -> calls += "realm:${c.id}:$on" },
+                onTurnOn = { calls += "on:${it.id}" },
+                onBack = {},
+            )
+        }
+        composeTestRule.onNodeWithText("This device").performClick()
+        assertEquals(listOf("on:${scans.id}"), calls)
+        composeTestRule.onNodeWithText("Turn on").assertDoesNotExist()
+    }
+
+    @Test
+    fun theScansQuestionSaysWhatItAlsoTurnsOn() {
+        for (readsHere in listOf(true, false)) {
+            val text = alsoTurnsOnText(documents, readsHere)
+            assertTrue("\"${consentHeadline(documents)}\"" in text, text)
+            assertTrue(featureDescription(documents, readsHere) in text, "and what it costs: $text")
+            assertFalse("—" in text, "no em dash in public copy: $text")
+        }
+    }
 }

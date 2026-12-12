@@ -8,6 +8,7 @@ import org.tenshu.mia.ReplyToMia
 import org.tenshu.mia.client.miaServiceClientModule
 import org.tenshu.mia.common.miaServiceCommonModule
 import org.tenshu.mia.plan.MiaActionOffer
+import org.tenshu.mia.proxy.MiaDocumentSearchHome
 import org.tenshu.mia.proxy.MiaPhotoSearchHome
 import org.tenshu.mia.proxy.miaActionRegistry
 import org.tenshu.mia.proxy.miaServiceProxyImplementationFactory
@@ -36,7 +37,8 @@ import kotlin.random.Random
  * calendar's `queryOccurrences` (`CalendarPlugin`), and the synced device / label rows, whose
  * relations the one `RelationMaintainer` keeps. `photosLike` is not mapped (no inference backend in
  * a browser), so a visual-search question answers `unavailable` — "I could not look", never an
- * empty answer.
+ * empty answer. `filesContaining` is (`DocumentSearchPlugin`, CS-6a): a question about what a
+ * document says searches the text the realm's other devices published.
  *
  * ⚠ **No [initialize], like native**: `miaServiceProxyImplementationFactory`'s KDoc — Mia declares
  * no relations and observes nothing. Grants are read per question off the realm's preference rows.
@@ -80,6 +82,8 @@ internal object MiaPlugin : JsRuntimePlugin {
                 // the true statement for a browser; PHOTOS_APP's send the user to iOS Photos.
                 photoSearch = MiaPhotoSearchHome.THIS_DEVICE,
                 newId = { "web-" + Random.nextLong().toULong().toString(16) },
+                // CS-6a (`drive-content-search.md` §27.6): a browser's switch is in Drive's Settings.
+                documentSearch = MiaDocumentSearchHome.DRIVE_ON_THE_WEB,
             )
         }
 

@@ -23,7 +23,8 @@ crash-reporting dependency in `calendar-ios` or `tenshu-sdk-ios-calendar`.
 
 | Apple data type | Answer | Source |
 |---|---|---|
-| User Content → Other User Content (events, calendars, reminders) | not collected: stored and synced end-to-end encrypted; Calendar does not read the system calendar (no EventKit) | House Rule 1; `allowed_sensitive_for` (AVFoundation only) |
+| User Content → Other User Content (events, calendars, reminders) | not collected: stored and synced end-to-end encrypted; a calendar copied in with *Copy from this iPhone* (EventKit, read only on that request) is stored the same way and never leaves the device unencrypted | House Rule 1; `allowed_sensitive_for` (AVFoundation only) |
+| Calendar access (EventKit) | asked only on *Copy from this iPhone*; purpose string in `ios/calendar-ios/project.yml` | `ios/calendar-ios/Sources/ExternalCopySheet.swift` |
 | `.ics` import/export | on the device, through the system file picker; nothing leaves it unencrypted | `ios/calendar-ios/Sources/CalendarInteropSheet.swift` |
 | Everything else | not collected | |
 

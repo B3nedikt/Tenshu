@@ -194,7 +194,7 @@ near-outage documented in `deploy/digitalocean/main.tf`). Two providers is two o
 of them is urgent.
 
 1. **`S3BlobStore`.** Primarily a **reliability** fix, not a cost one. Content blobs live on the
-   50 GB volume that `deploy-relay-digitalocean.md` says fills "because users upload content and
+   50 GB volume that `run-the-relay.md` says fills "because users upload content and
    **nothing reclaims it**" — and `retention-quota-model.md` P3 was then built but off (both flags; on since 2026-10-24).
    ⚠⚠ **On a volume, running out of space is an outage** (2026-08-14: the relay answered 500 to
    every push while serving reads and reporting `200` on `GET /`, per `BlobStore.probe`'s own

@@ -4,7 +4,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.tenshu.mail.data.MailRepository
 import app.tenshu.mail.model.MailSearch
+import app.tenshu.mail.model.MailSearchEntry
 import app.tenshu.mail.model.MailSearchResult
+import app.tenshu.mail.model.MailThreads
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -64,6 +66,9 @@ data class MailSearchUiState(
  * no body again, and a message that arrives, moves or is deleted changes the results. With the
  * field empty nothing is read: the bodies are read only while a search stands.
  *
+ * A result's people leave out the user's own addresses ([MailRepository.ownAddresses],
+ * [MailThreads.withoutUser]), as the list's rows do.
+ *
  * ⚠ Device-local: [MailRepository.searchable] reads the user's own rows through Control, and the
  * matching ([MailSearch]) runs here, on [compute]. Nothing is sent anywhere.
  */
@@ -97,9 +102,16 @@ class MailSearchViewModel(
             .distinctUntilChanged()
             .flatMapLatest { searching -> if (searching) repository.searchable() else flowOf(null) }
 
-        combine(debounced, mailbox) { key, entries -> if (entries == null || key.text.isEmpty()) null else key to entries }
+        // The user's own addresses, empty until read: a result names the people, never the user.
+        val own = repository.ownAddresses().stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+
+        combine(debounced, mailbox, own) { key, entries, own -> if (entries == null || key.text.isEmpty()) null else Question(key, entries, own) }
             .filterNotNull()
-            .map { (key, entries) -> Answer(key, MailSearch.results(entries, key.text)) }
+            .map { (key, entries, own) ->
+                val results = MailSearch.results(entries, key.text)
+                    .map { it.copy(conversation = MailThreads.withoutUser(it.conversation, own)) }
+                Answer(key, results)
+            }
             .flowOn(compute)
             .onEach { answer ->
                 // ⚠ An answer for a field that has since been cleared is dropped: the debounce means
@@ -135,6 +147,8 @@ class MailSearchViewModel(
     }
 
     private data class Key(val generation: Int, val text: String)
+
+    private data class Question(val key: Key, val entries: List<MailSearchEntry>, val own: Set<String>)
 
     private class Answer(val key: Key, val results: List<MailSearchResult>)
 

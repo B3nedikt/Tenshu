@@ -1,6 +1,7 @@
 package org.tenshu.core.common.proxy
 
 import kotlinx.atomicfu.locks.reentrantLock
+import kotlinx.coroutines.CompletableJob
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -125,7 +126,10 @@ class ClientRegistry(
         val context: SessionContext,
         val identity: Any?,
         val sessionScope: CoroutineScope
-    )
+    ) {
+        /** Completes when this session's hook has returned or thrown ([mintSession]). */
+        val initialized: CompletableJob = Job()
+    }
 
     /**
      * Session bookkeeping held as an immutable map behind an [AtomicReference]
@@ -578,8 +582,26 @@ class ClientRegistry(
             return Minted(winner, fresh = false)
         }
         if (countStreams) countStreamsOf(session)
-        context.runInitialization()
+        try {
+            context.runInitialization()
+        } finally {
+            session.initialized.complete()
+        }
         return Minted(session, fresh = true)
+    }
+
+    /**
+     * [clientId]'s published session once its hook has run, minting nothing; `null` when it has none.
+     *
+     * ⚠ [getSessionContext] hands out a session from its publication on, which comes before its
+     * hook ([mintSession]): a caller that finds the session another thread is still minting gets
+     * it with the hook running or not yet started. That is by design for serving requests; this is
+     * for a reader that needs what the hook set up, such as the session's part in the sync engine.
+     */
+    suspend fun awaitInitializedSession(clientId: String): SessionContext? {
+        val session = clients.load()[clientId] ?: return null
+        session.initialized.join()
+        return session.context
     }
 
     /**

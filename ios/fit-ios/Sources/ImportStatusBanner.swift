@@ -122,11 +122,12 @@ func importStatusDetail(_ status: ImportStatus) -> String? {
     }
 }
 
-/// The Compose `TrustCue` — the one-line reminder of where this data lives. Rendered at the foot of
-/// Profile and the workout provenance footer, exactly as on Android.
+/// The one-line reminder of where this data lives, at the foot of Profile and the workout
+/// provenance footer. ⚠ Not "synced": on iOS Fit runs on its own until Tenshu Control turns sync on
+/// (`ios-standalone-first-launch.md` §9.11), so the cue says only what is true either way.
 struct FitTrustCue: View {
     var body: some View {
-        Label("Synced to your realm · end-to-end encrypted", systemImage: "lock.fill")
+        Label("Kept in your realm · end-to-end encrypted", systemImage: "lock.fill")
             .font(.caption2)
             .foregroundStyle(.secondary)
             .frame(maxWidth: .infinity)

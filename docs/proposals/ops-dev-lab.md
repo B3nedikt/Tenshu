@@ -14,8 +14,7 @@ Oracle detour still buys. A second, throwaway copy of the whole
 Tenshu server plane, plus Android devices an agent can drive and a human can *watch*, so work
 that today ends in *"needs a maintainer's own phone"* can be exercised without touching
 production. Companions: [`../how-to/move-the-relay-to-another-provider.md`](../how-to/move-the-relay-to-another-provider.md)
-and the `deploy/scaleway-*` Terraform modules (the shape this copies — ⚠ the `deploy/digitalocean*`
-ones it originally mirrored are now RETIRED boxes),
+and the `deploy/scaleway-*` Terraform modules (the shape this copies),
 [`../how-to/reset-and-commerce-test.md`](../how-to/reset-and-commerce-test.md) (⭐ **the flow that
 actually wants an isolated plane** — see §8's sequencing note; ⚠ *not*
 [`commerce-dry-run.md`](../how-to/commerce-dry-run.md), which is local by design),

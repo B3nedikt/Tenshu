@@ -2,6 +2,7 @@ package org.tenshu.mail.common
 
 import org.tenshu.core.common.util.sha256
 import org.tenshu.core.common.util.toHexLower
+import org.tenshu.mail.mime.MailMimeMessage
 
 /**
  * The row key of a **received** message: a hash of who sent it and the id they gave it
@@ -57,3 +58,49 @@ fun receivedAttachmentContentId(
 }
 
 private const val RECEIVED_ATTACHMENTS_DOMAIN = "tenshu-mail-received-attachments-v1"
+
+/**
+ * The row key of an **imported** message: a hash of its bytes
+ * (`docs/proposals/mail-private-email-service.md` §3.9 *Importing mail*).
+ *
+ * ⚠⚠ Never its `Message-ID`: that is the file's word, and a key taken from it would let one
+ * message overwrite another (T-ML-02). From the bytes, importing the same file again, on this
+ * device or another, writes the same row.
+ */
+fun importedMailMessageId(raw: ByteArray): String =
+    sha256(IMPORTED_ID_DOMAIN.encodeToByteArray() + raw).toHexLower()
+
+private const val IMPORTED_ID_DOMAIN = "tenshu-mail-imported-message-v1\n"
+
+/** The `contentId` of an imported message's pieces: one per message, as its bytes fix them. */
+fun importedMailContentId(messageId: String): String =
+    sha256("$IMPORTED_CONTENT_DOMAIN\n$messageId".encodeToByteArray()).toHexLower()
+
+private const val IMPORTED_CONTENT_DOMAIN = "tenshu-mail-imported-content-v1"
+
+/**
+ * The thread of an internet message: a hash of the first id of its `References` chain (the
+ * thread's root), else of what it replies to, else of its own `Message-ID`. `null` when it has
+ * none, and it is a thread of its own.
+ *
+ * ⚠ A message from Gmail's Takeout is in the thread Gmail put it in ([MailMimeMessage.gmailThreadId]),
+ * whatever its `References` say: Gmail also joins mail by subject that names no other message,
+ * and the user's threads should stay as Gmail showed them. Hashed in its own domain, so a Gmail
+ * thread id can never equal a `References` root.
+ *
+ * ⚠ Hashed so a thread id never carries the sender's text. The ids are the senders' word, so
+ * a message can claim a place in any thread whose root id it names; it can only join a thread,
+ * never change a message in it.
+ */
+fun internetThreadId(message: MailMimeMessage): String? {
+    message.gmailThreadId?.let { return sha256("$GMAIL_THREAD_DOMAIN\n$it".encodeToByteArray()).toHexLower() }
+    val root = message.references.firstOrNull()
+        ?: message.inReplyTo.firstOrNull()
+        ?: message.messageId.ifEmpty { null }
+        ?: return null
+    return sha256("$INTERNET_THREAD_DOMAIN\n$root".encodeToByteArray()).toHexLower()
+}
+
+private const val INTERNET_THREAD_DOMAIN = "tenshu-mail-internet-thread-v1"
+
+private const val GMAIL_THREAD_DOMAIN = "tenshu-mail-gmail-thread-v1"

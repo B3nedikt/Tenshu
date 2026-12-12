@@ -195,6 +195,61 @@ object OnnxModelFiles {
         }
     }
 
+    /**
+     * The text-recognition engine's files (`drive-content-search.md` CS5-D24): **installed first**
+     * (the entry's own, digest-checked at download), the side-load names second, resolved per call
+     * so a download or a removal takes effect on the next walk (CS5-D25).
+     *
+     * [models] are the versions this build reads with, newest first (§26.11: version 2 adds the line
+     * orientation classifier, version 1 reads as before it). The answer names the version it found,
+     * whose revision the readings are stamped with.
+     *
+     * ⚠⚠ All of a version's files from one source or none: a detector from the store beside a
+     * side-loaded dictionary is a pair nothing verified together. ⚠⚠ An installed version not in
+     * [models], or a file whose size is not the descriptor's, is **null**, never the side-load: the
+     * stamp names the revision, and another engine must not read under it. ⚠ A side-load is the
+     * newest version whose files are all there, so a fourth file side-loaded beside the three is read.
+     */
+    fun textRecognitionLocator(
+        store: ModelStore,
+        root: File,
+        models: List<TextRecognitionModel> = TextRecognitionModel.PpOcrV5MobileLatinVersions,
+    ): () -> TextRecognitionFiles? {
+        require(models.isNotEmpty() && models.all { it.modelId == models.first().modelId }) { "one entry's versions" }
+        val modelId = models.first().modelId
+        fun sized(file: File, artifact: TextRecognitionModel.Artifact): String? =
+            file.takeIf { it.isFile && it.length() == artifact.byteSize }?.absolutePath
+        fun files(model: TextRecognitionModel, paths: List<String?>): TextRecognitionFiles? {
+            if (paths.any { it == null }) return null
+            val byRole = model.artifacts.zip(paths).associate { (artifact, path) -> artifact.role to path!! }
+            return TextRecognitionFiles(
+                detector = byRole.getValue(model.detector.role),
+                recogniser = byRole.getValue(model.recogniser.role),
+                dictionary = byRole.getValue(model.dictionary.role),
+                orientation = model.orientation?.let { byRole.getValue(it.role) },
+                model = model,
+            )
+        }
+        val sideLoad: () -> TextRecognitionFiles? = {
+            val directory = File(root, DIRECTORY)
+            models.firstNotNullOfOrNull { model -> files(model, model.artifacts.map { sized(File(directory, it.sideLoadName), it) }) }
+        }
+        return locate@{
+            val index: List<InstalledModelData> = try {
+                store.installed()
+            } catch (unreadable: ModelIndexUnreadableException) {
+                return@locate null
+            }
+            val installed = index.firstOrNull { it.modelId == modelId } ?: return@locate sideLoad()
+            val model = models.firstOrNull { it.modelVersion == installed.modelVersion } ?: return@locate null
+            val found = model.artifacts.map { artifact ->
+                installed.artifacts.firstOrNull { it.role == artifact.role }?.let { File(root, it.localPath) }
+            }
+            if (found.any { it == null || !it.isFile }) return@locate sideLoad()
+            files(model, model.artifacts.zip(found).map { (artifact, file) -> sized(file!!, artifact) })
+        }
+    }
+
     private fun locatorFor(root: File, name: () -> String): () -> String? = {
         File(File(root, DIRECTORY), name()).takeIf { it.isFile }?.absolutePath
     }

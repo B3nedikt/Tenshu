@@ -7,6 +7,7 @@ import org.tenshu.sync.relay.EnvelopeOnlySyncBlock
 import org.tenshu.sync.relay.MailboxStore
 import org.tenshu.sync.relay.RelayConfig
 import org.tenshu.sync.relay.SyncMailbox
+import org.tenshu.core.common.SYNC_CHANGES_PAGE_LIMIT
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -18,9 +19,13 @@ import java.util.concurrent.ConcurrentHashMap
  * matching the in-memory `AtomicLong` — but it **continues across restart** (it must: the
  * blocks it numbered also persist, so resetting would collide seqs / strand client cursors).
  *
- * Body-drop GC: instead of swapping in an [EnvelopeOnlySyncBlock] in place, the SQL backend
- * flips a `body_dropped` flag and re-wraps the parsed block with the same wrapper on read —
- * identical observable behaviour (`getChanges` returns an empty-payload envelope marker).
+ * Body-drop GC: the SQL backend rewrites the stored envelope as an [EnvelopeOnlySyncBlock] (the
+ * ciphertext is gone from the row) and marks it [BODY_SCRUBBED]; on read it re-wraps the parsed
+ * block with the same wrapper — identical observable behaviour (`getChanges` returns an
+ * empty-payload envelope marker). ⚠⚠ A flag alone is not a deletion: until 2026-12 a drop only set
+ * `body_dropped = 1` and kept the whole encrypted block in the row, in the file and in every backup
+ * (threat model T-R-17). [scrubLegacyDroppedBodies] rewrites those rows once at startup, and
+ * `secure_delete` ([RelayDatabase]) zeroes the pages a rewrite frees.
  *
  * The relay never decrypts — envelopes are stored as serialized ciphertext (House Rule #1).
  */
@@ -28,6 +33,10 @@ class SqliteSyncMailbox(
     private val db: RelayDatabase,
     private val codec: RelayBinaryCodec,
 ) : MailboxStore {
+
+    init {
+        scrubLegacyDroppedBodies()
+    }
 
     // Ephemeral / admin-seam state — in-memory, like the in-memory backend.
     private val pairingRequests = org.tenshu.sync.relay.PairingRequestInbox()
@@ -79,28 +88,46 @@ class SqliteSyncMailbox(
                 ps.setLong(2, sinceTimestamp)
                 ps.setInt(3, limit)
                 ps.executeQuery().use { rs ->
-                    buildList {
-                        while (rs.next()) {
-                            maxSeq = maxOf(maxSeq, rs.getLong(1))
-                            add(readBlock(rs.getBytes(2), rs.getInt(3) != 0))
-                        }
-                    }
+                    rs.readBudgeted(limit) { r ->
+                        val envelope = r.getBytes(2)
+                        Sized(Triple(r.getLong(1), envelope, r.getInt(3) != 0), envelope.size)
+                    }.rows
                 }
+            }.map { (seq, envelope, dropped) ->
+                maxSeq = maxOf(maxSeq, seq)
+                readBlock(envelope, dropped)
             }
             SyncMailbox.ChangesResult(blocks, maxSeq)
         }
 
+    /**
+     * Every block of the entity, oldest first — ⚠⚠ never a truncated subset. Older blocks are NOT
+     * superseded by newer ones: property-level updates each carry their own property, and a file's
+     * content manifest is found only through this call, so a silent cut makes a file unreadable.
+     * The memory bound is a refusal instead: past [ENTITY_FETCH_BYTES] of stored envelopes the read
+     * stops and throws [EntityHistoryTooLargeException], which the route answers with an error the
+     * client sees, rather than materialising every version of an entity at once.
+     */
     override fun fetchEntityBlocks(ownerId: String, entityIdHash: String): List<SyncBlock> =
         db.withConnection { conn ->
             conn.prepareStatement(
-                "SELECT envelope, body_dropped FROM sync_block WHERE owner_id = ? AND target_entity_id_hash = ? ORDER BY seq"
+                "SELECT envelope, body_dropped FROM sync_block WHERE owner_id = ? AND target_entity_id_hash = ? " +
+                    "ORDER BY seq"
             ).use { ps ->
                 ps.setString(1, ownerId)
                 ps.setString(2, entityIdHash)
                 ps.executeQuery().use { rs ->
-                    buildList { while (rs.next()) add(readBlock(rs.getBytes(1), rs.getInt(2) != 0)) }
+                    var bytes = 0L
+                    buildList {
+                        while (rs.next()) {
+                            val envelope = rs.getBytes(1)
+                            bytes += envelope.size
+                            if (bytes > ENTITY_FETCH_BYTES) throw EntityHistoryTooLargeException()
+                            add(envelope to (rs.getInt(2) != 0))
+                        }
+                    }
                 }
-            }
+            }.map { (envelope, dropped) -> readBlock(envelope, dropped) }
         }
 
     /** Parse a stored envelope; re-wrap as envelope-only if its body was GC'd. */
@@ -144,13 +171,14 @@ class SqliteSyncMailbox(
                 ps.setLong(2, sinceTimestamp)
                 ps.setInt(3, limit)
                 ps.executeQuery().use { rs ->
-                    buildList {
-                        while (rs.next()) {
-                            maxSeq = maxOf(maxSeq, rs.getLong(1))
-                            add(codec.parse<DeleteBlock>(rs.getBytes(2)))
-                        }
-                    }
+                    rs.readBudgeted(limit) { r ->
+                        val envelope = r.getBytes(2)
+                        Sized(r.getLong(1) to envelope, envelope.size)
+                    }.rows
                 }
+            }.map { (seq, envelope) ->
+                maxSeq = maxOf(maxSeq, seq)
+                codec.parse<DeleteBlock>(envelope)
             }
             SyncMailbox.TombstonesResult(tombstones, maxSeq)
         }
@@ -190,24 +218,11 @@ class SqliteSyncMailbox(
                 ps.setString(3, ownerId)
                 ps.setLong(4, sinceTimestamp)
                 ps.setInt(5, limit + 1)
-                ps.executeQuery().use { rs ->
-                    buildList {
-                        while (rs.next()) {
-                            add(
-                                LogRow(
-                                    seq = rs.getLong(1),
-                                    envelope = rs.getBytes(2),
-                                    bodyDropped = rs.getInt(3) != 0,
-                                    isTombstone = rs.getInt(4) == 1
-                                )
-                            )
-                        }
-                    }
-                }
+                ps.executeQuery().use { rs -> rs.readBudgeted(limit, ::readLogRow) }
             }
 
-            val hasMore = rows.size > limit
-            val page = if (hasMore) rows.take(limit) else rows
+            val hasMore = rows.hasMore
+            val page = rows.rows
             val nextCursor = page.lastOrNull()?.seq ?: sinceTimestamp
 
             SyncMailbox.SyncLogResult(
@@ -244,25 +259,12 @@ class SqliteSyncMailbox(
                 ps.setString(3, ownerId)
                 ps.setLong(4, beforeSeq)
                 ps.setInt(5, limit + 1)
-                ps.executeQuery().use { rs ->
-                    buildList {
-                        while (rs.next()) {
-                            add(
-                                LogRow(
-                                    seq = rs.getLong(1),
-                                    envelope = rs.getBytes(2),
-                                    bodyDropped = rs.getInt(3) != 0,
-                                    isTombstone = rs.getInt(4) == 1
-                                )
-                            )
-                        }
-                    }
-                }
+                ps.executeQuery().use { rs -> rs.readBudgeted(limit, ::readLogRow) }
             }
 
-            val hasMore = rows.size > limit
+            val hasMore = rows.hasMore
             // Descending from the query; keep the page's own ascending order for the caller.
-            val page = (if (hasMore) rows.take(limit) else rows).sortedBy { it.seq }
+            val page = rows.rows.sortedBy { it.seq }
             val floor = page.firstOrNull()?.seq ?: beforeSeq
 
             SyncMailbox.SyncLogResult(
@@ -280,6 +282,42 @@ class SqliteSyncMailbox(
         val bodyDropped: Boolean,
         val isTombstone: Boolean,
     )
+
+    private fun readLogRow(rs: java.sql.ResultSet): Sized<LogRow> {
+        val envelope = rs.getBytes(2)
+        return Sized(
+            LogRow(seq = rs.getLong(1), envelope = envelope, bodyDropped = rs.getInt(3) != 0, isTombstone = rs.getInt(4) == 1),
+            envelope.size,
+        )
+    }
+
+    private class Sized<T>(val value: T, val bytes: Int)
+
+    private class Budgeted<T>(val rows: List<T>, val hasMore: Boolean)
+
+    /**
+     * Step this result set into at most [limit] rows **and** at most [SYNC_LOG_PAGE_BYTES] of stored
+     * envelopes, stopping at whichever comes first. The first row is always taken, however large,
+     * so a page always makes progress. `hasMore` is whether a further row exists — exact for both
+     * cuts, because it steps the cursor once more instead of inferring from a count.
+     *
+     * ⚠⚠ The row cap alone was not a memory bound: a block or tombstone may be up to 64 MiB
+     * (`RequestBodyLimits.BLOCK_BYTES`), so 500 rows could be 32 GiB, read under the global lock and
+     * then copied again to serialize — one pull from cursor 0 of a realm holding a few dozen large
+     * blocks ran the relay out of memory for every tenant. Stepping stops reading, so rows past the
+     * budget are never loaded at all.
+     */
+    private inline fun <T> java.sql.ResultSet.readBudgeted(limit: Int, read: (java.sql.ResultSet) -> Sized<T>): Budgeted<T> {
+        val rows = ArrayList<T>()
+        var bytes = 0L
+        while (rows.size < limit && (rows.isEmpty() || bytes < SYNC_LOG_PAGE_BYTES)) {
+            if (!next()) return Budgeted(rows, hasMore = false)
+            val row = read(this)
+            rows += row.value
+            bytes += row.bytes
+        }
+        return Budgeted(rows, hasMore = next())
+    }
 
     override fun tombstoneIndex(ownerId: String): Map<String, DeleteBlock> =
         db.withConnection { conn ->
@@ -332,7 +370,7 @@ class SqliteSyncMailbox(
     override fun droppedBlockIds(ownerId: String): Set<String> =
         db.withConnection { conn ->
             conn.prepareStatement(
-                "SELECT block_id FROM sync_block WHERE owner_id = ? AND body_dropped = 1"
+                "SELECT block_id FROM sync_block WHERE owner_id = ? AND body_dropped <> $BODY_KEPT"
             ).use { ps ->
                 ps.setString(1, ownerId)
                 ps.executeQuery().use { rs -> buildSet { while (rs.next()) add(rs.getString(1)) } }
@@ -340,20 +378,71 @@ class SqliteSyncMailbox(
         }
 
     override fun dropBodiesFor(ownerId: String, targetEntityIdHash: String, tombstoneHlcPhysical: Long): Int =
-        db.withConnection { conn ->
-            // body_dropped = 1 is both the freed-bytes marker and the idempotence guard.
-            conn.prepareStatement(
+        db.inTransaction { conn ->
+            // `body_dropped <> 0` is both the freed-bytes marker and the idempotence guard. The seqs
+            // first, then one envelope at a time, so an entity with a long history is never all in memory.
+            val seqs = conn.prepareStatement(
                 """
-                UPDATE sync_block SET body_dropped = 1
-                WHERE owner_id = ? AND target_entity_id_hash = ? AND hlc_physical < ? AND body_dropped = 0
+                SELECT seq FROM sync_block
+                WHERE owner_id = ? AND target_entity_id_hash = ? AND hlc_physical < ? AND body_dropped = $BODY_KEPT
                 """.trimIndent()
             ).use { ps ->
                 ps.setString(1, ownerId)
                 ps.setString(2, targetEntityIdHash)
                 ps.setLong(3, tombstoneHlcPhysical)
-                ps.executeUpdate()
+                ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.getLong(1)) } }
             }
+            seqs.count { scrub(conn, it) }
         }
+
+    /**
+     * Rewrite the row at [seq] without its ciphertext. ⚠⚠ The deletion itself, not bookkeeping. False, and
+     * the row untouched, when its envelope does not parse: one corrupt row must neither stop the relay
+     * starting nor roll back the rest of a drop (it already fails that owner's reads, as before).
+     */
+    private fun scrub(conn: java.sql.Connection, seq: Long): Boolean {
+        val envelope = conn.prepareStatement("SELECT envelope FROM sync_block WHERE seq = ?").use { ps ->
+            ps.setLong(1, seq)
+            ps.executeQuery().use { rs -> if (rs.next()) rs.getBytes(1) else return false }
+        }
+        val scrubbed = try {
+            codec.serialize(EnvelopeOnlySyncBlock(codec.parse<SyncBlock>(envelope)))
+        } catch (e: Exception) {
+            System.err.println("sync_block seq=$seq: envelope does not parse, body not scrubbed (${e::class.simpleName})")
+            return false
+        }
+        conn.prepareStatement("UPDATE sync_block SET envelope = ?, body_dropped = $BODY_SCRUBBED WHERE seq = ?").use { ps ->
+            ps.setBytes(1, scrubbed)
+            ps.setLong(2, seq)
+            ps.executeUpdate()
+        }
+        return true
+    }
+
+    /**
+     * Rows dropped before drops rewrote the envelope ([BODY_DROPPED_LEGACY]) still hold their ciphertext.
+     * Rewritten in batches, one transaction each, so a large backlog never holds the lock for long.
+     * Idempotent: a later start finds none (the partial index makes that a lookup, not a scan).
+     */
+    internal fun scrubLegacyDroppedBodies(batch: Int = 500): Int {
+        var total = 0
+        var after = Long.MIN_VALUE // a cursor, so a row that will not parse is passed, not re-read for ever
+        while (true) {
+            val seqs = db.inTransaction { conn ->
+                val seqs = conn.prepareStatement(
+                    "SELECT seq FROM sync_block WHERE body_dropped = $BODY_DROPPED_LEGACY AND seq > ? ORDER BY seq LIMIT ?",
+                ).use { ps ->
+                    ps.setLong(1, after)
+                    ps.setInt(2, batch)
+                    ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.getLong(1)) } }
+                }
+                total += seqs.count { scrub(conn, it) }
+                seqs
+            }
+            if (seqs.size < batch) return total
+            after = seqs.last()
+        }
+    }
 
     // --- Ephemeral pairing handshake state (in-memory) ---
 
@@ -398,3 +487,29 @@ class SqliteSyncMailbox(
         return rows + pairingRequests.eraseOwner(ownerId) + pairingResponses.eraseOwner(ownerId)
     }
 }
+
+/**
+ * Most stored-envelope bytes one log page (or one entity fetch) reads, in the durable backend.
+ * Relay-local, not wire: the merged log reports a cut through `hasMore`, and the legacy
+ * `/sync/tombstones` reader only resumes from its cursor on the next pull. Ordinary pages are a few
+ * hundred KiB; this binds only a realm holding unusually large blocks.
+ */
+internal const val SYNC_LOG_PAGE_BYTES: Long = 32L * 1024 * 1024
+
+/**
+ * The most stored envelope bytes one `fetch-entity-blocks` answer may hold. Two of the largest
+ * pushable blocks (64 MiB each, `RequestBodyLimits`) — an entity past it is refused, never cut.
+ */
+internal const val ENTITY_FETCH_BYTES: Long = 128L * 1024 * 1024
+
+/** An entity's stored history is larger than [ENTITY_FETCH_BYTES]; answered as an error, never truncated. */
+class EntityHistoryTooLargeException : RuntimeException("entity history exceeds the relay's fetch ceiling")
+
+/** `sync_block.body_dropped`: the row holds its ciphertext. */
+internal const val BODY_KEPT = 0
+
+/** Dropped by a relay from before 2026-12: flagged only, ⚠⚠ the ciphertext is still in the row. */
+internal const val BODY_DROPPED_LEGACY = 1
+
+/** Dropped, and the envelope rewritten without its ciphertext. */
+internal const val BODY_SCRUBBED = 2

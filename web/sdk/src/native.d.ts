@@ -48,3 +48,4 @@
 /// <reference path="./native/fit.d.ts" />
 /// <reference path="./native/home.d.ts" />
 /// <reference path="./native/mia.d.ts" />
+/// <reference path="./native/documentSearch.d.ts" />

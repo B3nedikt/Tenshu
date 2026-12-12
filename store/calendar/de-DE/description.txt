@@ -1,7 +1,7 @@
-Tenshu Calendar hält deine Termine und Erinnerungen verschlüsselt und auf all deinen Geräten synchron. Nur deine eigenen Geräte können sie lesen.
+Tenshu Calendar bewahrt deine Termine und Erinnerungen Ende-zu-Ende-verschlüsselt auf deinem iPhone auf. Mit Tenshu Control, einer kostenlosen App, synchronisierst du sie jederzeit auf all deinen Geräten.
 
-TENSHU CALENDAR BRAUCHT TENSHU CONTROL
-Tenshu Control verwahrt deine Schlüssel und verbindet deine Geräte. Installiere Tenshu Control aus dem App Store und richte es zuerst ein, dann öffne Calendar. Calendar findet Control von selbst.
+FUNKTIONIERT FÜR SICH ALLEIN
+Öffne Calendar und leg los. Calendar richtet deine Schlüssel für die Verschlüsselung in wenigen Sekunden auf diesem iPhone ein, und alles bleibt hier Ende-zu-Ende-verschlüsselt.
 
 WAS DU TUN KANNST
 - Deinen Monat sehen oder eine Liste dessen, was ansteht.
@@ -11,16 +11,20 @@ WAS DU TUN KANNST
 - Einen Kalender über seine Webadresse abonnieren, etwa Feiertage oder einen Teamplan. Er aktualisiert sich von selbst, und du kannst ihn pausieren.
 - Eine .ics-Datei in einen Kalender importieren oder einen Kalender als .ics-Datei exportieren.
 
+SYNCHRONISIEREN MIT TENSHU CONTROL
+Tenshu Control ist eine kostenlose, optionale App, die deine Geräte verbindet. Installiere sie, wann du möchtest: Sie übernimmt, was Calendar eingerichtet hat, und nichts muss verschoben oder neu eingerichtet werden. Wenn du die Synchronisierung in Control einschaltest, kannst du außerdem:
+- Calendar auf deinen anderen Geräten öffnen und dort dieselben Kalender und Termine finden.
+- Eine verschlüsselte Kopie deiner Kalender auf den Servern von Tenshu behalten, damit sie mit diesem Gerät nicht verloren gehen.
+
 WIE CALENDAR DEINE TERMINE PRIVAT HÄLT
 - Deine Termine und Kalender werden auf deinem Gerät verschlüsselt, bevor sie hochgeladen werden. Die Server von Tenshu speichern nur verschlüsselte Daten und haben nicht die Schlüssel, um sie zu lesen.
 - Einige Fakten, die der Server zum Synchronisieren braucht, sieht er trotzdem: wie viel du speicherst, wie viele Geräte du hast und wann sie synchronisieren.
 - Wenn du einen Kalender abonnierst, lädt dein Gerät ihn direkt von seinem Herausgeber, und der Herausgeber sieht deine IP-Adresse. Jedes deiner Geräte lädt ihn selbst.
-- Calendar liest die anderen Kalender auf deinem Gerät nicht.
+- Calendar liest die anderen Kalender auf deinem iPhone nur, wenn du einen davon übernimmst, und die Kopie bleibt Ende-zu-Ende-verschlüsselt.
 - Ohne Speicherplan bleiben deine Termine auf diesem Gerät.
 
 VORAUSSETZUNGEN
 - iOS 16 oder neuer, auf iPhone oder iPad.
-- Tenshu Control, eingerichtet auf demselben Gerät.
-- Zum Synchronisieren zwischen Geräten: ein Speicherplan. Der kostenlose Plan hat 5 GB.
+- Zum Synchronisieren zwischen Geräten: Tenshu Control auf diesem Gerät und ein Speicherplan. Der kostenlose Plan hat 5 GB.
 
 Hilfe und häufige Probleme: tenshu.app/apps/calendar/support/ios/de

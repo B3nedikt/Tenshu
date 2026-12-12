@@ -1,6 +1,6 @@
 # Private mail — a Proton-style mail service on Tenshu
 
-**Status:** v0.14 (2026-12-07; v0.14 builds labels, Starred and user folders, in place at version 1 (§3.6 *Labels, starred and user folders*, §3.9); v0.13 moves long and HTML bodies and attachment bytes onto the realm's content plane, so every device of the user gets them, and reshapes `MailMessage` and `MailAttachment` **in place at version 1** by the maintainer's decision (§3.6 *Toward parity* item 1, §3.8); v0.12 corrects this line and the M0 row, records that the version-1 shape is in released builds (§3.6), and holds Mail out of any release until it reaches parity (§9); v0.11 adds a desktop Mail app, §3.9; v0.10 wires the service into Control, §3.6; v0.9 adds attachments, §3.8; v0.8 the click-throughs and the parity shape, §3.6). **M0's exit criterion is met on the local stack**: two paired users exchanged mail with an attachment in the desktop Mail app, and one of them on a second device (§3.9). Built and tested: the mail server (`:mail-server`,
+**Status:** v0.35 (2026-12-12; v0.35 reads the last of WHATWG's single-byte charsets, IBM866, macintosh and x-mac-cyrillic (§3.2 *Reading internet mail*); v0.34 leaves the user's own addresses out of the search results and the open conversation's header, as the list does (§3.9 *The user's own addresses*); v0.33 imports the labels the user made in Gmail, from an English export (§3.9 *Importing mail*); v0.32 adds *Mark all as read* for a folder or label (§3.9 *What a folder shows*); v0.31 keeps Gmail's unread state on import (§3.9 *Importing mail*); v0.30 keeps the threads Gmail put Takeout's mail in (§3.9 *Importing mail*); v0.29 reads the East Asian charsets, Shift_JIS, EUC-JP, ISO-2022-JP, GBK and gb18030, Big5 and EUC-KR (§3.2 *Reading internet mail*); v0.28 reads the legacy single-byte charsets, Central European, Cyrillic, Greek, Turkish, Baltic, Hebrew, Arabic, Thai and Vietnamese (§3.2 *Reading internet mail*); v0.27 keeps the bytes of every imported message as its source piece, so a reader fix can read it again (§3.9 *Importing mail*); v0.26 recognises the user's own addresses (§3.9 *The user's own addresses*); v0.25 dates imported received mail by its own date, not the import's (§3.9 *Importing mail*); v0.24 files imported mail by Gmail's labels in any language and Thunderbird's flags (§3.9 *Importing mail*); v0.23 draws a message's own `cid:` images in its body (§3.9 *Showing an HTML body*); v0.22 drops invisible preheader padding from an HTML body's readings (§3.9 *Showing an HTML body*); v0.21 imports `.eml` and mbox files (§3.9 *Importing mail*); v0.20 adds the MIME reader for internet mail (§3.2 *Reading internet mail*); v0.19 publishes a draft's body when its composer closes (§3.8); v0.18 connects an image fetch only to an address its check passed (§3.9 *Showing an HTML body*); v0.17 can always load a contact's images (§3.9 *Showing an HTML body*); v0.16 loads a message's remote images when the user asks; v0.15 renders an HTML body from a sanitised document that loads nothing; v0.14 builds labels, Starred and user folders, in place at version 1 (§3.6 *Labels, starred and user folders*, §3.9); v0.13 moves long and HTML bodies and attachment bytes onto the realm's content plane, so every device of the user gets them, and reshapes `MailMessage` and `MailAttachment` **in place at version 1** by the maintainer's decision (§3.6 *Toward parity* item 1, §3.8); v0.12 corrects this line and the M0 row, records that the version-1 shape is in released builds (§3.6), and holds Mail out of any release until it reaches parity (§9); v0.11 adds a desktop Mail app, §3.9; v0.10 wires the service into Control, §3.6; v0.9 adds attachments, §3.8; v0.8 the click-throughs and the parity shape, §3.6). **M0's exit criterion is met on the local stack**: two paired users exchanged mail with an attachment in the desktop Mail app, and one of them on a second device (§3.9). Built and tested: the mail server (`:mail-server`,
 §3.5), the message model and local operations (`:mail-service`, §3.6), and sending and collecting
 between two contacts, end to end through the real server (§3.7), and attachments and long or
 HTML bodies (§3.8): over the relay's share plane between users, and on the realm's content plane
@@ -82,6 +82,65 @@ once a message is handed off, apart from the outbound retry queue (§3.3).
    the user's realm as `mail` schema rows (attachments → content plane), and acks. The mail
    server deletes the mailbox entry. The realm copy is the durable one; the mailbox is a delivery log.
    ⚠⚠ This is exactly the durable-vs-delivery-log distinction of `retention-quota-model.md` §2.
+
+**Reading internet mail** (step 5's parse; ⭐ the reader is built, 2026-12-11; the import calls it).
+`MailMime.read` (`mail-service`, `org.tenshu.mail.mime`) turns a raw message into a
+`MailMimeMessage`: the addresses, subject and date, the threading and list headers, a plain-text
+and an HTML body, and every other part as an attachment, with its `Content-ID` for a `cid:`
+image. It is common code because every device that drains the mailbox parses: Android, desktop,
+iOS and the web runtime.
+- ⚠⚠ **The input is the sender's.** The reader never throws on what a message contains, and its
+  work is bounded by the input. Caps: 64 MiB read, 100 `References` (the root and the newest), multiparts 8 deep, 300 parts (counted while a
+  multipart is scanned, so a body of bare delimiters holds no more), 256 KiB of headers per part
+  (one unbroken line included). Each nesting level is one pass over its own bytes, and joined
+  encoded words grow one buffer. What was cut is listed in `problems`, never dropped silently.
+- ⚠⚠ **Every field is the sender's claim**: `From` is whatever the message says. Who sent it is
+  known only from the edge's SPF/DKIM/DMARC verdict (step 1). The key of a received message must
+  not come from `Message-ID` either (§3.6 *Toward parity* item 2).
+- Which parts are the body: `text/plain` and `text/html` parts not marked as attachments and
+  without a file name. Of a `multipart/alternative`, the last alternative of each kind, which
+  RFC 2046 makes the sender's preferred. Body parts outside an alternative are joined, as a
+  list's footer is. A forwarded message (`message/rfc822`) is an attachment, unread: its
+  headers are not this message's. A part is `inline` only if it has a `Content-ID` a `cid:` can
+  name and is not marked as an attachment: Apple Mail marks every attachment `inline`. An mbox
+  `From ` line before the headers (exports) is skipped.
+- Charsets: a label names the charset the WHATWG Encoding Standard says it does, as in a browser,
+  so anything labelled ASCII or Latin-1 is read as Windows-1252 (it almost always is),
+  ISO-8859-9 as Windows-1254, GB2312 as GBK and GBK as gb18030. Read: UTF-8, Windows-874 and 1250
+  to 1258, ISO-8859-2 to -16, KOI8-R and KOI8-U, IBM866 (DOS Cyrillic), macintosh (Mac Roman)
+  and x-mac-cyrillic; Shift_JIS (Windows-31J), EUC-JP, ISO-2022-JP,
+  gb18030, Big5 (with HKSCS) and EUC-KR (with Windows' Unified Hangul Code). The tables are WHATWG's,
+  generated into `MailMimeCharsets.kt` and `MailMimeCjkIndexes.kt` by
+  `scripts/mail/gen-mime-charsets.py` (credited in `NOTICE`), and the decoders
+  (`MailMimeCjk.kt`) follow WHATWG's. A label matches with case and everything but letters and
+  digits ignored (`WIN-1251`, `iso88592`, `sjis`), plus the Microsoft code page names WHATWG leaves
+  out (`cp936`, `cp949`). Bytes with no character are U+FFFD, and decoding goes on; where the
+  standard puts bytes back, no byte is read more than three times, so decoding stays linear.
+  An unknown label is read as UTF-8 and reported; so are the charsets WHATWG reads as one U+FFFD
+  (ISO-2022-KR, ISO-2022-CN, HZ), UTF-16 and UTF-7. Where WHATWG's single-byte tables differ
+  from older ones (a JVM's `x-MacCyrillic`, say), the reader follows WHATWG's.
+  ⚠ One departure from WHATWG: ISO-2022-JP does not report an escape that follows another
+  escape. The standard does, but a Japanese subject split into encoded words, each ending in
+  ASCII, is exactly that once the reader joins them, and would read with a U+FFFD at every join.
+  ⚠ The East Asian indexes are about 85,000 pointers. Stored as strings in a run-length form,
+  which `MailMimeCjk.expand` turns into an array the first time a message needs that charset,
+  they and their decoders add 139.6 KB to `mail-service`'s JVM jar and 145.8 KB to its JS klib
+  (measured, 2026-12-11; the single-byte charsets added 10.0 KB and 12.4 KB). One character a
+  pointer, without runs, they added 177.0 KB and 182.7 KB. iOS was not measured: Kotlin/Native
+  keeps a string as UTF-16, about 120 KB for these. The web runtime could drop them: a
+  browser's `TextDecoder` reads every one of these charsets, behind an `expect` that iOS and the
+  JVM would answer with these tables (not built).
+  Unlabelled bytes and raw header bytes are UTF-8 if valid (RFC 6532), else Windows-1252.
+  RFC 2047 words split mid-character are joined before decoding. RFC 2231 file names are read,
+  continuations included. `format=flowed` is unwrapped.
+- An attachment's name is its last path segment, never a path. Control and format characters are
+  removed (a right-to-left override would show an `.exe` as a `.pdf`), and so are leading and
+  trailing dots and spaces. Characters Windows refuses become `_`, a device name (`CON`) is
+  prefixed, and the name is cut at 255 UTF-8 bytes on a character boundary.
+- Its first caller is the import (§3.9 *Importing mail*), which writes the result as `mail` rows
+  keyed by the bytes. Owed: the same for mail drained from the edge, keeping the raw bytes on
+  the content plane so a reader fix can re-parse (§11), winmail.dat (TNEF),
+  and PGP/MIME (M2b).
 
 ⚠⚠ **The address map must never name an `ownerId`.** The edge knows `alice@…`. If the inbox
 mailbox id were the `ownerId`, the edge alone would link a real address to a data-plane identity,
@@ -343,7 +402,8 @@ was changed there.
   Proton is one folder plus labels. We follow Proton (one `folder`, labels as rows), and a Gmail
   import maps Inbox/Sent/Trash/Spam to folders and every other label to a label. ⚠ A Gmail
   message can carry several "folder-like" labels at once (Inbox *and* a user label); on import
-  the folder is the first of Trash, Spam, Inbox, Sent that it carries, else Archive.
+  the folder is the first of Trash, Spam, Inbox, Sent that it carries, else Archive. (As built,
+  §3.9 *Importing mail*: Trash and Spam go to Trash, and Inbox stays in Archive.)
 
 #### Toward parity: the shape to reach before the service ships (proposed, 2026-11-24)
 
@@ -802,8 +862,14 @@ design is **not** built — see *Owed* below.
 | Piece bytes, at rest | **On the content plane of the user's realm**: `MailAttachment.Bytes`, CEK-sealed chunks keyed by `blobId`, published by any device that holds them, pulled on demand by any other | Until the last row naming them is deleted, then the relay's grace period |
 | Piece bytes, in transit | One **`/share`** record per piece on the sync relay, created by the sender (`K_share` fresh, `shareId` random), read anonymously | 30 days (D10) |
 
-A **piece** is an attachment or a message's body piece (§3.6 *Toward parity* item 1): both are
-`MailAttachment` rows and travel the same way.
+A **piece** is an attachment, a message's body piece (§3.6 *Toward parity* item 1), or an
+imported message's source piece (§3.9 *Importing mail*): all are `MailAttachment` rows and are
+kept and published the same way. ⚠⚠ Only `kind` `""` is an attachment: listed, counted by
+`attachmentCount`, and sent. Every enumeration of a message's attachments asks for that kind,
+never "every piece that is not the body", so a kind a newer version adds stays out of all three.
+⚠ Only from this version on: a proxy built before the source piece selected "not the body", so
+on such a device a synced imported message lists its source and has no complete pieces. That is
+harmless while imported mail is never sent or edited and Mail is held out of releases (§9).
 
 ⚠⚠ **The share is the delivery log, never the durable copy** (`retention-quota-model.md` §2). A
 device that only kept a pointer to the sender's share would lose the attachment when the share
@@ -811,7 +877,7 @@ expires, the sender revokes it, or the sender's account closes. So every device 
 bytes and keeps its own copy**; nothing is ever shown from the share.
 
 **The row.** `MailAttachment`: `attachmentId` (= `contentId|position`, or `contentId|body`),
-`messageId`, `contentId`, `position`, `kind` (`""` = attachment, `BODY`), `blobId`, `fileName`,
+`messageId`, `contentId`, `position`, `kind` (`""` = attachment, `BODY`, `SOURCE`), `blobId`, `fileName`,
 `mimeType`, `sizeBytes`, `inlineCid`, the transit pointer (`shareId`, `shareKey`,
 `shareExpiresAtEpochMs`) and `unavailable`; plus the named slot `ContentRef` (= `blobId`), the
 content edge the relay keeps the bytes alive by. ⚠⚠ Every save sets it (`saveMailAttachmentRow`,
@@ -824,10 +890,12 @@ The durable copy of a piece is the realm's, not a device's:
 
 - **Publishing.** `publishMailContent` hands every piece of every message's **current** content
   that this device holds whole, and has not published yet, to `ensureContentOnRelay` (rows
-  drained first, then the bytes). It runs after `AddMailAttachment` and at the start and end of
-  every `SyncMail`, with or without a mail server. So a draft's attachments reach the user's
-  other devices at once, its body at the next `SyncMail` (an autosave publishes nothing), and a
-  received message's bytes as soon as the collecting device has fetched them from the share.
+  drained first, then the bytes). It runs after `AddMailAttachment`, when a composer closes
+  keeping its draft (`PublishMailDraft`, for that draft only), and at the start and end of every
+  `SyncMail`, with or without a mail server. So a draft's attachments reach the user's other
+  devices at once, its body when its composer closes or at the next `SyncMail` (an autosave
+  publishes nothing: each one is a new version of the body, and publishing each would leave a
+  blob per pause on the relay), and a received message's bytes as soon as the collecting device has fetched them from the share.
   ⚠ Idempotent across devices: content already resolvable is not uploaded again, only this row's
   edge is declared. A local marker (`/.mail/published/{blobId}`) keeps a device from asking again.
 - **Pulling.** `GetMailAttachmentData` returns this device's copy, else resolves
@@ -1013,6 +1081,17 @@ showed:
     only the boxes the user changes act. Its *Also archive* switch is the move half, so it archives
     only what is in the folder being viewed.
   - Pinned by `MailLabelThreadsTest` and `MailLabelsAppTest`.
+- **Mark all as read** (built 2026-12-12) is over the list whenever the folder or label being
+  viewed has unread mail. It marks the messages the view's unread number counts
+  (`MailActions.unreadInView`): in a folder the unread ones in it, in a label view the unread
+  labelled ones outside Trash. It asks first, naming how many, because which messages were unread
+  cannot be brought back. ⚠ It acts on the list as shown: mail that arrives meanwhile stays unread.
+  - `setMailMessageRead` takes a list of ids, at most `SetMailMessageRead.MAX_MESSAGE_IDS` (500),
+    and the repository sends a longer one in several calls. One call is one write batch. ⚠ An id
+    with no message is skipped, not refused, so a message deleted on another device since the list
+    was shown does not fail the rest; a message already as asked keeps its stamp. A failed call
+    leaves the earlier calls' marks in place, and the bar then offers the rest.
+  - Pinned by `MailServiceLocalTest`, `MailAppTest` and `MailScreenTest`.
 - A system-shaped folder this version does not know (`SPAM` from a newer one) is listed in the
   sidebar by its own name, never hidden. A user folder is listed by its `MailLabel` name, nested
   under its parent; mail whose folder was deleted is listed under Archive (§3.6).
@@ -1062,6 +1141,336 @@ showed:
   exchange that delivers, and what is still owed shows on the message from the outbox rows.
 - A failure reaches the screen as an error copy key and, for a refused parameter, the service's
   reason code. The words are the app's.
+
+#### Showing an HTML body (built 2026-12-10)
+
+An open conversation renders an HTML body once it has read the whole of it. Until then it shows
+the row's plain start, as before. Code: `MailHtml.toDocument` reads the body into a `MailDocument`
+(`:mail-service`), and `MailDocumentView` renders that (`:mail-shared-ui`). The view never touches
+the HTML itself.
+
+- ⚠⚠ **The document is the sanitiser.** It holds text, paragraphs, headings (h1 to h6), lists with
+  their bullets or numbers, quotes, preformatted text, rules, and bold, italic, underline, strike
+  and code runs. Nothing else survives: no style sheet, no `style` or `class`, no frame, form or
+  script, and no attribute but a link's `href` and an image's `alt` and `src`. An image's source
+  is kept only when it is `https`, and is loaded only when the user asks (below); a `cid:` one
+  is kept apart, as the `Content-ID` of a part of the message.
+- ⚠⚠ **A link keeps its target only when it is `http` or `https`**, checked after removing white
+  space and control characters as a browser does, so `java\nscript:` is caught, and invisible
+  format characters (zero-width space, byte-order mark), so the target asked about is the one that
+  opens. Every other scheme (`javascript:`, `data:`, `file:`, `cid:`, relative) leaves its text as
+  plain text. `mailto:` is dropped too, until a click on one can open the composer. ⚠ So is a
+  target with a user part (`https://bank.example@other.example/`), which reads as one host and
+  opens another.
+- ⚠⚠ **A click on a link asks first** (`LinkConfirmation`) and shows the host on its own line,
+  then the whole target. The text of a link is the sender's and can name a different place from
+  the one it opens. ⚠ A host in another script is shown as written, not as punycode.
+- ⚠⚠ **No image is loaded until the user asks, for that message.** Until then an image is a
+  placeholder with its `alt` text, and a line under the body says the images are not loaded, so
+  the sender cannot tell the message was opened (§4, *Remote content is a tracking channel*), with
+  a **Load images** button when any of them has an `https` source. A click fetches that message's
+  (at most 50, four at a time, never another message's) through `MailImages` and draws them in
+  place, at their own size up to 560 by 800 dp; an `http` or `data:` image stays a placeholder,
+  and the line under the body says whether the images loaded or could not be. The
+  open conversation keeps what it fetched, so a message scrolled away and back is not fetched
+  again, and keeps at most 40 million pixels of images in all (160 MB); past that an image stays a
+  placeholder. The choice for one message is not remembered: a conversation opened again asks
+  again.
+- An image whose source is `cid:` names a part of the same message, by its `Content-ID`
+  (RFC 2392, percent-decoded, matched in any case). It is drawn **without asking**: its bytes are
+  already on the user's realm, so drawing it fetches nothing and tells the sender nothing. The part
+  is decoded within the same pixel bounds as a remote image and counts against the same 40 million
+  pixels. A part drawn in the body is not listed again as an attachment; one that could not be
+  drawn (a format the decoder cannot read, over the pixel budget) stays listed, so it can still be
+  saved. ⚠⚠ A `cid:` source is never a `MailRun.imageSource`: those are the ones fetched from the
+  sender's address, so it is a separate `imageCid` that only a part of the message can answer.
+  ⚠⚠ **Only a part of the same message**: parts are kept by message and id, so a reply in the
+  thread that names another message's `Content-ID` shows a placeholder, never that image. A part
+  not on this device yet stays a placeholder; it is tried again when its row changes or the
+  conversation is opened again.
+- ⚠⚠ **A contact's images can always load** (**Always load from Ana**, beside **Load images**).
+  The contact's key fingerprint goes into `MailPreferences.ImagesAlwaysFrom`, a `REALM`
+  preference, so the choice follows the user to every device; their mail then loads its images
+  when it opens, and a line under it says so with **Ask each time** to undo it. ⚠⚠ Only a contact
+  can be trusted: a received message's sender fingerprint is the contact whose sealed message it
+  was (`MailExchangeTest` pins that another contact cannot claim it), while an internet sender's
+  address is whatever the message says, so internet senders are never offered this. ⚠ Until the
+  list is read, and when it cannot be, nobody is on it, so an unknown answer never loads an image.
+  ⚠⚠ A change reads the stored list just before writing it and adds or removes one contact, so a
+  screen that never got the list cannot write it back empty; a change that did not land is taken
+  back on screen. ⚠ The whole list is one row: two devices changing it at the same moment keep the
+  later write.
+- ⚠⚠ **What one fetch may do** (`DesktopMailImages`): `https` only, to a host whose every
+  address is public (not this device, a private or link-local range, or an IPv6 form that carries
+  an IPv4 address to a gateway: 6to4, NAT64), so a mail cannot make this device send requests into
+  its own network (a router's admin page, a local service); never through a proxy, which would
+  connect somewhere the check did not; no cookies, no `Referer`, a generic `User-Agent`; at most
+  three redirects, each checked as the first request was; at most 5 MiB read, and 30 s for all of
+  it, so a server sending a byte at a time is given up on; and an image of at most 16 million
+  pixels decoded, read from its header before any pixel is, then kept at most 1,600 px on its
+  longer side. ⚠⚠ The connection goes only to an address the check passed: the HTTP client's
+  (OkHttp) one lookup of the host *is* the check, so a name that answers with a public address
+  once and a private one next (DNS rebinding) is refused at the lookup the connection uses. The
+  host is checked as the client reads it (percent-escapes decoded, full-width digits and dots
+  mapped), since a host that comes out as a literal address is connected to with no lookup; and
+  every socket the client opens refuses a non-public address as well, whatever route led to it.
+  Closing the conversation cancels a request in flight. Decoding is Skia's alone, on a sender's bytes, as in any mail client that shows
+  images.
+- Tables are read cell by cell, in order. Mail uses tables mostly for layout, and a grid would
+  give a contact's markup control over the screen's width.
+- ⚠ **Bounded against a layout bomb.** Quotes and lists deeper than six are shown at six; past
+  4,000 blocks the rest of the body runs on in the last block, a line per block, in the kind that
+  block had; past 1,000 runs in a block the rest of its text is one plain run, never a styled or
+  linked one; and more than one empty line in a row, or a break before any text, is dropped. Only
+  a quoted block is measured twice (its bars need its height).
+- ⚠⚠ **Linear in the body's length**, like `toPlainText`: tags, attributes and quoted values are
+  each read once, with no search that runs to the end of the body, and nothing that has run on
+  past the block cap is scanned again. `MailDocumentTest` pins the speed on 2 MiB of unclosed
+  tags, quotes, comments and nesting, and on a run-on block that opens with a long blank stretch.
+- ⚠ A line or block of nothing a reader can see (white space, format characters, the combining
+  grapheme joiner) is empty, in both readings. Mailing tools pad a hidden preheader with such
+  characters so the inbox shows no body text; kept, they were the message's whole preview.
+- The message's `body` stays the plain-text reading. A reply quotes it and a search reads it.
+
+#### Importing mail (built 2026-12-11)
+
+*Import mail…* in the sidebar reads a file the user chooses: an mbox export (Gmail's Takeout,
+Thunderbird, or Apple Mail's `Name.mbox` folder), told by its first bytes `From ` after any byte
+order mark, or else one message (`.eml`). `MailImporter` reads the file in chunks, off the main
+thread, and `MailMbox` splits it as it is read, so an export of many gigabytes is never held
+whole. ⚠ Only a `From ` line at the start or after a blank line separates: an exporter that left
+one unescaped inside a paragraph must not cut that message in two. Each message then goes to `ImportMailMessage` on its own,
+which parses it with `MailMime` (§3.2 *Reading internet mail*) and writes it. The sidebar counts
+as it goes, then says how many were imported, how many could not be, and how many were left out
+as deleted.
+- ⚠⚠ **The key is the file's bytes** (`importedMailMessageId`), never its `Message-ID`, which is
+  anyone's to choose (T-ML-02). Importing the same file again, on any device, writes nothing: a
+  message already here is left exactly as the user has filed it since.
+- ⚠⚠ **Nothing about an imported message was checked.** Its row says `MailSecurity.IMPORTED`, and
+  its parties are internet addresses, never a contact's fingerprint, so it can never pass as a
+  contact's sealed mail or earn a contact's trust (*Always load from*). Its date is clamped to
+  now, and is both when it was sent and when it was received. ⚠⚠ Never the import's own time:
+  received mail lists and shows by `receivedAt`, so years of mail would all read as the minute
+  of the import, and two devices importing one file would write different rows. A file with no
+  `Date:` is dated by its import, so only such a file differs between devices; the merger keeps
+  the earlier time.
+- It is filed by what its exporter said of it (`MailExportMarks`), else in Archive, and is read
+  unless Gmail said otherwise (below):
+  - Gmail's Trash and Spam (`X-Gmail-Labels`) go to **Trash**: there is no Spam folder yet, and
+    Trash keeps what it holds.
+  - Gmail's Sent is the **user's own** mail (`MailOrigin.OWN`), listed by when it was sent and
+    never offered to send again, in **Sent** unless it was also in the Inbox (mail to oneself),
+    then in Archive.
+  - ⚠ Gmail's Inbox stays in **Archive**, against the click-through's proposed mapping above:
+    years of old mail must not bury the mail that arrives.
+  - Gmail's Starred, or Thunderbird's flag (`X-Mozilla-Status` `0x0004`), puts the Starred label
+    on it, written as automatic (`byUser = false`), so a star the user later removes stays removed.
+  - Gmail's `Unread` label imports the message unread, its read stamp `0`, so the user's own
+    mark later wins on every device (`MailMessageMergerTest`). Where the exporter said nothing,
+    it is read.
+    - ⚠ Never unread in Trash: Gmail's Spam is mostly unread, and a count of it helps no one.
+    - ⚠ `Unread` is matched in English only: no source names its translations, so mail from an
+      export in another language imports read until a real localized export shows them.
+    - ⚠ Thunderbird's read flag (`X-Mozilla-Status` `0x0001`) is **not** used: in an IMAP
+      account's offline store the field may keep the flags from when the message was
+      downloaded, so years of read mail would import unread. It waits for a real Thunderbird
+      export.
+    - A large Takeout's unread mail gives Archive a large unread count; *Mark all as read*
+      clears it (*What a folder shows*).
+  - ⚠ A message Thunderbird had deleted (`0x0008`, kept in the file until the folder is
+    compacted) is **left out**: the operation answers `ImportMailMessage.LEFT_OUT`, and the sidebar
+    counts it apart from failures.
+  - ⚠⚠ **Takeout writes the system labels in the account's language** (`Posteingang`,
+    `Gesendet`, `Papierkorb` in German). They are matched, case-folded, against Gmail's names in
+    73 languages (`GmailSystemLabels`, from got-your-back, Apache-2.0, credited in `NOTICE`). An
+    English-only match would read every German system label as the user's own.
+  - ⚠⚠ **An exporter's mark counts only where the exporter writes it**: Takeout's
+    `X-Gmail-Labels` as one of the message's first two fields beside `X-GM-THRID`, Thunderbird's
+    `X-Mozilla-Status` as its first. Every server and the sender write below that, so a sender
+    who puts `X-Gmail-Labels: Sent` into a message cannot make it pass as the user's own, nor
+    `X-Mozilla-Status: 0008` have it left out of the import.
+  - **The labels the user made in Gmail become labels** (`GmailUserLabels`, built 2026-12-12),
+    nested as Gmail nests them by `/`, and put on the message automatically (`byUser = false`),
+    as the star is.
+    - Left out: Gmail's system labels in any language, its pseudo-labels (`Opened`, `Unread`,
+      `Archived`, `Important`, `Drafts`, `Chat`, and its categories by name, `Category Updates`),
+      and what other mail clients wrote through IMAP (`IMAP_…` keywords, `[Imap]/…` folders).
+      ⚠ A label of the user's with one of those names is left out with them; one that only
+      starts like them (`Category Theory`) is kept.
+    - ⚠⚠ **English exports only.** The pseudo-labels are known in English alone, and in another
+      language each would become a label on most of the user's mail. The importer's scan of the
+      first 1000 messages (`MailImporter.scan`) decides for the whole file: Gmail wrote it in
+      English when one of them carries `Opened` or `Unread` where Takeout writes labels. Not
+      `Inbox`, which other languages' Gmail call it too. ⚠ Decided per file, not per message: in
+      a real export most labelled messages carry no other label that shows a language. The
+      import is told with `ImportMailMessage`'s `gmailLabels`; without it no label is made. A
+      file whose labels are in another language says so after the import
+      (`ImportNote.LABELS_NOT_IMPORTED`): importing it again brings nothing.
+    - A label the user already has, by the same name under the same parent (without case, as
+      Gmail compares), is used rather than made again. A new one takes an id derived from its
+      parent's id and its name (`importedLabelId`), so two devices importing one export make the
+      same label, and goes last among its siblings. A label an import made and the user renamed
+      is found by that id, so its Gmail mail still goes to it.
+    - The labels are made before the message is written, so a failure leaves no message without
+      them. A path deeper than labels nest (`MailLabel.MAX_DEPTH`) keeps the
+      rest in its last name; a name a label may not have is left out.
+    - A label the user deletes is made again only by mail not imported before: importing the
+      same bytes again writes nothing.
+    - Pinned by `MailMimeTest`, `MailImportTest`, `MailImporterTest` and `MailAppTest`.
+    - Tried on a whole Gmail Takeout export (2026-12-12), an English-language account: the scan
+      read it as English, and the labels made, and the messages they went on, matched one for
+      one a count of the user's own labels taken from the file by a separate script. Nothing
+      failed. The scan of that export found that most messages carrying a label of the user's
+      carry no other label showing the export's language, which is why the decision is per file.
+  - ⚠ The names are matched in every language at once, not only the export's: a user's own
+    label that is another language's system name (`Gesendet` in an English account) is read as
+    that system label. Narrowing to the export's language is owed.
+- Its pieces are written as a draft's are (bytes, then the rows that name them) under ids derived
+  from the key, so two devices importing one file write the same rows. They are published at
+  once, so the user's other devices can open it. An HTML body is the body piece, with the plain
+  text alternative (or a reading of the HTML) as the row's start. A plain body longer than the row
+  holds is a piece, cut at its 2 MiB limit. A message with more attachments, or larger ones, than
+  a message may hold is refused, and counted. ⚠ Publishing reads only the message's own rows:
+  reading every piece row in the store per message made a large import quadratic.
+- Its thread is a hash of the root of its `References` chain (the reader keeps the root however
+  long the chain), else of what it replies to, else of its own id, so a reply joins the thread
+  it names. A message can claim a place in any thread
+  whose root id it knows; it can join one, never change a message in it.
+- ⚠ **Takeout's mail keeps Gmail's threads.** Where Takeout's two fields lead the message (the
+  same guard as its labels), its thread is a hash of its `X-GM-THRID` instead, in a domain of its
+  own so it never equals a `References` root (`internetThreadId`). Gmail also joins mail by
+  subject that names no other message, which `References` cannot see, so this keeps the user's
+  conversations as Gmail showed them. Only a decimal id of at most 20 digits counts.
+  - ⚠ A Gmail thread and a `References` thread are never merged: a reply that arrives later,
+    not from Takeout, threads by its headers, so it does not join the imported conversation.
+  - Mail imported before this keeps the thread it was given, since importing it again writes
+    nothing. So a newer export of a conversation imported before this splits it in two: the old
+    messages stay in their `References` thread, the new ones join the Gmail thread.
+- Tried on real messages exported from a mail provider (2026-12-11): every one imported, its
+  pieces read back byte for byte, and an mbox written from them split back unchanged. It found
+  the preheader padding above.
+- Tried on a whole Gmail Takeout export (2026-12-11), an English-language account:
+  - The reader read every message, none too large and none failing.
+  - `X-GM-THRID` and `X-Gmail-Labels` were the first two fields wherever Takeout wrote labels,
+    where the forgery guard reads them.
+  - The `Delivered-To` scan named the account's address.
+  - An imported part filed and dated as designed.
+  - It found HTML mail whose plain alternative is only blank lines, which left the row with no
+    preview and nothing to search. ⚠ Such an alternative now gives way to the HTML
+    (`ImportedBody`).
+  - It confirmed the pseudo-labels owed below (`Unread`, `Opened`, `Category …`, `Important`,
+    and `IMAP_…` keywords from IMAP clients).
+  - Not yet tried on a Thunderbird export.
+- ⚠⚠ **The bytes a message was read from are kept**, as its **source piece**, so a later fix
+  to `MailMime` can read mail already imported instead of leaving it as the first reader saw it.
+  - **How it is marked:** `MailAttachment.kind` = `SOURCE`, a new value of the field every piece
+    already has. No field was added, so the stored row and its positional layout are unchanged
+    and `SchemaShapeBaseline` has nothing to regenerate. The name is `message.eml` and the type
+    `message/rfc822`, for a later *download original*; nothing offers it today.
+  - ⚠⚠ **It is not an attachment.** `attachmentsOf` (proxy), the app's listing
+    (`TenshuMailRepository`) and the test fixture each select `kind` `""`, not "not the body".
+    So it is never listed, never counted in `attachmentCount`, never among the pieces a message
+    is sent with (`completePiecesOf`), and never fetched from a share (it has none). It is not in
+    the message's `sizeBytes` either: that is the size the message shows, and the source is a
+    second copy of it. `GetMailAttachmentData` still serves it by its id, which is how a re-read
+    gets it; nothing the app lists names that id.
+  - **Its ids are derived from the file:** key `contentId|source`, blob `contentId-source`, with
+    `contentId` = `importedMailContentId(messageId)`. Two devices importing one file write the
+    same row and name the same bytes. Every imported message now has content, so a short plain
+    message has a `contentId` too.
+  - **Its size:** the reader's limit, `MailMime.MAX_BYTES` (64 MiB), is the only one. A larger
+    file is refused whole before anything is read, as before, so no message is imported without
+    its source and there is no third limit to reason about. The import already holds the file in
+    memory; writing it costs a file of the same size on the device and on the content plane.
+  - **Publishing: yes**, with the message's other pieces, at once. The source is the one copy a
+    re-read can start from, so it is durable content (`retention-quota-model.md` §2), and the
+    realm's content plane is where durable content lives: a copy kept only on the importing
+    device would be lost with it, while the synced row went on naming bytes that are nowhere.
+    `Bytes` is `OnDemand`, so the user's other devices fetch it only when something reads it;
+    the cost is relay storage, about the size of the imported mail again (base64 attachments
+    included), and it is not yet checked against the quota (D3, §3.8 *Owed*).
+  - Importing the file again writes nothing: the message is already here, so no row, no file and
+    nothing published (`MailImportTest.importingTheSameBytesAgainWritesNothingNew`).
+  - Mail imported before this has no source piece, and stays as it was read. Owed: the re-read
+    itself (read every source piece again, rewrite the pieces and the row's parsed fields under
+    a new content version, keeping the user's folder, labels and read state), and keeping the
+    raw bytes of mail drained from the edge the same way (§3.2).
+- Also owed:
+  - The user's own Gmail labels from an export in another language: they wait for a real
+    localized export, which would show its pseudo-labels.
+  - Gmail's drafts (`Draft`) import as received mail in Archive.
+  - The user's own sent mail in an export with no marks is the user's only when its address is
+    on the list *before* the import (*The user's own addresses*, below).
+  - One message exported twice in different bytes (a Thunderbird re-export after its status
+    header changed, or an `.eml` and an mbox copy) is imported twice: the key is the bytes.
+  - The import on a mobile shell.
+
+#### The user's own addresses (built 2026-12-11)
+
+Without knowing which internet addresses are the user's, Mail got two things wrong:
+- An export with no exporter's marks (a provider's `.eml` export, a Thunderbird folder) imports
+  the user's own sent mail as received mail in Archive.
+- A conversation row lists the user among the people in it ("To: Me, Ana"). Part of that is
+  narrower and needs no list: a row counts the sender of the user's own messages as a
+  participant (`MailThreads.row`), and the sender of the user's own message is the user. Fixed
+  there: an own message adds its recipients to a row, never its sender.
+
+**The list: a `REALM` preference, `mail.addresses.own`,** a sorted list of lower-cased addresses,
+beside `ImagesAlwaysFrom` (`MailPreferences`), so it follows the user to every device.
+- Not a row type yet. §3.6 *Toward parity* item 9 keeps identities and aliases for their own
+  rows, and those will carry what a sending identity needs: a display name, a signature, a key,
+  a mailbox. These addresses are none of that. They are only recognised, never sent from.
+  When identities exist, their addresses join the recognised set, and this list stays for the
+  addresses the user only ever used elsewhere.
+- ⚠ The whole list is one row: two devices changing it at once keep the later write, as with
+  `ImagesAlwaysFrom`.
+- ⚠ The import's filing depends on the list a device holds, so two devices importing one file
+  before the list has reached both can write the message differently, one as the user's and one
+  as received; the merger keeps one. Importing on one device avoids it.
+
+**What it changes, and only this:**
+- **The import.** `ImportMailMessage` takes them as an optional parameter (`ownAddresses`,
+  `MailOwnAddresses.encode`: space-separated, lower-cased, at most 100). A message whose `From`
+  is one of them (the first `From` address, the one shown as the sender) is `MailOrigin.OWN`, in Sent, or in Archive when one of its recipients is also
+  the user's (mail to oneself). ⚠ Only when the exporter said nothing: Gmail's labels decide for
+  a Takeout message, so a message Gmail filed as Spam or Trash stays there whatever its `From`
+  says (`ImportMailMessageImplementation.Filing`).
+- **The listing, the search results and the conversation header.** A party whose address is on
+  the list is left out of a row's names, a search result's names and the names under an open
+  conversation's subject, so the user is never one of "the people". All three go through
+  `MailThreads.withoutUser` (the header builds its people with `MailThreads.people`, the list's
+  rule). A conversation the user is alone in (a note to self) is left with no names and reads
+  "You". ⚠ Each message's own From and To lines inside an open conversation are not filtered:
+  they say who the message was from and to, the user included.
+
+⚠⚠ **`From` is the sender's word, so the list changes filing and wording, never trust.** Spam
+that forges the user's own address as its sender is common (the "your account was hacked"
+extortion mail). Such a message, imported from an export with no marks, would read as the user's
+and sit in Sent. That is accepted, because nothing else follows from it:
+- the row stays `MailSecurity.IMPORTED`, with internet parties;
+- an own message already sent is never offered to send again, and is never a draft (its sent
+  time is at least 1);
+- the list is never a reason to load images, trust a sender, or skip a check.
+A check that ever wants to know "did the user really send this" must not read this list.
+
+**Filling it.** By hand (*Your addresses…* under *Import mail…*), and suggested by the import:
+- Before importing, Mail reads the first 1,000 messages of the file (`MailImporter.likelyOwnAddress`,
+  headers only, `MailMime.deliveredTo`) and counts the addresses in `Delivered-To` and
+  `X-Original-To`. An address named by more than half of the messages that name one is the
+  mailbox the export came from. If it is not on the list yet, Mail asks "Is this your address?"
+  before it imports; *Yes* adds it, *No* imports without it, and closing the question imports
+  nothing. ⚠ It asks, never adds on its own: those headers are written by servers along the
+  way, and a file is not proof. ⚠ So a source must be readable twice (`MailImportSource`).
+- ⚠ The import is keyed by the bytes, so adding an address *after* importing changes nothing
+  already imported: importing the file again writes nothing. Refiling those messages would
+  change their origin, which is content, and the merger takes content whole by its stamps; so
+  it is not offered. The question comes before the import for that reason.
+
+**Not in this:** sending from these addresses, which needs M1's mailbox and its identities; and
+recognising the user in mail from contacts, which already knows by fingerprint.
+
+Decided 2026-12-11: a preference now and identity rows later, and the import suggests from
+`Delivered-To` and asks.
 
 #### Search (built 2026-12-07)
 
@@ -1229,6 +1638,10 @@ What it showed that no test had:
   reach the relay in.** Measured by `MailMessageMergeSyncSystemTest`, which runs each case with
   the earlier change pushed first and with the later one pushed first:
   - A mark-read on the phone and an archive on the tablet both survive on both.
+  - So do a star on one and a move on the other, a mark-read on one and a user label applied on
+    the other, and one label removed on one while another is applied on the other. These pass
+    through two row types, the message and its membership rows (*Labels, starred and user
+    folders*), and each device's message row and every membership row are asserted equal.
   - A message collected by two devices is filed, read, and carries the earlier receipt on both,
     including when the freshly collected copy is the one pushed first.
   - With three devices, where A archives and pushes last, B marks read and pushes first, and C
@@ -1294,32 +1707,40 @@ What it showed that no test had:
 - An Android and an iOS shell, and with them an icon and a store listing.
 - A thread index, before a mailbox is large.
 - Opening an attachment in place; today it is saved to a file the user chooses.
-- ⚠ **HTML is shown as plain text, never rendered** (2026-12-07): the conversation shows the
-  row's start of an off-row body, then the whole body once read from this device or the content
-  plane, through `MailHtml.toPlainText`, which drops scripts, styles, images and link targets, so
-  nothing in it can load or run. Rendering HTML safely (sanitised, no remote content, with a
-  "load images" choice) is owed. ⚠⚠ `toPlainText` is **linear** in the body's length: the body is
-  a contact's, and a pattern that rescans the rest from every unclosed `<` or `<script>` froze the
-  conversation for minutes on a crafted body (`MailHtmlTest` pins both the speed and the reading).
+- Remote images load per message when asked, or always for a contact the user chose
+  (§3.9 *Showing an HTML body*). Owed: a mobile shell's own `MailImages`; a fetch
+  through a proxy, so the sender does not learn the reader's IP (§4). A message's own `cid:`
+  images are drawn without asking.
+- Styles and colours in an HTML body are dropped, and tables are read cell by cell. A `mailto:`
+  link is plain text; owed: open the composer from it.
 - ⚠⚠ **An HTML draft is not opened in the composer** (`ComposeDone.FORMATTED`): the composer edits
   plain text, so its first autosave would write the text reading over the markup. Nothing in the
   app writes an HTML draft yet; `saveMailDraft(htmlBody = …)` is the service's. Owed: an HTML
   editor, or a choice to continue the draft as plain text.
 - ⚠⚠ **A draft whose whole body is not on this device yet is not opened** (`ComposeDone.BODY_NOT_HERE`;
-  the row's start of it would be saved back as the whole body). That is every long or HTML draft
-  written on another device until that device's next `SyncMail` publishes it. Owed: tell the user
-  why the composer closed, and publish a draft's body sooner.
-- ⚠ **An open conversation keeps the row's start until a row changes.** It reads the whole body
-  when the conversation's rows emit, and a body arriving on the content plane is not a row change,
-  so a message whose body was not published yet shows its start, unmarked, until something else
-  in the thread changes. Owed: read again when the content arrives, and mark a start as one.
+  the row's start of it would be saved back as the whole body). That is every long plain-text
+  draft (an HTML one is refused first, `FORMATTED`) still open in a composer on another device,
+  or closed there while that device could not reach the relay; it is published when that
+  composer closes (`PublishMailDraft`, from the mailbox so that closing never waits on the
+  upload), or else at that device's next `SyncMail`. The mailbox's problem line says so
+  (`MailboxViewModel.composerClosed`).
+- ⚠ **A whole body is read again on a timer, not when it arrives.** Publishing a body changes no
+  row on the reading device, so the thread does not emit when it lands. An open conversation that
+  could not read a whole body shows the row's start, marked as a start (`wholeBody = false`) once a
+  read has come back without it, and reads again after 5 s, doubling to once a minute, while it is
+  open and still shows that message: one Control call, and usually one content-plane request to
+  the relay, per waiting body.
+  Owed: a signal from the content plane when a piece arrives, which would replace the timer.
 - More of the panes under test: `MailScreenTest` renders the mailbox, opening a conversation, leaving a
-  composer, and the themed surface, and `LabelDialogsTest` the "Label as…" dialog. The attachment
-  rows and the other dialogs are not rendered by any test.
+  composer, and the themed surface, and `LabelDialogsTest` the "Label as…" dialog. `MailDialogsTest`
+  renders the attachment rows (name, size, Save writing the bytes through `MailFiles.save`, and the
+  three ways a save fails), the delete-for-good confirmation, "Move to…" (the folders offered to
+  received and to own mail, moving, Cancel), "Label as…" from the pane with *Also archive*, and the
+  label editor (new label, new folder inside another, rename and notify, move up and down, and the
+  delete confirmation for a label and a folder). Still unrendered: the composer's attachment rows
+  and its pick-a-file path.
 - A live run after any change to the exchange: both above were done once, by hand.
-- A composer that closes because its draft was sent or deleted elsewhere says nothing about why.
 - Signing a paired device in to the account from Mail; today the notice points at Control.
-- A sync-level test of two devices changing different registers of one message.
 
 ## 4. Security posture — the claims we may make
 
@@ -1473,7 +1894,7 @@ Owes counsel before M2 (the first internet-facing phase):
 | **M0** | `:mail-server` (built, §3.5); the message model (built, §3.6); send and collect (built, §3.7); wiring into Control (built, §3.6); the Mail app on desktop (built, §3.9) | two paired users exchange mail with attachments; no edge exists. ✅ Met on the local stack, 2026-11-25 (§3.9) |
 | **M1** | `:mail-edge` inbound: MX, rspamd, seal-on-arrival, durable handoff; address registry | mail from Gmail and Outlook.com arrives on our domain; crash test shows no `250`-then-loss |
 | **M2** | Outbound via smarthost, paid entitlement, rate limits, separate stream, DMARC enforcing | inbox placement at Gmail, Outlook.com and Yahoo measured and acceptable; threat-model A47 landed |
-| **M3** | All platforms; device-local search (desktop built, §3.9 *Search*); remote-content blocking; spam feedback from client | parity with M0–M2 everywhere |
+| **M3** | All platforms; device-local search (desktop built, §3.9 *Search*); remote-content blocking (desktop built, §3.9 *Showing an HTML body*); spam feedback from client | parity with M0–M2 everywhere |
 | **M2b** | OpenPGP **receive**: per-address OpenPGP key, WKD publication, PGP/MIME + inline decryption and signature checks on the device (§12.2) | mail from Proton to a Tenshu address arrives encrypted without the sender doing anything; edge logs show ciphertext only |
 | **M4** | OpenPGP **send** (§12.3); custom domains; IMAP/SMTP bridge in Control | each is separable; order by demand. OpenPGP send exits on the §12.5 matrix passing in both directions |
 | **M5** | Own sending IPs (if volume justifies) | warm-up done, feedback programs enrolled |
@@ -1536,7 +1957,8 @@ lets a released build write a mail row.
 - ⚠ Rendering untrusted HTML without a strict sanitiser: mail HTML is an XSS surface on web and
   a layout-bomb surface in Compose.
 - ⚠ Real-world MIME is broken in every way the RFCs forbid (bad charsets, mis-nested multiparts,
-  winmail.dat). Parse defensively and keep the original bytes so a parser fix can re-parse.
+  winmail.dat). Parse defensively (`MailMime`, §3.2 *Reading internet mail*) and keep the original
+  bytes so a parser fix can re-parse.
 - ⚠ Backscatter: bounce only during the SMTP session, never by sending a new message to an
   unverified `MAIL FROM`.
 - ⚠ Large mailboxes: imports of tens of thousands of messages collide with the store resident-set

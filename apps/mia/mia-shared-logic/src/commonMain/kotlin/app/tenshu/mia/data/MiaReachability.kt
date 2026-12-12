@@ -82,5 +82,7 @@ fun miaControlReachability(
     liveness = { client.proxyAlive() },
     // A bind still in flight at launch is Control starting, not down (§4.10).
     bindPending = { client.proxyBindPending() },
+    // The phone refused to start an installed Control (vendor autostart): Blocked, not Transport.
+    bindRefused = { client.proxyBindRefused() },
     controlHasRealm = controlHasRealm,
 )

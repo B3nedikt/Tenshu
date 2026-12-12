@@ -1,14 +1,14 @@
-# Tenshu apex on Scaleway — the twin of `deploy/digitalocean-apex/`.
+# Tenshu apex on Scaleway.
+#
+# ⚠ Not production since 2026-11-16, and its state is empty: production is an OVHcloud copy of the box
+# this module built (deploy/ovh-*, docs/how-to/move-to-ovh.md). Kept as the reference definition.
 #
 #   ip      = a flexible public IP, so a rebuild keeps the address the DNS record points at
 #   sg      = security group: 22 (narrowable), 80 + 443 open for Caddy's ACME + serving
 #   server  = the instance; cloud-init installs Docker and brings the apex up
 #   record  = (optional, leave off) an A record, only if the zone were hosted at Scaleway — it is not
 #
-# ⚠⚠ PARALLEL to the live DO apex, not a replacement — see versions.tf. Stand up, verify, cut DNS,
-# then destroy the old one. In that order.
-#
-# ⚠⚠ STATELESS ON PURPOSE — no block volume, matching `deploy/digitalocean-apex/`. If a future
+# ⚠⚠ STATELESS ON PURPOSE — no block volume. If a future
 # apex needs durable state, take the volume + provider-neutral mount from `deploy/scaleway-relay/`
 # rather than writing to the root disk, which an instance rebuild destroys.
 

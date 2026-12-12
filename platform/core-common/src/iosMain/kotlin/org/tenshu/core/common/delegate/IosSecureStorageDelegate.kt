@@ -85,6 +85,14 @@ class IosSecureStorageDelegate internal constructor(
         }
     }
 
+    /**
+     * Whether a sealed secret is stored under [key], judged by the Keychain item alone: no wrap key
+     * is read and nothing is decrypted, so an unreadable or foreign blob still counts as present.
+     * `null` when the Keychain cannot tell ([IosKeychain.exists]): for a probe that must not mistake
+     * "cannot read" for "absent" (`ios-standalone-first-launch.md` §4.7).
+     */
+    fun hasSecretItem(key: String): Boolean? = keychain.exists(secretAccount(key))
+
     override fun storeString(key: String, value: String) {
         keychain.put(plainAccount(key), value.encodeToByteArray(), KeychainProtection.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY)
     }
@@ -168,4 +176,11 @@ internal interface IosKeychain {
 
     /** Delete the item under [account]. Idempotent. */
     fun delete(account: String)
+
+    /**
+     * Whether an item exists under [account], without reading its data: `true`, `false` only when the
+     * Keychain says *not found*, and `null` when it cannot tell (locked before first unlock, any other
+     * error). A probe that must not read "cannot tell" as "absent" uses this, never [get].
+     */
+    fun exists(account: String): Boolean? = get(account) != null
 }

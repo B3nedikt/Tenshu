@@ -64,7 +64,9 @@ struct CreateShareLinkSheet: View {
                     }
                 }
 
-                if let error = DriveShareSurface.shared.createShareLinkErrorMessage(state: model.state) {
+                if DriveShareSurface.shared.createShareLinkNeedsSync(state: model.state) {
+                    NeedsSyncSection()
+                } else if let error = DriveShareSurface.shared.createShareLinkErrorMessage(state: model.state) {
                     Section { Text(error).font(.caption).foregroundStyle(.red) }
                 }
             }
@@ -76,6 +78,42 @@ struct CreateShareLinkSheet: View {
                 }
             }
             .task { await model.observe() }
+        }
+    }
+}
+
+/// The link failed for want of a storage plan: the relay keeps the shared copy, so a link needs sync.
+/// ⚠ Not an error tone. On a phone set up without Tenshu Control this is the ordinary answer (guideline
+/// 4.2.3(i): Drive works alone, sync is the extra), and the next step depends on whether Control is
+/// on this phone: open its Storage screen, or get it.
+@MainActor
+private struct NeedsSyncSection: View {
+    @Environment(\.openURL) private var openURL
+    private let controlInstalled = RealmStorageSurface.shared.canOpenControl()
+
+    var body: some View {
+        Section {
+            if controlInstalled {
+                Text("Sharing a link needs sync, because the link opens an encrypted copy kept on Tenshu's server. Open Tenshu Control and set up storage, then share from here.")
+                    .font(.callout)
+                Button {
+                    RealmStorageSurface.shared.openControlServices()
+                } label: {
+                    Label("Open Tenshu Control", systemImage: "arrow.up.forward.app")
+                }
+            } else {
+                Text("Sharing a link needs sync, because the link opens an encrypted copy kept on Tenshu's server. Sync comes with Tenshu Control, a free app. Everything else in Drive works without it.")
+                    .font(.callout)
+                // ⚠ No button while Control's App Store page is not configured: one that opens nothing
+                // is worse than none (`ControlAppStore`).
+                if let store = ControlAppStore.url {
+                    Button {
+                        openURL(store)
+                    } label: {
+                        Label("Get Tenshu Control", systemImage: "arrow.down.app")
+                    }
+                }
+            }
         }
     }
 }

@@ -593,6 +593,42 @@ class ClientRegistryConcurrencyTest {
         return context!!
     }
 
+    /**
+     * A session is handed to every caller from its publication on, before its hook has run; a reader
+     * that needs what the hook set up waits for it with `awaitInitializedSession`. The hook is held
+     * on the minting thread, so the second caller is certain to find the session mid-hook.
+     */
+    @Test
+    fun aSessionFoundMidHook_isHandedOut_andAwaitInitializedSessionWaitsForTheHook() {
+        val hookEntered = CountDownLatch(1)
+        val releaseHook = CountDownLatch(1)
+        val hookDone = java.util.concurrent.atomic.AtomicBoolean(false)
+        val registry = createRegistry(
+            initialization = {
+                hookEntered.countDown()
+                releaseHook.await()
+                hookDone.set(true)
+            },
+        )
+        val minter = thread { registry.getSessionContext("control") }
+        assertTrue(hookEntered.await(10, TimeUnit.SECONDS), "the hook never ran")
+
+        val found = registry.getSessionContext("control")
+        assertTrue(!hookDone.get(), "fixture: the session must be found while its hook runs")
+
+        val waited = AtomicReference<SessionContext?>()
+        val reader = thread { waited.set(runBlocking { registry.awaitInitializedSession("control") }) }
+        reader.join(200)
+        assertTrue(reader.isAlive, "awaitInitializedSession returned while the hook was still running")
+
+        releaseHook.countDown()
+        reader.join()
+        minter.join()
+        assertTrue(waited.get() === found, "awaitInitializedSession returned another session")
+        assertTrue(hookDone.get())
+        assertEquals(null, runBlocking { registry.awaitInitializedSession("nobody") })
+    }
+
     private fun createRegistry(
         onConnectionMinted: () -> Unit = {},
         onConnectionDestroyed: () -> Unit = {},

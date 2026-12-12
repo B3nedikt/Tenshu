@@ -25,6 +25,7 @@ import org.tenshu.core.get
 import org.tenshu.core.toTString
 import org.tenshu.core.number.TInteger
 import org.tenshu.mia.AskMia
+import org.tenshu.mia.proxy.MiaDocumentSearchHome
 import org.tenshu.mia.proxy.MiaPhotoSearchHome
 import kotlinx.datetime.LocalDateTime
 import org.tenshu.calendar.ResolvedEventOccurrence
@@ -100,6 +101,8 @@ internal class AskMiaImplementation(
     /** Which app the photo refusals name (§1.8). */
     private val photoSearch: MiaPhotoSearchHome,
     private val newToken: () -> String,
+    /** Which switch the document refusals name (`drive-content-search.md` §27.6). */
+    private val documentSearch: MiaDocumentSearchHome = MiaDocumentSearchHome.CONTROL,
 ) : AsyncOperationImplementation {
 
     @Suppress("UNCHECKED_CAST")
@@ -248,7 +251,7 @@ internal class AskMiaImplementation(
                     return answer(
                         sessionContext,
                         MiaAnswer.VERDICT_UNAVAILABLE,
-                        contentSearchUnavailableText(it.reason.get()),
+                        contentSearchUnavailableText(it.reason.get(), documentSearch),
                     )
                 }
                 println("Mia: chain execution failed for plan ${plan::class.simpleName} — $error")
@@ -1808,14 +1811,23 @@ private fun onThisDevice(reason: String): String = when (reason) {
  * platform that holds a document index Mia cannot reach — iOS has no index at all (§10.7), so
  * `noIndex` is the true statement there, and on Android and desktop the index is Control's.
  */
-internal fun contentSearchUnavailableText(reason: String): String = when (reason) {
-    // ⚠⚠ Names Control's switch in Control's own words (`OfferedConsents`), NOT Mia's own
-    // `DOCUMENT_TEXT` grant — which is on by default and would send the user to a switch that is
-    // already on (the §14.2 mistake `semanticUnavailableText` once made).
-    ContentSearchUnavailable.Reasons.NO_CONSENT ->
-        "Searching inside your documents is switched off for this device. That is a separate " +
-            "permission from Mia's own. Turn on \"Search inside documents\" in Control, under " +
-            "Settings → Models."
+internal fun contentSearchUnavailableText(
+    reason: String,
+    home: MiaDocumentSearchHome = MiaDocumentSearchHome.CONTROL,
+): String = when (reason) {
+    // ⚠⚠ Names the switch in its own words (Control's `OfferedConsents`, web Drive's Settings), NOT
+    // Mia's own `DOCUMENT_TEXT` grant — which is on by default and would send the user to a switch
+    // that is already on (the §14.2 mistake `semanticUnavailableText` once made).
+    ContentSearchUnavailable.Reasons.NO_CONSENT -> when (home) {
+        MiaDocumentSearchHome.CONTROL ->
+            "Searching inside your documents is switched off for this device. That is a separate " +
+                "permission from Mia's own. Turn on \"Search inside documents\" in Control, under " +
+                "Settings → Models."
+        // ⚠ A browser is the device here (CS6-D3), and its switch is in Drive's Settings.
+        MiaDocumentSearchHome.DRIVE_ON_THE_WEB ->
+            "Searching inside your documents is switched off for this browser. That is a separate " +
+                "permission from Mia's own. Turn on \"Search inside documents\" in Drive, under Settings."
+    }
     ContentSearchUnavailable.Reasons.NOT_INDEXED ->
         "Nothing has been indexed on this device yet, so I can't search inside your documents. " +
             "Ask me again once that has run."

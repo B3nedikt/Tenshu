@@ -19,6 +19,7 @@ import { placeGateway } from './place'
 import { fitGateway } from './fit'
 import { homeGateway } from './home'
 import { miaGateway } from './mia'
+import { documentSearchGateway } from './documentSearch'
 import { driveSettingsGateway, photoSettingsGateway } from './viewSettings'
 
 export const GATEWAY_MODULES: readonly GatewayModule[] = [
@@ -40,6 +41,7 @@ export const GATEWAY_MODULES: readonly GatewayModule[] = [
   fitGateway,
   homeGateway,
   miaGateway,
+  documentSearchGateway,
 ]
 
 /**

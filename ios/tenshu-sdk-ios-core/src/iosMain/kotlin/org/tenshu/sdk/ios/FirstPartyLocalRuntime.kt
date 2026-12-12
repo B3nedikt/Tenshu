@@ -2,6 +2,7 @@
 
 package org.tenshu.sdk.ios
 
+import org.tenshu.storage.proxy.EntitlementStorageProvider
 import org.tenshu.sync.proxy.SyncHealthHolder
 import org.tenshu.sync.proxy.connectivity
 import kotlinx.coroutines.CoroutineScope
@@ -23,6 +24,7 @@ import org.koin.dsl.module
 import org.tenshu.core.common.TenshuClient
 import org.tenshu.core.common.delegate.IosSecureStorageDelegate
 import org.tenshu.core.common.delegate.SecureStorageDelegate
+import org.tenshu.core.common.delegate.StandaloneClaim
 import org.tenshu.core.FileUploader
 import org.tenshu.file.proxy.ios.IosUploadSourceReader
 import org.tenshu.core.common.epc.RealmKeyMaterial
@@ -69,8 +71,17 @@ class FirstPartyLocalRuntime(private val config: Config) {
      */
     internal var sharedReplicaSqliteBinding: () -> SharedReplicaBinding = { SharedReplicaBinding.process(config.clientId) }
 
+    /**
+     * This device's custody bucket, asked before any purge (`ios-standalone-first-launch.md` §4.7). A
+     * test seam.
+     */
+    internal var deviceCustodyState: () -> DeviceCustody.State = { DeviceCustody.state() }
+
+    /** Whether an app holds a live claim on minting (a genesis may be under way): a test seam. */
+    internal var standaloneClaimLive: () -> Boolean = { StandaloneClaim.isLive() }
+
     /** Whether Control's bridge is still gone, asked before a deferred custody purge (B.13 (178)). A test seam. */
-    internal var stillDeprovisioned: () -> Boolean = { !isProvisioned() }
+    internal var stillDeprovisioned: () -> Boolean = { RealmKeyMaterialBridge.read() == null }
 
     /**
      * §6 step 4's shipping-gate probe before a rebuild (B.16 (219)): Control's bridge still there.
@@ -194,6 +205,11 @@ class FirstPartyLocalRuntime(private val config: Config) {
         currentForegrounds?.add(block)
     }
 
+    /** Test seam: what the host runs at a foreground, for a graph over a test replica (which has no host). */
+    internal fun runCurrentGraphForegrounds() {
+        currentForegrounds?.runAll()
+    }
+
     /**
      * B.16 (238): what runs when the graph just assembled is **given up with no rebuild to follow**
      * (a corrupt store, a latched process, a refused probe, a deprovision): a component that kept
@@ -266,6 +282,33 @@ class FirstPartyLocalRuntime(private val config: Config) {
      */
     internal var sharedReplicaChoice: () -> ReplicaChoice = { SharedReplicaChoice.production().read() }
 
+    /** [ReplicaChoice.SQLITE] declared in this app's stead ([declaresForControl]). A test seam. */
+    internal var declareSqlite: () -> Unit = { SharedReplicaChoice.production().declare(SharedReplicaChoice.SQLITE) }
+
+    /**
+     * Whether Control is installed (`canOpenURL`, so `tenshu-control` must be in the app's
+     * `LSApplicationQueriesSchemes`, as every route-1 app's is). Asked only on the path
+     * [declaresForControl] describes. A test seam.
+     */
+    internal var controlInstalled: () -> Boolean = { RealmStorageSurface.canOpenControl() }
+
+    /**
+     * The App Group's install sentinel (`ios-standalone-first-launch.md` §4.6), written whenever this
+     * app adopts a realm identity: Control's RG-1 reads an identity under it as one a Tenshu app is
+     * using, never as a reinstall to start over from (§9.9). A test seam.
+     */
+    internal var markInstallSentinel: () -> Boolean = DeviceCustody::markInstallSentinel
+
+    /**
+     * ⚠⚠ The last [sqliteBindingForAssembly] found a provisioned app, nothing declared, and no Control
+     * installed (`ios-standalone-first-launch.md` §9.9): every Tenshu app was deleted, which took the
+     * App Group and its declaration, while the identity stayed in the Keychain, and then this app
+     * came back alone. Nobody else will ever declare, so the app binds the store and declares it, as
+     * its custodian does at a genesis; otherwise it waits on the stand-in for good.
+     */
+    internal var declaresForControl: Boolean = false
+        private set
+
     /**
      * The binding a runtime **assembles over**: [sqliteBindingFor], and then ⚠⚠ the SQLite store
      * only when Control has declared it (B.14 (190)); otherwise the retryable not-ready stand-in,
@@ -273,12 +316,16 @@ class FirstPartyLocalRuntime(private val config: Config) {
      * does not ask: a store an app once wrote is wiped before custody goes whatever the choice says
      * now.
      */
-    internal fun sqliteBindingForAssembly(replicaDirectory: String?): SharedReplicaBinding? {
+    internal fun sqliteBindingForAssembly(replicaDirectory: String?, provisioned: Boolean = false): SharedReplicaBinding? {
         waitsForControl = false
+        declaresForControl = false
         standInReason = null
         val binding = sqliteBindingFor(replicaDirectory) ?: return null
         val choice = sharedReplicaChoice()
-        if (choice != ReplicaChoice.SQLITE) {
+        if (choice == ReplicaChoice.UNDECLARED && provisioned && !controlInstalled()) {
+            println("[replica-binding] nothing declared and no Control installed: this provisioned app declares the SQLite store")
+            declaresForControl = true
+        } else if (choice != ReplicaChoice.SQLITE) {
             // `reset` is Control mid-way (its forget); nothing declared is Control not bound yet.
             println("[replica-binding] Control's replica choice reads $choice: this app waits on the not-ready stand-in until Control declares the SQLite store")
             waitsForControl = true
@@ -359,16 +406,19 @@ class FirstPartyLocalRuntime(private val config: Config) {
         appOverrides: Module? = null,
     ): Base {
         // ⚠⚠ B.22: on the production path always made (no switch); null only for a test's replica directory.
-        val sqlite = sqliteBindingForAssembly(replicaDirectory)
+        val sqlite = sqliteBindingForAssembly(replicaDirectory, provisioned = handedOffMaterial != null)
         // B.13: Q24's assertion, attach, then install, on the main thread and before the graph
         // can resolve the store (B.12 (163)); once per process.
         sqlite?.installAtLaunch()
         // B.14 (196): re-read at every foreground; a choice that does not allow SQLite fences it.
         val waiting = waitsForControl
+        val declares = declaresForControl
         sqlite?.stillChosen = {
             val reading = sharedReplicaChoice()
             // A stand-in waiting for Control stays chosen through `reset`: its rebuild re-reads.
-            reading == ReplicaChoice.SQLITE || (waiting && reading == ReplicaChoice.RESET)
+            // An app declaring in Control's stead stays chosen until its store has declared.
+            reading == ReplicaChoice.SQLITE || (waiting && reading == ReplicaChoice.RESET) ||
+                (declares && reading == ReplicaChoice.UNDECLARED)
         }
         val base = module {
             single(named("platformPackageName")) { config.clientId }
@@ -423,6 +473,7 @@ class FirstPartyLocalRuntime(private val config: Config) {
         val store = sqlite?.let {
             sharedReplicaStoreModule(
                 it,
+                onBound = { bound -> if (declares && isSharedReplicaStore(bound)) declareSqlite() },
                 standIn = if (waiting) SharedReplicaHostStatus(SharedReplicaHostState.NOT_READY, standInReason ?: "Control has not declared the SQLite store yet", willRetry = true) else null,
             )
         }
@@ -450,6 +501,8 @@ class FirstPartyLocalRuntime(private val config: Config) {
         val client = koin.get<TenshuClient>()
         if (handedOffMaterial != null) {
             adopt(koin, handedOffMaterial)
+            // ⚠⚠ §9.9: an identity this app uses is one RG-1 must never offer to start over from.
+            if (!markInstallSentinel()) println("[standalone] the App Group install sentinel could not be written")
         }
         // B.13 (169): rule P's loops, the runtime's, resolved when the protection asks.
         sqlite?.bindLoops { koin.getOrNull<SyncEngineHolder>()?.engine?.components }
@@ -491,6 +544,10 @@ class FirstPartyLocalRuntime(private val config: Config) {
             foreground = { foregrounds.runAll() },
         ) } }
         pendingGraphJob = if (sqlite != null) proxyGraphJob(koin) else null
+        // ⚠⚠ Control mints the entitlement in its own process, which trips no observer in this one: without a
+        // re-read, an account made while the app runs leaves its storage figures, and so its personal push gate,
+        // shut until the app relaunches (`drive-shared-placements.md` §17.6).
+        foregrounds.add { koin.getOrNull<EntitlementStorageProvider>()?.rederive() }
         // ⚠ One line here rather than six in the per-app runtimes: the realm-storage banner needs a
         // client, and "each app remembers to wire it" is precisely the shape that leaves an app's
         // services unregistered. Install-only — no service init, no Koin lookups
@@ -511,6 +568,43 @@ class FirstPartyLocalRuntime(private val config: Config) {
         // ⚠ A test's graph only (B.22: production never passes a replica directory).
         if (replicaDirectory != null) TestGraphs.track(proxyGraphJob(koin).job)
         return Base(koin = koin, tenshuClient = client, hostAppId = config.clientId, overTestReplica = replicaDirectory != null)
+    }
+
+    /**
+     * ⚠⚠ The **custodian's** graph (`ios-standalone-first-launch.md` §9.3): this app standing in for
+     * Control, to mint the realm or republish its bridge, then closed ([closeCustodian]) before the
+     * app's own graph is assembled. Never handed to the host, and none of [assembleBase]'s process-wide
+     * surfaces: it is the app's graph that serves the user.
+     *
+     * - Its [custody] is the device's custody bucket in the shared group, never the app's own bucket.
+     * - It binds the SQLite store whatever the replica choice reads, as Control does, and [declare]s it
+     *   once a store took the open (B.14 (190)): with no Control installed, nobody else would, and every
+     *   app would wait on its stand-in for good. The app's own assembly then gets the store this one
+     *   opened (one runtime handle per path per process, §2.8).
+     * - It is this app's identity on the realm (`platformPackageName` / `hostAppId`), not Control's.
+     *
+     * On the main thread: the binding's install requires it.
+     */
+    internal fun assembleCustodian(custody: SecureStorageDelegate, declare: () -> Unit, relayBaseUrl: String? = null): Koin {
+        val sqlite = sharedReplicaSqliteBinding()
+        sqlite.installAtLaunch()
+        val base = module {
+            single(named("platformPackageName")) { config.clientId }
+            single(named("hostAppId")) { config.clientId }
+            single<() -> Unit>(named(PROXY_INIT_WAIT)) { ControlSharedReplica::proxyInitWaitStep }
+            single<SecureStorageDelegate> { custody }
+            if (relayBaseUrl != null) {
+                single(named("syncRelayUrl")) { relayBaseUrl }
+            }
+        }
+        val store = sharedReplicaStoreModule(sqlite, onBound = { bound -> if (isSharedReplicaStore(bound)) declare() })
+        return koinApplication { modules(buildProxyModule(), buildPlatformProxyModule(), base, store) }.koin
+    }
+
+    /** The custodian's graph closed: its `SyncManager` locked (in memory), its root job cancelled, its singletons dropped. */
+    internal fun closeCustodian(koin: Koin) {
+        runCatching { koin.get<SyncManager>().lock() }
+        closeGraph(koin)
     }
 
     /**
@@ -557,8 +651,14 @@ class FirstPartyLocalRuntime(private val config: Config) {
      * it also persists the joiner payload in the app's own (sealed) secret bucket, so the standard
      * construction-time rehydration makes the adoption durable across launches.
      *
-     * The two latches mirror what is already true realm-wide: Control registered the realm
-     * (`realmRelayRegistered`) and this device rides an owner-funded realm (`joinedFundedRealm`).
+     * The two latches mirror what is true realm-wide, and both come from whether Control's realm reached the relay (the
+     * material's `personalRealmOnRelay`; an older Control's material without the item reads as `true`):
+     * `realmRelayRegistered`, so `personalRealmOnRelay()` reads it truly, and `joinedFundedRealm`, which on its own holds
+     * the personal realm's push gate open (`StorageSyncGate`). ⚠⚠ On a device with no account both are `false`: Control
+     * pushes nothing there, and an app that pushed anyway would be refused (`401`) and tell the user the device was
+     * disconnected. The gate then opens on the storage figures. ⚠ Control saves the entitlement in its own process,
+     * which trips no observer here, so [assembleBase] re-reads it at each foreground: an account made while the app
+     * runs opens its pushes when the user next brings it forward.
      * With `isEnabled()` true, the STANDARD machinery lights up: save observers emit realm-sealed
      * `SyncBlock`s, the scheduler's drain pushes them with the A4-signed JWT, and pulls ingest through
      * the `SyncProcessor` — no parallel sync path.
@@ -584,8 +684,9 @@ class FirstPartyLocalRuntime(private val config: Config) {
             ownerId = material.ownerId,
             realmEncryptionKeyPair = realmEncryptionKeyPair,
         )
-        syncManager.realmRelayRegistered = true
-        syncManager.joinedFundedRealm = true
+        val onRelay = material.personalRealmOnRelay ?: true
+        syncManager.realmRelayRegistered = onRelay
+        syncManager.joinedFundedRealm = onRelay
     }
 
     /**
@@ -593,7 +694,13 @@ class FirstPartyLocalRuntime(private val config: Config) {
      * route-1 key material into the shared Keychain. Reads the ONE shared blob (see the class
      * KDoc's key-scope caveat). Cheap enough for a launch/foreground probe.
      */
-    fun isProvisioned(): Boolean = RealmKeyMaterialBridge.read() != null
+    fun isProvisioned(): Boolean = !custodianRunning && RealmKeyMaterialBridge.read() != null
+
+    /**
+     * A [StandaloneCustodian] of this app is running (main thread only). Unprovisioned and unpurgeable
+     * until it has closed its graph (`ios-standalone-first-launch.md` §9.6).
+     */
+    internal var custodianRunning: Boolean = false
 
     /**
      * A standalone delegate on the app's Keychain bucket — for the deprovision-at-launch path, where
@@ -613,9 +720,26 @@ class FirstPartyLocalRuntime(private val config: Config) {
      * Purge the app's own at-rest custody copies (threat-model A4 duty): the joiner payload, ownerId,
      * A4 blob, deviceId, and the realm latches. Without this a cleared provisioning would silently
      * resurrect the adopted identity on the next launch via the construction-time rehydration.
-     * True when purged; false when the SQLite store's wipe did not finish and custody was kept.
+     * True when purged; false when the SQLite store's wipe did not finish and custody was kept, or
+     * when nothing was purged because the device's identity is still there.
+     *
+     * ⚠⚠ `ios-standalone-first-launch.md` §4.7: a missing bridge is a teardown only when this
+     * device's custody is gone too, or a forget is removing it ([DeviceCustody.State.FORGETTING]).
+     * Bridge gone and custody present is a bridge that will be published again, and the store may be
+     * the only copy of the realm (a realm no relay holds): nothing is wiped and nothing purged.
      */
     fun purgeCustody(delegate: SecureStorageDelegate): Boolean {
+        if (deviceCustodyState() == DeviceCustody.State.PRESENT) {
+            println("[custody] the bridge is gone but this device's identity is not, and no forget is under way: nothing purged, the shared store kept")
+            return false
+        }
+        // ⚠⚠ A genesis in any app (S3's first-run screen) reads ABSENT until its first custody write,
+        // and has bound and declared the store: a purge now would wipe the store under it. Its bridge
+        // follows within seconds, or its claim goes stale.
+        if (custodianRunning || standaloneClaimLive()) {
+            println("[custody] an app is setting this phone up: nothing purged, the shared store kept")
+            return false
+        }
         // ⚠⚠ B.13 (171), the D3 order: the store first, custody after.
         // A wipe that did not finish keeps custody (so this runs again, and the store's `meta.wipe`
         // makes the next open finish the wipe); never custody gone over a store still present.

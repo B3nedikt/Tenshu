@@ -24,6 +24,10 @@ struct PairedAppView: View {
     /// by the shell over whichever destination is showing.
     @StateObject private var syncActivity = SyncActivityModel()
 
+    /// Whether Control is installed is read per observation, so each return to the foreground
+    /// starts `SyncAvailability` again.
+    @Environment(\.scenePhase) private var scenePhase
+
     var body: some View {
         // ⚠ Above the shell, not inside a tab: the realm's storage state is true of the whole app,
         // and a user who only ever opens Shared is owed it just as much. SwiftUI's safe area keeps
@@ -91,6 +95,9 @@ struct PairedAppView: View {
         // and `onChange` catches one that arrives while Drive is already on screen. Wiring only the
         // second loses every launch-time open; only the first loses every warm one.
         .task { showPendingOpenTarget() }
+        .task(id: scenePhase == .active) {
+            if scenePhase == .active { await SyncAvailability.shared.observe() }
+        }
         .onChange(of: openTargets.pendingFilePath) { _ in showPendingOpenTarget() }
     }
 

@@ -1,11 +1,16 @@
 package org.tenshu.file.proxy
 
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.tenshu.core.Data
 import org.tenshu.core.TResult
 import org.tenshu.core.collection.list.TList
 import org.tenshu.core.common.TestProxy
+import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.common.proxy.OnDemandResolution
 import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.entity.DataId
@@ -22,10 +27,6 @@ import org.tenshu.sync.common.ContentResolvability
 import org.tenshu.sync.common.FileContentSyncEmitter
 import org.tenshu.sync.common.SyncBlockEmitterHolder
 import org.tenshu.zip.platformDeflate
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
-import kotlin.test.assertTrue
 
 /** The text-layer slot as the document pass reaches it (`drive-content-search.md` §24, CS3-D5). */
 class ExtractedTextSlotTest {
@@ -187,6 +188,20 @@ class ExtractedTextSlotTest {
         assertTrue(h.slot.publish(h.proxy.sessionContext, path, contentId, layer, published))
         assertTrue(h.slot.canPublish())
         assertEquals(false, harness(emitter = null).slot.canPublish())
+    }
+
+    /** A store that declines the write (the browser's sealed store before its key): no mark is emitted. */
+    @Test
+    fun aWriteTheStoreDeclined_isNotPublished() = runTest {
+        val h = harness()
+        val declining = object : FileDatabase by h.proxy.fileDatabase {
+            override fun writeRawByteArray(filePath: String, bytes: ByteArray) = Unit
+        }
+        val holder = SyncBlockEmitterHolder().apply { fileContentEmitter = h.emitter }
+        val slot = ExtractedTextSlot(declining, holder)
+
+        assertEquals(false, slot.publish(h.proxy.sessionContext, path, contentId, layer, published))
+        assertEquals(emptyList(), h.emitter!!.replaces, "no mark names a blob that was never written")
     }
 
     @Test

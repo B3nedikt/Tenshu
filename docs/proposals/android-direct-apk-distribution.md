@@ -11,6 +11,8 @@ is built too. **Item 2, first half (2026-11-06):** the side-channel key exists i
 Keychain and is pinned in source and in `assetlinks.json` (live on tenshu.app). **The pin reached Play
 production in 1.0.2 on 2026-11-06** (D1; code 9, Fit 10), so a website APK is admitted by a Play copy
 once that copy has updated. The offline backup of the key is still owed. The rest of Phase 1 is not built.
+**First direct release published 2026-12-12:** 1.0.7 (code 16) for all ten apps, from master `ce5e224db`,
+the same commit as Play's 1.0.7; `store/android-release.json` records it.
 **Builds on:** item 1 (side-channel pin slot in `FirstPartySigning`, `scripts/android-release.sh
 --direct`, the website "Get Control" route, and the runbook in `docs/how-to/android-release.md`
 *Releasing outside Play* / *The side-channel key* / *Updates outside Play*);

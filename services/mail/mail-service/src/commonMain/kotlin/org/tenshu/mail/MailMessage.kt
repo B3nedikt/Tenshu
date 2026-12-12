@@ -328,6 +328,12 @@ object MailSecurity {
 
     /** Sealed end to end between two contacts from the invitation handshake (§3.7). */
     const val CONTACT_SEALED = "CONTACT_SEALED"
+
+    /**
+     * Read from a file the user chose (`ImportMailMessage`). ⚠ Nothing about it was checked: its
+     * sender, date and every other field are the file's word.
+     */
+    const val IMPORTED = "IMPORTED"
 }
 
 /** The parties, in stored order. */

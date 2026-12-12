@@ -22,9 +22,8 @@
 settings:
   base:
     # The Tenshu Control App Store product id (digits only, no `id` prefix). Empty until
-    # Control ships to the Store — `Control.appStoreURL` then resolves to nil and the
-    # screen renders an honest "not on the App Store yet" state rather than a button that
-    # opens a broken page. ⚠ Override per-configuration or via `xcodegen` env, NOT by
+    # Control ships to the Store — `Control.appStoreURL` then resolves to nil and every
+    # "Get Tenshu Control" is left out rather than a button that opens a broken page. ⚠ Override per-configuration or via `xcodegen` env, NOT by
     # editing this default back to a placeholder number.
     TENSHU_CONTROL_APP_STORE_ID: ""
     # The including app's OWN App Store product id, same rules: the skew fence's Update button

@@ -28,8 +28,9 @@ import org.tenshu.sync.common.awaitEmitIdleResult
  * A message's content pieces and their bytes on the realm's content plane
  * (`docs/proposals/mail-private-email-service.md` §3.8).
  *
- *  - A **piece** is a `MailAttachment` row: an attachment, or the full body of a message whose
- *    body is off the row (`MailAttachment.Kind.BODY`).
+ *  - A **piece** is a `MailAttachment` row: an attachment, the full body of a message whose
+ *    body is off the row (`MailAttachment.Kind.BODY`), or the bytes an imported message was read
+ *    from (`MailAttachment.Kind.SOURCE`).
  *  - Its bytes are `MailAttachment.Bytes`, content-plane content addressed by the row's `blobId`.
  *    A device that holds them publishes them ([publishMailContent]); a device that does not pulls
  *    them on demand ([pieceBytes]).
@@ -120,18 +121,21 @@ internal suspend fun SessionContext.pieceBytes(row: MailAttachment, files: FileD
  * drained before the upload, so a receiver never gets bytes it has no row for.
  *
  * @param onlyMessageId publish only this message's pieces, or every message's when `null`.
+ * @param candidates the rows to consider instead of every piece row in the store: a caller that
+ *   has just written its rows passes them, so that publishing one message never reads them all.
  * @return how many pieces were handed to the content plane.
  */
 internal suspend fun SessionContext.publishMailContent(
     components: MailProxyComponents,
     onlyMessageId: String? = null,
+    candidates: List<MailAttachment>? = null,
 ): Int {
     val files = components.attachments?.fileDatabase ?: return 0
     val holder = components.blockEmitterHolder ?: return 0
     if (holder.fileContentEmitter == null) return 0
 
     val messages = HashMap<String, MailMessage?>()
-    val owed = attachmentRows().filter { row ->
+    val owed = (candidates ?: attachmentRows()).filter { row ->
         if (onlyMessageId != null && row.messageId.get() != onlyMessageId) return@filter false
         val message = messages.getOrPut(row.messageId.get()) { mailMessageById(row.messageId.get()) }
         message != null && row.contentId.get() == message.contentId.get() &&

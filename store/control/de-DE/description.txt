@@ -1,4 +1,4 @@
-Tenshu Control ist die Begleit-App, die die anderen Tenshu-Apps brauchen. Installiere sie zuerst. Sie erstellt dein Realm, den privaten Bereich, den sich deine Tenshu-Apps teilen. Sie verwahrt deine Schlüssel und verbindet deine Geräte. Tenshu Drive und die anderen Tenshu-Apps funktionieren nur, wenn Control auf demselben Gerät eingerichtet ist.
+Tenshu Control verbindet deine Tenshu-Apps und deine Geräte. Sie verwahrt die Schlüssel deines Realms, des privaten Bereichs, den sich deine Tenshu-Apps teilen, schaltet die Synchronisierung ein und koppelt deine anderen Geräte. Jede Tenshu-App funktioniert auch für sich allein auf diesem Gerät; mit Control synchronisieren sie sich.
 
 TENSHU EINRICHTEN
 - Tippe auf „Start fresh on this device“ (Auf diesem Gerät neu beginnen) und dann auf „Continue“ (Weiter). Tenshu schützt deine Schlüssel mit dem sicheren Speicher dieses Geräts, du musst dir also kein Passwort merken.

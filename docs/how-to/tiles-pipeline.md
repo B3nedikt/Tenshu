@@ -1,8 +1,8 @@
 # Building & publishing offline map-region bundles (the tiles pipeline)
 
 > ⚠⚠ **The serving host changed on 2026-09-14/15: Cloudflare R2, not DigitalOcean Spaces.** The build and
-> sign steps below are unchanged. Everything that names Spaces, the DigitalOcean CDN, `deploy/tiles`
-> or `doctl` is **retired**. Stand-up is [`deploy/cloudflare-tiles`](../../deploy/cloudflare-tiles/),
+> sign steps below are unchanged. Everything that names Spaces, the DigitalOcean CDN or `doctl` is
+> **retired**; `deploy/tiles/` is now only the build home (`regions.json` + `build/`). Stand-up is [`deploy/cloudflare-tiles`](../../deploy/cloudflare-tiles/),
 > publishing goes to R2 (A4), and the move itself is [`move-tiles-to-cloudflare.md`](move-tiles-to-cloudflare.md).
 > R2 rejects `--acl` and has no CDN flush; `tiles-publish.sh` handles both from the endpoint.
 
@@ -40,7 +40,7 @@ Neither procedure signs on the machine that uploads. See [Secrets](#secrets-what
 
 | Path | Role |
 |---|---|
-| [`deploy/cloudflare-tiles/`](../../deploy/cloudflare-tiles/) | **Terraform module** — the R2 bucket + its custom domain `tiles.service.tenshu.app`. The serving infra. (`deploy/tiles/` is the retired DigitalOcean one.) |
+| [`deploy/cloudflare-tiles/`](../../deploy/cloudflare-tiles/) | **Terraform module** — the R2 bucket + its custom domain `tiles.service.tenshu.app`. The serving infra. (`deploy/tiles/` is only the build home.) |
 | `deploy/tiles/regions.json` | **Region-definition file** — build date, schema versions, and per-region `{id, name, bbox}`. Checked in. |
 | [`scripts/tiles-build.sh`](../../scripts/tiles-build.sh) | Extract per-region `.pmtiles`, write `build/hashes.json`, then (optionally) invoke the signer. |
 | [`scripts/tiles-publish.sh`](../../scripts/tiles-publish.sh) | Upload the dated bundles + signed catalog to R2; GC old builds. ⚠ No default endpoint. |
@@ -122,28 +122,9 @@ Protomaps serves the whole planet from one PMTiles on S3.
 
 ### 1. Stand up the serving infra
 
-> ⚠ **Retired.** The block below stood up DigitalOcean. Today's host is [`deploy/cloudflare-tiles`](../../deploy/cloudflare-tiles/)
-> (stages 1–6 of [`move-tiles-to-cloudflare.md`](move-tiles-to-cloudflare.md)). Kept for the record.
-
-```bash
-cd deploy/tiles
-cp terraform.tfvars.example terraform.tfvars    # DO token, Spaces key pair, domain, acme_email
-terraform init
-terraform apply
-```
-
-Creates the Spaces bucket, a public-read `GetObject` policy, and a CDN endpoint — plus a managed
-Let's Encrypt cert + a CNAME for `tiles.service.tenshu.app` when `enable_custom_domain` and
-`manage_dns` are on. No compute, nothing boots. Grab the outputs:
-
-```bash
-terraform output -raw bucket_name     # e.g. tenshu-tiles
-terraform output -raw bucket_region   # e.g. fra1
-terraform output -raw catalog_url     # https://tiles.service.tenshu.app/catalog.json
-```
-
-⚠️ `terraform.tfstate` now holds your Spaces keys **in plaintext** on disk. It is gitignored; keep
-it so, and treat the directory as secret-bearing.
+The serving host is Cloudflare R2, provisioned by [`deploy/cloudflare-tiles`](../../deploy/cloudflare-tiles/)
+(stages 1–6 of [`move-tiles-to-cloudflare.md`](move-tiles-to-cloudflare.md)). `deploy/tiles/` is only
+the build home: `regions.json` plus the gitignored `build/` outputs.
 
 ### 2. Generate the signing key (once, ever)
 
@@ -264,7 +245,7 @@ No CDN flush: Cloudflare does not cache `.json`/`.sig` by default, so the new ca
 
 ```bash
 # The name every client reads (control-shared-proxy's tilesHostUrl), served by R2's custom domain.
-# ⚠ Not an output of deploy/tiles: that module is retired and its state is empty.
+# ⚠ Not an output of deploy/tiles: that folder holds no Terraform.
 BASE=https://tiles.service.tenshu.app
 UA=ktor-client      # what the apps send; Cloudflare refuses some non-client User-Agents
 
@@ -461,8 +442,8 @@ endpoint by anything on the box, so a key must never go into it; hand keys over 
 places*: one rotatable scoped key for the automatable half, one offline key that never moves. On a
 workstation the R2 pair lives in the macOS Keychain (`security add-generic-password -U -a tenshu -s
 r2-access-key-id -w`, and `r2-secret-access-key`). ⚠ `deploy/cloudflare-tiles/terraform.tfstate`
-holds no S3 keys (the token comes from the environment). The retired `deploy/tiles` state used to
-hold the Spaces pair in plaintext.
+holds no S3 keys (the token comes from the environment). The retired DigitalOcean module's state
+used to hold the Spaces pair in plaintext.
 
 ## Long-term: a builder image + a dispatch trigger
 
@@ -495,7 +476,7 @@ bucket's custom domain.
 - Design + decisions: [`maps-region-delivery.md`](../proposals/maps-region-delivery.md) (D1
   serving, D2 pipeline, D3 signed catalog, D7 boundaries, D8 cadence, **D11 execution + trust
   split**).
-- Serving infra: [`deploy/tiles/README.md`](../../deploy/tiles/README.md).
+- Serving infra: [`deploy/cloudflare-tiles/`](../../deploy/cloudflare-tiles/); build home: [`deploy/tiles/README.md`](../../deploy/tiles/README.md).
 - The `:ui-map` client terminus + region picker (Phase 2): `maps-region-delivery.md` §3 D5 +
   [`ui/ui-map/ui-map-agent.md`](../../ui/ui-map/ui-map-agent.md).
 

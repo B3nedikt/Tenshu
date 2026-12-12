@@ -34,7 +34,7 @@ import org.tenshu.core.trait.TerminalOperation
  * One **content piece** of one version of a message's content
  * (`docs/proposals/mail-private-email-service.md` §3.8): an attachment, or, with [kind]
  * [Kind.BODY], the full body of a message whose body is too long or too rich for the row
- * (`MailMessage.bodyFormat`).
+ * (`MailMessage.bodyFormat`), or, with [Kind.SOURCE], the bytes an imported message was read from.
  *
  * Personal-realm `Syncable(Eager)`. The row is the piece's details and, while it is in transit,
  * where to fetch its bytes; the bytes themselves are not in the row. They are [Bytes], an
@@ -74,10 +74,14 @@ interface MailAttachment : Composite {
     /** The `MailMessage.contentId` this row belongs to. */
     val contentId: TString get() = getField(Field.CONTENT_ID)
 
-    /** Its place among the message's attachments, from `0`; `0` for the body piece. */
+    /** Its place among the message's attachments, from `0`; `0` for the body and source pieces. */
     val position: TInteger get() = getField(Field.POSITION)
 
-    /** One of [Kind]. ⚠ The body piece is never one of the attachments `MailMessage.attachmentCount` counts. */
+    /**
+     * One of [Kind]. ⚠⚠ Only [Kind.ATTACHMENT] is an attachment: listed, counted by
+     * `MailMessage.attachmentCount`, and sent. Every other kind, and any kind this version does not
+     * know, is none of those.
+     */
     val kind: TString get() = getField(Field.KIND)
 
     /**
@@ -163,9 +167,15 @@ interface MailAttachment : Composite {
         /** The key of the body piece of [contentId]: one per content version. */
         fun bodyIdFor(contentId: String): String = "$contentId|body"
 
+        /** The key of the source piece of [contentId]: one per content version. */
+        fun sourceIdFor(contentId: String): String = "$contentId|source"
+
         /** The key of a piece with these values. */
-        fun idFor(values: MailAttachmentValues): String =
-            if (values.kind == Kind.BODY) bodyIdFor(values.contentId) else idFor(values.contentId, values.position)
+        fun idFor(values: MailAttachmentValues): String = when (values.kind) {
+            Kind.BODY -> bodyIdFor(values.contentId)
+            Kind.SOURCE -> sourceIdFor(values.contentId)
+            else -> idFor(values.contentId, values.position)
+        }
 
         /** Where a device keeps the bytes named [blobId]. `/.mail/…` keeps them apart from files. */
         fun localPathOf(blobId: String): String = "/.mail/attachments/$blobId"
@@ -234,6 +244,13 @@ interface MailAttachment : Composite {
 
         /** The full body of a message whose `bodyFormat` is not inline; at most one per content version. */
         const val BODY = "BODY"
+
+        /**
+         * The bytes an imported message was read from, exactly as the file held them, so a later
+         * `MailMime` can read it again (`ImportMailMessage`). At most one per content version.
+         * ⚠⚠ Never listed, counted, sent or offered as an attachment.
+         */
+        const val SOURCE = "SOURCE"
     }
 }
 
@@ -290,6 +307,8 @@ val Entity<out MailAttachment>.sizeBytes: TInteger get() = getFieldValue(MailAtt
 
 val Entity<out MailAttachment>.unavailable: TBoolean get() = getFieldValue(MailAttachment.Field.UNAVAILABLE)
 
+val Entity<out MailAttachment>.inlineCid: TString get() = getFieldValue(MailAttachment.Field.INLINE_CID)
+
 interface MailAttachmentDataIdProvider : CompositeDataIdProvider<MailAttachment> {
 
     override val schema: StringDataIdProviderSchema
@@ -305,8 +324,14 @@ interface MailAttachmentDataIdProvider : CompositeDataIdProvider<MailAttachment>
     }
 }
 
-/** True for the body piece, false for an attachment. */
+/** True for the body piece. */
 val MailAttachment.isBody: Boolean get() = kind.get() == MailAttachment.Kind.BODY
+
+/** True for an attachment, the one kind that is listed, counted and sent. */
+val MailAttachment.isAttachment: Boolean get() = kind.get() == MailAttachment.Kind.ATTACHMENT
+
+/** True for the source piece of an imported message. */
+val MailAttachment.isSource: Boolean get() = kind.get() == MailAttachment.Kind.SOURCE
 
 private val mailAttachmentBytes: Property.Dynamic<TByteArray> = dynamicProperty<MailAttachment, TByteArray>(
     id = "${MailAttachment.ID}/bytes",

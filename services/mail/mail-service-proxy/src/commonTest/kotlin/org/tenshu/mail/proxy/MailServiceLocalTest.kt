@@ -266,7 +266,7 @@ class MailServiceLocalTest {
         clock.nowEpochMs = 10L // this device's clock is far behind the stamp already stored
         assertOk(service.moveMailMessage("r1", MailFolder.TRASH), "move")
         assertEquals(5_001L, proxy.mailMessage("r1")!!.folderChangedAtEpochMs.get())
-        assertOk(service.setMailMessageRead("r1", true), "read")
+        assertOk(service.setMailMessageRead(listOf("r1"), true), "read")
         // Past the newest stamp on the row, not just past the read register's own `0`.
         assertEquals(5_002L, proxy.mailMessage("r1")!!.readChangedAtEpochMs.get())
     }
@@ -281,7 +281,7 @@ class MailServiceLocalTest {
 
         clock.nowEpochMs = 9_000L
         assertOk(service.moveMailMessage("r1", MailFolder.INBOX), "move to the same folder")
-        assertOk(service.setMailMessageRead("r1", false), "mark unread what is unread")
+        assertOk(service.setMailMessageRead(listOf("r1"), false), "mark unread what is unread")
         val untouched = proxy.mailMessage("r1")!!
         assertEquals(0L, untouched.folderChangedAtEpochMs.get(), "a no-op advanced the folder stamp")
         assertEquals(0L, untouched.readChangedAtEpochMs.get(), "a no-op advanced the read stamp")
@@ -336,7 +336,7 @@ class MailServiceLocalTest {
             )
         )
 
-        assertOk(service.setMailMessageRead("r1", true), "mark read")
+        assertOk(service.setMailMessageRead(listOf("r1"), true), "mark read")
         assertOk(service.moveMailMessage("r1", MailFolder.ARCHIVE), "move")
 
         assertEquals(parties, proxy.mailMessage("r1")!!.parties())
@@ -353,7 +353,7 @@ class MailServiceLocalTest {
         service.moveMailMessage("r1", MailFolder.ARCHIVE)
 
         clock.nowEpochMs = 6_000L
-        assertOk(service.setMailMessageRead("r1", true), "mark read")
+        assertOk(service.setMailMessageRead(listOf("r1"), true), "mark read")
         var row = proxy.mailMessage("r1")!!
         assertEquals(true, row.read.get())
         assertEquals(MailFolder.ARCHIVE, row.folder.get(), "marking read moved the message")
@@ -362,15 +362,55 @@ class MailServiceLocalTest {
         assertEquals("Hello", row.subject.get())
 
         clock.nowEpochMs = 7_000L
-        assertOk(service.setMailMessageRead("r1", false), "mark unread")
+        assertOk(service.setMailMessageRead(listOf("r1"), false), "mark unread")
         row = proxy.mailMessage("r1")!!
         assertEquals(false, row.read.get())
         assertEquals(7_000L, row.readChangedAtEpochMs.get())
+    }
+
+    /**
+     * "Mark all as read": one call marks every message named. ⚠ A message gone since the list was
+     * shown is skipped, not refused, and one already read keeps the stamp of its own change.
+     */
+    @Test
+    fun oneCallMarksEveryMessageNamed_skippingOnesThatAreGone() = runTest {
+        val clock = TestClock(5_000L)
+        val proxy = createMailProxy(backgroundScope, clock)
+        val service = service(proxy)
+        proxy.seedReceived("r1")
+        proxy.seedReceived("r2")
+        proxy.seedReceived("r3")
+        proxy.seedReceived("other")
+        clock.nowEpochMs = 6_000L
+        assertOk(service.setMailMessageRead(listOf("r3"), true), "read before")
+
+        clock.nowEpochMs = 8_000L
+        assertOk(service.setMailMessageRead(listOf("r1", "gone", "r2", "r3", "r1"), true), "mark several")
+
+        assertEquals(8_000L, proxy.mailMessage("r1")!!.readChangedAtEpochMs.get())
+        assertEquals(true, proxy.mailMessage("r1")!!.read.get())
+        assertEquals(true, proxy.mailMessage("r2")!!.read.get(), "a message after a gone one was not marked")
+        assertEquals(6_000L, proxy.mailMessage("r3")!!.readChangedAtEpochMs.get(), "an already-read message was stamped again")
+        assertEquals(false, proxy.mailMessage("other")!!.read.get(), "a message not named was marked")
+        assertEquals(null, proxy.mailMessage("gone"), "a gone id was written")
+        assertOk(service.setMailMessageRead(emptyList(), true), "an empty list")
+    }
+
+    @Test
+    fun moreIdsThanOneCallTakes_areRefused_andNothingIsMarked() = runTest {
+        val proxy = createMailProxy(backgroundScope)
+        val service = service(proxy)
+        proxy.seedReceived("r1")
+
+        val most = List(SetMailMessageRead.MAX_MESSAGE_IDS - 1) { "x$it" } + "r1"
+        assertOk(service.setMailMessageRead(most, true), "the most one call takes")
+        assertEquals(true, proxy.mailMessage("r1")!!.read.get())
 
         assertEquals(
-            SetMailMessageRead.Params.MESSAGE_ID to InvalidParameter.Reasons.GONE,
-            rejection(service.setMailMessageRead("nope", true)),
+            SetMailMessageRead.Params.MESSAGE_IDS to InvalidParameter.Reasons.OUT_OF_RANGE,
+            rejection(service.setMailMessageRead(most + "one-more", false)),
         )
+        assertEquals(true, proxy.mailMessage("r1")!!.read.get(), "a refused call marked a message")
     }
 
     // ---- delete -------------------------------------------------------------------------------

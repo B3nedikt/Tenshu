@@ -1,6 +1,8 @@
 package org.tenshu.mail.test
 
+import org.tenshu.mail.isAttachment
 import org.tenshu.mail.isBody
+import org.tenshu.mail.isSource
 import org.tenshu.sync.common.FileContentSyncEmitter
 import org.tenshu.sync.common.SyncBlockEmitterHolder
 import kotlinx.coroutines.CoroutineScope
@@ -235,14 +237,15 @@ fun TestProxy.attachmentRows(): List<MailAttachment> =
     )?.toList() ?: emptyList()).filterIsInstance<MailAttachment>()
 
 /**
- * The attachments of the message [messageId] as it stands: the rows of its current content,
- * without its body piece ([bodyPieceOf]).
+ * The attachments of the message [messageId] as it stands: the rows of its current content of
+ * kind `MailAttachment.Kind.ATTACHMENT`, without its body piece ([bodyPieceOf]) or its source piece
+ * ([sourcePieceOf]).
  */
 fun TestProxy.attachmentsOf(messageId: String): List<MailAttachment> {
     val contentId = mailMessage(messageId)?.contentId?.get().orEmpty()
     if (contentId.isEmpty()) return emptyList()
     return attachmentRows()
-        .filter { it.messageId.get() == messageId && it.contentId.get() == contentId && !it.isBody }
+        .filter { it.messageId.get() == messageId && it.contentId.get() == contentId && it.isAttachment }
         .sortedBy { it.position.get() }
 }
 
@@ -251,6 +254,13 @@ fun TestProxy.bodyPieceOf(messageId: String): MailAttachment? {
     val contentId = mailMessage(messageId)?.contentId?.get().orEmpty()
     if (contentId.isEmpty()) return null
     return attachmentRows().singleOrNull { it.messageId.get() == messageId && it.contentId.get() == contentId && it.isBody }
+}
+
+/** The source piece of the imported message [messageId] as it stands, or `null`. */
+fun TestProxy.sourcePieceOf(messageId: String): MailAttachment? {
+    val contentId = mailMessage(messageId)?.contentId?.get().orEmpty()
+    if (contentId.isEmpty()) return null
+    return attachmentRows().singleOrNull { it.messageId.get() == messageId && it.contentId.get() == contentId && it.isSource }
 }
 
 /**

@@ -20,8 +20,9 @@ import org.tenshu.mail.MailAttachment
 import org.tenshu.mail.MailAttachmentValues
 import org.tenshu.mail.MailMessage
 import org.tenshu.mail.MailService
+import org.tenshu.mail.PublishMailDraft
 import org.tenshu.mail.RemoveMailAttachment
-import org.tenshu.mail.isBody
+import org.tenshu.mail.isAttachment
 import org.tenshu.mail.isUnsentDraft
 import org.tenshu.mail.proxy.MailAttachmentStore
 import org.tenshu.mail.proxy.MailProxyComponents
@@ -39,24 +40,27 @@ internal fun SessionContext.mailAttachmentDataId(attachmentId: String): DataId =
     DataId.StringDataId.create(context = context, type = MailAttachment.ID, keyValue = attachmentId)
 
 /**
- * Every piece row this device holds, of every message and every content version: attachments and
- * body pieces alike.
+ * Every piece row this device holds, of every message and every content version: attachments,
+ * body pieces and source pieces alike.
  */
 internal fun SessionContext.attachmentRows(): List<MailAttachment> =
     (database.getArrayData(relationReference(MailService.Relations.ATTACHMENTS))?.toList() ?: emptyList())
         .filterIsInstance<MailAttachment>()
 
 /**
- * The attachments of [message]: the rows of its **current** `contentId`, in order, without the
- * body piece ([bodyPieceOf]).
+ * The attachments of [message]: the rows of its **current** `contentId` whose kind is
+ * `MailAttachment.Kind.ATTACHMENT`, in order.
  * ⚠⚠ Never "every row naming the message" — see [MailAttachment].
+ * ⚠⚠ Never "every piece that is not the body": the source piece of an imported message, and any
+ * kind a newer version writes, is not an attachment, so it is never counted against
+ * `attachmentCount`, never sent and never listed.
  */
 internal fun SessionContext.attachmentsOf(message: MailMessage): List<MailAttachment> {
     val contentId = message.contentId.get()
     if (contentId.isEmpty()) return emptyList()
     val messageId = message.messageId.get()
     return attachmentRows()
-        .filter { it.messageId.get() == messageId && it.contentId.get() == contentId && !it.isBody }
+        .filter { it.messageId.get() == messageId && it.contentId.get() == contentId && it.isAttachment }
         .sortedBy { it.position.get() }
 }
 
@@ -233,6 +237,25 @@ internal class AddMailAttachmentImplementation(
         )
         sessionContext.writeAttachmentSet(draft, existing + added, pieces.body?.values(), store, components.nowEpochMs())
         // This draft's pieces only: the rest waits for SyncMail, so adding a file never waits on it.
+        sessionContext.publishMailContent(components, onlyMessageId = messageId)
+        return null as T
+    }
+}
+
+/** Publishes one message's pieces now (`publishMailContent`); see [PublishMailDraft]. */
+internal class PublishMailDraftImplementation(
+    private val components: MailProxyComponents,
+) : AsyncOperationImplementation {
+
+    @Suppress("UNCHECKED_CAST")
+    override suspend fun <T : Data?> execute(
+        sessionContext: SessionContext,
+        operationContext: OperationContext?,
+        implementationFactory: OperationImplementationFactory,
+        caller: Any?,
+        params: Map<String, Data>?,
+    ): T {
+        val messageId = params.read<TString>(PublishMailDraft.Params.MESSAGE_ID).get()
         sessionContext.publishMailContent(components, onlyMessageId = messageId)
         return null as T
     }

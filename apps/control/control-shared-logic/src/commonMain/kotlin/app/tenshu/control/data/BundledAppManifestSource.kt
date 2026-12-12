@@ -705,6 +705,20 @@ class BundledAppManifestSource : AppManifestSource {
                 ),
                 AppPermission(
                     serviceId = "tenshu/mail/service",
+                    operationId = "tenshu/mail/service/publishMailDraft",
+                    capabilityClass = CapabilityClass.Picker,
+                    gesture = GestureRequirement.RequiresUserGesture,
+                    humanLabel = "Make a draft openable on your other devices",
+                ),
+                AppPermission(
+                    serviceId = "tenshu/mail/service",
+                    operationId = "tenshu/mail/service/importMailMessage",
+                    capabilityClass = CapabilityClass.Picker,
+                    gesture = GestureRequirement.RequiresUserGesture,
+                    humanLabel = "Import mail from a file you choose",
+                ),
+                AppPermission(
+                    serviceId = "tenshu/mail/service",
                     operationId = "tenshu/mail/service/sendMailMessage",
                     capabilityClass = CapabilityClass.Picker,
                     gesture = GestureRequirement.RequiresUserGesture,

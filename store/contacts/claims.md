@@ -43,7 +43,8 @@ under the repo root; a bare file name is in `ios/contacts-ios/Sources/`.
 
 | Claim | Evidence |
 |---|---|
-| Needs Tenshu Control on the same device | `ios/contacts-ios/Sources/ContactsIosApp.swift` (the Set Up Tenshu Control gate) |
+| Works on its own; sync needs Tenshu Control | `ios/contacts-ios/Sources/ContactsIosApp.swift` (`ControlSetUpGate(setUpHere:)`); `ios/ios-onboarding/Sources/ConnectToControlView.swift`, `SetUpHere.swift` (recovery phrase); `docs/proposals/ios-standalone-first-launch.md` §4.5, §9.6, §9.7 |
+| On iPhone alone the list stays empty | `ios/contacts-ios/Sources/ContactsListView.swift` ("No contacts yet"; iOS cannot add contacts or send invitations) |
 | Shows contacts added on other devices and people who accepted; cannot add or edit on iOS | no add/edit/delete in `ios/contacts-ios/Sources`; the accepted-invitation row in `ContactsListView.swift` |
 | Search by name, phone, email, organization | `ContactsListView.swift` (`.searchable`); `apps/contacts/contacts-shared-logic/.../model/Contact.kt` |
 | Phones, emails, organization, notes | `ContactDetailView.swift` (read-only) |

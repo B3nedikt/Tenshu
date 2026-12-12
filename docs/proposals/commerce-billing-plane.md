@@ -6,9 +6,9 @@ where Phase 1 is `✅ Landed` and Phase 2 landed in all three slices (2a
 `X-Entitlement`). Phases 3–5 remain unstarted. Opened from a maintainer discussion (2026-06-13)
 on where paid-storage accounts live; open questions Q1–Q5 resolved 2026-06-14 (see §9),
 Q6 (minimal-vs-strong launch timing) still open. Supersedes the offhand "the Publishing Service will be a
-separate Fly app later" framing in [`deploy-relay-fly.md`](../how-to/deploy-relay-fly.md) and
-the "publisher service registration" aside in
-[`deploy-relay-digitalocean.md`](../how-to/deploy-relay-digitalocean.md) — that single
+separate Fly app later" framing of the retired relay runbooks and
+the "publisher service" item in
+[`relay-abuse-resistance.md`](../how-to/relay-abuse-resistance.md) — that single
 "publishing service" actually conflates **three** planes (§2). This doc fixes the
 decomposition and specifies the bridge between the commerce plane and the relay. No phases
 have shipped; the threat-model deltas in §6 are proposal-level and land with the
@@ -258,7 +258,7 @@ A29 signature), token replay across owners (binding + expiry), commerce-plane PI
      rejected `507 over_quota` (`bytesUsed(owner)` computed from the content store, a re-PUT of an
      existing ref never re-counts, the retention GC frees the quota). Scoped to the content plane
      (the durable file bytes the quota is sold against) — folds into the abuse-resistance work
-     (`deploy-relay-digitalocean.md` "DDoS & abuse", per-owner *max content bytes*). Mailbox-bytes
+     (`relay-abuse-resistance.md` "DDoS & abuse", per-owner *max content bytes*). Mailbox-bytes
      and share-chunk quotas remain follow-ups; `/sync/push` is intentionally not byte-rejected (it
      would stall CRDT convergence).
    - **2c — client token-fetch + presentation.** ✅ **Landed.** The client pulls the token from
