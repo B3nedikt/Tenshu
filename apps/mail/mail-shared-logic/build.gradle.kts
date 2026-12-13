@@ -31,6 +31,9 @@ kotlin {
                 api(project(":app-reachability"))
                 api(project(":sync-service"))
                 api(project(":sync-service-client"))
+                api(project(":preference-service"))
+                api(project(":preference-service-common"))
+                api(project(":preference-service-client"))
                 // ⚠ `lifecycle-viewmodel` only, never the `-compose` sibling.
                 api(libs.lifecycle.viewmodel)
             }
@@ -43,6 +46,8 @@ kotlin {
                 implementation(project(":core-test-utils"))
                 implementation(project(":mail-service-test-utils"))
                 implementation(project(":mail-service-proxy"))
+                // The trusted-senders round trip drives real REALM preference rows.
+                implementation(project(":preference-service-proxy"))
                 // The contact relations the repository reads names from.
                 implementation(project(":contact-service-proxy"))
             }

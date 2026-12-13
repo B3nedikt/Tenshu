@@ -9,7 +9,10 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import org.tenshu.inference.InferenceCapability
 import org.tenshu.inference.proxy.onnx.FaceModel
+import org.tenshu.inference.proxy.onnx.PetEmbedderModel
+import org.tenshu.inference.proxy.onnx.TextRecognitionModel
 import org.tenshu.inference.proxy.onnx.VisionModel
+import org.tenshu.inference.proxy.onnx.YuNetModel
 import org.tenshu.models.ModelCatalogBuilder
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -223,6 +226,73 @@ class FaceCatalogEntryTest {
         assertEquals(listOf(FaceModel.RUNTIME), facesSeenBy(SUPPORTED_RUNTIMES + FaceModel.RUNTIME))
         assertEquals(emptyList(), facesSeenBy(SUPPORTED_RUNTIMES))
         assertEquals(listOf(IOS_FACE_RUNTIME), facesSeenBy(IOS_AI_L_RUNTIMES + IOS_FACE_RUNTIME))
+    }
+
+    /** AuraFace under `onnx+yunet` (`photos-ai-windows.md` §3): the embedder of every desktop without Vision. */
+    private val yunet = faces.single { it.runtime == FaceModel.ONNX_YUNET_RUNTIME }
+
+    /** YuNet's own entry: the detector beside it, as the animal detector is beside the pet embedder. */
+    private val yunetDetector = catalog.single { it.modelId == YuNetModel.Yunet2023Mar.modelId }
+
+    /**
+     * ⚠⚠ The YuNet pair is the calibrated bytes (`photos-ai-windows.md` §3.5), as two entries: AuraFace is Android's embedder at
+     * Android's own path (no new embedder bytes on the CDN), and YuNet 2023mar (sha `8f2383e4…`) is its
+     * own id. Both pinned, so any other file staged at either path fails to sign rather than shipping
+     * uncalibrated.
+     *
+     * ⚠⚠ **AuraFace's entry is the Mac's, but for the runtime** — same download key — and the detector is
+     * NOT in it. One `auraface-v1-int8@1` holding both would make a Mac that loses Vision (and so declares
+     * `onnx+yunet`) read its embedder-only record as that entry installed: no download offered, and the
+     * locator finding no detector, so People would say NO_BACKEND for good.
+     */
+    @Test
+    fun theYuNetPairIsTheCalibratedBytesInTwoEntries() {
+        assertEquals(FaceModel.AuraFaceOnnxYuNet.modelId, yunet.modelId)
+        assertEquals(FaceModel.AuraFaceOnnxYuNet.modelVersion, yunet.modelVersion)
+        assertEquals(listOf(InferenceCapability.FACE_CLUSTERING), yunet.capabilities)
+        assertEquals(mac.downloadKey(), yunet.downloadKey(), "what a Mac holds is this entry, installed")
+
+        assertEquals(YuNetModel.Yunet2023Mar.modelVersion, yunetDetector.modelVersion)
+        assertEquals(FaceModel.ONNX_YUNET_RUNTIME, yunetDetector.runtime)
+        assertEquals(listOf(InferenceCapability.FACE_CLUSTERING), yunetDetector.capabilities)
+        assertEquals("MIT", yunetDetector.licence)
+        val detector = yunetDetector.artifacts.single()
+        assertEquals(ModelArtifactRole.FACE_DETECTOR, detector.role)
+        assertEquals("${yunetDetector.modelId}/${yunetDetector.modelVersion}/${YuNetModel.Yunet2023Mar.fileName}", detector.path)
+
+        val pinnedEmbedder = manifest.models.single { it.id == yunet.modelId && it.runtime == FaceModel.ONNX_YUNET_RUNTIME }.artifacts.single()
+        assertEquals(MAC_CALIBRATED_EMBEDDER_SHA256, pinnedEmbedder.sha256)
+        assertEquals(66_033_423L, pinnedEmbedder.byteSize)
+        val pinnedDetector = manifest.models.single { it.id == YuNetModel.Yunet2023Mar.modelId }.artifacts.single()
+        assertEquals(YuNetModel.Yunet2023Mar.sha256, pinnedDetector.sha256)
+        assertEquals(YuNetModel.Yunet2023Mar.byteSize, pinnedDetector.byteSize)
+    }
+
+    /**
+     * ⚠⚠ Who sees it: a build that contributes `onnx+yunet` — every desktop without Vision, decided at
+     * run time — and it sees exactly one face entry. Android, macOS with Vision and iOS keep what they saw.
+     */
+    @Test
+    fun onlyADesktopWithoutVisionSeesTheYuNetEntryAndItSeesExactlyOne() {
+        fun facesSeenBy(runtimes: Set<String>) =
+            usableModels(catalog, supportedRuntimes = runtimes).filter { it.modelId == FaceModel.PinnedAuraFace.modelId }.map { it.runtime }
+
+        val windows = SUPPORTED_RUNTIMES + TextRecognitionModel.RUNTIME + PetEmbedderModel.RUNTIME + FaceModel.ONNX_YUNET_RUNTIME
+        val macWithoutVision = SUPPORTED_RUNTIMES + PetEmbedderModel.RUNTIME + FaceModel.ONNX_YUNET_RUNTIME
+        assertEquals(listOf(FaceModel.ONNX_YUNET_RUNTIME), facesSeenBy(windows))
+        assertEquals(listOf(FaceModel.ONNX_YUNET_RUNTIME), facesSeenBy(macWithoutVision))
+        assertEquals(listOf(FaceModel.ONNX_VISION_RUNTIME), facesSeenBy(SUPPORTED_RUNTIMES + FaceModel.ONNX_VISION_RUNTIME))
+        assertEquals(listOf(FaceModel.RUNTIME), facesSeenBy(SUPPORTED_RUNTIMES + FaceModel.RUNTIME))
+        assertEquals(listOf(IOS_FACE_RUNTIME), facesSeenBy(IOS_AI_L_RUNTIMES + IOS_FACE_RUNTIME))
+        assertEquals(emptyList(), facesSeenBy(SUPPORTED_RUNTIMES + TextRecognitionModel.RUNTIME + PetEmbedderModel.RUNTIME))
+
+        fun detectorSeenBy(runtimes: Set<String>) =
+            usableModels(catalog, supportedRuntimes = runtimes).count { it.modelId == YuNetModel.Yunet2023Mar.modelId }
+        assertEquals(1, detectorSeenBy(windows))
+        assertEquals(1, detectorSeenBy(macWithoutVision))
+        assertEquals(0, detectorSeenBy(SUPPORTED_RUNTIMES + FaceModel.ONNX_VISION_RUNTIME))
+        assertEquals(0, detectorSeenBy(SUPPORTED_RUNTIMES + FaceModel.RUNTIME))
+        assertEquals(0, detectorSeenBy(IOS_AI_L_RUNTIMES + IOS_FACE_RUNTIME))
     }
 
     private fun repoRoot(): File {

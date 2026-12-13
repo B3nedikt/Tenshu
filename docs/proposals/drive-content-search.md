@@ -10,7 +10,7 @@ amounts count.** ⭐ **On iOS too (§23), in Drive's own process, with the switc
 text layer's text, indexes marked contents from it, and withdraws it under a realm-wide off
 (§24.7–§24.9); CS-3b adds the OCR slot under `TEXT_IN_IMAGES`, silent like the rest of OCR (§24.10); the text is DEFLATE-compressed before sealing (§24.11). ⭐ Seen across a Mac and a phone for a PDF's layer; ⭐ The scans switch is now offered wherever there is an index and opened from inside *Search inside documents*, so a phone finds a scan a Mac read (CS5-D22, §24.13); ⭐ seen on a Mac and a phone, with both realm-wide offs withdrawing across them (§24.14).**
 ⭐ **CS-4 (§25): Word, Excel, PowerPoint and OpenDocument files are read on every platform, by one
-reader in common code.** Designed, not built: an OCR model off Apple platforms (CS-5c, §26) and search on the web (CS-6, §27).
+reader in common code.** ⭐ **CS-5c phase 1 (§26.6): Linux and Windows read scans and images with a downloaded PP-OCR model** (published in the catalog 2026-12-09); ⭐ **phase 2 (§26.7): Android too**, at a smaller detector cap. ⭐ **CS-6a (§27.6): Drive on the web searches inside documents**, from the text other devices published; ⚠ not yet seen in a real browser against a real realm. Designed, not built: a browser publishing text itself (CS-6b).
 CS-0 (as-built §11): Drive's search shows pictures that look like the query, from the index Photos
 already built. CS-1 (as-built §10): the device-local text pipeline. ⚠⚠ **The text pipeline works
 and no device runs it**: the document pass has no production call site (§10.5) and no screen
@@ -244,7 +244,7 @@ Amend [`threat-model.md`](../sync/threat-model.md) in the slice that creates eac
 | Phase | Scope | What it proves |
 |---|---|---|
 | **CS-0** ✅ *built, §11* | Drive search merges `photosLike` hits; unavailable reasons as a hint | The three-section result UI, with zero new indexing |
-| **CS-1** ✅ *built, §10 — ⚠ the pass is not scheduled* | `TEXT_IN_DOCUMENTS`, plain-text extractor, the local index, the op, the pass | The whole pipeline, with a fake extractor first — the IN-4b method |
+| **CS-1** ✅ *built, §10; scheduled on Android and desktop, §14* | `TEXT_IN_DOCUMENTS`, plain-text extractor, the local index, the op, the pass | The whole pipeline, with a fake extractor first — the IN-4b method |
 | **CS-2** ◐ *desktop and Android 15+ readers built, §12, §20* | PDF text layer on desktop, iOS and Android 35+; Mia's plan and grant | Real documents; the first measured throughput and text sizes |
 | **CS-3** ✅ *built, §24.7–§24.10* | The synced text derivative + threat-model amendment | A phone searches a PDF it never downloaded |
 | **CS-4** ✅ *built, §25* | OOXML / ODF extraction | Office documents, one `commonMain` implementation |
@@ -2739,16 +2739,20 @@ on the phone all three stayed *Online only* throughout, so every hit there came 
   the results from before the off; a different word, then the same one, asked again and showed
   the refusal. Harmless to a person (the screen was already showing those hits), but ⚠⚠ a
   withdrawal check must change the query between searches, or it records a result from before.
-- ⚠ **Where the receipt's amount went is not shown.** The Mac's withdrawal pass reported
-  `mentionsDeleted=0`. `readiness` runs the same deletion first (`forgetWithdrawnOcrText`) and logs
-  no count, and the Models screen asks it, so the deletion may have happened there; this run did
-  not look at the mention rows.
+- **Where the receipt's amount went.** The Mac's withdrawal pass reported `mentionsDeleted=0`
+  because `readiness` (the "is there a pass to run" check the scheduler's tick, the Models screen
+  and *Index now* all ask) runs the same deletion first, under the pass's lock, and then logged no
+  count. ⭐ Settled after the run, not on a device: `aRealmOff_deletesTheScansMentions_withoutTheIndexThatReadThem`
+  drives the realm off through readiness alone, and removing readiness's call fails it (and two
+  more). Readiness now logs `DocumentIndexPass -> readiness withdrew scans: mentionsDeleted=… mentionsKept=…`
+  (and `withdrew documents` for a realm-wide documents off) whenever it deletes or keeps a row,
+  date rows included as in the pass's line, so the next run sees the count where it happens.
 - **Format 2.** Not observable from outside: the relay holds ciphertext, and the codec writes
   format 2 only when it is smaller (CS3-D7b), so a short reading may travel as format 1. §24.12
   already read compressed blobs across these two platforms.
 
-**What is still not true:** the phone was an emulator; no hub; the amount mentions' withdrawal across
-devices is unchecked (above); no iPhone took part.
+**What is still not true:** the phone was an emulator; no hub; the amount mentions' withdrawal is
+pinned by a test, but no device has yet shown its count (above); no iPhone took part.
 
 ---
 
@@ -2866,7 +2870,13 @@ independent reference.
 
 ## 26. CS-5c — design: an OCR model off Apple platforms (2026-12-08)
 
-**Status:** design only; nothing built. Android, Linux and Windows read no pixels today (CS5-D1).
+**Status:** ⭐ **Phase 1 built (§26.6): Linux and Windows read scans and images with the model, once
+it is downloaded.** ⭐ The catalog entry is published (2026-12-09), so Settings → Models on those
+desktops offers it. Measured on
+synthetic material (§26.5). ⭐ **Phase 2 built (§26.7): Android reads them too**, with the detector
+capped at 1024 px: about 0.8 s and 0.2 GB a page on a flagship phone (§26.8); ⚠ a mid-range
+phone's are still owed (§26.3). A page on its side is turned and read again (§26.9); ⭐ **one upside
+down too (§26.11), once the catalog carries version 2 with its orientation classifier.**
 Since CS5-D22 (§24.13) they already find what a Mac or an iPhone read, so this engine matters most
 to an account with no Apple device in it.
 
@@ -2909,6 +2919,8 @@ Elsewhere we ship our own.
   it asks the consent (CS5-D5). The screen's words follow it (CS5-D22).
 - **CS5-D26 — The engine's stamp is the model's revision.** `PageOcr.id` names the catalog
   revision, so a new model re-reads every OCR'd document once, exactly as a new Vision revision does.
+  As built it also names the reading's version (`+reading3`), so a change to how the same model
+  reads does too (§26.6).
 - **CS5-D27 — Everything after the engine is reused.** `OcrLayout` (CS5-D3) rebuilds lines from the
   recogniser's boxes; the amount rules and precision bar (CS5-D8) take its confidences; the caps
   (30 pages, 60 s, 32 MiB, 60 megapixels) stand. Desktop renders scans with PDFBox and decodes
@@ -2917,17 +2929,43 @@ Elsewhere we ship our own.
   so ⚠ OCR would give Android 14 and earlier their first way to read a scanned PDF, while a PDF's
   text layer still needs API 35 (§20).
 - **CS5-D28 — Latin script first.** The Latin recogniser covers English, German and the other
-  Latin-script languages; other scripts are further catalog entries, not code.
+  Latin-script languages; other scripts are further catalog entries, not code. ⚠ PP-OCRv6 ships
+  one multilingual recogniser (tiny, small, medium) that may make this one entry; not measured (§26.5).
+- **CS5-D29 — The adapter hands `OcrLayout` the text's box, never the detector's.** A DB detector
+  returns its kernel grown by the unclip ratio so the recogniser's crop has margin, and that box is
+  1.2–1.8× the line pitch. ⚠⚠ Given to `OcrLayout` as it is, it joins rows: at a 1024-pixel cap the
+  line above's amount landed on a total line twice, a wrong total (CS5-D8's worst case). Trimmed to
+  0.55 of its height (and as much off its length) none did at any cap, and the receipts' totals rose
+  (§26.5). The crop keeps the full box. ⚠ A test owes this: a dense receipt through the adapter and
+  `OcrLayout` with no total taken from its neighbour.
+- **CS5-D30 — The dictionary is its own file, never the model's metadata.** The ONNX `character`
+  metadata mangles the 4-byte UTF-8 entries and loses one (501 for 502), which shifts nothing only
+  because they are last. The catalog ships the dictionary beside the recogniser, and loading fails
+  unless the model's classes are the dictionary plus blank and space.
+- **CS5-D31 — A page on its side is turned and read again, decided by its own lines.** When most of
+  its text reads best turned one way, the whole page is turned that way and read once more (§26.9).
+  No orientation model for this: the line readings already carry the vote. (A page upside down
+  does need one: CS5-D32.)
+- **CS5-D32 — A page upside down is found by a line classifier's per-page vote, turned once and read
+  again (§26.11).** PP-OCR's text-line orientation classifier (PP-LCNet x0.25, 0° or 180°, 1.0 MB)
+  rides as an optional fourth artifact in a new version of the same catalog entry. It classifies each
+  region read across the page; when more than half of their length is upside down with confidence
+  0.9 or more, the whole page is turned 180° and read once more, through §26.9's `readUpright` and
+  under its 90% guard. ⚠⚠ Per page, never per line: in the stored frame an upside-down page's rows
+  run bottom to top and its columns right to left, so flipping lines in place would hand `OcrLayout`
+  every price left of its item. ⚠ A page holding both (an upside-down stamp on an upright letter)
+  keeps today's reading of the minority. ⚠ Without the fourth file the engine reads exactly as
+  before.
 
 ### 26.3 Owed before building
 
-- **Licenses, checked on the actual files**: the model weights' own terms, not only the repository's.
-- **Sizes and speed, measured**: download size per model (expected in the low tens of MB, not
-  measured), seconds per page and per photo on a mid-range phone and on a desktop, and the peak
-  memory of the detector at the render size.
-- **Quality against Vision** on the same scans and receipts §18/§19 were checked with: word recall
-  on scans, and the amount precision CS5-D8 demands. ⚠ A worse engine that invents amounts is worse
-  than none: below the bar it reads text but writes no amounts.
+- ~~**Licenses, checked on the actual files**~~ done (§26.5).
+- **Sizes and speed**: ~~download size, desktop seconds and peak memory~~ done (§26.5); a flagship
+  phone done (§26.8). ⚠ Still owed: seconds and peak memory **on a mid-range phone** (4–6 GB, an
+  emulator is not one), which could still move Android's detector cap or call for tiling.
+- **Quality against Vision**: ~~on synthetic scans and receipts~~ done (§26.5). ⚠ Still owed: real
+  scans and photos. A worse engine that invents amounts is worse than none: below the bar it reads
+  text but writes no amounts.
 - **Where it runs on Android**: in the idle-and-charging pass, holding the pass slot (§14). ⚠ No
   foreground work for OCR.
 
@@ -2938,12 +2976,426 @@ Elsewhere we ship our own.
 2. Android: the image extractor and the scan renderer.
 3. Web: only as part of CS-6b (§27), if browsers publish at all.
 
+### 26.5 Measured (2026-12-09)
+
+A throwaway harness, not in the tree: the detector and recogniser on ONNX Runtime **1.22.0's JVM jar
+(the version Control ships)**, CPU only, on an M4 Pro, with RapidOCR's settings (detector side ≥ 736,
+threshold 0.3, box 0.5, unclip 1.6; recogniser height 48, batch 6, score ≥ 0.5; no orientation
+classifier). Vision ran as `MacTextVision` runs it (accurate, language correction). ⚠⚠ Both engines'
+pieces went through the tree's own `OcrLayout.text` and `AmountRules.find`, so the amounts are the
+ones a device would write. The material is generated, with its text known: 8 A4 pages at 200 dpi
+(serif and sans, gray paper, up to 1.2° skew, noise, JPEG) and 8 thermal receipts photographed on a
+surface (monospace, faded, tilted 2–6°, two of them small). No user document was used.
+
+**The files.** `ch_PP-OCRv5_det_mobile.onnx` (4.8 MB, the multilingual detector) and
+`latin_PP-OCRv5_rec_mobile.onnx` (7.9 MB), with `ppocrv5_latin_dict.txt` (502 characters, 1.6 KB):
+**12.7 MB** in all, from RapidOCR's ModelScope repository at v3.10.0, both matching its published
+SHA-256. **Licenses:** Apache-2.0 on PaddlePaddle's own model cards for both weights, and on
+RapidOCR's ONNX conversion.
+
+**Quality**, both through `OcrLayout` and `AmountRules`:
+
+| Engine | Scan words | Scan amounts / totals | Receipt words | Receipt amounts / totals | Wrong amounts |
+|---|---|---|---|---|---|
+| Vision | 100% | 48/48, 8/8 | 94.6% | 51/64, 3/8 | 0 |
+| PP-OCR, full size | 99.9% | 48/48, 8/8 | 95.4% | 53/64, 3/8 | 0 |
+| PP-OCR, ≤ 1024 px, boxes trimmed (CS5-D29) | 99.3% | 48/48, 8/8 | 95.8% | 56/64, 4/8 | 0 |
+| PP-OCR, ≤ 1024 px, boxes as detected | 99.3% | 48/48, 7/8 | 95.8% | 54/64, 4/8 | **2 wrong totals** |
+
+- ⭐ **No engine read a wrong digit as money.** The one wrong total was layout, fixed by CS5-D29.
+- The receipt totals both engines miss are the same ones: tilts past `OcrLayout`'s levelling
+  (about 6°, CS5-D12) split the price from its label. An `OcrLayout` matter, not an engine one.
+- On the small receipts PP-OCR reads a decimal comma as a full stop (`42.68`), and Vision does
+  too; `AmountRules` takes either mark, so the amount is right.
+
+**Speed** (median per image, PP-OCR on CPU; Vision on the Neural Engine):
+
+| | Receipt photo | A4 page |
+|---|---|---|
+| Vision | ~80 ms | ~95 ms |
+| PP-OCR ≤ 1600 px, 4 threads / 1 thread | 0.55 s / 1.0 s | 0.78 s / 1.6 s |
+| PP-OCR ≤ 1024 px, 4 threads / 1 thread | 0.38 s / 0.79 s | 0.59 s / 1.1 s |
+
+So Vision stays on Apple platforms (CS5-D23): it is free, on the device, and about ten times faster.
+
+**Memory.** ⚠⚠ The detector dominates, at about 350 bytes per pixel of its input: native memory
+above a bare JVM is about **0.45–0.55 GB with the input capped at 1024 px and about 1 GB at 1600 px**
+(uncapped, a 200-dpi A4 page is 1664 × 2336). ONNX Runtime's arena off saved about a quarter with
+identical output. Capping at 1600 px read the A4 pages identically; 1024 px lost 8 of 1122 scan
+words, and those pages' text is 26–36 px at 200 dpi. ⚠ Desktop can take 1600; Android needs the
+phone measurement (§26.3) to choose between a cap near 1024 and a tiled detector, whose peak stays
+flat whatever the page.
+
+**Not measured:** a phone; real scans and photos; PP-OCRv6, whose one multilingual recogniser could
+replace CS5-D28's per-script entries.
+
+### 26.6 As built — phase 1, desktop off a Mac (2026-12-09)
+
+- **The engine** is `:inference-service-proxy`'s (CS5-D23): `TextRecogniser` in common code, with
+  `OnnxTextRecogniser` (onnxMain) running the pipeline of `TextDetection` (input size, DB boxes,
+  CS5-D29's `layoutBox`) and `TextLineReading` (crops, CTC, CS5-D30's `alphabet`), both pure and in
+  common code so Android's phase reuses them. RapidOCR's settings, as §26.5 measured, with the
+  detector's long side capped at 1600 px and ONNX Runtime's CPU arena off (`OnnxSessionFactory(cpuArena
+  = false)`). ⚠ Sessions open once per located file set and a reading holds the engine's lock; a
+  model whose shape or dictionary does not fit is refused once and stays refused for that file set.
+- **The catalog entry** `ppocr-v5-mobile-latin` v1: three artifacts, roles `textDetector`,
+  `textRecogniser`, `textDictionary`, serving `textInImages`, runtime **`onnx+ocr`**. ⚠⚠ Only a
+  desktop that is not a Mac claims that runtime (`supportedModelRuntimes`): a Mac reads with Vision
+  and is never offered the download. Android claims it too since phase 2 (§26.7).
+  `TextRecognitionCatalogEntryTest` holds the entry to the descriptor. The files come from RapidOCR's
+  ModelScope repository at tag v3.10.0 (no commit pinned, so the entry carries no `source`).
+- **Located** by `OnnxModelFiles.textRecognitionLocator`: the installed entry, else a side-load of
+  all three files under `<content root>/inference/models/` at the described sizes. ⚠ All three from
+  one source, never a mix; another installed version is refused, not answered by a side-load.
+- **CS5-D25, as built:** not a flow but **asked per use**. The desktop binds
+  `PLATFORM_OCR_TEXT_EXTRACTORS` as a Koin `factory` (Vision on a Mac; the model elsewhere, once
+  located; else nothing); `controlDocumentSource` takes the OCR set as a function asked once per walk;
+  `RunnerDocumentIndexSource.readsTextInImages` and `ClientModelsRepository.capabilities` are getters,
+  and the Models screen re-reads the capabilities with each model list. So a model that lands is read
+  from the next walk, and the switch's words change on the screen, with no restart.
+- **CS5-D26, as built:** `RecogniserPageOcr` (Control, common code) adapts the engine to `PageOcr`
+  with `id` = the engine's revision, taken when the walk begins: the model's
+  (`ppocr-v5-mobile-latin-1`) and the reading's: `+reading2` since vertical lines (below), `+reading3`
+  since sideways pages (§26.9); upside-down pages move the model's version instead (§26.11). ⚠ Bump
+  `TextLineReading.VERSION` whenever the same model reads the same pixels differently, or documents
+  an older reading stamped are never read again.
+- **Tests:** the pipeline (`TextRecognitionPipelineTest`), the locator, the catalog entry, the
+  wiring (`ContentSearchWiringTest`, with the engine stood in, since the real one reads the user's
+  model store), an engine that will not open being refused until its files change
+  (`OnnxTextRecogniserTest`), a model landing between two walks (`ContentSearchSeamsTest`), the screen
+  (`ModelsViewModelTest`), and CS5-D29 on §26.5's measured page (`RecogniserPageOcrTest`). Each guard
+  was checked by a mutant. `OnnxTextRecogniserRealTest` runs the real weights on a drawn page, behind
+  `-Dtenshu.inference.textRecognition=<directory of the three side-load files>`.
+- ⭐ **A line set vertically is read (fixed 2026-12-10).** `TextDetection.orient` lays every box's
+  width along the direction nearest horizontal, so a vertical line gives a tall, narrow crop, which
+  upright reads as noise. Seen on a real scan: lines set up a margin were not read, while Apple
+  Vision read them. Now a crop at least `TextLineReading.TALL` (1.5, as PP-OCR's reference) times
+  taller than wide is read three ways, upright and turned a quarter either way, since such a line
+  can run up or down the page; `TextLineReading.kept` keeps the most confident, and a tie goes to
+  upright. ⚠ Upright stays a candidate because a single tall character (`1`, `7`, `l`) is a tall crop
+  too, and ⚠ a turned reading counts only at two characters or more
+  (`TextLineReading.MIN_TURNED_CHARACTERS`): measured over three fonts and four sizes, a lone large
+  monospaced `l`, nothing upright, read turned as a confident `7`; a lone `1` was never harmed. ⚠ A line read turned is handed on with its box turned (`TextLineReading.box`, CS5-D29), or the
+  layout box trims its long side to a sliver. On the same scan, PP-OCR's text grew to about the
+  length of Vision's, the vertical readings at the page's mean confidence and the other pieces
+  unchanged. The cost is two more crops for each tall region only; ⚠ a page turned 90° has only tall
+  regions, so its recognition takes about three times as long, nearer the per-document OCR budget.
+  ~~Still not handled: a whole page turned 90°~~ handled since §26.9: it is turned and read again.
+  A photo whose orientation lives only in its EXIF is turned upright before it is read, on desktop
+  (`JvmImageDecoder`) and Android (§26.7).
+- ⭐ **One real scan, read (2026-12-10)**: the shipped `PdfBoxTextExtractor` with the PP-OCR model,
+  on a scanned PDF with no text layer, gave OCR text holding about four in five of the words Apple
+  Vision reads from the same pages, before the vertical-line fix above. Besides the vertical lines, the misses are short lines that
+  are mostly numbers. Numbers agree less often than words, partly in how they are split (a postcode
+  without its country prefix, a phone number broken differently), which a search for the number
+  itself still finds. Real photos are still owed.
+- ⚠ Boxes are not clipped to the image: a line at the edge can reach `OcrLayout` with a negative
+  `left` or `top`. Crops are safe (sampling clamps).
+- ⭐ **Published 2026-12-09:** the catalog was re-signed with the entry (every earlier entry
+  byte-identical, its artifacts re-staged from the CDN against their published digests). Checked
+  from outside: the served catalog and signature equal the signed ones, the signature verifies
+  against `MODEL_CATALOG_PUBLIC_KEY_HEX`, and all three files answer a ranged GET with 206.
+- ⭐ **Seen on Linux (2026-12-09)**, in the Ubuntu 24.04 arm64 test VM (GNOME, Wayland), Control and
+  Drive run from source on a fresh local-only realm: Settings → Models listed *Text in images
+  (PP-OCRv5 mobile, Latin), 12.1 MB* from the published catalog; it downloaded in seconds and the
+  three files landed at their described sizes; *Read text in scans and images* then used the words
+  for a device that reads with its own text recognition. A generated invoice scan (a PDF with no
+  text layer) and a generated receipt photo (tilted 3°) were uploaded in Drive and *Index now* ran:
+  `walked=2 indexed=2`, six amounts written, both stamped `pdfOcr-` / `imageOcr-ppocr-v5-mobile-latin-1`
+  with source `ocr`. Drive's search found each by a word that exists only in its pixels, with the
+  snippet read correctly.
+- ⭐ **Seen in a packaged build too (2026-12-09)**: the 1.0.6 suite built with
+  `scripts/linux-package.sh`, installed under `/opt/tenshu` in the same VM, run on a fresh realm. The
+  model downloaded and the same two files were read and found (`walked=2 indexed=2`, six amounts,
+  stamps naming `ppocr-v5-mobile-latin-1`). ONNX Runtime's two libraries were mapped from
+  `/opt/tenshu/control/lib/app/native/onnxruntime/`, never unpacked to `/tmp`; Drive was admitted by
+  the real peer gate. §38.3's feature question did come up after the download.
+- ⚠⚠ **Found there and fixed: "Turn on" in that question did not make the device read.**
+  `acceptFeatureOffer` wrote the consents of *Read text in scans and images* only, and that feature
+  needs *Search inside documents*, which stays off on a fresh device: the screen said *On* over a
+  feature that read nothing. Now `featurePrerequisite` names that dependency. A yes writes the
+  prerequisite's two consents FIRST when it is off here (`ModelsUiState.featureOfferAlsoTurnsOn`), and
+  the offered feature's only once both were saved; a failed prerequisite write leaves the scans off
+  and says so. The question names the prerequisite and what it costs, in its own switch's words,
+  before the user answers, because the press writes it. Pinned by `ModelsViewModelTest`
+  (`aYesToReadingScansAlsoTurnsOnSearchInsideDocumentsFirst`, `…WithDocumentsOnWritesOnlyTheScans`,
+  `aYesWhosePrerequisiteWasNotSavedLeavesTheScansOff`) and
+  `ModelsScreenTextTest.theFeatureQuestionNamesThePrerequisiteItTurnsOn`. ⚠ These pin the consent
+  writes, not that a pass then runs; that half is the walk's own consent check (CS5-D5).
+- ⚠⚠ **The same gap by hand, fixed too.** The scans switch on the *Search inside documents* screen is
+  shown whenever documents has any yes in the realm, including a realm yes with this device's
+  documents switch off, so switching scans on there left documents off here. Now the switch asks
+  first when `ModelsUiState.alsoTurnsOn` names a prerequisite that is off here: *Turn on "Read text in
+  scans and images"?*, with the same sentence the question adds (`alsoTurnsOnText`: the
+  prerequisite's name and its own switch's description). The yes calls `ModelsViewModel.turnOn`, the
+  one writer both paths share (`acceptFeatureOffer` is `turnOn` after closing the question), so the
+  order and the stop on a failed prerequisite write are the same code. With documents already on
+  here the switch asks nothing and writes as before. Pinned by `ModelsViewModelTest`
+  (`turningScansOnByHandTurnsOnSearchInsideDocumentsFirst`,
+  `turningScansOnByHandWhosePrerequisiteWasNotSavedLeavesThemOff`) and `ScansNestedUnderDocumentsTest`
+  (`theScansSwitchWithDocumentsOffHereAsksToTurnBothOn`, `cancellingTheScansQuestionWritesNothing`,
+  `theScansSwitchWithDocumentsOnHereAsksNothing`, `theScansQuestionSaysWhatItAlsoTurnsOn`).
+  ⚠⚠ `turnOn` ignores a second press for the same feature while its prerequisite is written: the
+  screen already shows the prerequisite on, so that press would otherwise write the scans ahead of
+  the prerequisite's answer, and over a failed one. And after the prerequisite is saved it checks
+  again that it is still on here, so documents switched off in that window leave the scans off. Every
+  scans *on* on this screen therefore goes through `turnOn`, asked or not (`aSecondPressWhileDocumentsAreWrittenWritesNothingMore`,
+  `documentsSwitchedOffWhileTheirOnIsWrittenLeaveTheScansOff`).
+  ⚠⚠ **iOS Drive had the same gap and is fixed with it.** Its own *Search inside documents* screen
+  (§22) draws the scans switches while documents is on in the realm, with *Index on this device*
+  possibly off. Both scans switches now go on through `turnOn` (`DriveDocumentSearchBinding`), and the
+  SwiftUI screen asks first while `DocumentSearchSettings.imagesNeedDocumentsHere` holds, in its own
+  catalog's words (English and German). Pinned by
+  `DriveDocumentSearchTest.theScansSwitch_withDocumentsOffHere_turnsThemOnFirst`, both switches.
+  ⭐ **Seen on a simulator (2026-12-09)**: iOS 27.2, an iPhone onboarded offline by
+  `scripts/store-screenshots.sh drive --offline --keep-sims`. With *Search inside documents* on and
+  *Index on this device* off, either scans switch asks *Turn on reading scans and images?* in the
+  catalog's words; dismissing it changes nothing; *Turn on* switches *Index on this device* on with
+  both scans switches. With *Index on this device* already on, *Read on this device* switches on
+  without asking. ⚠ The question is a popover with no Cancel button on this iOS: tapping outside
+  dismisses it, as with the screen's turn-off questions.
+  ⭐ **Rechecked in the packaged Linux build (2026-12-10)**: the 1.0.6 suite from `68c717cb8`, built
+  with `scripts/linux-package.sh` in the arm64 VM, on a fresh realm. After the model download §38.3's
+  question named *Search inside documents* as well, and one *Turn on* left both features *On for this
+  device*. By hand, with both off here, the scans switch asked first; *Cancel* left it off and *Turn
+  on* switched both on. *Index now* then ran a document pass with `noConsent=0`.
+  ⚠ Switching *documents* off later, with scans on, is a choice the user makes on purpose and is not
+  undone: the scans row then says it reads only while documents is on (`thisDeviceSupportingText`).
+- ⚠ **Owed:** Windows; real scans and photos (§26.3). x86-64 Linux: §26.10.
+
+### 26.7 As built — phase 2, Android (2026-12-10)
+
+- **The readers**, in `:file-service-proxy` androidMain, the desktop pair's twins over the same
+  `PageOcr` seam:
+  - `AndroidPdfOcrTextExtractor`: the framework's `PdfRenderer`, a page rendered on white at
+    200 dpi, its long edge capped at 3000 px, the bytes in a `memfd` as in the text-layer reader (§20).
+    ⚠⚠ It replaces `AndroidPdfTextExtractor` while `TEXT_IN_IMAGES` is on, so it reads the text
+    layer too, on Android 15 and later. ⚠⚠ **Before 15 every page counts as a scan** (CS5-D27):
+    the first way Android 14 and earlier read a PDF at all, up to 30 pages, and a born-digital PDF
+    there is read by the model. Its id says which (`androidPdfOcr-pixelsOnly-…`), so a phone that
+    moves to 15 reads its PDFs again from their text. ⚠⚠ **Bound from Android 11 only**:
+    `memfd_create` starts there, and below it every PDF threw a `NoSuchMethodError` no catch takes
+    (found in review). Android 7–10 read images, not scans.
+  - `AndroidImageOcrTextExtractor`: `BitmapFactory`, refused past 60 MP from the header alone, then
+    decoded at the largest power-of-two reduction that keeps the long edge at least 3000 px.
+    ⚠⚠ **Turned upright from EXIF first** (`ExifUpright`): a phone's camera stores most photos
+    sideways and `BitmapFactory` ignores the tag, so a portrait receipt would be all vertical lines.
+    ⚠ HEIC is claimed from Android 9 only, where `BitmapFactory` decodes it: before, it would be
+    stamped unreadable for good.
+  - The formats, the 200 dpi, the 3000 px edge, the 60 MP and the 30-page and 60 s caps now live once
+    in common `OcrImages`, which the desktop readers read too.
+- **The engine**: `OnnxTextRecogniser` in Control's Android graph (`TEXT_RECOGNISER`), the
+  readers bound per walk under `PLATFORM_OCR_TEXT_EXTRACTORS` through `RecogniserPageOcr` (empty
+  until the model is here, CS5-D25), and the runtime `onnx+ocr` added to Android's
+  `supportedModelRuntimes`, so Settings → Models offers the download. ⚠⚠ **The detector is capped
+  at 1024 px** (`TextDetection.MAX_SIDE_PHONE`), about half the memory of desktop's 1600 for 8 of
+  1122 words on §26.5's scans. ⚠ Chosen from the desktop's figures: the phone measurement (§26.3)
+  may still move it, or call for tiling.
+- **Where it runs**: inside the document pass like every reader, so in the scheduled pass's
+  conditions (§14) and *Index now*'s; nothing runs it in the foreground.
+- **Tests**: `AndroidOcrTextExtractorsTest` (device: upright from EXIF, grey on white, the caps, a
+  scan page from pixels beside a layer page with the amounts from the layer, pixels-only before 15,
+  engine failure as *not now*); `OcrImagesTest` (host: the render and decode sizes);
+  `ContentSearchWiringTest` (Android's binding, cap and runtime); `TextRecognitionCatalogEntryTest`
+  (Android now sees the entry). ⭐ `TextRecognitionDeviceCheckTest`, opt-in on a pushed model: the
+  real model on Android's ONNX Runtime at the 1024 cap read all four lines of a drawn receipt page on
+  an API 37 emulator, in about 0.9 s of host time (not a phone figure).
+- ⚠ **Owed:** a mid-range phone's seconds and peak memory (§26.3), which settle the cap; real
+  photos; the whole flow (download, pass, search hit) on a device.
+
+### 26.8 Measured on a phone (2026-12-11)
+
+`TextRecognitionDeviceCheckTest` on a OnePlus 12 (Snapdragon 8 Gen 3, 16 GB, Android 16), on USB
+power: a drawn receipt page at A4 200 dpi (1652 × 2338), one cold read then five warm reads per cap on
+one open engine, memory sampled every 5 ms above the level just before that engine's first read. Two
+runs:
+
+| Detector cap | Cold | Warm median | Peak RSS | Peak native heap |
+|---|---|---|---|---|
+| 1024 px (`MAX_SIDE_PHONE`) | 1.2–1.4 s | 0.76–0.88 s | +194–223 MiB | +154 MiB |
+| 1600 px (desktop) | 1.7–1.8 s | 1.7 s | +272–275 MiB | +321 MiB |
+
+Both read all four lines exactly. ⭐ **The 1024 cap stays**: 1600 costs about 2.2× the seconds and
+about twice the native heap, for the 8 of 1122 words §26.5 found it adds. ⚠ A flagship is the fast
+bound, not the decision §26.3 asked for: a mid-range phone's seconds will be longer, and whether
+about 0.2 GB on top of Control fits beside a 4 GB phone's other apps is still unmeasured. ⚠ One drawn
+page, not real scans: a dense page has more lines for the recogniser, so its time grows with the text.
+
+
+### 26.9 As built — a page on its side (2026-12-11)
+
+A page scanned or photographed a quarter turned is turned and read again (CS5-D31), the way
+PaddleOCR's own pipeline turns a page before reading it, without its orientation model.
+
+- **Why the line-by-line turn was not enough.** Every line of a sideways page is a tall region, so
+  §26.6 already read most words turned. But in the stored page's frame a receipt's rows are columns,
+  and the layout would set each price nowhere near its item; and the detector, trained on horizontal
+  text, split a vertical word (`3.15` came back as `3`).
+- **The vote**: `TextLineReading.pageTurn` counts the kept readings' characters. When more than
+  half (`PAGE_TURN_SHARE`, ⚠ never exactly half) read best turned the same way, the page lies that
+  way. ⚠ More than half, so an upright page's vertical margin text (§26.6) never turns it.
+- **The re-read**: `TextLineReading.readUpright` turns the whole page that way and reads it once
+  more. ⚠⚠ Once: the second reading never votes again, so no page is read more than twice. Its
+  pieces are in the upright page's frame by construction, so nothing downstream changes. ⚠ It
+  replaces the first only while it keeps at least 90% of the first's characters
+  (`TURNED_KEEPS_SHARE`, found in review): a wrong vote, such as a sparse upright page with one long
+  margin line, or a sideways table under an upright page number, loses short words when turned, and
+  then the first reading stands.
+- **The stamp**: `TextLineReading.VERSION` 3, so the engine's revision ends `+reading3` and every
+  document an older reading stamped is read again.
+- **Cost**: an upright page, unchanged. A sideways page, its first reading (each line read three
+  ways, as before) plus one upright reading.
+- **Tests**: `aPageIsOnItsSide_whenMostOfItsTextReadsTurnedOneWay` and
+  `aPageOnItsSide_isReadAgainTurnedUpright_once` (gate, no model);
+  `aPageTurnedOnItsSide_isReadAsTheUprightPage` (opt-in real model): a two-column receipt turned
+  either way reads exactly as the upright one, every price on its item's row;
+  `aTurnedReadingThatLosesText_isNotKept` (gate). Eight mutants, all killed.
+- ~~**Not handled**: a page **upside down**~~ handled since §26.11, with PP-OCR's text-line
+  0°/180° classifier. Its lines are as wide as an upright page's, so nothing here votes.
+  ⚠ Seen only on drawn pages, not real sideways scans.
+
+### 26.10 Checked on x86-64 Linux (2026-12-11)
+
+⚠⚠ **A cloud VM, not real hardware**: an x86-64 Linux container (4 vCPU Xeon @ 2.1 GHz, 15 GB,
+JDK 17), with no desktop session. Its seconds and memory are no user's machine's figures.
+
+- **It loads and reads.** ONNX Runtime 1.22.0's `linux-x64` library loaded in the JVM test, and the
+  model read every drawn page the opt-in test draws, every assertion holding. Its printed readings
+  are in the PR that added this note, for comparison with an arm64 run on the same pages.
+- **The files**: the three side-load files from RapidOCR's ModelScope repository at v3.10.0, each at
+  the descriptor's size and SHA-256 (`theFilesAreTheDescribedBytes`, run, not skipped). ⚠ The
+  dictionary is not at the repository's root: it is
+  `paddle/PP-OCRv5/rec/latin_PP-OCRv5_rec_mobile/ppocrv5_latin_dict.txt`; the two `.onnx` files are
+  under `onnx/PP-OCRv5/{det,rec}/` and redirect to `cdn-lfs-cn-1.modelscope.cn`.
+- **Tests that ran**, every one executed and passed in the test XML: `OnnxTextRecogniserRealTest`
+  (5, with `-Dtenshu.inference.textRecognition`; ⚠ it "skips" by returning early, which the XML
+  counts as a pass, so a run is real only when its system-out holds `OCR-REAL` readings and no
+  `OCR-REAL skipped`), `TextRecognitionPipelineTest` (17) and `OnnxTextRecogniserTest` (3).
+- **One A4 page** (1652 × 2338, the four-line receipt page of `TextRecognitionDeviceCheckTest`) at
+  desktop's cap of 1600 px, in a throwaway JVM twin of that test (not in the tree), two runs: cold
+  1.7–1.8 s, warm median 1.1–1.2 s, peak RSS about +0.47–0.48 GB above a bare test JVM. All four
+  lines read exactly. That sits between §26.5's 0.45–0.55 GB at 1024 px and its ~1 GB at 1600 px.
+- ⚠ **Parity is with the opt-in test's drawn pages only.** §26.5's corpus (8 A4 pages, 8 receipt
+  photos) was a throwaway harness and is not in the repository, so its quality table was not
+  re-measured here.
+
+### 26.11 A page upside down (2026-12-11)
+
+A page scanned or photographed upside down is found by PP-OCR's own text-line orientation
+classifier, turned 180° and read again (CS5-D32). Design first, as built below it.
+
+**The model** (checked 2026-12-11):
+
+| | |
+|---|---|
+| Source | RapidOCR's ModelScope repository (`RapidAI/RapidOCR`) at tag **v3.10.0**: `onnx/PP-OCRv5/cls/ch_PP-LCNet_x0_25_textline_ori_cls_mobile.onnx` (redirects to `cdn-lfs-cn-1.modelscope.cn`) |
+| Size, SHA-256 | **1,018,508 bytes**, `54379ae5174d026780215fc748a7f31910dee36818e63d49e17dc598ecc82df7`, equal to the repository's own listing |
+| Licence | Apache-2.0: RapidOCR's repository card, and PaddlePaddle's own model card (`PaddlePaddle/PP-LCNet_x0_25_textline_ori` on ModelScope), whose `inference.pdiparams` (sha256 `08ee1ce4…`) is byte-identical to the Paddle original beside RapidOCR's ONNX |
+| Interface | input `x` `[n, 3, 80, 160]` float; output `[n, 2]`, already a softmax |
+| Classes | index 0 = `0_degree`, index 1 = `180_degree` (the Paddle original's `inference.yml`, `label_list`) |
+| Preprocessing | the original's `inference.yml`: resize to 160 × 80 (no aspect kept, no padding), `/255`, ImageNet mean `0.485 0.456 0.406` and std `0.229 0.224 0.225`, CHW. Channels in BGR order as the recogniser's, the means applied in that order, as PaddleX and RapidOCR (both OpenCV) do |
+
+⚠ RapidOCR's own classifier step feeds `[3, 48, 192]` with `(v/255 - 0.5)/0.5`, the v2.0 classifier's
+settings, to this model too. Measured on 64 drawn lines (8 strings, 4 fonts, each upright and
+turned): every combination of the two normalisations, RGB or BGR, and squeezed or padded crops
+classified all 64 right, the true class at 0.995 or more. The model's own settings are used.
+
+**Per page, not per line.** Two designs:
+
+- *Per line*: each line the classifier calls 180° is read flipped as well, and the more confident
+  reading kept, as §26.6 reads a tall line three ways. ⚠⚠ Rejected: it reads every word, but in the
+  stored page's frame an upside-down page's rows run bottom to top and its columns right to left,
+  so `OcrLayout` would join every price to the left of its item and list the rows backwards. The
+  amount rules read those lines (CS5-D8).
+- *Per page* (chosen): the classifier's verdicts are a vote, and an upside-down page is turned
+  180° whole and read once more, so its pieces land in the upright page's frame and nothing
+  downstream changes. This is §26.9's mechanism with a third way to turn.
+
+**The vote.** Only regions read across the page (not `TALL`) are classified: a tall region is a
+vertical line or one character, which §26.6 already reads turned either way, and every region of a
+sideways page is tall. Each classified region votes its length in heights (its crop's aspect, about
+its character count; ⚠ not its reading's characters, since an upside-down line's reading is mostly
+dropped below `MIN_CONFIDENCE`). It votes *upside down* only at a 180° probability of 0.9 or more
+(PaddleOCR's `cls_thresh`). The page is upside down when those votes hold **more than half** of all
+classified length; an unsure line counts in the whole and for neither side, so doubt never turns a
+page.
+
+**How it composes with §26.9.** `readUpright` asks the sideways vote first. Only when the page is
+not on its side does it ask the classifier's. A page is still read at most twice: the second
+reading (quarter or half turned) never votes again. ⚠ The 90% guard (`TURNED_KEEPS_SHARE`) applies
+unchanged: a wrong vote that turns an upright page upside down reads garbage that is mostly dropped,
+so the turned reading keeps far fewer characters and the first stands. A right one turns a reading
+that kept little (most of its pieces under `MIN_CONFIDENCE`) into one that keeps the page.
+
+**The cost.** An upright page: one classifier run per batch of wide regions, on a 1.0 MB model at
+80 × 160 (measured below), against a recogniser run per region. An upside-down page: that, plus one
+more reading of the page (detector and recogniser). The second reading is not classified.
+
+**Delivered** as version 2 of the same entry (`ppocr-v5-mobile-latin`), roles `textDetector`,
+`textRecogniser`, `textDictionary` and **`textOrientation`**, the first three byte-identical to
+version 1. ⚠⚠ This build reads with **either** version: version 1 (three files) reads exactly as
+before, so a device that has not taken the update, or a catalog not yet re-signed, loses nothing.
+The engine's revision names whichever it read with (`ppocr-v5-mobile-latin-2+reading3`), so a
+document version 1 read is read again once version 2 lands. ⚠⚠ `TextLineReading.VERSION` stays 3
+(found in review): a version 1 device reads exactly as before, so a bump would have read every
+document on it again for the same text, and once more when version 2 lands.
+
+**As built (2026-12-11).**
+
+- **The descriptor**: `TextRecognitionModel.orientation`, an optional fourth `Artifact` (role
+  `ModelArtifactRole.TEXT_ORIENTATION` = `textOrientation`, side-load name
+  `ppocr-v5-mobile-latin.orientation.onnx`). `PpOcrV5MobileLatin` stays version 1;
+  `PpOcrV5MobileLatinOriented` is version 2; `PpOcrV5MobileLatinVersions` lists both, newest first.
+- **Located** by `OnnxModelFiles.textRecognitionLocator(store, root, models)`, which answers
+  `TextRecognitionFiles` with `orientation` and the `model` version found. An installed version is
+  read with that version's files, all from one source; an installed version this build does not
+  list is refused. ⚠⚠ Version 2 installed without its classifier is never read as version 2 (the
+  whole side-load, or nothing). A side-load is the newest version whose files are all there at the
+  described sizes, so a fourth file beside the three is version 2.
+- **The engine**: `OnnxTextRecogniser` opens the classifier when the located files name one, and
+  checks its interface (`[n, 3, 80, 160]` → `[n, 2]`). ⚠ One that will not open or does not fit
+  refuses the whole engine until the files change, as a bad detector does: version 2's revision
+  says pages were checked for upside down. The first reading of a page classifies its wide crops
+  in batches of 8 (`TextLineOrientation`); `readUpright` asks `TextLineOrientation.isUpsideDown`
+  only when the sideways vote says upright, and turns a half with `TextLineReading.halfTurned`.
+- **Measured** on this x86-64 cloud container (§26.10's caveat: no user's machine), JVM, detector
+  cap 1600, the opt-in test's two-column receipt (1240 × 1000):
+  - upright, warm median of 5: **910 ms with the classifier, 877 ms without**, about 33 ms (4%)
+    for 9 classified lines; the pieces are identical.
+  - upside down: **2.0 s** cold, one more reading, and every piece equal to the upright page's,
+    each price on its item's row. Without the classifier the same page read one piece, `06LL`.
+- **Tests**: `TextRecognitionPipelineTest` (gate, no model): `turningAHalfReversesThePage`,
+  `onlyARegionReadAcrossThePageIsClassified`, `theClassifiersInputIsTheModelsOwnPreparation`,
+  `theUpsideDownProbabilityIsTheSecondClass`, `aPageIsUpsideDown_whenMostOfItsLengthSurelyIs`,
+  `aPageUpsideDown_isReadAgainTurnedAHalf_once`, `aHalfTurnedReadingThatLosesText_isNotKept`;
+  `OnnxModelFilesTest` (the versions, the side-load order, version 2 missing its classifier);
+  `TextRecognitionCatalogEntryTest` (the manifest's entry is either version, and version 2 is
+  version 1's files plus the classifier); `OnnxTextRecogniserRealTest` (opt-in, now with the four
+  files): `aPageUpsideDown_isReadAsTheUprightPage`, `anUprightPage_readsTheSameWithTheClassifier`,
+  `aClassifierOfAnotherInterface_refusesTheEngine`, and every earlier case, upright and sideways,
+  read with the classifier. All 8 ran, with `OCR-REAL` readings. Thirteen mutants, one per guard,
+  all killed.
+- ⚠⚠ **The catalog is not changed here.** `deploy/models/models.json` still lists version 1, as
+  published. Version 2 is a local, signed step the maintainer runs: all four files under
+  `ppocr-v5-mobile-latin/2/`, the three of version 1 byte-identical, and the classifier as in the
+  table above, role `textOrientation`. Until then every device reads as before, and reads nothing
+  again.
+- ⚠ **A damaged classifier stops a version 2 device reading scans** until its files change: the
+  locator checks sizes only, so a corrupt file of the right size fails at open, and the engine is
+  refused whole, like a damaged detector (CS5-D9: NotNow, nothing stamped). It does not fall back to
+  reading as version 1 with its three good files, and nothing downloads the file again by itself.
+- ⚠ **Not handled**: a page mixing orientations keeps today's reading of the minority (CS5-D32). Seen
+  on drawn pages only, like §26.9; real upside-down scans are still owed. Android's device check
+  (`TextRecognitionDeviceCheckTest`) still pushes three files and was not re-run with four.
+
 ---
 
 ## 27. CS-6 — design: searching inside documents on the web (2026-12-08)
 
-**Status:** design only. The web has no index and no `filesContaining` (§10, §15); its runtime
-resolves the extracted-text slots but reads none (§24.7).
+**Status:** CS-6a built (2026-12-11, as-built §27.6): the web indexes published text in memory and
+answers `filesContaining`, in Drive's search and in Mia. CS-6b built (2026-12-11, §27.7): a browser
+reads the plain-text and Office files whose bytes it holds and publishes their text, through the
+native pass.
 
 ### 27.1 The options
 
@@ -2998,7 +3450,8 @@ chunk. Nothing batches them, and a batch read would be a relay-protocol change.
 - **CS6-D3 — The same consent, and a browser is a device.** `TEXT_IN_DOCUMENTS` and, for the OCR
   slot, `TEXT_IN_IMAGES`, each with the realm answer and this browser's own; absence is no. The web
   Drive's settings gain the nested pair (CS5-D22). The browser reads no bytes, so the words are
-  those of a device that finds what others read.
+  those of a device that finds what others read. ⚠ **Amended by CS-6b (§27.7):** the browser now
+  reads the text files and Office documents it holds, and the words say so.
 - **CS6-D4 — Search answers while it loads.** Results come from what is indexed so far, with a line
   saying how many documents are still loading, the web twin of the phone's *awaiting text* (§24.8).
 - **CS6-D5 — Mia lights up with it.** The web's `MIA_SOURCES` already names `DOCUMENT_TEXT` (§16.4);
@@ -3024,4 +3477,220 @@ chunk. Nothing batches them, and a batch read would be a relay-protocol change.
 
 - **CS-6a**: consent, the cache, the in-memory index, `filesContaining` on the web, Drive's search
   section, Mia.
-- **CS-6b**: the browser publishes for files only it holds.
+- **CS-6b**: the browser publishes for files only it holds. ✅ Built (§27.7).
+
+### 27.6 As built — CS-6a (2026-12-11)
+
+**§27.4's owed items, settled:**
+
+1. **The marks reach the browser.** F7's synced inference plugin (`SyncedServicePlugins.kt`)
+   registers the schema, so `ExtractedTextMark` rows parse and apply, and the store-wide
+   `RelationMaintainer` (installed by the Home, Place and Photo plugins) reads the whole relation
+   registry, so it keeps `extractedTextMarks` too. Nothing was added. Pinned end to end by
+   `DocumentSearchWebTest`, which saves a mark as `SYNC_INGEST` and finds the file.
+2. **The fetch is the same resolver.** `ExtractedTextSlot.read` asks the context's on-demand
+   resolver, as everywhere. ⚠⚠ **But the resolver writes the decrypted blob into the runtime's file
+   store**, which on the web is `IndexedDbFileDatabase`, plaintext in the origin's IndexedDB. So
+   CS6-D1's "the blob as it arrived" is not what is kept: the browser reseals it (CS6-D7). On
+   concurrency: the indexer reads one document at a time, so `WebDocumentLoader` fetches each batch
+   of 200 first, **four at a time** (the content plane's own `mapChunksBounded` N), and the indexer's
+   read then finds the slot local. ⚠ Neither the browser's nor the relay's real limit is measured.
+3. **Threat model:** amended in the same change (A47, A49, T-C-25 (g); the 2026-12-11 sub-amendment).
+4. **The UI:** `drive-web-parity.md` W4b.
+
+**What was built:**
+
+- `DocumentSearchPlugin` (`tenshu-sdk-js`): maps `FilesContaining.ID` and nothing else of the
+  inference service, installs nothing at boot, and reuses the native pass: a `DocumentIndexer`
+  over an `InMemoryTextIndex` (CS6-D2) and `SyncedText` over the file's extracted-text slots. The
+  walk is every live file carrying a marked content, each with no reader (`DocumentText.NoReader`),
+  so every rule of CS-3 (the consent gate per document, CS3-D5's cases, the withdrawal and local
+  drop on any off, the two-proof reconcile, the generation guard) is the native code, not a copy.
+- `WebDocumentLoader`: one load at a time, started when Drive or Mia searches and at most once a
+  minute; each batch is indexed as it lands, so a search answers from what is in so far (CS6-D4),
+  then the whole walk once more, which is the pass that may reconcile and mark the index complete.
+  ⚠⚠ **A switch moved cancels a running load** and starts one whose first step is the indexer's
+  readiness, which is what clears: an off empties the index and the cache at once, never after a
+  load begun under the yes. Consent is read again before every batch, so a scans off mid-load
+  fetches no more OCR text. A load that fails says so (`status.failed`).
+- `SealedTextFileDatabase`: wraps the runtime's file store; everything under `/.text/` and
+  `/.text-withdrawn/` is sealed on write and opened on read (CS6-D7).
+- `DocumentSearch` (`@JsExport`): `consent`, `setRealm`, `setDevice`, `filesContaining`, `status`;
+  in `@tenshu/sdk/files`, behind `documentSearch.*` in the apex gateway, on Drive's allowlist only.
+- Drive: *Documents that mention this* under the name results, and *Search inside documents* in
+  Settings (W4b).
+- Mia: the tab's chain now maps `filesContaining`, so a question about what a document says is
+  answered (CS6-D5).
+
+**Decisions:**
+
+- **CS6-D7 — Reseal what the resolver writes, rather than keep the relay's ciphertext.** Keeping the
+  blob as it arrived would need a second fetch path beside the resolver every platform uses. The
+  seal is AEAD under a key derived by HKDF from the realm's shared volume key
+  (`tenshu/web/extracted-text-cache/v1`), with the path as associated data. ⚠ With no key in memory
+  a write deletes the path rather than store cleartext, and a read finds nothing.
+- **CS6-D8 — On demand, never on a timer.** A tab runs no background work
+  (`NoBackgroundWorkInATabTest`); the index fills when something asks it.
+- **CS6-D9 — The switched-off sentence names where the switch is.** Mia's refusal said "in Control,
+  under Settings → Models"; a browser has no Control. `MiaDocumentSearchHome.DRIVE_ON_THE_WEB`
+  makes it "in Drive, under Settings".
+- **CS6-D10 — The consent writes keep Control's order.** Realm on, then this browser on; this
+  browser off, then the realm off. Interrupted anywhere, what is left asks for less.
+
+**Guards and their tests:**
+
+| Guard | Test |
+|---|---|
+| A published text is found by a word inside it; this browser off empties the index and deletes the cached blob, and the search says *noConsent*, never "no match" | `DocumentSearchWebTest` |
+| Mia's switched-off answer names Drive, not Control | `DocumentSearchWebTest`, `AskMiaDocumentTextTest` |
+| Cached text is sealed at rest, bound to its path, unreadable without the key; nothing else is touched | `SealedTextFileDatabaseTest` |
+| A switch off during a load clears the index and the cache with no later search; a scans off mid-load drops the OCR copies and the layer still answers (both fail with the old "return while running") | `DocumentSearchWebTest` |
+| The tab maps `filesContaining` alone; fetches are bounded at four in flight | `DocumentSearchPluginTest` |
+| No observer or timer at boot | `NoBackgroundWorkInATabTest` (unchanged, still green) |
+| The gateway refuses a malformed call without calling the SDK | `documentSearch.test.ts` |
+| The search section's every reason, the loading line, an incomplete index (failed, text awaited, walk not finished) said rather than read as "nothing matched", no duplicate row; the settings pair, the confirm before a realm off | `SearchView.test.tsx`, `SettingsView.test.tsx` |
+
+**Known gaps:**
+
+- ⚠⚠ **Not seen in a real browser against a real realm.** The tests run the real runtime against an
+  unreachable relay, with the blob placed in the slot as the resolver would leave it.
+- ⚠ The cost at ten thousand documents (§27.2) is unmeasured, both the requests and the in-memory
+  scan per query.
+- ⚠⚠ **Memory grows with the library, and nothing bounds the count.** §27.2 sizes the bytes
+  fetched, not what the tab holds: the `InMemoryTextIndex` keeps every indexed text for the life of
+  the tab. Per document the codec caps a text at 4 MiB (`ExtractedTextCodec.MAX_TEXT_BYTES`), and
+  the readers keep at most 1 Mi characters (§25); at §24.5's sizes (2.6 KB median, 6.8 KB p90,
+  before compression) ten thousand documents are some tens of MB of text, about twice that as
+  JavaScript strings. The walk's `documents` list holds paths and content ids only (the text is
+  read lazily per document), so it is small beside the index. If a real library makes this a
+  problem, the fix is a cap on indexed documents or an on-disk index, not a smaller walk.
+- ⚠ A content whose published text changes after it was indexed (a newer reader's text) is not
+  read again until the next visit: the index's stamp is current for the session.
+- ⚠ The seal is only as good as the realm key's custody on the web (T-C-25 (g)).
+- ⚠ Under a realm-wide off, a browser that can place a marked file withdraws its blob, as any device
+  does (CS3-D6): a browser publishes no text, but it can withdraw some.
+- ⚠ iOS's Mia graph still takes the default `MiaDocumentSearchHome.CONTROL`. Harmless today, since
+  only Drive's graph has an index there (§21) and Mia answers `noIndex` first; if Mia on iOS gains
+  one, its switched-off sentence must name Drive's Settings (§22), not Control.
+
+### 27.7 CS-6b — a browser publishes for the files it holds (2026-12-11)
+
+A file uploaded only from the web had no text anywhere until another device read its bytes, and a
+phone never does (it holds no bytes). CS-6b lets the browser read such a file once and publish, as
+any device with the bytes does. The design left four questions open; each is answered below before
+anything was built, then the as-built.
+
+**Decisions:**
+
+- **CS6-D11 — "Held only by the browser" is not decided; the race is made harmless instead.** No
+  device can know which others hold a content's bytes: a desktop may sync it tomorrow, a phone may
+  open it now. So a browser follows CS3-D5 exactly as any device with the bytes, through the same
+  `DocumentIndexer`: a marked content whose blob reads is indexed from it and never read (case 1);
+  a mark whose blob is missing, or no mark, with the bytes here, is read and published, blob then
+  mark (cases 2 and 3, CS3-D4). Two publishers that both saw no mark both write; CS3-D3 already
+  accepts that, because both write true text. What keeps it true for a browser is CS6-D12: it runs
+  only readers that every native device runs for the same names, so the same bytes give the same
+  text, stamp and truncation, and either write may win. The differences left are the codec format
+  (CS6-D16), which decodes to the same text, and a skewed build's extractor version, which native
+  devices already have among themselves (CS3-D7d).
+  - **What "held" means:** the bytes are in this browser's file store (`IndexedDbFileDatabase`): an
+    upload, or a file opened here. The same test `readAndExtract` makes on every platform: local
+    bytes only, never fetched to be read.
+- **CS6-D12 — The readers are `TextExtractors.Default`, the list itself.** Plain text and Office
+  (CS-4), the same object every native graph starts from (`WebDocumentReading.extractors`), so the
+  ids, versions and caps cannot drift. ⚠⚠ **No PDF.** No text-layer reader exists in common code,
+  and pdf.js (§7) would be a reader only the web has: its text differs from PDFBox's, the Android
+  framework's and PDFKit's, which turns CS6-D11's race into a disagreement, and the browser's
+  layer would then be what every native device indexes (case 1). A PDF stays findable on the web
+  through the text a native device publishes (CS-6a). **No OCR**, so no `TEXT_IN_IMAGES` publish
+  and no image is read. Legacy Office, iWork and flat ODF stay unread, as natively (CS4-D1).
+- **CS6-D13 — Bounds: the readers' own, plus a browser cap of 8 MiB on what a reader would read.**
+  The readers carry their caps with them (a text file's first 1 MiB; an Office file up to 32 MiB,
+  8 MiB per part, 32 MiB inflated in all, 4 096 parts, 1 Mi characters, CS4-D4). ⚠⚠ Extraction is
+  synchronous and runs on the page's only thread, so a 32 MiB workbook would hold the tab for as long
+  as it inflates and scans. A browser therefore leaves a file to a native device when what the reader
+  would read (`min(size, reader cap)`) is over `WebDocumentReading.MAX_READ_BYTES`: the document is
+  `NoReader` (counted, never stamped, never published), decided by a stat before any byte is read.
+  Compared with what the reader reads, so a long text file is still read as its first MiB and gives
+  the text every device gives. **Memory:** the file store already holds every file's bytes in
+  memory (its cache-aside open), so a read adds the reader's working set and the text, one document
+  at a time (the indexer's lock). **Time:** bounded by the byte cap, not by a clock; the read yields
+  before each document so other work in the tab runs between two. ⚠ Not measured on JS (§25.2
+  measured the JVM only).
+- **CS6-D14 — At upload, and on the loads a search already starts.** `FileSystem.uploadFile`'s
+  success reads that one file at once (`DocumentSearchPlugin.readUploaded`: a one-document partial
+  walk through the indexer, not awaited by the upload), because the bytes are certainly here and the
+  tab is open. And the loads CS-6a runs when Drive or Mia searches now walk what Control's walk
+  does (every file a reader here takes by name, and every marked content), so a file held here and
+  not yet published (uploaded while the switch was off, or before CS-6b) is read by the next search.
+  CS6-D8 holds: nothing on a timer, nothing at boot; an upload is a person's act. ⚠ A file no reader
+  takes (a photo) costs a name check and nothing else.
+- **CS6-D15 — The browser writes the amounts of what it reads.** The indexer is built with the
+  common `AmountMentionWriter`, so a browser's read writes A48 rows as every native reader's does,
+  under the same consent and withdrawal rules. ⚠⚠ Not optional: every other device indexes a marked
+  content from its published text and writes **no** mentions (CS3-D5 case 1, "the publisher wrote
+  them"), so a browser that published without them would cost the realm those rows for good, even
+  after a desktop synced the bytes. ⚠ It also makes the browser act on mentions under an off, as
+  every device's pass does: a realm-wide off deletes them, a `TEXT_IN_IMAGES` off deletes the ones
+  read from pixels (none written here), and a complete walk's reconcile forgets those of contents it
+  dropped by two proofs.
+- **CS6-D16 — A browser publishes format 1.** CS6-D6's note stands: the JS `platformDeflate` is
+  `null`, and the browser's `CompressionStream("deflate-raw")` is asynchronous while the codec seam
+  is not. The cost is about 1.5 KB more per median document on the relay and the raw length visible
+  where a native publisher's would be the compressed one (T-C-25 (a)). Every reader decodes format 1.
+  Nothing republishes over a present blob, so a browser's format-1 text stays until the content goes.
+- **No House Rule 9 move.** Marks, blobs and mentions are existing types and shapes; the browser
+  only starts writing them. No service version, baseline or `RELAY_PROTOCOL_VERSION` moves.
+
+**As built:**
+
+- **`readConfirmedText`** (`:file-service-proxy`, next to `readAndExtract`): the read every pass
+  makes, moved out of Control's `controlDocumentSource` so the browser runs the same code. The cap
+  before the read, the outcome held to the walk's content (`confirmsContent`: the row and the bytes'
+  hash), and the size and modification time asked before and after (the A-B-A guard). A file that
+  moved on is `ReadFailed` (`MOVED_WHILE_READ`), never stamped. Control's walk calls it unchanged in
+  behaviour.
+- **`WebDocumentReading`** (`tenshu-sdk-js`): the browser's readers (CS6-D12), its cap (CS6-D13),
+  its walk (Control's shape: every live file a reader takes by name or carrying a marked content;
+  one with no reader here is walked for its published text alone, as in CS-6a) and the per-document
+  read, mapped to `DocumentText` as Control maps it.
+- **`WebDocumentLoader`**: the walk is `WebDocumentReading.walk`; `readUploaded` / `readOne` run a
+  one-document pass behind the indexer's readiness, tracked so a realm wipe (`reset`) cancels it.
+- **`DocumentSearchPlugin`**: the indexer gains the `AmountMentionWriter` (CS6-D15); `readUploaded`
+  asks the name first. `FileSystem.uploadFile` calls it on success.
+- **Drive:** *Search inside documents*' description and this browser's hint now say the browser
+  reads the text files and Office documents uploaded here (en, de, fr). `drive-web-parity.md` W4b.
+
+**Guards and their tests:**
+
+| Guard | Test | Mutant |
+|---|---|---|
+| An upload is read at once, its text sealed into the slot as the sync plane reads it, handed over, marked, and found | `DocumentPublishWebTest` | the upload hook removed: killed |
+| No consent, nothing read: no blob, no mark | `DocumentPublishWebTest` | the readiness gate removed: ⚠ survives, as an equivalent mutant: the indexer's per-document consent gate refuses the read anyway (pinned natively) |
+| A content another device published is indexed from that text, never read or published over | `DocumentPublishWebTest` | (the indexer's own CS3-D5 rule, mutated natively in §24.8) |
+| A PDF is never read in a browser | `DocumentPublishWebTest`, `WebDocumentReadingTest` | |
+| A file held here and published by no one is read by the next search's load | `DocumentPublishWebTest` | the CS-6a marked-only walk: killed |
+| What the browser reads, it writes the amounts of | `DocumentPublishWebTest` | the writer removed: killed |
+| The readers are `TextExtractors.Default` itself | `WebDocumentReadingTest` | another list with the same readers: killed |
+| An Office file past the cap costs a stat, no byte read | `WebDocumentReadingTest` | the cap removed: killed |
+| The cap is on what the reader reads: a long text file is still read, as its first MiB | `WebDocumentReadingTest` | the cap on the raw size: killed |
+| A file that moved on while it was read is `ReadFailed`, never stamped (the common guard) | `WebDocumentReadingTest`; Control's `ContentSearchSeamsTest` | the guard dropped in `readConfirmedText`: killed |
+| No observer or timer at boot | `NoBackgroundWorkInATabTest` (unchanged, still green) | |
+| An off while an upload is read (past the pass's consent check) publishes nothing: a forced load cancels and joins running upload reads (found in review) | `DocumentPublishWebTest` | the cancel removed: killed |
+| A write the store declined (the sealed store before its key) is not published: no mark names a blob never handed over (found in review) | `ExtractedTextSlotTest` | the landed-write check removed: killed |
+
+CS-6a's `DocumentSearchWebTest` now waits for the load its search starts before reading the status:
+that load walks more files than before, so it can still be running.
+
+**Known gaps:**
+
+- ⚠⚠ **Not seen in a real browser against a real realm.** The tests run the real runtime in headless
+  Chrome against an unreachable relay: a publish is journalled, never uploaded, and no other device
+  read what the browser published.
+- ⚠ Office extraction on JS is unmeasured (CS6-D13); the 8 MiB cap is a judgement, not a measurement.
+- ⚠ An upload into a **shared** folder is not read: the walk and the hook use the personal realm's
+  session, as mentions do (A48's personal-realm rule).
+- ⚠ A tab closed before the upload's read finishes leaves the file for the next search's load in
+  this browser; another device does not pick it up unless it holds the bytes.
+- ⚠ The load's `total` now counts every file a reader takes by name, held or not, so the *Loading N
+  of M* line counts documents that are only stat'ed.

@@ -82,6 +82,14 @@ object FitLocalRuntime {
     fun isProvisioned(): Boolean = runtime.isProvisioned()
 
     /**
+     * `ios-standalone-first-launch.md` §4.4: set this phone's realm up in this app, with no Control —
+     * republish the bridge from this phone's custody, or create the realm. Before [install]; the
+     * first-run screen routes on the bridge after it.
+     */
+    suspend fun setUpStandalone(): StandaloneOutcome =
+        StandaloneCustodian.production(runtime, relayBaseUrl = devRelayOverride()).setUp()
+
+    /**
      * Assemble a runtime without touching the global surface — the testable entry point. Mirrors
      * `DriveLocalRuntime.assemble`: [replicaDirectory]/[secureStorage] override the store +
      * Keychain for hermetic tests; production omits them. [outbox] defaults to the durable recorder

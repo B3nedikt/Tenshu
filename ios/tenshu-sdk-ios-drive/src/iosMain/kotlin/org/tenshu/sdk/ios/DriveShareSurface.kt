@@ -243,9 +243,20 @@ object DriveShareSurface {
     fun contactPromptErrorMessage(state: ContactPromptUiState): String? =
         state.errorCopyKey?.let { ErrorCopySurface.labelForKey(it) }
 
-    /** The share-link sheet's failure as copy, likewise resolved from its key. */
+    /**
+     * The share-link sheet's failure as copy, likewise resolved from its key. Null when the failure
+     * is [createShareLinkNeedsSync]: the sheet words that one itself, by whether Control is installed.
+     */
     fun createShareLinkErrorMessage(state: CreateShareLinkUiState): String? =
-        state.errorCopyKey?.let { ErrorCopySurface.labelForKey(it) }
+        state.errorCopyKey?.takeUnless { createShareLinkNeedsSync(state) }?.let { ErrorCopySurface.labelForKey(it) }
+
+    /**
+     * The link failed for want of a storage plan: the relay keeps a shared file's copy, so a link
+     * needs sync (the relay's `402`, or the share op's own capacity check). On a phone set up without
+     * Tenshu Control this is the ordinary answer, not a fault (`ios-standalone-first-launch.md`).
+     */
+    fun createShareLinkNeedsSync(state: CreateShareLinkUiState): Boolean =
+        state.errorCopyKey == NO_STORAGE_COPY_KEY
 
     /** The invite-link sheet's failure as copy, likewise resolved from its key. */
     fun inviteLinkErrorMessage(state: InviteLinkUiState): String? =
@@ -264,3 +275,6 @@ private fun ByteArray.toNSData(): NSData? {
     if (isEmpty()) return null
     return memScoped { NSData.create(bytes = allocArrayOf(this@toNSData), length = size.toULong()) }
 }
+
+/** `NoStorageError`'s copy key (`ErrorCopyKey.kt`'s derivation of `tenshu/storage/error/no-storage`). */
+private val NO_STORAGE_COPY_KEY = ErrorCopyKey("error_no_storage")

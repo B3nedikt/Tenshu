@@ -12,6 +12,10 @@ import { defineQueryKeys } from '@tenshu/app-kit/query'
 export const queryKeys = defineQueryKeys({
   files: (path: string) => ['files', path] as const,
   search: (query: string) => ['search', query] as const,
+  // drive-content-search.md §27: the search inside documents, the index's progress, the two switches.
+  filesContaining: (query: string) => ['files-containing', query] as const,
+  documentStatus: () => ['document-status'] as const,
+  documentConsent: () => ['document-consent'] as const,
   hasLocalData: (path: string) => ['hasLocalData', path] as const,
   recent: () => ['recent'] as const,
   details: (path: string) => ['details', path] as const,

@@ -17,7 +17,7 @@
 #
 #   docker build -f web/apex/Dockerfile --build-arg VITE_TENSHU_RELAY_URL=https://relay.tenshu.app .
 #
-# See docs/how-to/deploy-apex-digitalocean.md.
+# See docs/how-to/deploy-apex.md.
 
 # ---- stage 1: build the Kotlin→JS SDK bundle -------------------------------
 # This is the RAM-hungry half (multi-module Kotlin/JS compile + webpack), same
@@ -60,7 +60,7 @@ ENV VITE_TENSHU_RELAY_URL=${VITE_TENSHU_RELAY_URL}
 
 # Pre-launch construction gate (web/apex/src/components/ConstructionGate.tsx): when set to a
 # 6-digit code, the apex is curtained until a visitor enters it. Empty (the default) = no gate.
-# Polish, not security — see docs/how-to/deploy-apex-digitalocean.md. Set it per-build via apex.env
+# Polish, not security — see docs/how-to/deploy-apex.md. Set it per-build via apex.env
 # to hide the site before marketing; clear it to lift the curtain.
 ARG VITE_CONSTRUCTION_CODE=
 ENV VITE_CONSTRUCTION_CODE=${VITE_CONSTRUCTION_CODE}

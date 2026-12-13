@@ -788,7 +788,8 @@ Everything is `:inference-service-proxy` plus the proxy graphs; no wire type mov
 - **Wiring.** Android binds a `PixelPetBackend` over `AndroidFaceImageDecoder` (People's decode, moved
   unchanged into `decodeUprightBitmap`) with its **own** RF-DETR instance — never the face backend's veto
   detector, which runs under that backend's lock. Desktop binds one over `MacFaces.Decoder`, available
-  only where `MacFaces.runsHere`. iOS binds none, and `petTemplatesIfPetsRunHere()` never opens a pets
+  only where `MacFaces.runsHere` (since 2026-12-11 every desktop without Vision — Windows, Linux, a Mac
+  without the FFM bridge — binds one over `AwtFaceImageDecoder`, §10.20). iOS binds none, and `petTemplatesIfPetsRunHere()` never opens a pets
   log there.
 - ⚠ **Why it is inert today**: nothing can grant `PET_RECOGNITION` until PT-3c's switch (absence = no),
   and no catalog entry serves the embedder — the detector's entry is Android's runtime and declares
@@ -825,8 +826,8 @@ Everything is `:inference-service-proxy` plus the proxy graphs; no wire type mov
 ### 10.11 PT-3c — as built (2026-11-19): the switch and the catalog
 
 - **Settings → Models offers *Recognise your pets*** (`OfferedConsents`), Settings-only and off by default.
-  It is shown where faces run — the same build fact, `faceClusteringRunsHere` (Android; macOS with
-  Vision) — because pets run exactly there (§10.9); an ON switch is never hidden. The feature text says
+  It was shown where faces run — the same build fact, `faceClusteringRunsHere` (Android; macOS with
+  Vision) — because pets ran exactly there (§10.9); since §10.20 it has its own, `petRecognitionRunsHere`; an ON switch is never hidden. The feature text says
   the three things faces' does: where pet data is made, that only typed names sync, and that turning it
   off deletes the pet data and keeps the names. ⚠⚠ The switch-off confirmation says **pet data**, never
   face data (`turnOffDeletes`/`turnOffText`, `ModelsScreenTextTest`).
@@ -835,8 +836,8 @@ Everything is `:inference-service-proxy` plus the proxy graphs; no wire type mov
     `petEmbedder`, capability `petRecognition`, the descriptor's digest and size, and the export's pinned
     source (`facebook/dinov2-small` at `ed25f3a3…`, `config.json` + `model.safetensors` hashed).
   - `rfdetr-nano-coco-int8`: the Android entry now serves `faceClustering` **and** `petRecognition`, and
-    a macOS entry (`onnx+vision`) serves `petRecognition` — the same bytes. ⚠ Windows and Linux see
-    neither: no pet backend runs there.
+    a macOS entry (`onnx+vision`) serves `petRecognition` — the same bytes. Windows and Linux saw
+    neither until §10.20 added `onnx+pets` entries over the same files.
   - `PetEmbedderCatalogEntryTest` and `AnimalDetectorCatalogEntryTest` pin each entry to its descriptor
     and its runtimes to exactly one entry per platform; the signer's own `checkManifest` passes.
 - ⭐ **Published 2026-11-19** at the maintainer's request (`docs/how-to/models-pipeline.md` §2–§5): every
@@ -1119,6 +1120,42 @@ beside Control), and without a watch every resume would re-walk the whole tab. I
 - ⚠ Not device-verified: no pass was run on an Android or desktop device against this. The tests
   cover the wire, the teardown and the repository's comparison; the view model's handling of
   `indexChanges` is iOS's, already tested.
+
+### 10.20 Pets on Windows and Linux — as built (2026-12-11)
+
+The plan and its face-side sequel are [`photos-ai-windows.md`](photos-ai-windows.md) (A1–A3 here).
+
+- **The decode.** `AwtFaceImageDecoder` (`:inference-service-proxy` `jvmMain`) is the third
+  `FaceImageDecoder`: `javax.imageio` over an in-memory stream (decrypted bytes never reach a temporary
+  file), a subsampled read that never drops below 4× the target edge (so a 50 MP photo cannot exhaust
+  the heap, and an `OutOfMemoryError` is `null`), then a filtered downscale to `faceDecodeEdge`
+  (bilinear halvings), drawn over white into sRGB, then `orient()` with the caller's orientation or
+  the bytes' EXIF. The EXIF reader is injected (`readMediaMetadata(bytes).orientation` in the desktop
+  graph), so the module takes no file-service dependency. `AwtFaceImageDecoderTest` holds all eight
+  orientations, the override, the bound, the subsampling floor, the filter and transparency. ⚠ No HEIC:
+  `javax.imageio` cannot read it, so an iPhone HEIC is *unreadable* there, as for search.
+- **The wiring** splits on capability, not the OS (`DesktopPets`). Desktop's `PixelPetBackend` takes
+  `MacFaces.Decoder` where `MacFaces.runsHere` (the Mac path, unchanged) and `AwtFaceImageDecoder`
+  everywhere else — Windows, Linux and a Mac without Vision — available wherever both models are
+  installed. ⚠ The pets stamp does not name the decoder: templates are device-local, so a decode
+  differing from Android's or the Mac's never meets their vectors.
+- **The switch** follows its own build fact, `petRecognitionRunsHere` (Android and every desktop),
+  not `faceClusteringRunsHere`: §10.11's "pets run exactly where faces do" stopped being true here.
+  Consent is unchanged — two switches, absence = no (`MediaIndexer.petsRunHere()` plus
+  `hasInferenceConsent`). Photos' *People & pets* section has the matching `petGroupingRunsHere`, so
+  it shows loading and a failed read where pets run without faces.
+- **The catalog.** Every desktop without Vision declares `onnx+pets` (`PetEmbedderModel.RUNTIME`), and two new
+  entries under it reuse the hosted RF-DETR Nano and DINOv2-S files — same paths, digests and sizes as
+  the `onnx+vision` ones — `petRecognition` only. No host declares two of the pet runtimes, so each
+  platform still sees one entry per id (`AnimalDetectorCatalogEntryTest`, `PetEmbedderCatalogEntryTest`).
+  Published 2026-12-12 (`photos-ai-windows.md` §2.4), so a desktop without Vision downloads the pair
+  from Settings → Models.
+- ⚠ **Not device-verified**: nobody has grouped a real library on a Windows or Linux install yet.
+- **Faces followed (2026-12-12, `photos-ai-windows.md` §3.5).** Windows, Linux and a Mac without Vision
+  now run People too, with YuNet over the same `AwtFaceImageDecoder` (`DesktopFaces.awtDecoder()`, which
+  `DesktopPets` now shares), so `faceClusteringRunsHere` is true on every desktop and the two facts agree
+  again there. They stay separate facts. ⚠ The YuNet pipeline has **no animal veto** (PT-D9) yet: a face
+  YuNet finds on a cat is embedded like any other, as on the Mac. That is planned work (B6 there).
 
 ---
 

@@ -341,9 +341,9 @@ extension ExternalCopyProblem {
         case .nothingToCopy:
             return "None of this calendar's events could be read, so nothing was copied."
         case .copyFailed:
-            return "The events could not be saved. Check that Tenshu Control is set up, then try again."
+            return "The events could not be saved. Try again."
         case .syncFailed:
-            return "Keeping this calendar in sync could not start. Check that Tenshu Control is set up, then try again."
+            return "Keeping this calendar up to date could not start. Try again."
         }
     }
 }

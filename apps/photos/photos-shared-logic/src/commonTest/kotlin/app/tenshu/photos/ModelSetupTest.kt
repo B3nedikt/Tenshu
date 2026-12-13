@@ -58,6 +58,21 @@ class ModelSetupTest {
         assertNull(ModelSetup.forPeople(PeopleStatus.Unavailable(Reasons.NO_CONSENT), false, ModelsSwitchHome.CONTROL))
     }
 
+    /**
+     * ⚠⚠ This build groups faces, the Control beside it may not (`photos-ai-windows.md` §3.5): where its
+     * catalog lists no face model, NO_BACKEND has no page to open. Unknown keeps the button; consent is
+     * still asked for (a switch is not a download); iOS, where Photos owns Models, is not affected.
+     */
+    @Test
+    fun noDownloadButtonWhereControlOffersNoFaceModel() {
+        val noBackend = PeopleStatus.Unavailable(Reasons.NO_BACKEND)
+        assertNull(ModelSetup.forPeople(noBackend, true, ModelsSwitchHome.CONTROL, faceModelOffered = false))
+        assertEquals(faces, ModelSetup.forPeople(noBackend, true, ModelsSwitchHome.CONTROL, faceModelOffered = true))
+        assertEquals(faces, ModelSetup.forPeople(noBackend, true, ModelsSwitchHome.CONTROL, faceModelOffered = null))
+        assertEquals(faces, ModelSetup.forPeople(PeopleStatus.Unavailable(Reasons.NO_CONSENT), true, ModelsSwitchHome.CONTROL, faceModelOffered = false))
+        assertEquals(SettingsTopic.Models, ModelSetup.forPeople(noBackend, true, ModelsSwitchHome.THIS_APP, faceModelOffered = false))
+    }
+
     @Test
     fun searchOffersTheSearchPageOnlyForConsentOrAMissingModel() {
         listOf("noConsent", "noBackend").forEach { reason ->

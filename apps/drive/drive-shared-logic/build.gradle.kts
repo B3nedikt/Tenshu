@@ -115,6 +115,10 @@ kotlin {
                 implementation(project(":contact-service-proxy"))
                 implementation(project(":contact-service-test-utils"))
                 implementation(project(":core-test-utils"))
+                // `FolderUploadStoragePreflightTest` asks the real `CheckCapacity` op on an in-process
+                // `:storage-service` proxy, so the folder pre-flight is tested against the gate it reads.
+                implementation(project(":storage-service-proxy"))
+                implementation(project(":storage-service-test-utils"))
             }
         }
     }

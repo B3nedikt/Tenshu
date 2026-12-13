@@ -145,8 +145,10 @@ struct ServicesView: View {
             // nothing it needs.
             if model.canSignIn {
                 Section {
+                    // ⚠ Through the flow, never `SignInView` directly: on a phone a Tenshu app set up,
+                    // the recovery phrase comes first (`TurnOnSyncFlow`).
                     NavigationLink {
-                        SignInView()
+                        TurnOnSyncFlow()
                     } label: {
                         Label(SignInStrings.title, systemImage: "person.badge.key")
                     }

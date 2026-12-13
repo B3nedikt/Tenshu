@@ -960,9 +960,10 @@ cloud-init writes them only on first boot, and whatever you set there lands in t
 `user_data` and in Terraform state. Edit `deploy.env` by hand.
 
 **6. Enter them in the stores:** Play Console → App content → App access → the instruction set
-(§0.10, §1): username the Google address, password the Google code. App Store Connect → the
-version's App Review Information → Sign-in required: user name the Apple address, password the Apple
-code (`app-store-release.md` §5.2).
+(§0.10, §1): username the Google address, password the Google code. App Store: put the Apple pair in
+the Keychain (`commerce-review-address-apple` / `commerce-review-signin-code-apple`, account `tenshu`)
+and run `scripts/store-push.sh <app> --dry-run`, then `scripts/store-push.sh <app> --review-info`
+for each app: it fills App Review Information → Sign-in required (`app-store-release.md` §5.2).
 
 **Microsoft** has no private sign-in field: its address and code go into the certification notes of the submission, replacing `<DEMO EMAIL>` and `<DEMO CODE>` there and never in `store/<app>/windows/`. It gets its own pair so that it can be rotated without touching App Review.
 

@@ -338,12 +338,12 @@ struct NewUserView: View {
             caption: RecoveryPhraseStrings.onboardingCaption,
         )
         vGap(24)
-        // ⚠ Both buttons do the same thing, deliberately. "I've saved it" records nothing, because
-        // nothing on iOS reads a saved-flag yet (the shared recovery banner is not bound here), and a
-        // preference written for no reader is the inert-by-construction trap. The pair exists so the
-        // user answers the question rather than dismissing a screen — if the banner is ever wired,
-        // this is the call site that gains a `setPhraseSaved`.
-        Button(RecoveryPhraseStrings.onboardingDone) { model.openControl() }
+        // ⚠ "I've saved it" records that the words were seen, which Turn on sync's phrase step reads
+        // (`TurnOnSyncFlow`); "I'll do this later" records nothing, so that step asks again.
+        Button(RecoveryPhraseStrings.onboardingDone) {
+            StandalonePrompts.shared.acknowledgePhrase()
+            model.openControl()
+        }
             .buttonStyle(PrimaryButtonStyle())
         vGap(12)
         Button(RecoveryPhraseStrings.onboardingSkip) { model.openControl() }

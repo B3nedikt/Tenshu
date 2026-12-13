@@ -28,7 +28,8 @@ import org.tenshu.mail.values
  * network, no keys (`mail-private-email-service.md` §3.7).
  *
  * ⚠⚠ **Every check comes before the first write**, so a refused send leaves the draft exactly as
- * it was. And **the outbox entries are written before the message is fixed**: a crash between the
+ * it was. The one write before the send itself is the copy of a version another device minted,
+ * which nothing after it can refuse. And **the outbox entries are written before the message is fixed**: a crash between the
  * two leaves entries that name a draft, which the flush skips and a second send repairs. The
  * other order would leave a message that says "sent" and is owed to nobody.
  */
@@ -46,7 +47,7 @@ internal class SendMailMessageImplementation(
     ): T {
         val param = SendMailMessage.Params.MESSAGE_ID
         val messageId = params.read<TString>(param).get()
-        val message = sessionContext.requireMailMessage(messageId, param)
+        var message = sessionContext.requireMailMessage(messageId, param)
 
         // Already sent: a second tap on Send is not an error, and changes nothing.
         if (message.isOwn && !message.isUnsentDraft) return null as T
@@ -69,30 +70,46 @@ internal class SendMailMessageImplementation(
 
         // ⚠⚠ Every piece the draft names, or none: a set that has not finished syncing to this
         // device is refused here rather than sent short. The bytes need not be here.
-        val pieces = sessionContext.completePiecesOf(message)
+        var pieces = sessionContext.completePiecesOf(message)
             ?: throw sessionContext.invalid(param, InvalidParameter.Reasons.NOT_READY)
-        val attachments = pieces.attachments
-        if (attachments.size > MailAttachment.MAX_PER_MESSAGE ||
-            attachments.sumOf { it.sizeBytes.get() } > MailAttachment.MAX_BYTES_PER_MESSAGE
+        if (pieces.attachments.size > MailAttachment.MAX_PER_MESSAGE ||
+            pieces.attachments.sumOf { it.sizeBytes.get() } > MailAttachment.MAX_BYTES_PER_MESSAGE
         ) {
             throw sessionContext.invalid(param, InvalidParameter.Reasons.OUT_OF_RANGE)
         }
-
         val now = components.nowEpochMs()
         // Strictly positive: `0` is what marks a draft.
         val sentAt = maxOf(now, 1L)
-        val values = message.values()
-        val sent = MailMessage.create(
-            sessionContext.context,
-            values.copy(
-                sentAtEpochMs = sentAt,
-                folder = MailFolder.SENT,
-                folderChangedAtEpochMs = advancedStamp(now, values.latestStateStamp()),
-            ),
-        )
-        if (!sent.toEnvelope(attachments, pieces.body).fitsInOneMessage()) {
+        fun sentOf(draft: MailMessage): MailMessage {
+            val values = draft.values()
+            return MailMessage.create(
+                sessionContext.context,
+                values.copy(
+                    sentAtEpochMs = sentAt,
+                    folder = MailFolder.SENT,
+                    folderChangedAtEpochMs = advancedStamp(now, values.latestStateStamp()),
+                ),
+            )
+        }
+        // Checked on the version as it is: a copy below carries the same body and attachments.
+        if (!sentOf(message).toEnvelope(pieces.attachments, pieces.body).fitsInOneMessage()) {
             throw sessionContext.invalid(param, InvalidParameter.Reasons.OUT_OF_RANGE)
         }
+
+        // ⚠⚠ A version with a body piece that another device minted is copied before it is sent:
+        // that device may collect it (`removeOwnSupersededVersions`), and a sent message naming
+        // it would lose its body and attachments everywhere. Without a file store no copy can be
+        // written, so it is not sent here.
+        val store = components.attachments
+        if (pieces.body != null && (store == null || !store.isMinted(message.contentId.get()))) {
+            if (store == null) throw sessionContext.invalid(param, InvalidParameter.Reasons.NOT_READY)
+            val body = sessionContext.bodyToCarry(message, pieces.body, store, param)
+            sessionContext.writeAttachmentSet(message, pieces.attachments.map { it.values() }, body, store, now)
+            message = sessionContext.mailMessageById(messageId) ?: throw sessionContext.invalid(param, InvalidParameter.Reasons.GONE)
+            pieces = sessionContext.completePiecesOf(message)
+                ?: throw sessionContext.invalid(param, InvalidParameter.Reasons.NOT_READY)
+        }
+        val sent = sentOf(message)
 
         for (recipient in recipients) {
             sessionContext.saveData(
@@ -108,6 +125,8 @@ internal class SendMailMessageImplementation(
         // The content is fixed now, so no other version of it can win a merge any more: the
         // attachment sets earlier edits left behind go, with the bytes only they named.
         sessionContext.removeAttachmentRowsExcept(messageId, keep = pieces.all, components)
+        // Sent content is never superseded, so this device's note that it minted it is done with.
+        store?.fileDatabase?.deleteFile(mintedMarkerOf(message.contentId.get()))
         return null as T
     }
 }
@@ -142,6 +161,12 @@ internal class SyncMailImplementation(
         fun neither(outcome: String): T =
             result(MailOutboxFlush.Tally(outcome = outcome), MailCollector.Tally(outcome = outcome))
 
+        // Pieces of messages deleted for good that arrived after the delete. Before the publish, so
+        // none is published again, and with or without a mail server: drafts are deleted without one.
+        sessionContext.removeOrphanedAttachmentRows(components)
+        // Imported mail an older reader read, read again from its source. Before the publish, so
+        // the new pieces go up in this run.
+        sessionContext.rereadImportedMail(components)
         // The user's own devices first, and with or without a mail server: bodies and attachments
         // this device holds go to the realm's content plane.
         sessionContext.publishMailContent(components)

@@ -1,13 +1,14 @@
 package org.tenshu.mail
 
 /**
- * A plain-text reading of an HTML mail body (`docs/proposals/mail-private-email-service.md` §3.6).
+ * Two readings of an HTML mail body (`docs/proposals/mail-private-email-service.md` §3.6): plain
+ * text, and text with structure.
  *
- * ⚠⚠ **The only way this version shows HTML.** It never renders markup, never loads anything an
- * HTML body points at (images, style sheets, frames, fonts), and never runs a script: the result
- * is text, so there is nothing left to load or run. Links keep their text and lose their target.
+ * ⚠⚠ Neither reading loads anything an HTML body points at (images, style sheets, frames, fonts)
+ * or runs a script. [toPlainText] is text, and links lose their target; [toDocument] is text and
+ * structure, and keeps a link's target only when it is `http` or `https`.
  *
- * A pure string transform with no parser state to exploit: a malformed body yields odd text, never
+ * Pure string transforms with no parser state to exploit: a malformed body yields odd text, never
  * an error.
  */
 object MailHtml {
@@ -24,6 +25,7 @@ object MailHtml {
     private val ENTITY = Regex("&#([0-9]{1,7});|&#[xX]([0-9A-Fa-f]{1,6});|&([A-Za-z][A-Za-z0-9]{1,31});")
     private val SPACES = Regex("[ \\t\\u00A0]+")
     private val BLANK_LINES = Regex("\\n{3,}")
+    private const val HEX = "0123456789abcdefABCDEF"
 
     private val NAMED_ENTITIES = mapOf(
         "amp" to "&", "nbsp" to " ", "lt" to "<", "gt" to ">", "quot" to "\"", "apos" to "'",
@@ -43,6 +45,61 @@ object MailHtml {
     private fun isHidden(code: Int): Boolean =
         (code < 0x20 && code != 0x0A && code != 0x09) || code in 0x7F..0x9F ||
             code in 0x202A..0x202E || code in 0x2066..0x2069 || code == 0x200E || code == 0x200F
+
+    /** The deepest quote or list nesting a [MailDocument] keeps; deeper is shown at this depth. */
+    const val MAX_DEPTH = 6
+
+    /** The most blocks a [MailDocument] has; the rest of a longer body runs on in the last one. */
+    const val MAX_BLOCKS = 4_000
+
+    /**
+     * [html] as text and structure, for a screen that renders it (§3.9 *Showing an HTML body*).
+     * Hidden elements and comments go as in [toPlainText]; what is left is read into paragraphs,
+     * headings, lists, quotes, preformatted text and a few inline styles, and links keep their
+     * target only when it is `http` or `https`.
+     *
+     * ⚠⚠ **Linear in the length of [html]**, like [toPlainText], and for the same reason.
+     */
+    fun toDocument(html: String): MailDocument {
+        var text = dropComments(html)
+        for (element in HIDDEN_ELEMENTS) text = dropClosedElements(text, element)
+        return MailDocumentReader(text).read()
+    }
+
+    /**
+     * [source] as an image source a renderer may load when the user asks: `https`, with no user
+     * part or invisible characters, as a [MailRun.imageSource] holds; else `null`.
+     */
+    fun safeImageSource(source: String): String? =
+        MailDocumentReader.safeLink(source)?.takeIf { it.startsWith("https://", ignoreCase = true) }
+
+    /**
+     * The `Content-ID` a `cid:` image [source] names (RFC 2392: percent-encoded, without the angle
+     * brackets), or `null` for any other source or one no part could carry.
+     */
+    fun contentIdOf(source: String): String? {
+        val trimmed = source.trim()
+        if (!trimmed.startsWith("cid:", ignoreCase = true)) return null
+        val encoded = trimmed.substring(4)
+        val bytes = ArrayList<Byte>(encoded.length)
+        var i = 0
+        while (i < encoded.length) {
+            val c = encoded[i]
+            val hex = if (c == '%' && i + 2 <= encoded.lastIndex && encoded[i + 1] in HEX && encoded[i + 2] in HEX) encoded.substring(i + 1, i + 3).toInt(16) else null
+            if (hex != null) {
+                bytes += hex.toByte()
+                i += 3
+            } else {
+                c.toString().encodeToByteArray().forEach { bytes += it }
+                i++
+            }
+        }
+        val id = bytes.toByteArray().decodeToString()
+        return id.takeIf { it.isNotEmpty() && '\uFFFD' !in it && MailAttachment.isValidInlineCid(it) && it.none { ch -> ch.category == CharCategory.FORMAT } }
+    }
+
+    /** The host of an `http` or `https` link [target] of a [MailDocument], without its port. */
+    fun linkHost(target: String): String? = MailDocumentReader.linkHost(target)
 
     /**
      * [html] as plain text.
@@ -64,7 +121,9 @@ object MailHtml {
         text = replaceTags(text)
         text = decodeEntities(text)
         return text.lines()
-            .joinToString("\n") { SPACES.replace(it, " ").trim() }
+            // A line of nothing a reader can see is blank: newsletters pad the inbox preview with
+            // invisible characters, which would otherwise be the whole preview.
+            .joinToString("\n") { line -> SPACES.replace(line, " ").trim().takeUnless { it.all(::isInvisible) }.orEmpty() }
             .replace(BLANK_LINES, "\n\n")
             .trim()
     }
@@ -180,7 +239,15 @@ object MailHtml {
      * (`&amp;lt;` reads `&lt;`, `&#38;lt;` too). An unknown name stays as written. Hidden
      * characters ([isHidden]) are dropped whether written raw or as an entity.
      */
-    private fun decodeEntities(text: String): String {
+    /**
+     * Whether [c] shows nothing: white space, a format character (a zero-width space or joiner, a
+     * soft hyphen) or the combining grapheme joiner, which mailing tools repeat in a hidden
+     * preheader to pad what the inbox shows of a message.
+     */
+    fun isInvisible(c: Char): Boolean =
+        c.isWhitespace() || c.category == CharCategory.FORMAT || c == '\u034F'
+
+    internal fun decodeEntities(text: String): String {
         val decoded = ENTITY.replace(text) { match ->
             val (decimal, hex, name) = match.destructured
             when {

@@ -119,12 +119,15 @@ kotlin {
                 api(project(":inference-service"))
                 api(project(":inference-service-common"))
                 api(project(":inference-service-client"))
+                // CS-6a (`drive-content-search.md` §27): the document pass and `filesContaining`, over an
+                // in-memory index of published text (DocumentSearchPlugin.kt). Already in web.yml's paths.
+                api(project(":inference-service-proxy"))
                 api(project(":mia-service"))
                 api(project(":mia-service-common"))
                 api(project(":mia-service-client"))
                 // Mia run A (`web-app-suite.md` Wave 4): the native query layer, run in the tab (MiaPlugin.kt).
-                // ⚠ Brings `:home-device-service-proxy` and `:inference-service-proxy` as its own
-                // `implementation` deps; neither is wired here (no device op, no inference backend).
+                // ⚠ Brings `:home-device-service-proxy` as its own `implementation` dep, not wired here
+                // (no device op). `:inference-service-proxy` is wired for `filesContaining` alone (above).
                 api(project(":mia-service-proxy"))
                 api(project(":routine-service"))
                 api(project(":routine-service-common"))

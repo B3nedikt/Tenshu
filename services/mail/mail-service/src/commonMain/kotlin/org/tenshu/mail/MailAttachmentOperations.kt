@@ -114,6 +114,45 @@ interface RemoveMailAttachment : Operation {
 }
 
 /**
+ * Hand a draft's current pieces (its off-row body and its attachments) that this device holds to
+ * the realm's content plane now, rather than at the next `SyncMail`, so the user's other devices
+ * can open it. Called when the composer closes; an autosave publishes nothing, since each one is a
+ * new version of the body (§3.8).
+ *
+ * Does nothing for a message with no such pieces, one this device holds none of, or one already
+ * published. A piece that could not be handed over is left for the next `SyncMail`.
+ */
+suspend fun MailService.publishMailDraft(messageId: String): TResult<Data?> =
+    findOperation<PublishMailDraft>(PublishMailDraft.ID)
+        .publishMailDraft(messageId)
+        .asTaskInteractor<Data?>()
+        .execute()
+
+interface PublishMailDraft : Operation {
+
+    override val schema: OperationSchema get() = Schema
+
+    fun publishMailDraft(messageId: String): RequestObject
+
+    companion object {
+        const val ID = "${MailService.ID}/publishMailDraft"
+
+        val Schema = operation(
+            id = ID,
+            receiver = MailService.Schema.toType(),
+            params = {
+                string(id = Params.MESSAGE_ID)
+            },
+            traits = listOf(IoOperation.Schema, TerminalOperation.Schema),
+        )
+    }
+
+    object Params {
+        const val MESSAGE_ID = "$ID/messageId"
+    }
+}
+
+/**
  * The bytes of an attachment, if **this device** has them; `null` if it does not yet (they are
  * fetched by `SyncMail`) or never will ([MailAttachment.unavailable]).
  */

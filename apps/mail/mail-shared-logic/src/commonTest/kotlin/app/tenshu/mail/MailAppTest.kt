@@ -1,10 +1,13 @@
 package app.tenshu.mail
 
+import app.tenshu.mail.model.MailThreads
+import app.tenshu.mail.data.MailImportSource
 import app.tenshu.mail.data.MailRepository
 import app.tenshu.mail.model.MailResult
 import app.tenshu.mail.ui.ComposeDone
 import app.tenshu.mail.ui.ComposeViewModel
 import app.tenshu.mail.ui.ConversationViewModel
+import app.tenshu.mail.ui.ImportNote
 import app.tenshu.mail.ui.MailProblem
 import app.tenshu.mail.ui.MailboxViewModel
 import kotlin.test.AfterTest
@@ -19,11 +22,14 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.tenshu.mail.MailBodyFormat
 import org.tenshu.mail.MailFolder
+import org.tenshu.mail.MailLabel
+import org.tenshu.mail.SetMailMessageRead
 import org.tenshu.mail.test.environmentFor
 import org.tenshu.mail.saveMailDraft
 import org.tenshu.mail.MailService
@@ -56,6 +62,79 @@ class MailAppTest {
         ok(alice.sync())
         ok(bob.sync())
         return bob.messages().first { it.isNotEmpty() }.single().threadId
+    }
+
+    /**
+     * An imported message's image part reaches the app with the `Content-ID` its body names it by.
+     * ⚠⚠ It is the one attachment: the source piece the import keeps beside it is never listed or counted.
+     */
+    @Test
+    fun an_imported_image_part_keeps_its_content_id() = vmTest {
+        val world = MailTestWorld(backgroundScope)
+        val mail = world.user("ana").repository()
+        val raw = listOf(
+            "From: Bo <bo@example.com>", "Subject: Logo", "Message-ID: <logo-1@example.com>",
+            "Content-Type: multipart/related; boundary=b", "", "--b", "Content-Type: text/html", "",
+            "<p><img src=\"cid:logo@example.com\"></p>", "--b", "Content-Type: image/png",
+            "Content-ID: <logo@example.com>", "Content-Transfer-Encoding: base64", "", "iVBORw==", "--b--", "",
+        ).joinToString("\r\n").encodeToByteArray()
+        ok(mail.importMessage(raw))
+
+        val row = mail.messages().first { it.isNotEmpty() }.single()
+        assertEquals(1, row.attachmentCount)
+        val part = mail.thread(row.threadId).first { it.singleOrNull()?.attachments?.isNotEmpty() == true }.single().attachments.single()
+        assertEquals("logo@example.com", part.inlineCid)
+        assertContentEquals(byteArrayOf(0x89.toByte(), 'P'.code.toByte(), 'N'.code.toByte(), 'G'.code.toByte()), ok(mail.attachmentData(part.attachmentId)))
+    }
+
+    /**
+     * The user's own addresses reach the import: mail from one is theirs, in Sent, and its row
+     * names the people written to, never the user.
+     */
+    @Test
+    fun mail_imported_from_the_users_own_address_is_theirs() = vmTest {
+        val world = MailTestWorld(backgroundScope)
+        val mail = world.user("ana").repository()
+        val raw = "From: Ana <Ana@Example.org>\r\nTo: Bo <bo@example.com>\r\nSubject: Hi\r\n\r\nhello".encodeToByteArray()
+        ok(mail.importMessage(raw, setOf("ana@example.org")))
+
+        val row = mail.messages().first { it.isNotEmpty() }.single()
+        assertTrue(row.own)
+        assertEquals(MailFolder.SENT, row.folder)
+        val listed = MailThreads.conversations(listOf(row), MailFolder.SENT).single()
+        assertEquals(listOf("bo@example.com"), listed.participants.map { it.address })
+    }
+
+    /**
+     * The open conversation's header names the people and never the user, by the list's rule; a
+     * note to self names no one, for the screen to call "You". Each message keeps every party.
+     */
+    @Test
+    fun the_conversation_header_leaves_out_the_users_own_addresses() = vmTest { vms ->
+        val world = MailTestWorld(backgroundScope)
+        val stored = world.user("ana").repository()
+        val own = setOf("ana@example.org")
+        val mail = object : MailRepository by stored {
+            override fun ownAddresses() = kotlinx.coroutines.flow.flowOf(own)
+        }
+        ok(stored.importMessage("From: Ana <ana@example.org>\r\nTo: Bo <bo@example.com>\r\nCc: Ana <ana@example.org>\r\nSubject: Copy\r\n\r\nhello".encodeToByteArray(), own))
+        ok(stored.importMessage("From: Ana <ana@example.org>\r\nTo: Ana <ana@example.org>\r\nSubject: Note\r\n\r\nmilk".encodeToByteArray(), own))
+        val rows = stored.messages().first { it.size == 2 }
+        fun opened(subject: String): ConversationViewModel {
+            val row = rows.single { it.subject == subject }
+            return vms.own(ConversationViewModel(mail, row.threadId, row.folder))
+        }
+
+        val copy = opened("Copy").uiState.first { it.messages.isNotEmpty() && it.ownAddresses.isNotEmpty() }
+        assertEquals(listOf("bo@example.com"), copy.people.map { it.address })
+        assertEquals(
+            listOf("bo@example.com", "ana@example.org"),
+            copy.messages.single().summary.recipients.map { it.address },
+            "the message's own To and Cc lines lost the user",
+        )
+
+        val note = opened("Note").uiState.first { it.messages.isNotEmpty() && it.ownAddresses.isNotEmpty() }
+        assertEquals(emptyList(), note.people)
     }
 
     @Test
@@ -239,6 +318,106 @@ class MailAppTest {
         assertEquals(setOf(MailFolder.ARCHIVE, MailFolder.SENT), folders.values.toSet())
     }
 
+    /**
+     * "Mark all as read" marks what the view's unread number counts and nothing else: Archive's
+     * mail, not the Inbox's; then in Starred, the starred mail only.
+     */
+    @Test
+    fun mark_all_as_read_marks_the_unread_mail_of_the_view_and_no_other() = vmTest { vms ->
+        val world = MailTestWorld(backgroundScope)
+        val mail = world.user("ana").repository()
+        fun takeout(n: Int, labels: String, thread: Int = n) =
+            "X-GM-THRID: $thread\r\nX-Gmail-Labels: $labels\r\nFrom: bo@example.com\r\nMessage-ID: <m$n@x>\r\nSubject: $n\r\n\r\n$n".encodeToByteArray()
+        for (n in 1..3) ok(mail.importMessage(takeout(n, "Unread"), setOf("ana@example.org")))
+        ok(mail.importMessage(takeout(4, "Opened"), setOf("ana@example.org")))
+        ok(mail.importMessage(takeout(5, "Unread"), setOf("ana@example.org")))
+        ok(mail.importMessage(takeout(6, "Unread"), setOf("ana@example.org")))
+        ok(mail.importMessage(takeout(7, "Unread"), setOf("ana@example.org")))
+        // One conversation in both folders: Archive's row borrows the Inbox half, which stays unread.
+        ok(mail.importMessage(takeout(8, "Unread", thread = 1), setOf("ana@example.org")))
+        // An import files nothing in the Inbox; two of the unread ones are moved there, and one
+        // starred one to Trash, which a label view leaves out.
+        val bySubject = mail.messages().first { it.size == 8 }.associate { it.subject to it.messageId }
+        val inbox = listOf(bySubject.getValue("5"), bySubject.getValue("6"), bySubject.getValue("8"))
+        val trashed = bySubject.getValue("7")
+        ok(mail.move(inbox, MailFolder.INBOX))
+        ok(mail.applyLabel(listOf(inbox[0], trashed), MailLabel.STARRED))
+        ok(mail.move(listOf(trashed), MailFolder.TRASH))
+
+        val mailbox = vms.own(MailboxViewModel(mail))
+        mailbox.selectFolder(MailFolder.ARCHIVE)
+        assertEquals(3, mailbox.uiState.first { !it.loading }.unreadInView)
+        mailbox.markAllRead()
+        mailbox.uiState.first { it.unreadInView == 0 }
+        val afterArchive = mail.messages().first { rows -> rows.none { it.folder == MailFolder.ARCHIVE && !it.read } }
+        assertTrue(afterArchive.filter { it.folder == MailFolder.INBOX }.none { it.read }, "marking Archive read marked the Inbox, or the Inbox half of its conversation")
+
+        mailbox.selectLabel(MailLabel.STARRED)
+        assertEquals(1, mailbox.uiState.first { it.label == MailLabel.STARRED }.unreadInView)
+        mailbox.markAllRead()
+        mailbox.uiState.first { it.unreadInView == 0 }
+        val read = mail.messages().first { rows -> rows.single { it.messageId == inbox[0] }.read }.associate { it.messageId to it.read }
+        assertEquals(false, read[inbox[1]], "marking Starred read marked an unstarred message")
+        assertEquals(false, read[trashed], "marking Starred read marked a starred message in Trash")
+        assertNull(mailbox.uiState.value.problem)
+    }
+
+    /**
+     * Importing through the mailbox hands each message on with the scan's answer: Gmail labels for
+     * a file Gmail wrote in English, none for one in another language.
+     */
+    @Test
+    fun the_mailbox_asks_for_gmail_labels_only_for_a_file_in_english() = vmTest { vms ->
+        val world = MailTestWorld(backgroundScope)
+        val real = world.user("ana").repository()
+        val asked = mutableListOf<Boolean>()
+        val mail = object : MailRepository by real {
+            override suspend fun importMessage(bytes: ByteArray, ownAddresses: Set<String>, gmailLabels: Boolean): MailResult<Boolean> {
+                synchronized(asked) { asked += gmailLabels }
+                return MailResult.Success(true)
+            }
+
+            // The test world's preference service does not answer a one-shot read.
+            override suspend fun readOwnAddresses(): Set<String> = emptySet()
+        }
+        fun file(vararg labels: String) = labels.withIndex().joinToString("") { (n, l) ->
+            "From x Thu\nX-GM-THRID: $n\nX-Gmail-Labels: $l\nSubject: $n\n\n$n\n\n"
+        }.encodeToByteArray()
+        class Source(private val bytes: ByteArray) : MailImportSource {
+            override suspend fun read(onChunk: suspend (chunk: ByteArray, length: Int) -> Unit) = onChunk(bytes, bytes.size)
+        }
+        val mailbox = vms.own(MailboxViewModel(mail))
+        mailbox.uiState.first { !it.loading }
+
+        mailbox.importMail(Source(file("Posteingang,Geöffnet,Reisen")))
+        val german = mailbox.uiState.first { it.lastImport != null }
+        assertEquals(listOf(false), synchronized(asked) { asked.toList() })
+        assertEquals(ImportNote.LABELS_NOT_IMPORTED, german.importNote, "labels left out without a word")
+        mailbox.dismissImport()
+        mailbox.importMail(Source(file("Work", "Inbox,Opened,Trips")))
+        val english = mailbox.uiState.first { it.lastImport != null }
+        assertEquals(listOf(false, true, true), synchronized(asked) { asked.toList() })
+        assertNull(english.importNote)
+        mailbox.dismissImport()
+        // A file with no Gmail labels at all has nothing to say about them.
+        mailbox.importMail(Source("From x Thu\nSubject: s\n\nb\n\n".encodeToByteArray()))
+        assertNull(mailbox.uiState.first { it.lastImport != null }.importNote)
+    }
+
+    /** More ids than one call takes go in several calls, and an id that is gone is passed over. */
+    @Test
+    fun marking_more_messages_than_one_call_takes_marks_every_one() = vmTest {
+        val world = MailTestWorld(backgroundScope)
+        val mail = world.user("ana").repository()
+        for (n in 1..2) {
+            ok(mail.importMessage("X-Gmail-Labels: Unread\r\nX-GM-THRID: $n\r\nMessage-ID: <m$n@x>\r\n\r\n$n".encodeToByteArray(), setOf("ana@example.org")))
+        }
+        val (first, last) = mail.messages().first { it.size == 2 }.map { it.messageId }
+        val ids = listOf(first) + List(SetMailMessageRead.MAX_MESSAGE_IDS) { "gone-$it" } + last
+        ok(mail.setRead(ids, true))
+        assertTrue(mail.messages().first().all { it.read }, "a message past the first call was not marked")
+    }
+
     @Test
     fun a_composer_opened_and_closed_leaves_no_draft_and_send_needs_a_recipient() = vmTest { vms ->
         val world = MailTestWorld(backgroundScope)
@@ -398,5 +577,44 @@ class MailAppTest {
         val draft = alice.messages().first { it.isNotEmpty() }.single()
         assertEquals(1, draft.attachmentCount)
         assertEquals("two", alice.message(draft.messageId)?.body)
+    }
+
+    /**
+     * ⚠⚠ A whole body that is not on the content plane yet is read again while the conversation is
+     * open: its arriving changes no row here, so nothing else would ask for it. Until then the
+     * conversation shows the row's start, marked as a start.
+     */
+    @Test
+    fun a_whole_body_not_published_yet_is_read_again_and_the_start_is_marked_until_then() = vmTest { vms ->
+        val world = MailTestWorld(backgroundScope)
+        val alice = world.user("alice")
+        val bob = world.user("bob")
+        world.introduce(alice, bob)
+        val aliceMail = alice.repository()
+        val bobMail = bob.repository()
+        val long = (1..900).joinToString("\n") { "Line $it of a long body." }
+        val id = aliceMail.newDraftId()
+        ok(aliceMail.saveDraft(id, listOf(bob.fingerprint), "Long", long))
+        ok(aliceMail.send(id))
+        ok(aliceMail.sync())
+        ok(bobMail.sync())
+        val threadId = bobMail.messages().first { it.isNotEmpty() }.single().threadId
+
+        // The body reads as not here twice, as a piece not yet published does, then arrives. The
+        // thread answers once: a body arriving changes no row, so no later answer prompts a read.
+        var reads = 0
+        val notYet = object : MailRepository by bobMail {
+            override fun thread(threadId: String) = bobMail.thread(threadId).take(1)
+            override suspend fun attachmentData(attachmentId: String): MailResult<ByteArray?> =
+                if (++reads <= 2) MailResult.Success(null) else bobMail.attachmentData(attachmentId)
+        }
+        val conversation = vms.own(ConversationViewModel(notYet, threadId, MailFolder.INBOX))
+        val start = conversation.uiState.first { state -> state.messages.any { !it.wholeBody } }.messages.single()
+        assertNotNull(start.fullBodyId)
+        assertTrue(long.startsWith(start.body) && start.body != long, "the row's start, marked as a start")
+
+        val whole = conversation.uiState.first { it.messages.single().wholeBody }.messages.single()
+        assertEquals(long, whole.body)
+        assertEquals(3, reads, "read again until it arrived, and not after")
     }
 }

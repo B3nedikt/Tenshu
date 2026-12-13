@@ -261,13 +261,31 @@ class AskMiaDocumentTextTest {
             ContentSearchUnavailable.Reasons.NO_INDEX,
             ContentSearchUnavailable.Reasons.QUERY_TOO_SHORT,
         )
-        val lines = reasons.map(::contentSearchUnavailableText)
+        val lines = reasons.map { contentSearchUnavailableText(it) }
         assertEquals(reasons.size, lines.toSet().size, "each reason needs its own line: $lines")
         lines.zip(reasons).forEach { (line, reason) ->
             assertTrue(line != AskMiaImplementation.UNAVAILABLE_TEXT, "$reason fell through to the generic line")
             assertTrue(reason !in line, "$reason leaks its token: $line")
         }
         assertEquals(AskMiaImplementation.UNAVAILABLE_TEXT, contentSearchUnavailableText("somethingNew"))
+    }
+
+    /**
+     * §27.6: a browser has no Control, so its switched-off sentence names Drive's Settings; every
+     * other reason reads the same wherever the switch lives.
+     */
+    @Test
+    fun aBrowsersSwitchedOffSentenceNamesDrive_notControl() {
+        val web = contentSearchUnavailableText(ContentSearchUnavailable.Reasons.NO_CONSENT, MiaDocumentSearchHome.DRIVE_ON_THE_WEB)
+        assertTrue("in Drive, under Settings" in web, web)
+        assertTrue("Control" !in web, web)
+        assertTrue("this browser" in web, web)
+        val native = contentSearchUnavailableText(ContentSearchUnavailable.Reasons.NO_CONSENT)
+        assertTrue("in Control, under Settings → Models" in native, native)
+        assertEquals(
+            contentSearchUnavailableText(ContentSearchUnavailable.Reasons.NOT_INDEXED),
+            contentSearchUnavailableText(ContentSearchUnavailable.Reasons.NOT_INDEXED, MiaDocumentSearchHome.DRIVE_ON_THE_WEB),
+        )
     }
 
     /** ⚠⚠ The op is narrowed per grant: the service check alone cannot tell the three inference sources apart. */

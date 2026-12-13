@@ -19,6 +19,8 @@ import androidx.compose.runtime.Composable
  * only **attempt, then fall back** — try the vendor screen, and land on the app's own OS settings
  * page (always present, and where ColorOS keeps "Battery usage → Allow background activity") when
  * the vendor refuses. The user always arrives somewhere they can act.
+ *
+ * Android implements it with `:ui-core`'s `VendorBackgroundSettings`, which Control shares.
  */
 interface OemBackgroundSettings {
 

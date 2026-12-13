@@ -1,6 +1,8 @@
 # Apex on Scaleway
 
-The twin of [`deploy/digitalocean-apex/`](../digitalocean-apex/). See
+⚠ **Not production since 2026-11-16, and its Terraform state is empty.** Production `tenshu.app` is an
+OVHcloud copy of the box this module built (`deploy/ovh-*`, [`move-to-ovh.md`](../../docs/how-to/move-to-ovh.md)).
+This module stays as the reference for building the box from scratch. See
 [`../scaleway-relay/README.md`](../scaleway-relay/README.md) for the five DigitalOcean→Scaleway
 differences — they apply here identically, and four of them fail silently.
 

@@ -59,8 +59,8 @@ class WindowsStoreRoutesTest {
 
     @Test
     fun aPackageWithoutAStoreIdGetsNoPage() {
-        val photos = Copy("62647B3nedikt.TenshuPhotos_$publisher", WindowsPackageOrigin.STORE)
-        assertNull(windowsAppUpdatePages(photos, controlOrigin = null).thisApp)
+        val unreserved = Copy("62647B3nedikt.TenshuCalendar_$publisher", WindowsPackageOrigin.STORE)
+        assertNull(windowsAppUpdatePages(unreserved, controlOrigin = null).thisApp)
     }
 
     @Test
@@ -68,5 +68,6 @@ class WindowsStoreRoutesTest {
         // The pins of desktop-windows-port.md D7: Control's name must be the one the peer gate pins.
         assertEquals("9N7HTCGVX8PV", WINDOWS_STORE_IDS[ControlServerCheck.WINDOWS_CONTROL_PACKAGE])
         assertEquals("9NMC0PNRG2HH", WINDOWS_STORE_IDS["62647B3nedikt.TenshuDrive"])
+        assertEquals("9NFXJLSK76WG", WINDOWS_STORE_IDS["62647B3nedikt.TenshuPhotos"])
     }
 }

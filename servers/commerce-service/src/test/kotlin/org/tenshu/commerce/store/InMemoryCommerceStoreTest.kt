@@ -61,6 +61,12 @@ class InMemoryCommerceStoreTest {
         assertFalse(store.getRedemptionCode("h")!!.isRedeemable(0L), "maxUses reached")
     }
 
+    /** The same contract the Postgres store is held to; see [StatutoryInvoiceContract]. */
+    @Test
+    fun oneStripeInvoiceIsOneStatutoryInvoice_andAgreesWithThePostgresStore() {
+        StatutoryInvoiceContract.assertHolds(store, { id -> store.allInvoices().count { it.stripeInvoiceId == id } }) { it }
+    }
+
     /** The same contract the Postgres store is held to; see [RedemptionSpendContract]. */
     @Test
     fun spendingAUseIsAtomic_andAgreesWithThePostgresStore() {

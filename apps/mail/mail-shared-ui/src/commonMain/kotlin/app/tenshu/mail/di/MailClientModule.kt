@@ -44,6 +44,9 @@ val mailSchemaConfigs: List<ModuleConfiguration> = listOf(
     syncServiceClientModule,
     org.tenshu.storage.common.storageServiceCommonModule,
     org.tenshu.storage.client.storageServiceClientModule,
+    // Which contacts' remote images load without asking (`MailPreferences`).
+    org.tenshu.preference.common.preferenceServiceCommonModule,
+    org.tenshu.preference.client.preferenceServiceClientModule,
 )
 
 val mailClientModule = module {

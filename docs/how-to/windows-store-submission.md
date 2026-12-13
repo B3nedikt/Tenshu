@@ -1,4 +1,4 @@
-# Windows — submitting Control and Drive to the Microsoft Store
+# Windows — submitting Control, Drive and Photos to the Microsoft Store
 
 **Status:** written 2026-11-10 for phase W4 of [`desktop-windows-port.md`](../proposals/desktop-windows-port.md)
 (§5.2, D1: the Store is the first Windows channel; D4: no certificate of ours — the Store re-signs). The build half
@@ -8,7 +8,16 @@ account.
 Legend: 🔑 **maintainer only** (needs the Partner Center account or a decision) · ⚖️ needs counsel · 🛠 anyone with
 the repo · ❓ *not verified* — stated from Microsoft's documentation or general knowledge; check it when you get there.
 
-**Order:** Control first, then Drive. Drive does nothing useful without Control, and both share one publisher.
+**Order:** Control first, then Drive, then Photos. Neither app does anything useful without Control, and all three
+share one publisher.
+
+⚠⚠ **An app is admitted only by a Control whose catalogue names it.** Control's peer gate admits a package by the
+`ClientBinding.WindowsPackage` in `BundledAppCatalogue.kt`, compiled into Control. Photos' binding arrived with Photos'
+package, so a Store Control built before it refuses the Store Photos. A version number is uploaded once, so if a
+Control of Photos' version is already live without that binding, bump every app before submitting. Release rule: **Control (and Drive) at the same
+`desktopMarketingVersion`, with Photos in Control's catalogue, must be live before Photos goes live, or in the same
+certification window** — never Photos alone ahead of its Control. With manual publish (§7), hold Photos until Control
+is live.
 
 ---
 
@@ -89,11 +98,11 @@ Store MSIX for :control-desktop refused:
 The id is deterministic (13 characters, the half of the package family name after `_`) and public — it is not a
 secret.
 
-**Step 2 — build both apps, in ONE invocation** (PowerShell):
+**Step 2 — build every app, in ONE invocation** (PowerShell):
 
 ```powershell
 $env:JAVA_HOME = 'C:\Program Files\Android\Android Studio\jbr'   # any JDK that runs Gradle
-.\gradlew.bat :control-desktop:packageMsix :drive-desktop:packageMsix `
+.\gradlew.bat :control-desktop:packageMsix :drive-desktop:packageMsix :photos-desktop:packageMsix `
   "-Ptenshu.msix.store=true" `
   "-Ptenshu.msix.publisher=CN=<GUID from Product identity>" `
   "-Ptenshu.msix.publisherDisplayName=<PublisherDisplayName from Product identity>" `
@@ -110,6 +119,12 @@ Output — the files to upload:
 
 - `apps/control/control-desktop/build/msix/store/TenshuControl_<version>_x64.msix`
 - `apps/drive/drive-desktop/build/msix/store/TenshuDrive_<version>_x64.msix`
+- `apps/photos/photos-desktop/build/msix/store/TenshuPhotos_<version>_x64.msix`
+
+⚠⚠ Build **all** of them in that one invocation, even when only one app's submission is due, and upload packages
+from the same invocation only. One `tenshu.windowsPublisherIds` per build means one publisher id compiled into
+Control's anchor and every app's: packages from separate invocations can carry different ids, and then Control
+refuses the app (or the app refuses Control) with nothing failing at build or upload time.
 
 What Store mode does, and why:
 
@@ -119,8 +134,8 @@ What Store mode does, and why:
   its packages report the DeveloperSigned origin the gate accepts (`desktop-windows-port.md` §3.2). Control's
   anchor (`PeerTrustAnchor`) and every app's (`ClientPeerTrust` in `:ui-core`) are generated from the same
   `tenshu.windowsPublisherIds` in the same build — a Store Control compiled without the Store id would refuse the
-  Store Drive, and Drive would refuse Control. That is why both apps are built in one invocation: one property, one
-  publisher, both anchors. ⚠ `-P` on the command line overrides a `tenshu.windowsPublisherIds` in
+  Store Drive, and Drive would refuse Control. That is why every app is built in one invocation: one property, one
+  publisher, every anchor. ⚠ `-P` on the command line overrides a `tenshu.windowsPublisherIds` in
   `~/.gradle/gradle.properties` (where a side-load setup may keep the test id); the environment variable does not.
 - **Unsigned.** The Store replaces any signature with Microsoft's (Microsoft Learn, *App package requirements for
   MSIX app*). A configured test certificate is ignored in Store mode.
@@ -140,11 +155,12 @@ publisher `CN=Tenshu Local Test`, `build/msix/<exe>.msix`.
 ## 5. 🛠 Versions
 
 - The MSIX version is the suite's `desktopMarketingVersion` (`apps/control/control-desktop/build.gradle.kts`,
-  `apps/drive/drive-desktop/build.gradle.kts` — lockstep, HR #9) plus a fourth part `.0`: `1.0.1` → `1.0.1.0`.
+  `apps/drive/drive-desktop/build.gradle.kts`, `apps/photos/photos-desktop/build.gradle.kts` — lockstep, HR #9) plus a
+  fourth part `.0`: `1.0.1` → `1.0.1.0`.
 - Store rules (Microsoft Learn, *Package version numbering*): four parts, each 0–65535, the **first not 0**, the
   **fourth 0** (reserved for the Store, which may change it). Store mode checks this and refuses otherwise.
 - Customers get the highest version that applies to their device, and two packages may not share version +
-  architecture. So **every upload that should reach users needs a higher `desktopMarketingVersion`**, for both apps
+  architecture. So **every upload that should reach users needs a higher `desktopMarketingVersion`**, for every app
   together. ❓ Whether a submission that *failed* certification may reuse its version is not verified — bump anyway,
   it is free.
 
@@ -227,7 +243,8 @@ the free plan's size) is made in all three. `store-listing.py` reads only locale
   and the demo sign-in for sync. 🔑 Replace `<DEMO EMAIL>` / `<DEMO CODE>` at submission with Microsoft's own review
   sign-in (Keychain `commerce-review-address-microsoft` / `commerce-review-signin-code-microsoft`, `play-console-answers.md` §14), in Partner Center only, never in the repo: it has no separate sign-in field. Drive's notes link Control's Store page.
   ⚠ The certification tester installs from the Store, so Control must be **published (or in the same certification
-  window)** before Drive's notes make sense — submit Drive after Control is live.
+  window)** before Drive's notes make sense — submit Drive after Control is live. The same holds for Photos, and
+  more strictly: its Control must also be the version whose catalogue admits Photos (the **Order** rule at the top).
 
 ## 8. The Windows App Runtime dependency
 

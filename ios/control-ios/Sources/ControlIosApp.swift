@@ -231,6 +231,7 @@ struct ControlRootView: View {
                     // "Forget this device" wiped the local custody bucket (incl. UNLOCK_WRAPPER),
                     // so the durable probe now reads first-time on the next cold start too; route
                     // straight back to the Welcome/genesis flow in-session.
+                    StandalonePrompts.shared.reset()
                     phase = .onboarding
                 })
             case .ready:
@@ -241,7 +242,11 @@ struct ControlRootView: View {
                     // ⚠ `onForget` mirrors the reinstall gate's `onStartFresh`: the custody bucket is
                     // gone, so route straight to Welcome/genesis in-session rather than leaving the
                     // tabs standing over a realm this device no longer belongs to.
-                    MainTabsView(onLock: { phase = .locked }, onForget: { phase = .onboarding })
+                    MainTabsView(onLock: { phase = .locked }, onForget: {
+                        // §9.8: the prompts were this identity's; a new one after it owes none.
+                        StandalonePrompts.shared.reset()
+                        phase = .onboarding
+                    })
                 }
                 // The app-global host-pairing approval (Compose's App-root modal). Mounted HERE
                 // rather than on `rootContent`: the host session only exists on a realm-bound
@@ -282,7 +287,13 @@ struct ControlRootView: View {
         // ⚠ Checked against the landing state rather than the Keychain directly, so the two can
         // never disagree: "first_time" is precisely "no identity to resume", and a genuinely fresh
         // device therefore falls straight through to onboarding with the sentinel written below.
-        let sentinel = UserDefaults.standard.bool(forKey: Self.installSentinelKey)
+        // ⚠ `ios-standalone-first-launch.md` §4.6: either sentinel counts. Control's own goes with
+        // Control; the App Group's goes only with the LAST Tenshu app, so a Keychain identity under a
+        // live App Group sentinel was set up on this phone by a Tenshu app that is still installed
+        // (Control reinstalled beside Drive, or a realm Drive created) — not a reinstall to rescue.
+        let ownSentinel = UserDefaults.standard.bool(forKey: Self.installSentinelKey)
+        if ownSentinel { _ = ControlSurface.shared.markAppGroupInstallSentinel() }
+        let sentinel = ownSentinel || ControlSurface.shared.appGroupInstallSentinel()
         // ⚠⚠ `hasResidentIdentity()` reads the Keychain custody bucket directly, NOT `key`. The
         // landing key answers "first_time" for a device whose runtime simply has not loaded yet, and
         // this probe runs before it has — so keying the sentinel on it latched "fresh device" on a
@@ -302,6 +313,36 @@ struct ControlRootView: View {
                 return
             }
             markInstallSeen()
+        } else if !ownSentinel && residentIdentity {
+            // §4.6 (S4): the first launch on an identity a Tenshu app set up (or that Control set up
+            // before it was deleted, beside an app that stayed). Owe the two prompts once, and make
+            // the identity Control's own from here on.
+            print("[rg1] identity set up by a Tenshu app: prompts armed")
+            StandalonePrompts.shared.arm()
+            markInstallSeen()
+        }
+
+        // ⚠⚠ `ios-standalone-first-launch.md` §9.9: a realm a Tenshu app made after this process's
+        // graph was built (Control sat on Welcome while Drive set the phone up). The graph read the
+        // custody once, before it was there, so it is loaded now, in the background as at a cold
+        // start. ⚠ Not keyed on `key`: the landing key reads the owner id from the slot and already
+        // says "active" for such a realm, with no keys loaded.
+        // ⚠ Its own sentinel was written on Welcome, so RG-1's branch above did not arm the Home rows:
+        // armed here instead. A cold launch (`.checking`) over such a realm arms nothing; Turn on
+        // sync's phrase step does not depend on it (`StandalonePrompts.phraseAcknowledged`).
+        // ⚠⚠ On Welcome the load is waited for (only there: a cold launch never waits). An identity
+        // Control cannot load would leave every way off Welcome refused, so it goes to RG-1's gate,
+        // whose Start fresh (behind its confirmation) is the way out.
+        if ControlSurface.shared.adoptResidentIdentity() && phase == .onboarding {
+            if (try? await ControlSurface.shared.residentIdentityLoaded()) != true {
+                print("[rg1] an identity on this phone Control cannot load: the reinstall gate")
+                phase = .reinstallGate
+                return
+            }
+            if ownSentinel {
+                print("[rg1] identity set up by a Tenshu app while Control was on Welcome: prompts armed")
+                StandalonePrompts.shared.arm()
+            }
         }
 
         switch key {
@@ -318,6 +359,7 @@ struct ControlRootView: View {
     /// Record that this install has resolved the reinstall fork (or never needed it).
     private func markInstallSeen() {
         UserDefaults.standard.set(true, forKey: Self.installSentinelKey)
+        _ = ControlSurface.shared.markAppGroupInstallSentinel()
     }
 
     /// Publish the route-1 key material for the co-resident first-party apps if it is missing.
@@ -516,6 +558,9 @@ struct ClearDriveSessionView: View {
 
     var body: some View {
         ProbeScaffold(status: status) {
+            // Stands in for a forget, so it marks one: a bridge cleared with custody present and no
+            // marker is no longer a teardown to the apps (§4.7), and they would keep their custody.
+            ControlSurface.shared.beginForgetForHarness()
             ControlSurface.shared.clearDriveSession()
             status = "✓ Drive provisioning cleared (epc-session item + route-1 key material).\n"
                 + "Launch drive-ios — it must deprovision and show Connect to Control."

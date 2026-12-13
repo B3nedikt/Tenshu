@@ -13,6 +13,8 @@ actual val billingRail: BillingRail = ANDROID_BILLING_RAIL
 
 actual val faceClusteringRunsHere: Boolean = true
 
+actual val petRecognitionRunsHere: Boolean = true
+
 actual val pairingScanHintsSameComputer: Boolean = false
 
 actual val unlockSettingsShown: Boolean = true

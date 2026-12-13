@@ -1,12 +1,12 @@
 ﻿<#
 .SYNOPSIS
-  Builds, signs and checks the Windows direct-download packages (Control and Drive) and leaves them in
+  Builds, signs and checks the Windows direct-download packages (Control, Drive and Photos) and leaves them in
   build\windows-release\ for scripts/windows-direct-publish.sh (docs/how-to/windows-release.md §2).
 
 .DESCRIPTION
-  One Gradle invocation for both apps, because both peer gates are compiled from the same
+  One Gradle invocation for every app, because every peer gate is compiled from the same
   tenshu.windowsPublisherIds in that build (gradle/desktop-msix.gradle.kts, Direct mode): Control must
-  admit Drive and Drive must admit Control, so they must agree on exactly one publisher.
+  admit each app and each app must admit Control, so they must agree on exactly one publisher.
 
   Refuses (before anything is copied out): a dirty tree, a certificate that is not in
   Cert:\CurrentUser\My with that subject and a private key, an expired one, a package that is not
@@ -46,6 +46,7 @@ Set-Location $root
 $apps = [ordered]@{
     control = @{ module = ':control-desktop'; exe = 'TenshuControl'; identity = '62647B3nedikt.TenshuControl' }
     drive   = @{ module = ':drive-desktop';   exe = 'TenshuDrive';   identity = '62647B3nedikt.TenshuDrive' }
+    photos  = @{ module = ':photos-desktop';  exe = 'TenshuPhotos';  identity = '62647B3nedikt.TenshuPhotos' }
 }
 
 # ── The publisher id: the half of the package family name after '_', what the peer gates pin ──
@@ -79,9 +80,9 @@ if ($cert.Subject -ne $Publisher) { throw "Certificate $Thumbprint is '$($cert.S
 if (-not $cert.HasPrivateKey) { throw "Certificate $Thumbprint has no private key on this PC." }
 if ($cert.NotAfter -lt (Get-Date)) { throw "Certificate $Thumbprint expired $($cert.NotAfter.ToString('yyyy-MM-dd'))." }
 $publisherId = Get-PublisherId $Publisher
-Write-Host "Publisher $Publisher -> publisher id $publisherId (compiled into both peer gates)"
+Write-Host "Publisher $Publisher -> publisher id $publisherId (compiled into every peer gate)"
 
-# ── Build both apps in one invocation ──
+# ── Build every app in one invocation ──
 # From empty: packageMsix is UP-TO-DATE on an unchanged re-run and would not rewrite the .msix, and an older
 # version's file must not be mistaken for this run's.
 foreach ($a in $apps.Values) {
@@ -111,7 +112,7 @@ foreach ($key in $apps.Keys) {
     if ($files.Count -ne 1) { throw "Expected one built $($a.exe)_<version>_x64.msix in $dir, found $($files.Count)." }
     $msix = $files[0]
     $packageVersion = ($msix.Name -replace "^$($a.exe)_", '' -replace '_x64\.msix$', '')
-    if ($version -and $version -ne $packageVersion) { throw "Control and Drive disagree on the version ($version vs $packageVersion): HR #9 lockstep." }
+    if ($version -and $version -ne $packageVersion) { throw "The apps disagree on the version ($version vs $packageVersion): HR #9 lockstep." }
     $version = $packageVersion
 
     $sig = Get-AuthenticodeSignature -FilePath $msix.FullName

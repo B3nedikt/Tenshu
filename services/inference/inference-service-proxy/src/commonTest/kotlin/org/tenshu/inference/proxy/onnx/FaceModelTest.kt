@@ -86,4 +86,32 @@ class FaceModelTest {
         // A fixed CRC-32 vector, so the stamp is the same number on every JVM and target.
         assertEquals(0xCBF43926L, FaceModel.crc32("123456789".encodeToByteArray()))
     }
+
+    /**
+     * The YuNet pair (`photos-ai-windows.md` §3): Android's very weights under a runtime of its own,
+     * which no other host declares and which is never bare `onnx`.
+     */
+    @Test
+    fun theYuNetModelIsAndroidsWeightsUnderItsOwnRuntime() {
+        assertEquals(FaceModel.PinnedAuraFace.copy(minFaceNorm = null), FaceModel.AuraFaceOnnxYuNet)
+        assertEquals("onnx+yunet", FaceModel.ONNX_YUNET_RUNTIME)
+        val others = setOf(FaceModel.RUNTIME, FaceModel.COREML_VISION_RUNTIME, FaceModel.ONNX_VISION_RUNTIME, PetEmbedderModel.RUNTIME, "onnx", "coreml")
+        assertTrue(FaceModel.ONNX_YUNET_RUNTIME !in others)
+    }
+
+    /**
+     * ⚠⚠ The YuNet stamp: its own range (300–399), never Android's (< 100), iOS's (100, 101) or the
+     * Mac's (200–299, folded into 1.2e9+), and no OS build in it. It moves with the pipeline's settings:
+     * pinned here beside them, so changing one edits this test.
+     */
+    @Test
+    fun theYuNetStampIsItsOwnRangeAndPairedWithItsSettings() {
+        assertEquals(300, FaceModel.ONNX_YUNET_PIPELINE_VERSION)
+        assertTrue(FaceModel.ONNX_YUNET_PIPELINE_VERSION in 300..399)
+        assertEquals(
+            listOf<Any>(listOf(640, 320), 0.9f, 0.3f, true, 232_589L),
+            listOf<Any>(YuNet.LONG_EDGES.toList(), YuNet.SCORE_THRESHOLD, YuNet.NMS_IOU, YuNet.MIRROR_AVERAGED, YuNetModel.Yunet2023Mar.byteSize),
+        )
+        assertEquals("8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4", YuNetModel.Yunet2023Mar.sha256)
+    }
 }

@@ -66,6 +66,13 @@ class RealmKeyMaterial(
      */
     val realmEncryptionPublicKey: ByteArray? = null,
     val realmEncryptionPrivateKey: ByteArray? = null,
+    /**
+     * Whether Control's personal realm has reached the relay (`personalRealmOnRelay()`): `false` on a device with no
+     * account yet. ⚠⚠ `null` (material an older Control published) reads as `true`, the safe direction: a member
+     * then waits for a personal pull before ending a share, and a `401` never marks an acceptance as needing an
+     * account (`drive-shared-placements.md` §17.5).
+     */
+    val personalRealmOnRelay: Boolean? = null,
 )
 
 /**
@@ -97,6 +104,7 @@ object RealmKeyMaterialBridge {
     private const val ACCOUNT_DEVICE_ID = "device-id"
     private const val ACCOUNT_A13_PUBLIC = "realm-encryption-public"
     private const val ACCOUNT_A13_PRIVATE = "realm-encryption-private"
+    private const val ACCOUNT_ON_RELAY = "personal-realm-on-relay"
 
     private val writer: SharedKeychainWriter = SecuritySharedKeychainWriter()
     private val reader: SharedKeychainReader = SecuritySharedKeychainReader()
@@ -119,6 +127,11 @@ object RealmKeyMaterialBridge {
             writer.delete(SERVICE, ACCOUNT_A13_PUBLIC, ACCESS_GROUP)
             writer.delete(SERVICE, ACCOUNT_A13_PRIVATE, ACCESS_GROUP)
         }
+        // Optional too: absent reads as on the relay, so a failed write errs the safe way.
+        when (val onRelay = material.personalRealmOnRelay) {
+            null -> writer.delete(SERVICE, ACCOUNT_ON_RELAY, ACCESS_GROUP)
+            else -> writer.write(SERVICE, ACCOUNT_ON_RELAY, ACCESS_GROUP, encodeOnRelay(onRelay))
+        }
         return required
     }
 
@@ -137,7 +150,17 @@ object RealmKeyMaterialBridge {
             deviceId = deviceId,
             realmEncryptionPublicKey = reader.read(SERVICE, ACCOUNT_A13_PUBLIC, ACCESS_GROUP),
             realmEncryptionPrivateKey = reader.read(SERVICE, ACCOUNT_A13_PRIVATE, ACCESS_GROUP),
+            personalRealmOnRelay = decodeOnRelay(reader.read(SERVICE, ACCOUNT_ON_RELAY, ACCESS_GROUP)),
         )
+    }
+
+    internal fun encodeOnRelay(onRelay: Boolean): ByteArray = (if (onRelay) "1" else "0").encodeToByteArray()
+
+    /** `"0"` is the only `false`: anything else present is `true`, and absent is `null`. */
+    internal fun decodeOnRelay(bytes: ByteArray?): Boolean? = when {
+        bytes == null -> null
+        bytes.decodeToString() == "0" -> false
+        else -> true
     }
 
     /** Remove all items (e.g. on realm reset / member removal). */
@@ -149,6 +172,7 @@ object RealmKeyMaterialBridge {
         writer.delete(SERVICE, ACCOUNT_DEVICE_ID, ACCESS_GROUP)
         writer.delete(SERVICE, ACCOUNT_A13_PUBLIC, ACCESS_GROUP)
         writer.delete(SERVICE, ACCOUNT_A13_PRIVATE, ACCESS_GROUP)
+        writer.delete(SERVICE, ACCOUNT_ON_RELAY, ACCESS_GROUP)
     }
 
     /**

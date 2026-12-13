@@ -47,6 +47,22 @@ sealed interface UnreachableReason {
     data object NotInstalled : UnreachableReason
 
     /**
+     * **Control is installed and the phone refused to start it** — the other refinement of
+     * [Transport]. Reported when the platform turns the bind down (`TaskTransport.bindRefused`):
+     * MIUI/HyperOS and similar skins block one app from starting another unless it is on the
+     * vendor's autostart list, and a user-disabled Control is refused the same way.
+     *
+     * ⚠⚠ **The words must point at the phone's settings, not at waiting.** Folded into [Transport]
+     * this read as an outage that recovers by itself, and a tester on Xiaomi sat in front of a
+     * screen that never loaded. Opening Control does recover it for now (the user starts it, so no
+     * other app has to); keeping it recovered is the autostart and battery setting.
+     *
+     * ⚠ **Known, never inferred**: only from a refusal with Control installed. A bind that is
+     * accepted and never lands stays [Transport].
+     */
+    data object Blocked : UnreachableReason
+
+    /**
      * **Control is installed and answering, and this device has no realm** — nothing has been
      * created or joined here yet (`ADR 0025` §Decision 8). Control's own `LandingState.FirstTime`,
      * seen from an app.

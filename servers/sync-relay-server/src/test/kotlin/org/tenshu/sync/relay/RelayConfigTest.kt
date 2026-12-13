@@ -147,7 +147,7 @@ class RelayConfigTest {
             RelayConfig(devMode = true, bindHost = "192.168.1.50", port = 8080).validate()
         }
         assertFailsWith<InvalidRelayConfigException> {
-            RelayConfig(devMode = true, bindHost = "tenshu-relay.fly.dev", port = 8080).validate()
+            RelayConfig(devMode = true, bindHost = "relay.example.com", port = 8080).validate()
         }
     }
 

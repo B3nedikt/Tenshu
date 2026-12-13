@@ -44,7 +44,13 @@ class FakeMailRepository(
         return change(stored.value.map { it.summary.messageId }) { it.copy(labels = it.labels - labelId) }
     }
 
-    override suspend fun reorderLabel(labelId: String, beforeLabelId: String?): MailResult<Unit> = MailResult.Success(Unit)
+    /** Every [reorderLabel] asked for: the label, and the one it now stands before. */
+    val reorders = mutableListOf<Pair<String, String?>>()
+
+    override suspend fun reorderLabel(labelId: String, beforeLabelId: String?): MailResult<Unit> {
+        reorders += labelId to beforeLabelId
+        return MailResult.Success(Unit)
+    }
 
     override suspend fun applyLabel(messageIds: List<String>, labelId: String) = change(messageIds) { it.copy(labels = it.labels + labelId) }
 
@@ -93,7 +99,54 @@ class FakeMailRepository(
 
     override suspend fun removeAttachment(messageId: String, attachmentId: String) = MailResult.Success(Unit)
 
-    override suspend fun attachmentData(attachmentId: String): MailResult<ByteArray?> = MailResult.Success(null)
+    /** Every message [importMessage] was given, in order. */
+    val imported = mutableListOf<ByteArray>()
+
+    /** The user's own addresses, as [setOwnAddress] keeps them; each import's list in [importedOwn]. */
+    val own = kotlinx.coroutines.flow.MutableStateFlow<Set<String>>(emptySet())
+    val importedOwn = mutableListOf<Set<String>>()
+    override fun ownAddresses(): Flow<Set<String>> = own
+    var ownReadFails = false
+    var ownWriteFails = false
+    override suspend fun readOwnAddresses(): Set<String>? = own.value.takeUnless { ownReadFails }
+    override suspend fun setOwnAddress(address: String, own: Boolean): Boolean {
+        if (ownWriteFails) return false
+        val a = org.tenshu.mail.MailOwnAddresses.normalize(address) ?: return false
+        this.own.value = if (own) this.own.value + a else this.own.value - a
+        return true
+    }
+
+    override suspend fun importMessage(bytes: ByteArray, ownAddresses: Set<String>, gmailLabels: Boolean): MailResult<Boolean> {
+        importedOwn += ownAddresses
+        imported += bytes
+        return MailResult.Success(true)
+    }
+
+    /** Every draft [publishDraft] was asked to publish, in order. */
+    val published = mutableListOf<String>()
+
+    override suspend fun publishDraft(messageId: String) {
+        published += messageId
+    }
+
+    /** What [setImagesAlwaysFrom] stored, as [imagesAlwaysFrom] reads it back. */
+    val alwaysFrom = MutableStateFlow<Set<String>>(emptySet())
+
+    override fun imagesAlwaysFrom(): Flow<Set<String>> = alwaysFrom
+
+    /** When set, [setImagesAlwaysFrom] stores nothing and says so. */
+    var failImagesAlwaysFrom = false
+
+    override suspend fun setImagesAlwaysFrom(fingerprint: String, always: Boolean): Boolean {
+        if (failImagesAlwaysFrom) return false
+        alwaysFrom.value = if (always) alwaysFrom.value + fingerprint else alwaysFrom.value - fingerprint
+        return true
+    }
+
+    /** Bytes [attachmentData] answers with, by attachment or body piece id; any other is not here. */
+    val pieces = HashMap<String, ByteArray>()
+
+    override suspend fun attachmentData(attachmentId: String): MailResult<ByteArray?> = MailResult.Success(pieces[attachmentId])
 
     override suspend fun sync() = MailResult.Success(MailSyncSummary(received = 0, delivered = 0, failed = 0, pending = 0, sendOutcome = "complete", collectOutcome = "complete"))
 

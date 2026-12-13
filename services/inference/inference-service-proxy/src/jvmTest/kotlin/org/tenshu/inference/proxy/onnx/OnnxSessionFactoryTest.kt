@@ -21,6 +21,8 @@ class OnnxSessionFactoryTest {
         var intra: Int? = null
         var inter: Int? = null
         val entries = mutableMapOf<String, String>()
+        var arena: Boolean? = null
+        override fun setCpuArenaAllocator(enabled: Boolean) { arena = enabled }
         override fun setIntraOpNumThreads(threads: Int) { intra = threads }
         override fun setInterOpNumThreads(threads: Int) { inter = threads }
         override fun addConfigEntry(key: String, value: String) { entries[key] = value }
@@ -46,6 +48,15 @@ class OnnxSessionFactoryTest {
         assertEquals(4, recorded.intra)
         assertEquals(1, recorded.inter)
         assertEquals(spinningOff, recorded.entries)
+    }
+
+    /** ⚠ The arena is left alone unless a graph asks it off: every other session keeps its default. */
+    @Test
+    fun theArenaIsTurnedOffOnlyWhenAsked() {
+        assertEquals(null, Recording().also { OnnxSessionFactory().configure(it) }.arena)
+        val off = Recording().also { OnnxSessionFactory(cpuArena = false).configure(it) }
+        assertEquals(false, off.arena)
+        assertEquals(2, off.intra, "nothing else moves with it")
     }
 
     @Test

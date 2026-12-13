@@ -23,8 +23,8 @@
 #
 # 50m x 5 = 250 MB ceiling per container. Under normal load that is days of
 # history; under a storm it is hours, which is the trade we want - a truncated
-# tail beats a full disk. See docs/how-to/deploy-relay-digitalocean.md
-# ("Disk: two of them, and only one is monitored").
+# tail beats a full disk. See docs/how-to/run-the-relay.md
+# ("Disk: there are two of them, and only one is obvious").
 #
 # ⚠ This applies at container CREATION. An already-running container keeps its old
 # unbounded config until `up -d --force-recreate`, and truncating its log file by
@@ -81,7 +81,7 @@ services:
       # Empty => relay's built-in apex CORS default. Override via deploy.env.
       CORS_ALLOWED_ORIGINS: "${CORS_ALLOWED_ORIGINS:-}"
       # Commerce entitlement enforcement (commerce-billing-plane.md §8; see
-      # docs/how-to/deploy-commerce-digitalocean.md). All three default to off/empty so an existing
+      # docs/how-to/deploy-commerce.md). All three default to off/empty so an existing
       # relay is unaffected. To enforce, set the pubkey (the commerce issuer's public half, logged on
       # commerce boot) + ENTITLEMENT_ENFORCE=true in deploy.env. KEY_ID only if commerce sets SIGNING_KEY_ID.
       ENTITLEMENT_ENFORCE: "${ENTITLEMENT_ENFORCE:-false}"

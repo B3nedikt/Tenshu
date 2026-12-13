@@ -22,6 +22,8 @@ import org.tenshu.mail.addMailAttachment
 import org.tenshu.mail.client.mailService
 import org.tenshu.mail.getMailAttachmentData
 import org.tenshu.mail.saveMailDraft
+import org.tenshu.mail.isBody
+import org.tenshu.mail.publishMailDraft
 import org.tenshu.mail.syncMail
 import org.tenshu.sync.approvePairingRequest
 import org.tenshu.sync.client.syncService
@@ -59,6 +61,23 @@ class MailContentPlaneSystemTest {
         assertNull(tablet.fileDatabase.readBytes(MailAttachment.localPathOf(row.blobId.get())), "the bytes were pushed, not pulled")
 
         assertContentEquals(file, pullOn(tablet, row.attachmentId.get()))
+    }
+
+    /**
+     * A long draft's body is off the row; an autosave publishes nothing. Closing the composer
+     * publishes it (`PublishMailDraft`), so the tablet can open the draft with no `SyncMail` run.
+     */
+    @Test
+    fun aClosedDraftsWholeBodyReachesTheUsersOtherDevice() = devices("phone", "tablet") { (phone, tablet) ->
+        val body = buildString { repeat(2_000) { append("Line $it of a long draft.\n") } }
+        phone.mail.saveMailDraft(DRAFT, recipients = emptyList(), subject = "Long", body = body).orFail("saveMailDraft")
+
+        val row = syncUntilRowOn(tablet) { attachmentRowsOn(it).singleOrNull { piece -> piece.isBody } }
+        system.sync(phone, tablet)
+        assertNull(pulledOnce(tablet, row.attachmentId.get()), "the body was published before the composer closed")
+
+        phone.mail.publishMailDraft(DRAFT).orFail("publishMailDraft")
+        assertEquals(body, pullOn(tablet, row.attachmentId.get()).decodeToString())
     }
 
     /**
@@ -200,6 +219,9 @@ class MailContentPlaneSystemTest {
         }
         return bytes!!
     }
+
+    private suspend fun pulledOnce(client: TestClient, attachmentId: String): ByteArray? =
+        ((client.mail.getMailAttachmentData(attachmentId) as? TResult.Success<*>)?.value as? TByteArray)?.get()
 
     private fun messageDataId(client: TestClient, messageId: String): DataId =
         DataId.StringDataId.create(context = client.sessionContext.context, type = MailMessage.ID, keyValue = messageId)

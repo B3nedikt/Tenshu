@@ -71,8 +71,8 @@ import org.tenshu.core.common.proxy.JvmFileDatabase
 import org.tenshu.inference.proxy.IndexingConditions
 import org.tenshu.inference.proxy.InferenceBackend
 import org.tenshu.inference.proxy.onnx.AwtImageDecoder
-import org.tenshu.inference.proxy.onnx.FaceModel
-import org.tenshu.inference.proxy.onnx.VisionOnnxFaceBackend
+import app.tenshu.control.inference.DesktopFaces
+import app.tenshu.control.inference.DesktopPets
 import app.tenshu.control.inference.MacFaces
 import org.tenshu.inference.proxy.onnx.OnnxInferenceBackend
 import org.tenshu.inference.proxy.catalog.DEFAULT_MODELS_DIR
@@ -293,7 +293,7 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
     // just works; point it at a local dev relay via the `TENSHU_RELAY_URL` env var or
     // `-Dtenshu.relayUrl` system property (e.g. `TENSHU_RELAY_URL=http://localhost:8080
     // ./gradlew :control-desktop:run`). Mirrors the relay server's own env-driven config
-    // (docs/how-to/deploy-relay-fly.md).
+    // (docs/how-to/run-the-relay.md).
     single(named("syncRelayUrl")) {
         System.getenv("TENSHU_RELAY_URL")?.takeIf { it.isNotBlank() }
             ?: System.getProperty("tenshu.relayUrl")?.takeIf { it.isNotBlank() }
@@ -442,15 +442,29 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
     }
     // CS-5a/5b (`drive-content-search.md` §18, §19): on macOS the same reader also reads a scan's
     // pages with Vision, and images are read as one page each, used by the walk only while
-    // `TEXT_IN_IMAGES` is on. ⚠ Empty off macOS, and on a JDK without FFM: there every read would
-    // fail, so this device reads no pixels and the switch says it finds what others read (CS5-D22).
-    single<List<org.tenshu.file.proxy.TextExtractor>>(named(PLATFORM_OCR_TEXT_EXTRACTORS)) {
+    // `TEXT_IN_IMAGES` is on. ⚠ Empty on a Mac whose JDK has no FFM: there every read would fail, so
+    // this device reads no pixels and the switch says it finds what others read (CS5-D22).
+    // CS-5c (§26): on Windows and Linux the readers run the downloaded model instead, once it is
+    // there. ⚠⚠ A `factory`, asked per walk and per Models screen: the model can land or go while
+    // Control runs (CS5-D25), and the readers name its revision (CS5-D26). ⚠ Decided by the OS, never
+    // by whether Vision loaded: a Mac is never offered the model (`supportedModelRuntimes`), so it
+    // never looks for one.
+    factory<List<org.tenshu.file.proxy.TextExtractor>>(named(PLATFORM_OCR_TEXT_EXTRACTORS)) {
         val vision = org.tenshu.file.proxy.jvm.VisionPageOcr
-        if (vision.isAvailable) {
-            listOf(org.tenshu.file.proxy.jvm.PdfBoxTextExtractor(ocr = vision), org.tenshu.file.proxy.jvm.ImageOcrTextExtractor(vision))
-        } else {
-            emptyList()
+        when {
+            isMacOsHost() && vision.isAvailable ->
+                listOf(org.tenshu.file.proxy.jvm.PdfBoxTextExtractor(ocr = vision), org.tenshu.file.proxy.jvm.ImageOcrTextExtractor(vision))
+            isMacOsHost() -> emptyList()
+            else -> app.tenshu.control.inference.RecogniserPageOcr.current(get(named(TEXT_RECOGNISER)))?.let { model ->
+                listOf(org.tenshu.file.proxy.jvm.PdfBoxTextExtractor(ocr = model), org.tenshu.file.proxy.jvm.ImageOcrTextExtractor(model))
+            }.orEmpty()
         }
+    }
+    // CS-5c: ONE engine, so its sessions open once and a reading holds its lock.
+    single<org.tenshu.inference.proxy.TextRecogniser>(named(TEXT_RECOGNISER)) {
+        org.tenshu.inference.proxy.onnx.OnnxTextRecogniser(
+            locate = OnnxModelFiles.textRecognitionLocator(get(), desktopContentRoot(get(named("platformPackageName")))),
+        )
     }
 
     single<org.tenshu.inference.proxy.TextIndex> {
@@ -821,10 +835,12 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
     // every platform. iOS and web contribute nothing and therefore download nothing.
     // ⚠ Plus the macOS face pair (`FaceModel.ONNX_VISION_RUNTIME`, `ios-face-grouping.md` §10.8): Vision
     // detects and ORT embeds, and only macOS has Vision. Decided at run time, because this one build
-    // also ships to Windows and Linux, which are offered no face entry they could not run.
-    single<Set<String>>(named("supportedModelRuntimes")) {
-        if (MacFaces.runsHere) SUPPORTED_RUNTIMES + FaceModel.ONNX_VISION_RUNTIME else SUPPORTED_RUNTIMES
-    }
+    // also ships to Windows and Linux, which are offered no Vision entry they could not run.
+    // ⚠ Wherever Vision does not run — Windows, Linux, and a Mac without the FFM bridge — the pet pair's
+    // own runtime is declared instead (`DesktopPets`, `photos-ai-windows.md` A2): the same two artifacts
+    // the `onnx+vision` entries serve, run over `AwtFaceImageDecoder` below; and the YuNet face pair's
+    // (`DesktopFaces`, `photos-ai-windows.md` §3), so each host declares exactly one face runtime.
+    single<Set<String>>(named("supportedModelRuntimes")) { desktopSupportedModelRuntimes() }
     // §32 — on AC power, no low-battery warning, five minutes without input, each read from the
     // machine (`desktopIndexingConditions`). ⚠ A fact the machine does not offer is unknown, and
     // unknown never indexes: idle time on a Linux desktop that is not GNOME.
@@ -841,31 +857,24 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
                 locateText = OnnxModelFiles.storeLocator(get(), contentRoot, ModelArtifactRole.TEXT),
                 locateVocabulary = OnnxModelFiles.storeLocator(get(), contentRoot, ModelArtifactRole.VOCABULARY),
             ),
-        ) + if (!MacFaces.runsHere) emptyList() else listOf(
-            // People on macOS (`ios-face-grouping.md` §10.8): Vision + AuraFace on ORT, calibrated at
-            // the shared 0.44. ⚠ Claims FACE_CLUSTERING only while the embedder is installed (the
-            // `onnx+vision` entry, or the side-load `auraface-v1-int8.embedder.onnx`), and consent is
-            // still enforced per file by `MediaIndexer` and per read by `faceGroups`. ⚠⚠ Its stamp
-            // carries the OS build, so a macOS update re-indexes People once (FD9).
-            VisionOnnxFaceBackend(
-                locateEmbedder = OnnxModelFiles.faceStoreLocator(
-                    get(), contentRoot, ModelArtifactRole.FACE_EMBEDDER, FaceModel.AuraFaceOnnxMac,
-                ),
-                decoder = MacFaces.Decoder,
-                detector = MacFaces.Detector,
-                osBuild = MacFaces.osBuild,
-            ),
+            // People: Vision + AuraFace where the Vision pair runs, YuNet + AuraFace everywhere else, both
+            // calibrated at the shared 0.44. ⚠⚠ `DesktopFaces` makes the choice, here and for the runtime
+            // declared above, so the backend and the catalog entries cannot disagree.
+            DesktopFaces.backendFor(MacFaces.runsHere, get(), contentRoot),
         )
     }
 
-    // Pets PT-3 on macOS (`photos-pets.md` §2): the face path's ImageIO decode, RF-DETR and DINOv2-S
-    // on ORT. ⚠ Bound everywhere but AVAILABLE only where `MacFaces.runsHere` — Windows and Linux have
-    // no upright decoder here — and asked lazily, so no desktop starts up differently. ⚠ No catalog
-    // entry serves desktop yet (the detector's runtime is Android's): side-loaded models only.
+    // Pets PT-3 on desktop (`photos-pets.md` §2, §10.9): RF-DETR and DINOv2-S on ORT over an upright
+    // decode, on every desktop. ⚠⚠ Split on capability, not the OS (`DesktopPets`): where Vision runs
+    // (`MacFaces.runsHere`) the decode is the face path's ImageIO (`MacFaces.Decoder`); everywhere else —
+    // Windows, Linux, a Mac without the FFM bridge — `javax.imageio` (`AwtFaceImageDecoder`, EXIF from
+    // `readMediaMetadata`). Available wherever both models are installed. Asked lazily, so no desktop
+    // starts up differently. The models come from the catalog (under `DesktopPets.runtime`) or the
+    // side-load names.
     single<org.tenshu.inference.proxy.PetBackend> {
         val contentRoot = desktopContentRoot(get(named("platformPackageName")))
-        val pixel = org.tenshu.inference.proxy.PixelPetBackend(
-            decoder = MacFaces.Decoder,
+        org.tenshu.inference.proxy.PixelPetBackend(
+            decoder = DesktopPets.decoderFor(MacFaces.runsHere),
             detector = org.tenshu.inference.proxy.onnx.OnnxAnimalDetector(
                 locate = OnnxModelFiles.animalDetectorStoreLocator(get(), contentRoot),
             ),
@@ -873,9 +882,6 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
                 locate = OnnxModelFiles.petEmbedderStoreLocator(get(), contentRoot),
             ),
         )
-        object : org.tenshu.inference.proxy.PetBackend by pixel {
-            override fun available(): Boolean = MacFaces.runsHere && pixel.available()
-        }
     }
 
     // Server-side preview cache (`docs/tech-debt.md` §"File Previews Are
@@ -1888,6 +1894,25 @@ private fun openMacOsBundleForAppId(appId: String): Boolean {
 }
 
 private fun isMacOsHost(): Boolean = System.getProperty("os.name").orEmpty().startsWith("Mac", ignoreCase = true)
+
+/**
+ * The model runtimes this desktop can execute, which the catalog offers entries for. [visionFaces] is
+ * [MacFaces.runsHere]: the macOS face pair, under whose runtime the pets are served there too. ⚠⚠ A
+ * face pair and the pet pair are declared on every desktop ([DesktopFaces.runtimeFor],
+ * [DesktopPets.runtimeFor]) — a Mac without Vision included, which runs YuNet — because the Models
+ * screen shows both switches on every desktop (`faceClusteringRunsHere`, `petRecognitionRunsHere`).
+ */
+fun desktopSupportedModelRuntimes(
+    visionFaces: Boolean = MacFaces.runsHere,
+    macOs: Boolean = isMacOsHost(),
+): Set<String> = when {
+    // Vision's Mac: the pets are served under the face pair's own runtime.
+    visionFaces -> SUPPORTED_RUNTIMES + DesktopFaces.runtimeFor(visionFaces)
+    // CS-5c: the text model, only where the OS lends no engine of its own (CS5-D23).
+    !macOs -> SUPPORTED_RUNTIMES + org.tenshu.inference.proxy.onnx.TextRecognitionModel.RUNTIME +
+        DesktopPets.runtimeFor(visionFaces) + DesktopFaces.runtimeFor(visionFaces)
+    else -> SUPPORTED_RUNTIMES + DesktopPets.runtimeFor(visionFaces) + DesktopFaces.runtimeFor(visionFaces)
+}
 
 /**
  * CO-D6's gesture rule for settings topics on macOS (`control-settings-topics.md` ST-1): the caller

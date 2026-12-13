@@ -36,6 +36,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateSetOf
+import androidx.compose.ui.graphics.ImageBitmap
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -62,6 +68,7 @@ import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 import org.tenshu.mail.MailFolder
 import org.tenshu.mail.MailOutboxEntry
+import org.tenshu.mail.MailRun
 
 /** One open conversation: its messages, and what can be done with it from this folder. */
 @Composable
@@ -71,24 +78,40 @@ fun ConversationPane(
     onReply: (MailReply) -> Unit,
     onEditDraft: (messageId: String) -> Unit,
     files: MailFiles = koinInject(),
+    images: MailImages = koinInject(),
 ) {
     val state by viewModel.uiState.collectAsState()
     val scope = rememberCoroutineScope()
     var confirmDelete by remember { mutableStateOf(false) }
     var labelling by remember { mutableStateOf(false) }
     var moving by remember { mutableStateOf(false) }
+    // Held for the conversation, not the card, so a card scrolled away and back does not fetch
+    // its images again: the sender would see a second open.
+    val remoteImages = remember { RemoteImages() }
 
     LaunchedEffect(state.gone) { if (state.gone) onClose() }
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                state.subject.ifBlank { stringResource(Res.string.mail_no_subject) },
-                Modifier.weight(1f),
-                style = MaterialTheme.typography.titleLarge,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Column(Modifier.weight(1f)) {
+                Text(
+                    state.subject.ifBlank { stringResource(Res.string.mail_no_subject) },
+                    style = MaterialTheme.typography.titleLarge,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                // Who the conversation is with, never the user; "You" for a note to self.
+                if (state.messages.isNotEmpty()) {
+                    Text(
+                        peopleNames(state.people).ifEmpty { stringResource(Res.string.mail_you) },
+                        Modifier.testTag("conversation-people"),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
             // A label view is not a folder: only the actions that do not depend on one.
             val folder = if (state.label == null) state.folder else null
             val inTrash = folder == MailFolder.TRASH
@@ -133,7 +156,12 @@ fun ConversationPane(
                         message = message,
                         labels = state.labels,
                         now = now,
+                        images = images,
+                        remoteImages = remoteImages,
+                        imagesAlwaysFrom = state.imagesAlwaysFrom,
+                        onImagesAlwaysFrom = viewModel::setImagesAlwaysFrom,
                         onEditDraft = { onEditDraft(message.summary.messageId) },
+                        inlineData = viewModel::inlineImageData,
                         onSaveAttachment = { attachment ->
                             scope.launch {
                                 val bytes = viewModel.attachmentData(attachment.attachmentId) ?: return@launch
@@ -207,10 +235,37 @@ private fun MessageCard(
     message: MailMessageDetail,
     labels: List<MailLabelInfo>,
     now: Long,
+    images: MailImages,
+    remoteImages: RemoteImages,
+    imagesAlwaysFrom: Set<String>,
+    onImagesAlwaysFrom: (fingerprint: String, always: Boolean) -> Unit,
     onEditDraft: () -> Unit,
     onSaveAttachment: (MailAttachmentInfo) -> Unit,
+    inlineData: suspend (attachmentId: String) -> ByteArray?,
 ) {
     val summary = message.summary
+    val document = message.document
+    // The parts this message's body names (`cid:`), by key; the first part with an id answers it.
+    val namedParts = remember(document, message.attachments) {
+        val named = document?.blocks.orEmpty().flatMap { block -> block.runs.mapNotNull { it.imageCid?.lowercase() } }.toSet()
+        message.attachments.filter { it.inlineCid.lowercase() in named }
+            .distinctBy { it.inlineCid.lowercase() }
+            .associateBy { cidKey(summary.messageId, it.inlineCid) }
+    }
+    // ⚠ A part of the message is drawn without asking: its bytes are already the user's, so
+    // drawing it fetches nothing and tells the sender nothing. Decoded as remote images are, and
+    // counted against the same pixel budget. ⚠⚠ Keyed by message: a reply in the thread naming
+    // the same id is answered by its own parts, never by another message's.
+    LaunchedEffect(namedParts) {
+        for ((key, part) in namedParts.entries.take(MAX_LOADED_IMAGES)) {
+            if (key in remoteImages.tried) continue
+            val bytes = inlineData(part.attachmentId) ?: continue
+            if (remoteImages.add(key, images.decode(bytes))) remoteImages.drawnParts += part.attachmentId
+        }
+    }
+    val imageOf = { run: MailRun ->
+        run.imageSource?.let(remoteImages.loaded::get) ?: run.imageCid?.let { remoteImages.loaded[cidKey(summary.messageId, it)] }
+    }
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -246,9 +301,81 @@ private fun MessageCard(
         if (chips.isNotEmpty()) {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { chips.forEach { LabelChip(it) } }
         }
-        // ⚠ Plain text, selectable. A body is never rendered as markup: it is a contact's input.
-        SelectionContainer { Text(message.body) }
-        message.attachments.forEach { attachment ->
+        // ⚠ A body is a contact's input: plain text as it is, and HTML only as its sanitised
+        // document, which loads nothing and opens a link only once the user has seen its target.
+        if (document != null && document.blocks.isNotEmpty()) {
+            var linkToOpen by remember { mutableStateOf<String?>(null) }
+            // ⚠⚠ Remote images load only once the user asks, for this message alone: a fetch tells
+            // the sender the message was opened, and from which address.
+            val sources = remember(document) {
+                document.blocks.flatMap { block -> block.runs.mapNotNull { it.imageSource } }.distinct().take(MAX_LOADED_IMAGES)
+            }
+            // ⚠⚠ Only a contact can be trusted: their fingerprint is who sealed the message, where
+            // an internet sender's address is whatever the message claims.
+            val sender = summary.sender
+            val trustable = sender?.fingerprint?.takeIf { !summary.own && it.isNotBlank() }
+            val alwaysFromSender = trustable != null && trustable in imagesAlwaysFrom
+            val loadImages = summary.messageId in remoteImages.allowed || alwaysFromSender
+            if (loadImages) {
+                LaunchedEffect(sources) {
+                    for (batch in sources.filter { it !in remoteImages.tried }.chunked(IMAGE_LOADS_AT_ONCE)) {
+                        coroutineScope { batch.map { source -> async { remoteImages.add(source, images.load(source)) } }.awaitAll() }
+                    }
+                    remoteImages.done += summary.messageId
+                }
+            }
+            MailDocumentView(document, imageOf, onLink = { linkToOpen = it })
+            linkToOpen?.let { LinkConfirmation(it, onDismiss = { linkToOpen = null }) }
+            // The line about images is for the ones not drawn from the message's own parts.
+            if (document.blocks.any { block -> block.runs.any { it.image && (it.imageCid == null || imageOf(it) == null) } }) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val status = when {
+                        !loadImages -> Res.string.mail_images_not_loaded
+                        sources.any { it in remoteImages.loaded } -> Res.string.mail_images_loaded
+                        summary.messageId in remoteImages.done -> Res.string.mail_images_failed
+                        else -> Res.string.mail_images_loading
+                    }
+                    Text(
+                        stringResource(status),
+                        Modifier.weight(1f, fill = false),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (!loadImages && sources.isNotEmpty()) {
+                        Spacer(Modifier.width(8.dp))
+                        TextButton(onClick = { remoteImages.allowed += summary.messageId }) { Text(stringResource(Res.string.mail_load_images)) }
+                        if (trustable != null) {
+                            TextButton(onClick = { onImagesAlwaysFrom(trustable, true) }) {
+                                Text(stringResource(Res.string.mail_images_always_from, sender?.label().orEmpty()))
+                            }
+                        }
+                    }
+                }
+                if (alwaysFromSender) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            stringResource(Res.string.mail_images_always_on, sender?.label().orEmpty()),
+                            Modifier.weight(1f, fill = false),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        TextButton(onClick = { onImagesAlwaysFrom(trustable, false) }) { Text(stringResource(Res.string.mail_images_ask_each_time)) }
+                    }
+                }
+            }
+        } else {
+            SelectionContainer { Text(message.body) }
+        }
+        if (!message.wholeBody) {
+            Text(
+                stringResource(Res.string.mail_body_partial),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        // A part drawn in the body is not listed again; one that could not be drawn still is.
+        message.attachments.filter { it.attachmentId !in remoteImages.drawnParts }.forEach { attachment ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.AttachFile, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
@@ -267,3 +394,44 @@ private fun MessageCard(
         }
     }
 }
+
+/**
+ * The images of one open conversation, remote and the messages' own parts (`cid:`): whose remote
+ * images the user allowed, what was tried, and the images kept. ⚠ At most [MAX_KEPT_PIXELS] pixels are kept in all; past that an image stays a
+ * placeholder, so a body of many large images cannot fill the memory.
+ */
+internal class RemoteImages {
+    val allowed = mutableStateSetOf<String>()
+    val done = mutableStateSetOf<String>()
+    val tried = HashSet<String>()
+    val loaded = mutableStateMapOf<String, ImageBitmap>()
+    /** The attachment ids of the messages' parts drawn in their bodies. */
+    val drawnParts = mutableStateSetOf<String>()
+    private var keptPixels = 0L
+
+    /** Keeps [image] under [key] if it fits the budget; whether it was kept. */
+    fun add(key: String, image: ImageBitmap?): Boolean {
+        tried += key
+        if (image == null) return false
+        val pixels = image.width.toLong() * image.height
+        if (keptPixels + pixels > MAX_KEPT_PIXELS) return false
+        keptPixels += pixels
+        loaded[key] = image
+        return true
+    }
+}
+
+/**
+ * The key a part of message [messageId] with `Content-ID` [cid] is kept under: no `https` source
+ * starts so, and ids match in any case.
+ */
+private fun cidKey(messageId: String, cid: String): String = "cid:$messageId\n" + cid.lowercase()
+
+/** The most images of one message that are fetched; the rest stay placeholders. */
+private const val MAX_LOADED_IMAGES = 50
+
+/** The most pixels of remote images one conversation keeps: 160 MB at four bytes each. */
+private const val MAX_KEPT_PIXELS = 40_000_000L
+
+/** How many images of one message are fetched at the same time. */
+private const val IMAGE_LOADS_AT_ONCE = 4

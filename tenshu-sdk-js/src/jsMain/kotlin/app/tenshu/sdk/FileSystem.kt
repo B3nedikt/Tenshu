@@ -2,6 +2,7 @@
 
 package app.tenshu.sdk
 
+import app.tenshu.sdk.internal.DocumentSearchPlugin
 import app.tenshu.sdk.internal.JsRuntime
 import app.tenshu.sdk.internal.failureResult
 import app.tenshu.sdk.internal.okResult
@@ -165,7 +166,16 @@ object FileSystem {
             JsRuntime.awaitReady()
             val client = JsRuntime.tenshuClient
             client.fileService.defaultFileSystem.uploadFile(parentPath, fileName, data).fold(
-                onSuccess = { true },
+                onSuccess = {
+                    // CS-6b (`drive-content-search.md` §27.7): read now, while the bytes are certainly
+                    // here, and publish the text. ⚠ Not awaited, and consent-gated inside: a browser
+                    // that has not switched this on reads nothing.
+                    // ⚠ Never fails the upload: the file is saved, and a later search's load reads it.
+                    runCatching {
+                        DocumentSearchPlugin.readUploaded(if (parentPath.trimEnd('/').isEmpty()) "/$fileName" else "${parentPath.trimEnd('/')}/$fileName")
+                    }.onFailure { println("FileSystem -> the upload's text was not read: $it") }
+                    true
+                },
                 onFailure = { false },
             )
         }

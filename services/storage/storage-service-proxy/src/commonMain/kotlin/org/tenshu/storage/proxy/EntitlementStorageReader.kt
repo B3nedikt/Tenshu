@@ -336,6 +336,11 @@ fun SessionContext.initEntitlementStorageReader(
     // Another session's call already installed this provider's reader, its seed and its backstop.
     if (installed !== reader) return
     refreshFigures()
+    // A row another process wrote (iOS route 1: Control's mint into the shared replica) trips no
+    // observer here, so [EntitlementStorageProvider.rederive] re-reads it on request.
+    provider.installRederiver {
+        if (scope != null) scope.launch { refreshFigures() } else refreshFigures()
+    }
 
     // Owner-transition backstop (see [scope]): poll the session scope and re-derive whenever the
     // owner differs from the one the figures were last derived for — the idiom SyncManagerImpl

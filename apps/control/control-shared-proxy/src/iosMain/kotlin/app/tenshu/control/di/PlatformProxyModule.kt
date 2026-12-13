@@ -47,7 +47,7 @@ import org.koin.core.qualifier.named
 import org.koin.dsl.module
 import org.tenshu.core.core.TComponent
 import org.tenshu.core.common.schema.ProxyHostIdentity
-import org.tenshu.core.common.delegate.IosSecureStorageDelegate
+import org.tenshu.core.common.delegate.ControlCustodyKeychain
 import org.tenshu.core.common.delegate.SecureStorageDelegate
 import platform.Foundation.NSBundle
 import platform.Foundation.NSProcessInfo
@@ -268,10 +268,10 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
 
     // Secrets sealed at rest under the C1 Keychain wrap key (libsodium AEAD via the
     // `AeadBackend` from `coreCommonModule`); non-secret ids ride the plaintext bucket.
-    // The bucket is not Face ID-gated (`gateSecretBucket` defaults to false).
-    single<SecureStorageDelegate> {
-        IosSecureStorageDelegate(aead = get(), serviceName = "app.tenshu.control.ios.secure-storage")
-    }
+    // The bucket is not Face ID-gated. Where it lives (the shared first-party Keychain group once
+    // moved, `ios-standalone-first-launch.md` §4.2) is ControlCustodyKeychain's alone to decide.
+    // Every route-1 app overrides this binding with its own per-app bucket (FirstPartyLocalRuntime).
+    single<SecureStorageDelegate> { ControlCustodyKeychain.delegate(get()) }
 
     // ⚠ No `BiometricUnlockDelegate` binding here. The Face ID realm unlock
     // (`IosBiometricUnlockDelegate`) is Control's alone, so Control's own graph binds it

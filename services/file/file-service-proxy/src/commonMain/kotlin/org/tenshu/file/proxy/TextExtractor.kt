@@ -2,6 +2,7 @@ package org.tenshu.file.proxy
 
 import kotlinx.coroutines.CancellationException
 import org.tenshu.core.common.proxy.FileDatabase
+import org.tenshu.core.common.proxy.SessionContext
 
 /**
  * **Getting the text out of a document** (`drive-content-search.md` CS-D3) — one implementation
@@ -183,3 +184,52 @@ fun TextExtractor.readAndExtract(files: FileDatabase, filePath: String): IndexTe
         IndexText.Failed("threw: ${failure::class.simpleName}")
     }
 }
+
+/**
+ * [readAndExtract], held to the content a walk saw: the read every document pass makes, on every
+ * platform that reads bytes (Control's `controlDocumentSource`, and a browser's since CS-6b,
+ * `drive-content-search.md` §27.7). One function, so the guards below are the same code everywhere.
+ *
+ * ⚠⚠ **The bytes are read by PATH, the outcome is stored by the CONTENT ID the walk saw.** A file
+ * overwritten between the two would have its new text, or its new failure to parse, filed under its
+ * old content, and every other file sharing that content (a copy) would then be searchable by words
+ * it does not contain, or never indexed at all, for good, because the stamp says it is current. So
+ * the path is asked again after the read, and a document that moved on is
+ * [IndexText.ReadFailed]: unstamped, and read again by the next pass. ⚠ A liveness read that cannot
+ * answer is the same "wait", never a verdict on the document.
+ *
+ * ⚠⚠ **The row AND the bytes:** an upload writes the bytes before it saves the row, so the row alone
+ * cannot see an overwrite in flight ([confirmsContent]). And the file as it stood when it was read
+ * (size and modification time, asked before and after): an A-B-A, bytes that change and change back
+ * between the read and the hash, would otherwise pass the hash with text from the bytes in between.
+ *
+ * @param confirm whether the bytes just read are still [contentId]'s. A seam for a test; production
+ *   is [confirmsContent].
+ */
+suspend fun SessionContext.readConfirmedText(
+    files: FileDatabase,
+    filePath: String,
+    contentId: String?,
+    extractor: TextExtractor,
+    confirm: suspend (SessionContext, FileDatabase, String, String) -> Boolean =
+        { context, store, path, id -> context.confirmsContent(store, path, id) },
+): IndexText {
+    val before = files.fileSize(filePath) to files.lastModifiedMs(filePath)
+    val read = extractor.readAndExtract(files, filePath)
+    // ⚠ Only an outcome that would be stamped needs the proof; the others are read again anyway.
+    val stamps = read is IndexText.Extracted || read is IndexText.Failed
+    val moved = stamps && try {
+        !confirm(this, files, filePath, contentId ?: "") ||
+            (files.fileSize(filePath) to files.lastModifiedMs(filePath)) != before
+    } catch (cancellation: CancellationException) {
+        throw cancellation
+    } catch (_: Throwable) {
+        // ⚠ Anything at all: thrown out of here it would reach the pass as an extractor failure and
+        // be STAMPED under the walk's content, the wrong direction.
+        true
+    }
+    return if (moved) IndexText.ReadFailed(MOVED_WHILE_READ) else read
+}
+
+/** [readConfirmedText]'s reason for a document that moved on while it was read. */
+const val MOVED_WHILE_READ: String = "the file changed, or could not be confirmed, while it was being read"

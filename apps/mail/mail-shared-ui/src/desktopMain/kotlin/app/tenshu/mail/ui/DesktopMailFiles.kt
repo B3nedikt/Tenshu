@@ -1,5 +1,6 @@
 package app.tenshu.mail.ui
 
+import app.tenshu.mail.data.MailImportSource
 import java.awt.FileDialog
 import java.awt.Frame
 import java.io.File
@@ -26,6 +27,37 @@ class DesktopMailFiles : MailFiles {
             if (file.length() > maxBytes) return@withContext PickedFile(file.name, "", ByteArray(0), tooLarge = true)
             val mimeType = runCatching { Files.probeContentType(file.toPath()) }.getOrNull().orEmpty()
             PickedFile(file.name, mimeType, file.readBytes())
+        }
+    }
+
+    override suspend fun pickImport(): MailImportSource? {
+        val file = withContext(Dispatchers.Swing) {
+            FileDialog(null as Frame?, "", FileDialog.LOAD).run {
+                isVisible = true
+                val name = file ?: return@run null
+                File(directory, name)
+            }
+        } ?: return null
+        // Apple Mail exports a mailbox as a folder `Name.mbox` holding the file `mbox`.
+        val mbox = withContext(Dispatchers.IO) { if (file.isDirectory) File(file, "mbox").takeIf { it.isFile } else file.takeIf { it.isFile } }
+        return mbox?.let(::FileImportSource)
+    }
+
+    /** [file], read in chunks off the event thread: an export may be many gigabytes. */
+    private class FileImportSource(private val file: File) : MailImportSource {
+        override suspend fun read(onChunk: suspend (chunk: ByteArray, length: Int) -> Unit) {
+            val buffer = ByteArray(CHUNK)
+            withContext(Dispatchers.IO) { file.inputStream() }.use { stream ->
+                while (true) {
+                    val read = withContext(Dispatchers.IO) { stream.read(buffer) }
+                    if (read < 0) break
+                    if (read > 0) onChunk(buffer, read)
+                }
+            }
+        }
+
+        private companion object {
+            const val CHUNK = 256 * 1024
         }
     }
 

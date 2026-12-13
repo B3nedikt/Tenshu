@@ -25,6 +25,7 @@ export {
   Contacts,
   ContentStream,
   Devices,
+  DocumentSearch,
   DriveSettings,
   FileSystem,
   Files,

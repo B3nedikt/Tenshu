@@ -172,6 +172,9 @@ that only `armed` gives, and `heldBytes` is an additive field older clients igno
 - **The drain is `ContentReclaimJob.drain` unchanged**, including B0's pause while some content has an edge
   and a stored manifest but no description: a content mid-declaration pauses that owner's drain until a
   later run (`pausedOnEdgeOnly` is logged).
+  ⚠ *Amended 2026-12-09 (threat model T-R-18):* the pause now holds back only operator rows (and legacy rows of
+  unknown origin). A freed ref cannot be an in-flight declaration's chunk, and pausing frees let one edge-only
+  content, deliberate or a lost describe, stop the owner's deletions for good while its held bytes stayed uncharged.
 - **`dry_run` also reports the arming backlog** (`pendingSeed`: described zero-edge content D4 would seed),
   because arming frees it T later and the maintainer should read that number before arming.
 - **The quota exclusion is an allowance**, `quotaBytes + heldBytes`, read just before the store's own locked

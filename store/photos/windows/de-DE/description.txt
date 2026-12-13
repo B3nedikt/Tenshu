@@ -1,0 +1,29 @@
+Tenshu Photos zeigt deine Fotos in einer Ende-zu-Ende-verschlüsselten Mediathek, auf jedem deiner Geräte dieselbe. Deine Fotos werden auf deinem Gerät verschlüsselt, bevor sie hochgeladen werden, und nur deine eigenen Geräte können sie lesen.
+
+TENSHU PHOTOS BRAUCHT TENSHU CONTROL
+Tenshu Control verwahrt deine Schlüssel und verbindet deine Geräte. Installiere Tenshu Control aus dem Microsoft Store und richte es zuerst ein, dann öffne Photos. Photos findet Control von selbst.
+Photos zeigt die Fotos in deinem Tenshu Drive. Füge sie mit Tenshu Drive auf diesem PC oder von deinen anderen Geräten hinzu, und sie erscheinen in Photos.
+
+WAS DU TUN KANNST
+- Deine Mediathek nach Tag, Monat oder Jahr durchstöbern und mit dem Scrubber durch die Jahre springen.
+- Ein Foto öffnen, hineinzoomen und zum nächsten wechseln. Sein Datum, seine Details und seine Alben sehen.
+- Favoriten markieren, Alben anlegen und Fotos hinzufügen.
+- Deine Fotos nach Orten sehen, aus den Orten, die du in Tenshu Timeline besucht hast.
+- Ein Foto bearbeiten: zuschneiden und gerade ausrichten, Licht und Farbe anpassen, einen Filter wählen, darauf zeichnen, Text hinzufügen oder schwärzen, was verborgen bleiben soll. Dein Original bleibt erhalten, und du kannst zu ihm zurückkehren.
+- Exakte Duplikate finden, die Kopie wählen, die bleiben soll, und den Rest in den Papierkorb legen.
+- Fotos in den Papierkorb legen, wiederherstellen oder endgültig löschen.
+- Deine Fotos nach Dateinamen durchsuchen oder danach, was auf ihnen zu sehen ist: Lade das Suchmodell in Tenshu Control herunter und schalte es ein (Einstellungen > Models), und die Suche läuft auf deinem PC.
+
+WIE PHOTOS DEINE FOTOS PRIVAT HÄLT
+- Deine Fotos werden auf deinem Gerät verschlüsselt, bevor sie hochgeladen werden. Die Server von Tenshu speichern nur verschlüsselte Daten und haben nicht die Schlüssel, um sie zu lesen.
+- Auch deine Alben und Favoriten sind verschlüsselt. Einige Fakten, die der Server zum Synchronisieren braucht, sieht er trotzdem: wie viel du speicherst, wie viele Geräte du hast und wann sie synchronisieren.
+- Die KI-Funktionen laufen auf deinem Gerät: Das Modell, das Bildinhalte erkennt, wird einmal heruntergeladen und läuft lokal auf deinem PC. Deine Fotos werden nie zur Analyse an einen Server geschickt.
+- Ohne Speicherplan verlässt nichts deinen PC. Erst wenn du in Tenshu Control einen Speicherplan wählst, gehen deine Fotos verschlüsselt an die Server von Tenshu.
+
+VORAUSSETZUNGEN
+- Windows 10 ab Version 1809 oder Windows 11, auf einem 64-Bit-PC (x64).
+- Tenshu Control, eingerichtet auf demselben PC.
+- Tenshu Drive, um Fotos von diesem PC hinzuzufügen.
+- Zum Synchronisieren zwischen Geräten: ein Speicherplan. Der kostenlose Plan hat 5 GB.
+
+Hilfe und häufige Probleme: tenshu.app/apps/photos/support/windows/de

@@ -94,6 +94,12 @@ export const ProxyMethod = {
   SettingsGet: 'driveSettings.get',
   SettingsSetListing: 'driveSettings.setListing',
   SettingsSetDetailsPane: 'driveSettings.setDetailsPane',
+  // drive-content-search.md §27: searching inside documents, and its two switches.
+  DocumentConsent: 'documentSearch.consent',
+  DocumentSetRealm: 'documentSearch.setRealm',
+  DocumentSetDevice: 'documentSearch.setDevice',
+  FilesContaining: 'documentSearch.filesContaining',
+  DocumentStatus: 'documentSearch.status',
 } as const
 
 // The apex origin to dial (`VITE_APEX_ORIGIN`, else the apex Vite dev server) and the one shared
@@ -592,4 +598,68 @@ export async function setDriveListing(key: string, descending: boolean, layout: 
 export async function setDriveDetailsPane(open: boolean): Promise<{ ok: boolean }> {
   const client = await apexProxy()
   return client.call<{ ok: boolean }>(ProxyMethod.SettingsSetDetailsPane, { open })
+}
+
+// ── Searching inside documents (drive-content-search.md §27, CS-6a/CS-6b) ────────────────────────
+// ⚠ The browser finds the text the realm's other devices published, and since CS-6b reads the text
+// files and Office documents whose bytes it holds itself (an upload), publishing their text (§27.7).
+
+export type DocumentSearchFeature = 'documents' | 'scans'
+export type ConsentWord = 'on' | 'off' | 'unset'
+export interface ConsentPair {
+  readonly realm: ConsentWord
+  readonly device: ConsentWord
+}
+export type DocumentConsentResult =
+  | { readonly ok: true; readonly documents: ConsentPair; readonly scans: ConsentPair }
+  | { readonly ok: false; readonly error: { readonly kind: string; readonly message?: string } }
+
+export interface DocumentHit {
+  readonly path: string
+  readonly snippet: string
+  readonly source: string
+}
+// Why a search could not answer. ⚠ Never shown as "nothing matched".
+export type DocumentSearchUnavailable = 'noConsent' | 'notIndexed' | 'indexOutOfStep' | 'noIndex' | 'queryTooShort'
+export type FilesContainingResult =
+  | { readonly ok: true; readonly hits: readonly DocumentHit[] }
+  | { readonly ok: false; readonly error: { readonly kind: string; readonly reason?: DocumentSearchUnavailable; readonly message?: string } }
+
+export type DocumentStatusResult =
+  | {
+      readonly ok: true
+      readonly loading: boolean
+      readonly total: number
+      readonly done: number
+      readonly awaiting: number
+      readonly completed: boolean
+      readonly failed: boolean
+      readonly searchable: number
+    }
+  | { readonly ok: false; readonly error: { readonly kind: string; readonly message?: string } }
+
+export async function documentConsent(): Promise<DocumentConsentResult> {
+  const client = await apexProxy()
+  return client.call<DocumentConsentResult>(ProxyMethod.DocumentConsent)
+}
+
+// ⚠ On turns this browser on too; off turns this browser off first, then the realm.
+export async function setDocumentRealmConsent(feature: DocumentSearchFeature, on: boolean): Promise<{ ok: boolean }> {
+  const client = await apexProxy()
+  return client.call<{ ok: boolean }>(ProxyMethod.DocumentSetRealm, { feature, on })
+}
+
+export async function setDocumentDeviceConsent(feature: DocumentSearchFeature, on: boolean): Promise<{ ok: boolean }> {
+  const client = await apexProxy()
+  return client.call<{ ok: boolean }>(ProxyMethod.DocumentSetDevice, { feature, on })
+}
+
+export async function filesContaining(text: string, limit = 20): Promise<FilesContainingResult> {
+  const client = await apexProxy()
+  return client.call<FilesContainingResult>(ProxyMethod.FilesContaining, { text, limit })
+}
+
+export async function documentSearchStatus(): Promise<DocumentStatusResult> {
+  const client = await apexProxy()
+  return client.call<DocumentStatusResult>(ProxyMethod.DocumentStatus)
 }

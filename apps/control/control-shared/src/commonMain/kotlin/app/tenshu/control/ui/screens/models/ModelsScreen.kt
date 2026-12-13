@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import app.tenshu.control.ui.faceClusteringRunsHere
+import app.tenshu.control.ui.petRecognitionRunsHere
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Delete
@@ -127,6 +128,8 @@ fun ModelsScreenContent(
     onBack: () -> Unit,
     /** Whether this process runs the face pipeline: [faceClusteringRunsHere], a parameter so a test can name the platform. */
     runsFaces: Boolean = faceClusteringRunsHere,
+    /** Whether this process runs the pet pipeline: [petRecognitionRunsHere], a parameter for the same reason. */
+    runsPets: Boolean = petRecognitionRunsHere,
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     // ⚠ Keyed on the store's state too: the sentence for a store's refusal is that state's, and
@@ -211,12 +214,12 @@ fun ModelsScreenContent(
 
     // §38.3 — asked once, when a model lands for a feature that is off here. ⚠ Never for a feature
     // this build shows no row for: the answer would have nowhere to be changed.
-    val consents = visibleConsents(state.consents, runsFaces)
+    val consents = visibleConsents(state.consents, runsFaces, runsPets)
     state.featureOffer?.takeIf { offer -> consents.any { it.capability == offer } }?.let { offer ->
         AlertDialog(
             onDismissRequest = onDismissFeatureOffer,
             title = { Text("Turn on \"${consentHeadline(offer)}\" on this device?") },
-            text = { Text(featureDescription(offer, state.capabilities.readsTextInImagesHere)) },
+            text = { Text(featureOfferText(offer, state.featureOfferAlsoTurnsOn, state.capabilities.readsTextInImagesHere)) },
             confirmButton = { TextButton(onClick = onAcceptFeatureOffer) { Text("Turn on") } },
             dismissButton = { TextButton(onClick = onDismissFeatureOffer) { Text("Not now") } },
         )
@@ -463,8 +466,8 @@ internal fun topLevelConsents(consents: List<CapabilityConsent>): List<Capabilit
  * ⚠⚠ A switch that changes nothing is a claim the product cannot keep, so `FACE_CLUSTERING` appears
  * only where [faceClusteringRunsHere] — a build fact, deliberately not inferred from the catalog,
  * which cannot tell "this platform cannot" from "the catalog is unreachable". ⚠ `PET_RECOGNITION`
- * runs exactly where faces do (Android; macOS desktop — `photos-pets.md` §10.9), so the same fact
- * gates it.
+ * has its own fact, [petRecognitionRunsHere]: it needs no OS face detector, so the two facts can
+ * differ (`photos-pets.md` §10.9, `photos-ai-windows.md` A2). Today both are true on every desktop.
  *
  * ⚠ Search is always shown. ⚠⚠ And a switch that is **on** is
  * never hidden, for [showsDeviceRow]'s reason: a live consent must stay visible and withdrawable.
@@ -472,10 +475,15 @@ internal fun topLevelConsents(consents: List<CapabilityConsent>): List<Capabilit
 internal fun visibleConsents(
     consents: List<CapabilityConsent>,
     runsFaces: Boolean = faceClusteringRunsHere,
+    runsPets: Boolean = petRecognitionRunsHere,
 ): List<CapabilityConsent> =
     consents.filter { consent ->
-        (consent.capability != InferenceCapability.FACE_CLUSTERING && consent.capability != InferenceCapability.PET_RECOGNITION) ||
-            runsFaces || consent.realm || consent.device
+        val runs = when (consent.capability) {
+            InferenceCapability.FACE_CLUSTERING -> runsFaces
+            InferenceCapability.PET_RECOGNITION -> runsPets
+            else -> true
+        }
+        runs || consent.realm || consent.device
     }
 
 /**
@@ -542,6 +550,24 @@ internal fun consentIcon(capability: InferenceCapability): ImageVector = when (c
     InferenceCapability.TEXT_IN_DOCUMENTS, InferenceCapability.TEXT_IN_IMAGES -> Icons.Default.Description
     else -> Icons.Default.ImageSearch
 }
+
+/**
+ * The feature question's text (§38.3). ⚠⚠ Says what the yes also turns on ([featurePrerequisite]), and
+ * what THAT costs, in the words its own switch would: consent is given to what the user was told, and
+ * the same press writes both features.
+ */
+internal fun featureOfferText(
+    offer: InferenceCapability,
+    alsoTurnsOn: InferenceCapability?,
+    readsTextInImagesHere: Boolean = true,
+): String {
+    val description = featureDescription(offer, readsTextInImagesHere)
+    return alsoTurnsOn?.let { "$description\n\n${alsoTurnsOnText(it, readsTextInImagesHere)}" } ?: description
+}
+
+/** What a yes also switches on here ([ModelsUiState.alsoTurnsOn]), and what that one costs. */
+internal fun alsoTurnsOnText(alsoTurnsOn: InferenceCapability, readsTextInImagesHere: Boolean = true): String =
+    "This also turns on \"${consentHeadline(alsoTurnsOn)}\" on this device. ${featureDescription(alsoTurnsOn, readsTextInImagesHere)}"
 
 /**
  * What a feature does and what it costs — the feature screen's opening text, and the whole of the

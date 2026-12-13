@@ -1021,7 +1021,7 @@ specific rather than a general objection to IN-D13.**
 |---|---|---|
 | Landmark semantics | **three conventions** — Vision's, ML Kit's, ours on desktop | **one**, everywhere |
 | Alignment template | one **per detector**, each needing a calibration set nobody has | one, and it is already verified three ways (`models.md` §5.6) |
-| Desktop | ❌ nothing on Windows/Linux, ours regardless; ⚠ macOS has Vision (re-checked 2026-11-18) | ✅ covered |
+| Desktop | ❌ nothing on Windows/Linux, ours regardless; ⚠ macOS has Vision (re-checked 2026-11-18); Windows/Linux run YuNet since 2026-12-12 | ✅ covered |
 | Android size | ML Kit bundled is **+6.9 MB** | **~2.7 MB** for the pair |
 | What ships | a closed SDK binary | **Apache-2.0 weights we host** |
 | Reproducible build | ⚠ no — a blob the APK cannot be built from | yes |
@@ -1050,6 +1050,9 @@ Three things decide it:
    ⚠ *Re-checked 2026-11-18:* true for Windows and Linux only. **macOS has Vision**, which the iOS
    route (`ios-face-grouping.md`) has since measured on the Mac itself (§10.4 there), so the Mac can
    follow iOS instead of F2d (`tech-debt.md` *"People on desktop"*).
+   ⭐ *Built 2026-12-12 for Windows and Linux* with our own detector after all, but YuNet on ORT rather
+   than converted MediaPipe (`photos-ai-windows.md` §3.4–§3.5): a fourth landmark source, calibrated on
+   its own pixels, acceptable because templates never cross devices (IN-D5).
 2. ⚠⚠ **iOS needs an inference runtime for the EMBEDDER regardless** — there is none today, and that
    is the largest single item in F5. Once it is there, MediaPipe's detector is 2.7 MB on top. Vision
    saves **bytes, not structure**.
@@ -1449,6 +1452,13 @@ it means the correctness half never requires anyone to look at someone's family 
 
 ⚠⚠ The threshold is **swept, not chosen** — §4's rule, applied one layer down. The harness prints a
 row per candidate and picks none.
+
+⭐ The same set calibrated the desktop's YuNet pipeline (2026-12-12, `photos-ai-windows.md` §3.5,
+`YuNetOnnxFaceBackendRealTest`): 88 faces in 88 tiles, purity 1.000 at every threshold, 8 clusters for 8
+identities at 0.20–0.40 with mirror-averaged points; at 0.44 one identity splits 9 + 2, with or without the
+averaging (§12.3's MediaPipe window is 0.20–0.44). Pipeline 300 averages because it keeps purity at 1.000
+down to 0.20 and lowers the nearest different person. ⚠ A first measurement read 8 clusters at 0.44; that
+came from an off-by-one in the mirror pass, fixed before pipeline 300 shipped (`photos-ai-windows.md` §3.5).
 
 ### 12.3 ⚠⚠ First result — the chain runs on Android, and this proved LESS than it looked (2026-09-22)
 

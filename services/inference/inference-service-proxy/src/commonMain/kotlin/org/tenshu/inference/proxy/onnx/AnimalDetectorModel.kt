@@ -80,15 +80,21 @@ class AnimalDetectorModel(
 object AnimalDetectorInput {
 
     /** Packed ARGB `width × height` → packed RGB `side × side`, rounded half up once at the end. */
-    fun resize(argb: IntArray, width: Int, height: Int, side: Int): IntArray {
-        require(width > 0 && height > 0 && side > 0 && argb.size == width * height) { "${argb.size} pixels for ${width}x$height" }
-        val columns = weights(width, side)
-        val rows = weights(height, side)
-        // Horizontal pass: height × side × 3 doubles.
-        val horizontal = DoubleArray(height * side * 3)
+    fun resize(argb: IntArray, width: Int, height: Int, side: Int): IntArray = resize(argb, width, height, side, side)
+
+    /**
+     * Packed ARGB `width × height` → packed RGB `outWidth × outHeight`, the same filter per axis. The
+     * YuNet letterbox (`YuNet.letterbox`) uses it to keep the aspect ratio.
+     */
+    fun resize(argb: IntArray, width: Int, height: Int, outWidth: Int, outHeight: Int): IntArray {
+        require(width > 0 && height > 0 && outWidth > 0 && outHeight > 0 && argb.size == width * height) { "${argb.size} pixels for ${width}x$height" }
+        val columns = weights(width, outWidth)
+        val rows = weights(height, outHeight)
+        // Horizontal pass: height × outWidth × 3 doubles.
+        val horizontal = DoubleArray(height * outWidth * 3)
         for (y in 0 until height) {
             val row = y * width
-            for (j in 0 until side) {
+            for (j in 0 until outWidth) {
                 val (start, w) = columns[j]
                 var r = 0.0
                 var g = 0.0
@@ -99,26 +105,26 @@ object AnimalDetectorInput {
                     g += ((pixel shr 8) and 0xFF) * w[k]
                     b += (pixel and 0xFF) * w[k]
                 }
-                val at = (y * side + j) * 3
+                val at = (y * outWidth + j) * 3
                 horizontal[at] = r
                 horizontal[at + 1] = g
                 horizontal[at + 2] = b
             }
         }
-        val out = IntArray(side * side)
-        for (i in 0 until side) {
+        val out = IntArray(outWidth * outHeight)
+        for (i in 0 until outHeight) {
             val (start, w) = rows[i]
-            for (j in 0 until side) {
+            for (j in 0 until outWidth) {
                 var r = 0.0
                 var g = 0.0
                 var b = 0.0
                 for (k in w.indices) {
-                    val at = ((start + k) * side + j) * 3
+                    val at = ((start + k) * outWidth + j) * 3
                     r += w[k] * horizontal[at]
                     g += w[k] * horizontal[at + 1]
                     b += w[k] * horizontal[at + 2]
                 }
-                out[i * side + j] = (channel(r) shl 16) or (channel(g) shl 8) or channel(b)
+                out[i * outWidth + j] = (channel(r) shl 16) or (channel(g) shl 8) or channel(b)
             }
         }
         return out

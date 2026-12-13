@@ -22,16 +22,34 @@ class SqliteContentBlobStore(
     private fun blobKey(ownerId: String, ref: String): String = "$ownerId/$ref"
 
     /**
-     * Whether [mayReplace] refuses the bytes at [ref]. Called under the write lock, before the dequeue,
-     * so a refused PUT neither revives a ref queued for deletion nor refreshes its liveness.
+     * Whether [mayReplace] refuses the bytes at [ref]. Called under this ref's [keyLock], before any
+     * write, so a refused PUT neither revives a ref queued for deletion nor refreshes its liveness.
      *
      * ⚠ Asks the [BlobStore], not the index: `get` serves whatever bytes exist, including a blob whose
-     * index row a crash or a failed delete left behind.
+     * index row a crash or a failed delete left behind. ⚠ It can read a whole stored blob, which is
+     * why it must never run under the database lock.
      */
     private fun refused(ownerId: String, ref: String, mayReplace: ((ByteArray) -> Boolean)?): Boolean {
         if (mayReplace == null) return false
         val stored = blobs.get(blobKey(ownerId, ref)) ?: return false
         return !mayReplace(stored)
+    }
+
+    /**
+     * Serialises PUTs of one `(ownerId, ref)` — and only those — across the immutability check, the
+     * byte write and the commit, so two racing PUTs of one ref cannot both pass the check against an
+     * absent blob and let the non-chunk body land last. Striped, so the lock set is fixed-size.
+     */
+    private val keyLocks = Array(KEY_LOCK_STRIPES) { java.util.concurrent.locks.ReentrantLock() }
+
+    private inline fun <T> keyLock(ownerId: String, ref: String, block: () -> T): T {
+        val lock = keyLocks[Math.floorMod(blobKey(ownerId, ref).hashCode(), KEY_LOCK_STRIPES)]
+        lock.lock()
+        try {
+            return block()
+        } finally {
+            lock.unlock()
+        }
     }
 
     override fun put(
@@ -40,24 +58,7 @@ class SqliteContentBlobStore(
         ciphertext: ByteArray,
         nowMs: Long,
         mayReplace: ((stored: ByteArray) -> Boolean)?,
-    ): ContentBlobRegistry.PutResult {
-        // Bytes first (idempotent overwrite — content-addressed), then the index. A crash
-        // between leaves at worst an orphan file (never an index row without bytes). ⚠ Nothing
-        // reclaims it: `BlobStore` has no enumeration call by design (GC works off the SQL
-        // index), so this is a permanent, bounded leak rather than a deferred cleanup.
-        // ⚠⚠ Both under the lock, as in [putWithinQuota]: `ContentReclaimJob.drain` deletes bytes
-        // while HOLDING it, so a PUT whose bytes landed outside it could be deleted by a drain that
-        // then lets this index row commit — a row with no bytes behind it.
-        return db.withConnection { conn ->
-            if (refused(ownerId, ref, mayReplace)) {
-                return@withConnection ContentBlobRegistry.PutResult.REFUSED_IMMUTABLE
-            }
-            dequeue(conn, ownerId, ref)
-            blobs.put(blobKey(ownerId, ref), ciphertext)
-            upsertIndex(conn, ownerId, ref, ciphertext.size.toLong(), nowMs)
-            ContentBlobRegistry.PutResult.STORED
-        }
-    }
+    ): ContentBlobRegistry.PutResult = store(ownerId, ref, ciphertext, nowMs, mayReplace, quotaBytes = null)
 
     override fun putWithinQuota(
         ownerId: String,
@@ -66,34 +67,115 @@ class SqliteContentBlobStore(
         quotaBytes: Long,
         nowMs: Long,
         mayReplace: ((stored: ByteArray) -> Boolean)?,
-    ): ContentBlobRegistry.PutResult {
-        return db.withConnection { conn ->
-            if (refused(ownerId, ref, mayReplace)) {
-                return@withConnection ContentBlobRegistry.PutResult.REFUSED_IMMUTABLE
-            }
-            // Whole check-and-store runs under the single write lock, so no concurrent PUT/GC can
-            // change the owner's total between the SUM and the upsert — the durable backend is
-            // race-free where the in-memory one tolerates a bounded overshoot.
-            val storedLength = storedLength(conn, ownerId, ref)
-            // A new ref, or a re-PUT that grows one, is checked on its growth; a re-PUT at no growth
-            // is a retry or an in-place re-seal and always lands (see the registry's KDoc).
-            if (storedLength == null || ciphertext.size > storedLength) {
-                val used = sumBytes(conn, ownerId) - (storedLength ?: 0L)
-                if (used + ciphertext.size > quotaBytes) {
-                    // Reject BEFORE writing anything — an over-quota PUT must leave nothing
-                    // retrievable. (get() serves bytes straight from the BlobStore, so writing them
-                    // speculatively would expose an unindexed, uncounted, un-GC'd orphan.)
-                    return@withConnection ContentBlobRegistry.PutResult.OVER_QUOTA
-                }
-            }
-            // Within quota (or an idempotent re-PUT): bytes first then index, as in put() — a crash
-            // between leaves at worst an orphan file, which nothing reclaims (see put()).
+    ): ContentBlobRegistry.PutResult = store(ownerId, ref, ciphertext, nowMs, mayReplace, quotaBytes)
+
+    /**
+     * A content PUT in three steps, of which only the two short index steps hold the database lock.
+     *
+     * ⚠⚠ The bytes are read and written OUTSIDE that lock. It is the one lock every request on the
+     * relay takes (JWT checks included), and it used to be held across an 8 MiB object-store PUT and,
+     * for a non-chunk body, a full GET of the stored blob: a stream of 40-byte PUTs aimed at existing
+     * chunk refs queued every tenant behind it.
+     *
+     * 1. Under [keyLock] only: the immutability check ([refused]). Then, under the database lock, the
+     *    quota check (an over-quota PUT writes nothing) and the dequeue.
+     * 2. The byte write, under neither.
+     * 3. Under the database lock: take the ref out of the deletion queue, refuse an owner erased
+     *    meanwhile, **confirm the bytes are still there** if any deletion ran since step 1
+     *    ([RelayDatabase.contentByteDeletions]), re-check the quota for a new ref, and only then write
+     *    the index row.
+     *
+     * ⚠⚠ Step 3's existence check is what keeps "never an index row without bytes" now that the write
+     * is unlocked. `ContentReclaimJob.drain` and closure delete bytes while HOLDING the database lock,
+     * and a sweep `free` can queue a ref at any moment — so a drain may delete these bytes between
+     * steps 2 and 3 (a `free` re-queued the ref after step 1's dequeue). Checked under the same lock the
+     * drain holds, the answer cannot change before the row commits; if the bytes are gone the PUT fails
+     * and the client retries, and step 3's own dequeue means a later drain spares them. A crash between 2 and 3 leaves an orphan object,
+     * as the bytes-first order always has (nothing reclaims it: `BlobStore` is not listable by owner).
+     */
+    private fun store(
+        ownerId: String,
+        ref: String,
+        ciphertext: ByteArray,
+        nowMs: Long,
+        mayReplace: ((stored: ByteArray) -> Boolean)?,
+        quotaBytes: Long?,
+    ): ContentBlobRegistry.PutResult = keyLock(ownerId, ref) {
+        if (refused(ownerId, ref, mayReplace)) return@keyLock ContentBlobRegistry.PutResult.REFUSED_IMMUTABLE
+        val admitted = db.withConnection { conn ->
+            // Reject BEFORE writing anything — an over-quota PUT must leave nothing retrievable.
+            // (get() serves bytes straight from the BlobStore, so writing them speculatively would
+            // expose an unindexed, uncounted, un-GC'd orphan.)
+            if (quotaBytes != null && overQuota(conn, ownerId, ref, ciphertext.size, quotaBytes)) return@withConnection null
+            // ⚠ Out of the deletion queue BEFORE the fallible byte write, so a PUT that dies there
+            // leaves its ref unqueued, never fresh bytes queued for deletion — and a drain batch that
+            // holds the lock now finishes before these bytes exist.
             dequeue(conn, ownerId, ref)
-            blobs.put(blobKey(ownerId, ref), ciphertext)
+            db.contentByteDeletions.get()
+        }
+        if (admitted == null) return@keyLock ContentBlobRegistry.PutResult.OVER_QUOTA
+        val key = blobKey(ownerId, ref)
+        blobs.put(key, ciphertext)
+        // ⚠ The commit only DECIDES under the database lock; a refused PUT's bytes are removed after it
+        // is released (on S3 a delete is a network round trip). This ref's lock is still held, so no
+        // other PUT of it can land in between.
+        val outcome = db.withConnection { conn ->
+            dequeue(conn, ownerId, ref)
+            // An owner erased while these bytes were in flight: closure's prefix delete may already
+            // have run, so they could vanish under a committed row. Remove them and fail.
+            if (isErased(conn, ownerId)) return@withConnection Commit.ERASED
+            // ⚠ Asked only when some deletion ran since step 1: on S3 `exists` is a HEAD, a network round
+            // trip under the lock every request takes. An unchanged counter proves no deleter ran.
+            if (db.contentByteDeletions.get() != admitted) {
+                check(blobs.exists(key)) { "content bytes were reclaimed while their PUT was in flight; retry" }
+            }
+            // Concurrent PUTs of DIFFERENT refs both passed step 1 against the same total; the one that
+            // commits second is refused here, and its bytes (a new ref, so nothing indexed names them)
+            // are removed.
+            // ⚠⚠ Only a NEW ref may be refused here. An indexed ref's bytes were replaced in step 2, so
+            // refusing would leave the index recording the old length for the new bytes — uncounted
+            // storage the owner could repeat on every ref. It commits instead, overshooting by at most
+            // what concurrent PUTs passed step 1 with (the in-memory backend's posture).
+            if (quotaBytes != null && storedLength(conn, ownerId, ref) == null &&
+                overQuota(conn, ownerId, ref, ciphertext.size, quotaBytes)
+            ) {
+                return@withConnection Commit.OVER_QUOTA
+            }
             upsertIndex(conn, ownerId, ref, ciphertext.size.toLong(), nowMs)
-            ContentBlobRegistry.PutResult.STORED
+            Commit.STORED
+        }
+        when (outcome) {
+            Commit.STORED -> ContentBlobRegistry.PutResult.STORED
+            Commit.OVER_QUOTA -> {
+                blobs.delete(key)
+                ContentBlobRegistry.PutResult.OVER_QUOTA
+            }
+            Commit.ERASED -> {
+                blobs.delete(key)
+                error("the realm was erased while this PUT was in flight")
+            }
         }
     }
+
+    /** What a PUT's commit decided under the database lock; the refused ones clean up after it. */
+    private enum class Commit { STORED, OVER_QUOTA, ERASED }
+
+    /**
+     * A new ref, or a re-PUT that grows one, is checked on its growth; a re-PUT at no growth is a retry
+     * or an in-place re-seal and always lands (see the registry's KDoc).
+     */
+    private fun overQuota(conn: java.sql.Connection, ownerId: String, ref: String, size: Int, quotaBytes: Long): Boolean {
+        val storedLength = storedLength(conn, ownerId, ref)
+        if (storedLength != null && size <= storedLength) return false
+        val used = sumBytes(conn, ownerId) - (storedLength ?: 0L)
+        return used + size > quotaBytes
+    }
+
+    private fun isErased(conn: java.sql.Connection, ownerId: String): Boolean =
+        conn.prepareStatement("SELECT 1 FROM erased_realm WHERE owner_id = ?").use { ps ->
+            ps.setString(1, ownerId)
+            ps.executeQuery().use { it.next() }
+        }
 
     override fun bytesUsed(ownerId: String): Long =
         db.withConnection { conn -> sumBytes(conn, ownerId) }
@@ -162,7 +244,7 @@ class SqliteContentBlobStore(
     /**
      * ⚠⚠ Take [ref] out of the deletion queue (`ContentReclaimJob`). Called under the store lock the
      * drain holds, and **before anything that can fail**: a PUT before its byte write, a GET before its
-     * read. A process that dies after this call leaves a ref that is simply not queued any more,
+     * read. ⚠ A GET does this only for an operator row: a freed or erased ref stays queued (T-R-18). A process that dies after this call leaves a ref that is simply not queued any more,
      * the safe direction. One that dies after a byte write but before this call would
      * leave the fresh bytes queued for deletion.
      */
@@ -204,14 +286,18 @@ class SqliteContentBlobStore(
             // ⚠ A queued ref whose index row a drain already dropped (its byte delete failed) has the queue
             // row as its ONLY record, carrying its byte count. Read it before the dequeue,
             // so a read that finds the bytes can restore the index rather than leave them in neither table.
-            val queuedLen = conn.prepareStatement(
-                "SELECT byte_len FROM content_free_queue WHERE owner_id = ? AND ref = ?"
+            val (queuedLen, origin) = conn.prepareStatement(
+                "SELECT byte_len, origin FROM content_free_queue WHERE owner_id = ? AND ref = ?"
             ).use { ps ->
                 ps.setString(1, ownerId)
                 ps.setString(2, ref)
-                ps.executeQuery().use { rs -> if (rs.next()) rs.getLong(1) else null }
+                ps.executeQuery().use { rs -> if (rs.next()) rs.getLong(1) to rs.getString(2) else null to null }
             }
-            dequeue(conn, ownerId, ref)
+            // ⚠⚠ A read rescues only an OPERATOR candidate: that one was merely undescribed, and a read is the
+            // evidence it is live. A FREED ref belongs to content with no edge and no description, so a read
+            // is a stale view, and taking it back out of the queue kept bytes the quota had stopped charging
+            // (they were held, not charged), as often as the owner liked (threat model T-R-18).
+            if (!FreeQueueOrigin.isDecided(origin)) dequeue(conn, ownerId, ref) else return@withConnection null
             val refreshed = conn.prepareStatement(
                 "UPDATE content_blob SET last_referenced_at = ? WHERE owner_id = ? AND ref = ?"
             ).use { ps ->
@@ -226,6 +312,20 @@ class SqliteContentBlobStore(
         // The bytes survived a failed delete, and nothing else names them now: put the index back.
         if (restoreLen != null) db.withConnection { conn -> upsertIndex(conn, ownerId, ref, restoreLen, nowMs) }
         return bytes
+    }
+
+    /**
+     * Delete the bytes of a ref whose index row was just dropped — unless a PUT has re-indexed it since.
+     *
+     * ⚠⚠ For the paths that drop rows under the database lock but delete bytes after releasing it. A
+     * PUT of the ref writes its bytes outside that lock and commits a fresh row, and a blind delete
+     * after that commit leaves a row with no bytes. Under the ref's own lock no PUT of it is in flight,
+     * so "no row now" is final until the delete is done. One request per ref rather than one batch:
+     * both callers are rare, and correctness is per ref.
+     */
+    private fun deleteUnlessReindexed(ownerId: String, ref: String) = keyLock(ownerId, ref) {
+        val reindexed = db.withConnection { conn -> storedLength(conn, ownerId, ref) != null }
+        if (!reindexed) blobs.delete(blobKey(ownerId, ref))
     }
 
     override fun gcSweep(nowMs: Long): Int {
@@ -248,7 +348,7 @@ class SqliteContentBlobStore(
             }
             refs
         }
-        blobs.deleteAll(dropped.map { (ownerId, ref) -> blobKey(ownerId, ref) })
+        for ((ownerId, ref) in dropped) deleteUnlessReindexed(ownerId, ref)
         return dropped.size
     }
 
@@ -282,8 +382,8 @@ class SqliteContentBlobStore(
         return db.withConnection { conn ->
             conn.prepareStatement(
                 """
-                INSERT OR IGNORE INTO content_free_queue(owner_id, ref, enqueued_at, byte_len)
-                SELECT owner_id, ref, ?, byte_len FROM content_blob WHERE owner_id = ?
+                INSERT OR IGNORE INTO content_free_queue(owner_id, ref, enqueued_at, byte_len, origin)
+                SELECT owner_id, ref, ?, byte_len, '${FreeQueueOrigin.ERASURE}' FROM content_blob WHERE owner_id = ?
                 """.trimIndent(),
             ).use { ps ->
                 ps.setLong(1, System.currentTimeMillis())
@@ -302,9 +402,9 @@ class SqliteContentBlobStore(
      * row, in batches.
      *
      * ⚠⚠ Each batch holds the store lock across its byte delete, exactly as `ContentReclaimJob.drain`
-     * does: [put] and [get] take a ref out of the queue under the same lock before touching bytes, so a
-     * PUT (a re-created realm uploading again) either lands before the batch — its ref leaves the
-     * queue and is spared — or after it, onto a clean slate. A batch is one S3 `DeleteObjects` call.
+     * does: a PUT dequeues its ref and confirms its bytes exist under the same lock before it commits,
+     * so a PUT either commits before the batch — its ref leaves the queue and is spared — or after it,
+     * onto a clean slate, or fails and is retried. A batch is one S3 `DeleteObjects` call.
      *
      * ⚠ Also drains refs a sweep free or an operator enqueue had already queued for this owner: they were
      * committed to deletion anyway, and the owner is going.
@@ -324,8 +424,8 @@ class SqliteContentBlobStore(
                 }
                 if (batch.isEmpty()) return@withConnection false
                 // Bytes first: a throw here leaves the queue rows, which are the only record of the bytes.
+                db.contentByteDeletions.incrementAndGet()
                 blobs.deleteAll(batch.keys.map { ref -> blobKey(ownerId, ref) })
-                blobs.deleteByPrefix("$ownerId/")
                 conn.prepareStatement("DELETE FROM content_free_queue WHERE owner_id = ? AND ref = ?").use { ps ->
                     for (ref in batch.keys) {
                         ps.setString(1, ownerId)
@@ -339,6 +439,12 @@ class SqliteContentBlobStore(
             }
             if (!progressed) break
         }
+        // Objects no row names (a crash between a PUT's byte write and its commit). ⚠⚠ Once, after the
+        // ledger is empty, and outside the lock: it lists the owner's whole key space (on the file store,
+        // every owner's), so inside the batch loop it held the lock every request needs for as long as
+        // that listing took — once per batch.
+        db.contentByteDeletions.incrementAndGet()
+        blobs.deleteByPrefix("$ownerId/")
         return ContentBlobRegistry.ReclaimResult(blobsDropped = dropped, bytesFreed = freed)
     }
 
@@ -374,7 +480,7 @@ class SqliteContentBlobStore(
             }
             gone to freed
         }
-        blobs.deleteAll(dropped.map { ref -> blobKey(ownerId, ref) })
+        for (ref in dropped) deleteUnlessReindexed(ownerId, ref)
         return ContentBlobRegistry.ReclaimResult(blobsDropped = dropped.size, bytesFreed = bytes)
     }
 
@@ -392,5 +498,8 @@ class SqliteContentBlobStore(
          * request; a PUT waits at most that long.
          */
         const val ERASE_BATCH = 1_000
+
+        /** [keyLock] stripes: collisions only serialise two unrelated PUTs, never deadlock. */
+        const val KEY_LOCK_STRIPES = 256
     }
 }

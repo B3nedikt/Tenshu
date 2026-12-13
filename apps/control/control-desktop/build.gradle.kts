@@ -212,17 +212,19 @@ kotlin {
 // would only reach the Gradle daemon, never the forked app — hence a `-P` the build forwards
 // explicitly.
 val qrImpl: String? = (project.findProperty("tenshu.qr.impl") as String?)?.takeIf { it.isNotBlank() }
-val desktopMarketingVersion = "1.0.6"
+val desktopMarketingVersion = "1.0.7"
 
 // Windows MSIX (desktop-windows-port.md §5.2, D1): `:control-desktop:packageMsix`; the Store build is
 // docs/how-to/windows-store-submission.md. The identity name is Partner Center's Package/Identity/Name (Store ID
 // 9N7HTCGVX8PV, reserved 2026-11-18), and must equal FirstPartyDesktopPeers.WINDOWS_CONTROL_PACKAGES and
-// ControlServerCheck.WINDOWS_CONTROL_PACKAGE, or no app can reach this Control (packageMsix checks the pins).
+// ControlServerCheck.WINDOWS_CONTROL_PACKAGE, or no app can reach this Control, and WINDOWS_STORE_IDS' key in
+// WindowsStoreRoutes, or the install and update prompts lose its Store page (packageMsix checks the pins).
 extra["tenshu.msix.identityName"] = "62647B3nedikt.TenshuControl"
 extra["tenshu.msix.identityReserved"] = true
 extra["tenshu.msix.identityPins"] = listOf(
     "apps/control/control-shared-logic/src/desktopMain/kotlin/app/tenshu/control/data/FirstPartyDesktopPeers.kt",
     "ui/ui-core/src/desktopMain/kotlin/app/tenshu/ui/ipc/ControlServerCheck.kt",
+    "ui/ui-core/src/desktopMain/kotlin/app/tenshu/ui/storage/WindowsStoreRoutes.kt",
 )
 extra["tenshu.msix.displayName"] = "Tenshu Control"
 extra["tenshu.msix.appId"] = "Control"

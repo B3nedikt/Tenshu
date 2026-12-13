@@ -445,17 +445,13 @@ The procedures and their manual steps are in `docs/how-to/back-up-the-relay-data
 is an open item for the launch review: the ICO's "beyond use" guidance accepts erased data lingering
 in backups only if it is never put back into use.
 
-### The redeem route has no request budget, and codes are stored as unsalted SHA-256 (2026-11-25)
+### Redemption codes are stored as unsalted SHA-256 (2026-11-25)
 
-`POST /commerce/entitlement/redeem` is unauthenticated and unlimited, and `redemption_code.code_hash`
-is `sha256(code)` with no salt or pepper. Neither is a defect while every seeded code is long and
-random; both become one the day a short code is seeded (threat model T-CB-18, residual 1 and 2).
-Owed: a per-IP budget on **failed** redeems, built the way the OTP budgets are, which is why it was
-not folded into the T-CB-18 fix: a budget here has a knob (`CommerceConfig`, its hand-written
-`equals`/`hashCode`/`toString`, the compose `environment:` line `ComposeEnvPassthroughTest` demands,
-the startup log line), not a constant. Then either a keyed hash (HMAC under a commerce secret, with a
-re-seed, since `REDEMPTION_CODES` is re-imported at startup anyway) or a minimum code length enforced
-in `parseRedemptionSeeds`. **S** for the budget, **S** for the length floor.
+`redemption_code.code_hash` is `sha256(code)` with no salt or pepper (threat model T-CB-18, residual 2).
+The failed-redeem budget (`REDEEM_FAILED_PER_IP_PER_HOUR`) and the 16-character floor on seeded codes
+landed 2026-12-09, so an online search is bounded; an offline one after a database leak is bounded only
+by the code's own entropy, and a memorable 16-character code passes the floor. Owed: a keyed hash (HMAC
+under a commerce secret, with a re-seed, since `REDEMPTION_CODES` is re-imported at startup anyway). **S.**
 
 ### No operator path erases a commerce account (2026-10-28)
 
@@ -472,7 +468,7 @@ prefix, calls `eraseAccount` then `SubscriptionCanceller`). **S.**
 
 ⚠ `servers/commerce-service/docker-compose.yml` must forward every key `CommerceConfig` reads (a dropped `WEB_APP_ORIGIN` made production refuse every browser call); `ComposeEnvPassthroughTest` in `:commerce-service` fails when a new `getenv(...)` has no compose line. Add the compose line in the same change as the read.
 
-What is open: with `ADMIN_TOTP_SECRET` and `ADMIN_BIND_HOST`/`ADMIN_PORT` now forwarded, the production console can be turned on with two factors, but it binds `127.0.0.1` inside the container and its port is not published. So it is reachable only from inside the container (`docker exec`): the container runs no sshd, and a host tunnel would need `ADMIN_BIND_HOST=0.0.0.0` plus the container IP. The runbook section that describes a two-factor production console (`docs/how-to/deploy-commerce-digitalocean.md` §"The admin console needs two factors") does not say how to reach it. ⚠ The box's `deploy.env` already carries an `ADMIN_TOTP_SECRET` line from cloud-init that used to be ignored. It now reaches the container, and a value that is not valid base32 stops commerce from starting, so check it before the first redeploy with this compose.
+What is open: with `ADMIN_TOTP_SECRET` and `ADMIN_BIND_HOST`/`ADMIN_PORT` now forwarded, the production console can be turned on with two factors, but it binds `127.0.0.1` inside the container and its port is not published. So it is reachable only from inside the container (`docker exec`): the container runs no sshd, and a host tunnel would need `ADMIN_BIND_HOST=0.0.0.0` plus the container IP. The runbook section that describes a two-factor production console (`docs/how-to/deploy-commerce.md` §"The admin console needs two factors") does not say how to reach it. ⚠ The box's `deploy.env` already carries an `ADMIN_TOTP_SECRET` line from cloud-init that used to be ignored. It now reaches the container, and a value that is not valid base32 stops commerce from starting, so check it before the first redeploy with this compose.
 
 ### A full disk crashes an iOS app instead of failing the write (2026-10-23)
 
@@ -7449,18 +7445,26 @@ or letting the user hide a group. Pets proper are P1, a different feature.
 cat or dog box is dropped before embedding. Built on iOS only and **off** until M5 is run; Android's
 detector is PT-2b, behind the COCO licence call. It covers cats and dogs, not dolls, drawings or food.
 
-### People on desktop: Windows/Linux have no face detector — MediaPipe has no JVM build (2026-09-25; macOS built 2026-11-18)
+### People on desktop: Windows/Linux have no face detector — MediaPipe has no JVM build (2026-09-25; macOS built 2026-11-18; Windows/Linux built 2026-12-12)
 
 **Files**: `apps/control/control-shared-proxy/src/desktopMain/.../di/PlatformProxyModule.kt` (the macOS backend,
-bound when `MacFaces.runsHere`), `apps/control/control-shared/src/desktopMain/.../ui/BuildFeatures.desktop.kt`
-(`faceClusteringRunsHere`: macOS only).
+bound when `MacFaces.runsHere`, YuNet's otherwise), `apps/control/control-shared-proxy/src/desktopMain/.../inference/DesktopFaces.kt`,
+`apps/control/control-shared/src/desktopMain/.../ui/BuildFeatures.desktop.kt` (`faceClusteringRunsHere`: every desktop).
 
-People runs on Android (MediaPipe) and iOS (Vision, `ios-face-grouping.md`), not desktop. Android's
+⭐⭐ **Windows/Linux: BUILT 2026-12-12** (`photos-ai-windows.md` §3.4–§3.5): YuNet on ONNX Runtime + AuraFace
+int8, runtime `onnx+yunet`, pipeline 300 with mirror-averaged points, calibrated on the backend's own pixels
+(public set 88 of 88, purity 1.000, the 8-identity partition holds 0.20–0.40; at 0.44 one identity splits). Bound on every desktop where Vision
+does not run, a Mac without the FFM bridge included; both face facts are true on every desktop. The
+YuNet file and both `onnx+yunet` entries are published (2026-12-13). ⚠ Still owed (B5, `photos-ai-windows.md`
+§3.6): a device pass, and the F2m library bar, which B0 could not run off the phone. The
+history below is kept for the reasoning.
+
+People ran on Android (MediaPipe) and iOS (Vision, `ios-face-grouping.md`), not desktop. Android's
 detector half is MediaPipe Face Landmarker, and `tasks-vision` is an Android AAR, so desktop cannot
-run it. Desktop therefore hides the face switch, filters the face catalog entries out, and answers
+run it. Desktop therefore hid the face switch, filtered the face catalog entries out, and answered
 `faceGroups` with `NO_BACKEND`.
 
-⭐⭐ **macOS: BUILT 2026-11-18** (`ios-face-grouping.md` §10.8 *As built*). ⭐ **Published 2026-11-18**: the signed catalog carries `auraface-v1-int8` under `onnx+vision`, pinned to the calibrated int8 file, so Settings → Models offers it on a Mac. ⭐ **First real-library pass done 2026-11-18** (`ios-face-grouping.md` §10.8): the packaged app indexed the maintainer's 79-photo Mac library with no failure and showed the one expected person in People. Nothing is owed for the Mac. Windows/Linux below is untouched.
+⭐⭐ **macOS: BUILT 2026-11-18** (`ios-face-grouping.md` §10.8 *As built*). ⭐ **Published 2026-11-18**: the signed catalog carries `auraface-v1-int8` under `onnx+vision`, pinned to the calibrated int8 file, so Settings → Models offers it on a Mac. ⭐ **First real-library pass done 2026-11-18** (`ios-face-grouping.md` §10.8): the packaged app indexed the maintainer's 79-photo Mac library with no failure and showed the one expected person in People. Nothing is owed for the Mac.
 
 ⭐ **Re-checked 2026-11-18: on macOS the premise no longer holds.** The entry was written when
 *"no platform detector exists on desktop"* (`photos-people-and-pets.md` §7a) was still true. The iOS
@@ -7485,7 +7489,9 @@ route has changed that for the Mac, so desktop now has two slices:
    into the face key (FD9), and never use a Mac recording as a golden for iOS or the reverse.
 
 **The Windows/Linux slice (phase F2d in `photos-people-and-pets.md` §6). Vision cannot help here,
-and the Windows port (`desktop-windows-port.md`) makes it real:**
+and the Windows port (`desktop-windows-port.md`) makes it real.** ⚠ Superseded by the plan in
+`photos-ai-windows.md` §3 (2026-12-11), which recommends YuNet over the conversion below, behind a
+spike with a pass/fail bar; built on that route 2026-12-12 (above). The steps below were its fallback route:
 1. Convert the `.task` bundle's detector and mesh models (TFLite) to ONNX, and show the converted
    mesh's landmarks match MediaPipe's on the same photographs. §3.3's rule applies: a different
    landmark source changes crops, hence templates.

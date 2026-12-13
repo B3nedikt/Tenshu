@@ -1,6 +1,7 @@
 package app.tenshu.photos.ui
 
 import app.tenshu.photos.data.controlCatchingUp
+import app.tenshu.ui.feedback.appControlBlockedLabel
 import app.tenshu.ui.feedback.SyncActivityCapsule
 import app.tenshu.ui.feedback.rememberSyncActivity
 import kotlinx.coroutines.flow.catch
@@ -213,6 +214,7 @@ private fun ControlBanner(reason: UnreachableReason?) {
                 ControlInstallRoute.SameChannelAsThisApp ->
                     stringResource(Res.string.photos_control_not_installed_other_channel)
             }
+            UnreachableReason.Blocked -> appControlBlockedLabel()
             UnreachableReason.Transport, null ->
                 stringResource(Res.string.photos_control_unreachable)
         },

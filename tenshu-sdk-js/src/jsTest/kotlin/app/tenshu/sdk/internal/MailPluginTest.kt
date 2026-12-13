@@ -13,6 +13,8 @@ import org.tenshu.mail.MailLabel
 import org.tenshu.mail.MailLabelEntry
 import org.tenshu.mail.MailMessage
 import org.tenshu.mail.MoveMailMessage
+import org.tenshu.mail.ImportMailMessage
+import org.tenshu.mail.PublishMailDraft
 import org.tenshu.mail.RemoveMailAttachment
 import org.tenshu.mail.SaveMailDraft
 import org.tenshu.mail.SendMailMessage
@@ -33,7 +35,7 @@ class MailPluginTest {
     private val mailOps = listOf(
         SaveMailDraft.ID, MoveMailMessage.ID, SetMailMessageRead.ID, DeleteMailMessage.ID,
         SendMailMessage.ID, SyncMail.ID,
-        AddMailAttachment.ID, RemoveMailAttachment.ID, GetMailAttachmentData.ID,
+        AddMailAttachment.ID, RemoveMailAttachment.ID, PublishMailDraft.ID, ImportMailMessage.ID, GetMailAttachmentData.ID,
         CreateMailLabel.ID,
         UpdateMailLabel.ID,
         DeleteMailLabel.ID,

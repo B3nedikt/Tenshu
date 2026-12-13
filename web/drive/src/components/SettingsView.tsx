@@ -1,7 +1,18 @@
-import { useQuery } from '@tanstack/react-query'
+import { useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { privacyPolicyLabel, privacyPolicyUrl } from '@tenshu/web-tokens/legal'
-import { APEX, storageStatus } from '../lib/proxy'
+import {
+  APEX,
+  documentConsent,
+  documentSearchStatus,
+  setDocumentDeviceConsent,
+  setDocumentRealmConsent,
+  storageStatus,
+  type ConsentPair,
+  type DocumentSearchFeature,
+} from '../lib/proxy'
+import { ConfirmDialog } from './Dialog'
 import { formatBytes } from '../lib/paths'
 import { queryKeys } from '../lib/queryKeys'
 
@@ -30,6 +41,8 @@ export function SettingsView() {
       </Section>
 
       <StorageSection />
+
+      <DocumentSearchSection />
 
       <Section title={t('settings.account')}>
         <p className="text-sm text-text-2">{t('settings.accountBody')}</p>
@@ -69,6 +82,168 @@ function StorageSection() {
         </p>
       )}
     </Section>
+  )
+}
+
+// "Search inside documents" (drive-content-search.md §27, CS6-D3): the same two switches as every
+// device, each with the realm's answer and this browser's own, and scans nested in documents.
+// ⚠⚠ Absence is no: an `unset` switch shows off. ⚠⚠ The realm switch off withdraws the realm's
+// published text on every device, so it asks first, as Control's does.
+function DocumentSearchSection() {
+  const { t } = useTranslation()
+  const queryClient = useQueryClient()
+  const consent = useQuery({ queryKey: queryKeys.documentConsent(), queryFn: () => documentConsent() })
+  const status = useQuery({ queryKey: queryKeys.documentStatus(), queryFn: () => documentSearchStatus() })
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const [confirmingOff, setConfirmingOff] = useState<DocumentSearchFeature | null>(null)
+
+  async function write(change: () => Promise<{ ok: boolean }>): Promise<boolean> {
+    setBusy(true)
+    setFailed(false)
+    try {
+      const result = await change()
+      if (!result.ok) setFailed(true)
+      return result.ok
+    } catch {
+      setFailed(true)
+      return false
+    } finally {
+      setBusy(false)
+      void queryClient.invalidateQueries({ queryKey: queryKeys.documentConsent() })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.documentStatus() })
+      void queryClient.invalidateQueries({ queryKey: ['files-containing'] })
+    }
+  }
+
+  function setRealm(feature: DocumentSearchFeature, on: boolean) {
+    if (on) void write(() => setDocumentRealmConsent(feature, true))
+    else setConfirmingOff(feature)
+  }
+
+  const data = consent.data
+  return (
+    <Section title={t('settings.documents')}>
+      <p className="text-sm text-text-2">{t('settings.documentsBody')}</p>
+      {consent.isPending ? (
+        <p className="mt-3 text-sm text-text-2">{t('settings.checking')}</p>
+      ) : consent.isError || !data || !data.ok ? (
+        <p className="mt-3 text-sm text-text-2">{t('settings.documentsReadFailed')}</p>
+      ) : (
+        <div className="mt-3 space-y-3">
+          <ConsentRows
+            pair={data.documents}
+            busy={busy}
+            realmLabel={t('settings.documentsRealm')}
+            realmHint={t('settings.documentsRealmHint')}
+            deviceLabel={t('settings.documentsDevice')}
+            deviceHint={t('settings.documentsDeviceHint')}
+            onRealm={(on) => setRealm('documents', on)}
+            onDevice={(on) => void write(() => setDocumentDeviceConsent('documents', on))}
+          />
+          {/* Scans are nested in documents, as natively: no use reading scans with documents off. */}
+          {data.documents.realm === 'on' && (
+            <div className="border-l border-line pl-3">
+              <p className="text-sm font-medium text-text">{t('settings.scans')}</p>
+              <p className="mb-2 text-xs text-text-3">{t('settings.scansHint')}</p>
+              <ConsentRows
+                pair={data.scans}
+                busy={busy}
+                realmLabel={t('settings.documentsRealm')}
+                deviceLabel={t('settings.documentsDevice')}
+                onRealm={(on) => setRealm('scans', on)}
+                onDevice={(on) => void write(() => setDocumentDeviceConsent('scans', on))}
+              />
+            </div>
+          )}
+          {status.data?.ok && data.documents.device === 'on' && (
+            <p className="text-xs text-text-3">
+              {status.data.loading
+                ? t('settings.documentsLoadingCount', { done: status.data.done, total: status.data.total })
+                : t('settings.documentsSearchable', { count: status.data.searchable })}
+            </p>
+          )}
+          {failed && <p className="text-sm text-danger">{t('settings.documentsWriteFailed')}</p>}
+        </div>
+      )}
+      {confirmingOff && (
+        <ConfirmDialog
+          title={t('settings.documentsOffTitle')}
+          message={t('settings.documentsOffBody')}
+          confirmLabel={t('settings.documentsOffConfirm')}
+          onConfirm={async () =>
+            (await write(() => setDocumentRealmConsent(confirmingOff, false))) ? null : t('settings.documentsWriteFailed')
+          }
+          onClose={() => setConfirmingOff(null)}
+        />
+      )}
+    </Section>
+  )
+}
+
+function ConsentRows({
+  pair,
+  busy,
+  realmLabel,
+  realmHint,
+  deviceLabel,
+  deviceHint,
+  onRealm,
+  onDevice,
+}: {
+  pair: ConsentPair
+  busy: boolean
+  realmLabel: string
+  realmHint?: string
+  deviceLabel: string
+  deviceHint?: string
+  onRealm: (on: boolean) => void
+  onDevice: (on: boolean) => void
+}) {
+  const realmOn = pair.realm === 'on'
+  return (
+    <div className="space-y-2">
+      <SwitchRow label={realmLabel} hint={realmHint} checked={realmOn} disabled={busy} onChange={onRealm} />
+      {/* ⚠ This browser's switch means nothing while the realm's is off: shown off and disabled. */}
+      <SwitchRow
+        label={deviceLabel}
+        hint={deviceHint}
+        checked={realmOn && pair.device === 'on'}
+        disabled={busy || !realmOn}
+        onChange={onDevice}
+      />
+    </div>
+  )
+}
+
+function SwitchRow({
+  label,
+  hint,
+  checked,
+  disabled,
+  onChange,
+}: {
+  label: string
+  hint?: string
+  checked: boolean
+  disabled: boolean
+  onChange: (on: boolean) => void
+}) {
+  return (
+    <label className="flex items-start justify-between gap-3">
+      <span className="min-w-0">
+        <span className="block text-sm text-text">{label}</span>
+        {hint && <span className="block text-xs text-text-3">{hint}</span>}
+      </span>
+      <input
+        type="checkbox"
+        role="switch"
+        checked={checked}
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.checked)}
+        className="mt-1 h-4 w-4 shrink-0"
+      />
+    </label>
   )
 }
 

@@ -1,5 +1,7 @@
 package app.tenshu.mail.data
 
+import org.tenshu.core.toTString
+import org.tenshu.mail.MailOwnAddresses
 import app.tenshu.error.ErrorCopyKey
 import app.tenshu.error.errorCopyKey
 import app.tenshu.mail.model.MailAttachmentInfo
@@ -13,6 +15,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.onStart
@@ -36,6 +41,7 @@ import org.tenshu.core.collection.list.toList
 import org.tenshu.core.common.TenshuClient
 import org.tenshu.core.entity.Entity
 import org.tenshu.core.toTByteArray
+import org.tenshu.mail.ImportMailMessage
 import org.tenshu.mail.MailAttachment
 import org.tenshu.mail.MailLabel
 import org.tenshu.mail.MailLabelEntry
@@ -66,10 +72,15 @@ import org.tenshu.mail.attachmentId
 import org.tenshu.mail.body
 import org.tenshu.mail.bodyFormat
 import org.tenshu.mail.client.mailService
+import app.tenshu.mail.model.MailPreferences
+import org.tenshu.preference.client.preferenceService
+import org.tenshu.preference.client.set
+import org.tenshu.preference.client.valueOf
 import org.tenshu.mail.contentId
 import org.tenshu.mail.deleteMailMessage
 import org.tenshu.mail.editedAtEpochMs
 import org.tenshu.mail.fileName
+import org.tenshu.mail.inlineCid
 import org.tenshu.mail.folder
 import org.tenshu.mail.getMailAttachmentData
 import org.tenshu.mail.kind
@@ -83,10 +94,13 @@ import org.tenshu.mail.preview
 import org.tenshu.mail.read
 import org.tenshu.mail.receivedAtEpochMs
 import org.tenshu.mail.recipientFingerprint
+import org.tenshu.mail.importMailMessage
+import org.tenshu.mail.publishMailDraft
 import org.tenshu.mail.removeMailAttachment
 import org.tenshu.mail.saveMailDraft
 import org.tenshu.mail.sendMailMessage
 import org.tenshu.mail.sentAtEpochMs
+import org.tenshu.mail.SetMailMessageRead
 import org.tenshu.mail.setMailMessageRead
 import org.tenshu.mail.sizeBytes
 import org.tenshu.mail.state
@@ -121,6 +135,81 @@ class TenshuMailRepository(
 ) : MailRepository {
 
     private val mail get() = client.mailService
+
+    // ⚠ Built inside the flow, so a service this graph cannot reach fails into `catch` (nobody)
+    // rather than out of this call.
+    override fun imagesAlwaysFrom(): Flow<Set<String>> =
+        flow { emitAll(client.preferenceService.realmSettings.flow()) }
+            .mapNotNull { (it as? TResult.Success)?.value?.valueOf(MailPreferences.ImagesAlwaysFrom)?.toSet() }
+            .onStart { emit(emptySet()) }
+            .catch { emit(emptySet()) }
+            .distinctUntilChanged()
+
+    override suspend fun publishDraft(messageId: String) {
+        try {
+            mail.publishMailDraft(messageId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // The next mail sync publishes it.
+        }
+    }
+
+    override fun ownAddresses(): Flow<Set<String>> =
+        flow { emitAll(client.preferenceService.realmSettings.flow()) }
+            .mapNotNull { (it as? TResult.Success)?.value?.valueOf(MailPreferences.OwnAddresses)?.toSet() }
+            .onStart { emit(emptySet()) }
+            .catch { emit(emptySet()) }
+            .distinctUntilChanged()
+
+    override suspend fun readOwnAddresses(): Set<String>? = try {
+        (client.preferenceService.realmSettings.getAll() as? TResult.Success)?.value?.valueOf(MailPreferences.OwnAddresses)?.toSet()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
+    }
+
+    override suspend fun setOwnAddress(address: String, own: Boolean): Boolean = try {
+        val normal = MailOwnAddresses.normalize(address)
+        val prefs = client.preferenceService
+        // ⚠ Not `readOnce`: it answers a failed read with the default, and writing that back
+        // would empty the list.
+        val stored = (prefs.realmSettings.getAll() as? TResult.Success)?.value
+        if (normal == null || stored == null) {
+            false
+        } else {
+            val current = stored.valueOf(MailPreferences.OwnAddresses).toSet()
+            val next = if (own) current + normal else current - normal
+            when {
+                next == current -> true
+                next.size > MailOwnAddresses.MAX -> false
+                else -> prefs.set(MailPreferences.OwnAddresses, next.sorted()) is TResult.Success
+            }
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        false
+    }
+
+    override suspend fun setImagesAlwaysFrom(fingerprint: String, always: Boolean): Boolean = try {
+        val prefs = client.preferenceService
+        // ⚠ Not `readOnce`: it answers a failed read with the default, and writing that back
+        // would empty the list.
+        val stored = (prefs.realmSettings.getAll() as? TResult.Success)?.value
+        if (stored == null) {
+            false
+        } else {
+            val current = stored.valueOf(MailPreferences.ImagesAlwaysFrom).toSet()
+            val next = if (always) current + fingerprint else current - fingerprint
+            next == current || prefs.set(MailPreferences.ImagesAlwaysFrom, next.sorted()) is TResult.Success
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        false
+    }
 
     override fun messages(): Flow<List<MailMessageSummary>> =
         combine(summaryRows(), names(), placing()) { rows, names, placing -> rows.map { it.toSummary(names, placing) } }
@@ -187,8 +276,14 @@ class TenshuMailRepository(
     override suspend fun move(messageIds: List<String>, folder: String): MailResult<Unit> =
         each(messageIds) { mail.moveMailMessage(it, folder) }
 
-    override suspend fun setRead(messageIds: List<String>, read: Boolean): MailResult<Unit> =
-        each(messageIds) { mail.setMailMessageRead(it, read) }
+    /** In calls of at most [SetMailMessageRead.MAX_MESSAGE_IDS]; stops at the first failure. */
+    override suspend fun setRead(messageIds: List<String>, read: Boolean): MailResult<Unit> {
+        for (chunk in messageIds.chunked(SetMailMessageRead.MAX_MESSAGE_IDS)) {
+            val result = write { mail.setMailMessageRead(chunk, read) }
+            if (result is MailResult.Failure) return result
+        }
+        return MailResult.Success(Unit)
+    }
 
     override fun newLabelId(): String = newLabelIdSource()
 
@@ -214,6 +309,13 @@ class TenshuMailRepository(
 
     override suspend fun addAttachment(messageId: String, fileName: String, mimeType: String, bytes: ByteArray): MailResult<Unit> =
         write { mail.addMailAttachment(messageId, fileName, mimeType, bytes.toTByteArray(client.environment.tContext)) }
+
+    override suspend fun importMessage(bytes: ByteArray, ownAddresses: Set<String>, gmailLabels: Boolean): MailResult<Boolean> =
+        result {
+            val own = ownAddresses.takeIf { it.isNotEmpty() }?.let { MailOwnAddresses.encode(it).toTString(client.environment.tContext) }
+            mail.importMailMessage(bytes.toTByteArray(client.environment.tContext), own, gmailLabels)
+        }
+            .map { (it as? TString)?.get() != ImportMailMessage.LEFT_OUT }
 
     override suspend fun removeAttachment(messageId: String, attachmentId: String): MailResult<Unit> =
         write { mail.removeMailAttachment(messageId, attachmentId) }
@@ -388,6 +490,7 @@ class TenshuMailRepository(
                         mimeType = it.mimeType.get(),
                         sizeBytes = it.sizeBytes.get(),
                         unavailable = it.unavailable.get(),
+                        inlineCid = it.inlineCid.get(),
                     )
                 },
             outbox = outbox.filter { it.messageId.get() == id }.associate { it.recipientFingerprint.get() to it.state.get() },
@@ -410,6 +513,7 @@ class TenshuMailRepository(
             MailAttachment.Field.ATTACHMENT_ID, MailAttachment.Field.MESSAGE_ID, MailAttachment.Field.CONTENT_ID,
             MailAttachment.Field.POSITION, MailAttachment.Field.FILE_NAME, MailAttachment.Field.MIME_TYPE,
             MailAttachment.Field.SIZE_BYTES, MailAttachment.Field.UNAVAILABLE, MailAttachment.Field.KIND,
+            MailAttachment.Field.INLINE_CID,
         )
         val LABEL_FIELDS = arrayOf(
             MailLabel.Field.LABEL_ID, MailLabel.Field.KIND, MailLabel.Field.PARENT_ID, MailLabel.Field.NAME,
