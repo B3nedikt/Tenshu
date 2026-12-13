@@ -118,7 +118,8 @@ decisions:
   unusable share/upload minted.
 - **Tier-3 folder pre-flight.** `TenshuFilesRepository.uploadFolder` sums the
   locally-known `FolderEntry.sizeBytes` and calls `checkCapacity` once before the
-  loop; `!fits` ⇒ early `RepositoryError.InsufficientStorage`, surfaced as a
+  loop (a planless realm fits: local-first, see the amendment's phase 3);
+  `!fits` ⇒ early `RepositoryError.InsufficientStorage`, surfaced as a
   distinct `FolderUploadOutcome.InsufficientStorage` ("Not enough storage to
   upload this folder") — no partial upload. `checkCapacity` is **internal** to
   the repository (its only consumer); single items rely on Tier-2.
@@ -181,6 +182,14 @@ track:
    succeeds locally, and the only remaining upload error — subscribed-over-quota —
    is surfaced via the `StorageGateDialog` (the *When to revisit #2* item, now
    done for upload).
+   **Folder upload follows (2026-12-12).** The Tier-3 `CheckCapacity` pre-flight
+   was missed by this phase and still answered `fits = false` for a planless
+   realm, so every *Folder upload* on a device with no plan ended in "Not enough
+   storage to upload this folder" while the same files uploaded one at a time.
+   `CheckCapacity` now answers the upload-scale question the way `ensureWithinQuota`
+   does: no plan ⇒ `fits = true` (`availableBytes = Long.MAX_VALUE`); a planned
+   realm is still measured net of the upload queue. Its only caller is the folder
+   pre-flight; relay-only actions keep `ensureCapacity`.
 4. **Sync-status banner.** A persistent `SyncBannerState.LocalOnly` banner above
    the Files list (driven by the reactive `StorageStatus`) tells the user their
    files are local-only, with a "set up storage" CTA. Global banner, not a per-row

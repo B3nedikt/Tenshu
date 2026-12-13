@@ -1,8 +1,6 @@
 package org.tenshu.sync.relay.routing
 
 import io.ktor.http.HttpStatusCode
-import io.ktor.server.plugins.ratelimit.RateLimitName
-import io.ktor.server.plugins.ratelimit.rateLimit
 import io.ktor.server.request.receive
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
@@ -15,16 +13,10 @@ import org.tenshu.core.common.RELAY_PROTOCOL_VERSION
 import org.tenshu.core.common.security.Ed25519Backend
 import org.tenshu.core.common.security.ownerIdForMasterPublicKey
 import org.tenshu.sync.relay.auth.DeviceRegistry
+import org.tenshu.sync.relay.auth.refuseIfLimited
 import org.tenshu.sync.relay.auth.MasterDelegationVerifier
 import org.tenshu.sync.relay.mailbox.RealmRegistry
 import org.tenshu.sync.relay.mailbox.RealmStore
-
-/**
- * Named rate-limit bucket for the unauthenticated realm-bootstrap endpoint. `Application.module`
- * registers it (per-IP, hourly) only when [RelayConfig.genesisRateLimitPerHour] `> 0`; the route
- * is wrapped in `rateLimit(GenesisRateLimitName) { … }` only when that registration happened.
- */
-val GenesisRateLimitName = RateLimitName("genesis")
 
 /*
  * ⚠ The E2e transition rule is RETIRED (`core-schema-evolution.md` §7.11).
@@ -154,24 +146,20 @@ fun Route.configureRealmRouting(
     membershipStore: org.tenshu.sync.relay.mailbox.MembershipRegistry,
     nowEpochMillis: () -> Long = { System.currentTimeMillis() },
     /**
-     * When non-null, the `POST /sync/realm` bootstrap is wrapped in `rateLimit(genesisRateLimit)`.
-     * `Application.module` passes [GenesisRateLimitName] iff it installed the matching limiter
-     * (i.e. [RelayConfig.genesisRateLimitPerHour] `> 0`); `null` (the default, and what tests use)
-     * mounts the route unwrapped. The name must match a registered limiter or the route fails to
-     * build — hence the install/pass are gated on the same condition.
+     * Per-client cap on the `POST /sync/realm` bootstrap (IPv6 per /64), built by `Application.module`
+     * when [RelayConfig.genesisRateLimitPerHour] `> 0`; `null` (the default, and what tests use)
+     * leaves it uncapped. ⚠ A size-bounded [org.tenshu.sync.relay.auth.ClientRateLimiter], never
+     * Ktor's `RateLimit` plugin — see that class.
      */
-    genesisRateLimit: RateLimitName? = null
+    genesisRateLimiter: org.tenshu.sync.relay.auth.ClientRateLimiter? = null
 ) {
     route("/sync") {
         // The bootstrap handler, registered either bare or inside a per-IP rate-limit scope. It's
         // the one write-shaped route that can't be JWT- or entitlement-gated (no realm exists yet),
         // so the per-IP cap is the only bound on anonymous owner creation.
-        if (genesisRateLimit != null) {
-            rateLimit(genesisRateLimit) {
-                post("/realm") { handleRealmBootstrap(realmStore, knownDevices, ed25519, nowEpochMillis) }
-            }
-        } else {
-            post("/realm") { handleRealmBootstrap(realmStore, knownDevices, ed25519, nowEpochMillis) }
+        post("/realm") {
+            if (genesisRateLimiter.refuseIfLimited(call, "Too many realm creations from this address")) return@post
+            handleRealmBootstrap(realmStore, knownDevices, ed25519, nowEpochMillis)
         }
 
         // `POST /sync/admit-device` (SR-3b.4b, `sync-multi-realm-runtime.md` §3.1) — admit

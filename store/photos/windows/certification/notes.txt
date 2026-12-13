@@ -1,0 +1,14 @@
+Tenshu Photos needs Tenshu Control installed and set up on the same PC first: https://apps.microsoft.com/detail/9N7HTCGVX8PV. Control holds the encryption keys; Photos cannot open without it, and shows "Set up Tenshu Control" until it is set up.
+
+Photos shows the photos stored with Tenshu Drive, so a fresh setup starts with an empty library. To add photos, install Tenshu Drive and upload a few JPEG or PNG images with its "+" button.
+
+To review:
+1. Install Tenshu Control and start it. Click "Start fresh on this device", then "Continue".
+2. Start Tenshu Photos. It finds Control on its own and shows your photos by date.
+3. Open a photo to view it; zoom in and move to the next one. Choose "Edit" to crop, adjust or draw on it, then save.
+4. The Collections tab lists albums, favorites and places; the button at the top of the feed changes the grouping (day, month, year).
+5. Search finds photos by file name. Search by what is in a photo needs a model: in Control, open Settings > Models, download it and turn it on.
+
+Without a storage plan in Control, photos stay on the PC and are not synced; that is expected. To try sync, open Services in Control: it asks for an email address and then a 6-digit code. Enter <DEMO EMAIL> as the email address and <DEMO CODE> as the code (no email is sent to that address).
+
+All photos are end-to-end encrypted on the device before they reach our servers; the servers cannot read them.

@@ -349,9 +349,9 @@ class CollectionRowsTest {
         onNodeWithText("New album").assertIsDisplayed()
     }
 
-    /** A platform that cannot group faces never grows a People section to fail in. */
+    /** A platform that groups neither faces nor pets never grows a People section to fail in. */
     @Test
-    fun withoutFaceGroupingAFailedPeopleReadShowsNoPeopleSection() = runComposeUiTest(effectContext = NoMotion) {
+    fun withoutFaceOrPetGroupingAFailedPeopleReadShowsNoPeopleSection() = runComposeUiTest(effectContext = NoMotion) {
         setContent {
             TenshuTheme {
                 CollectionsScreen(
@@ -364,11 +364,39 @@ class CollectionRowsTest {
                     onCreateAlbum = {},
                     onRetry = {},
                     groupingRunsHere = false,
+                    petsRunHere = false,
                 )
             }
         }
         waitUntil { onAllNodesWithText("2026").fetchSemanticsNodes().isNotEmpty() }
         assertTrue(onAllNodesWithText("People").fetchSemanticsNodes().isEmpty())
+        assertTrue(onAllNodesWithText("Couldn't load people.").fetchSemanticsNodes().isEmpty())
+    }
+
+    /**
+     * ⚠⚠ Pets without faces (`photos-ai-windows.md` A2): the section exists, so a failed read is said
+     * in it — and this desktop build's own facts say pets run on every desktop.
+     */
+    @Test
+    fun withPetsButNoFacesAFailedPeopleReadIsSaid() = runComposeUiTest(effectContext = NoMotion) {
+        assertTrue(petGroupingRunsHere, "every desktop Control runs the pet pair")
+        setContent {
+            TenshuTheme {
+                CollectionsScreen(
+                    state = CollectionsUiState(years = listOf(year2026), peopleLoad = SectionLoad.FAILED),
+                    loadPreview = { _, _ -> null },
+                    onOpenAlbum = { _, _ -> },
+                    onOpenSmartAlbum = {},
+                    onOpenFavourites = {},
+                    onOpenDuplicates = {},
+                    onCreateAlbum = {},
+                    onRetry = {},
+                    groupingRunsHere = false,
+                    petsRunHere = true,
+                )
+            }
+        }
+        waitUntil { onAllNodesWithText("Couldn't load people.").fetchSemanticsNodes().isNotEmpty() }
     }
 
     /** The People page says a failed refresh too, beside the cards it kept. */

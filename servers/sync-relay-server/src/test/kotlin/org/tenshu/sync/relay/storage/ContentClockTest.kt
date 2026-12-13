@@ -187,6 +187,25 @@ abstract class ContentClockContract {
         assertEquals(0L, freeing.heldBytes("bob"))
     }
 
+    /**
+     * A ref another live content still describes stays readable after the content sharing it is
+     * freed. SQLite queues the shared ref as FREED; `get` then skips the dequeue and the refresh
+     * (T-R-18), but still serves the bytes, and the drain spares the ref while it is described.
+     */
+    @Test
+    fun aSharedRefStaysReadableAfterTheOtherContentIsFreed() = withPlane {
+        blobs.put(OWNER, REF_A, ByteArray(100))
+        blobs.put(OWNER, REF_B, ByteArray(10) { 7 })
+        refs.declareRefs(OWNER, "c-dead", listOf(REF_A, REF_B))
+        refs.declareRefs(OWNER, "c-live", listOf(REF_B))
+        edge("h1", 1, "p" to "c-dead")
+        edge("h2", 1, "p" to "c-live")
+        edge("h1", 2, "p" to null)
+        freeing.free(OWNER, "c-dead")
+
+        assertEquals(ByteArray(10) { 7 }.toList(), blobs.get(OWNER, REF_B, clock.now)?.toList(), "the live content's ref is served")
+    }
+
     protected companion object {
         const val OWNER = "alice"
         val REF_A = "blob-" + "a".repeat(64)

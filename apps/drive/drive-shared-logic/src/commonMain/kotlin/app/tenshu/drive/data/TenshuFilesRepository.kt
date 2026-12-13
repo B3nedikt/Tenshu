@@ -542,8 +542,9 @@ class TenshuFilesRepository(
         // bytes (known locally from the SAF/file walk) and ask storage ONCE
         // before doing any work, so a doomed upload fails up-front rather than
         // file-by-file midway. A single `checkCapacity` round trip; per-file
-        // uploads still hit the Tier-2 op gate. An unbound / over-quota result
-        // blocks the whole job. (Bytes the platform couldn't size count as 0.)
+        // uploads still hit the Tier-2 op gate. An over-quota result blocks the
+        // whole job; a realm with no storage plan fits (local-first, ADR 0019),
+        // as single-file upload does. (Bytes the platform couldn't size count as 0.)
         val totalBytes = fileEntries.sumOf { it.sizeBytes }
         val capacity = client.storageService.checkCapacity(totalBytes).getOrNull()
         if (capacity != null && !capacity.fits.get()) {

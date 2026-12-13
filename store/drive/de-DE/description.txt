@@ -1,12 +1,15 @@
-Tenshu Drive hält deine Dateien und Fotos verschlüsselt und auf all deinen Geräten synchron. Deine Dateien werden auf deinem Gerät verschlüsselt, bevor sie hochgeladen werden, und nur deine eigenen Geräte können sie lesen.
+Tenshu Drive bewahrt deine Dateien und Fotos Ende-zu-Ende-verschlüsselt auf deinem iPhone auf. Mit Tenshu Control, einer kostenlosen App, synchronisierst du sie jederzeit auf all deinen Geräten.
 
-TENSHU DRIVE BRAUCHT TENSHU CONTROL
-Tenshu Control verwahrt deine Schlüssel und verbindet deine Geräte. Installiere Tenshu Control aus dem App Store und richte es zuerst ein, dann öffne Drive. Drive findet Control von selbst. Ist Control einmal eingerichtet, muss es nicht geöffnet bleiben.
+FUNKTIONIERT FÜR SICH ALLEIN
+Öffne Drive und leg los. Drive richtet deine Schlüssel in wenigen Sekunden auf diesem iPhone ein, und deine Dateien bleiben hier Ende-zu-Ende-verschlüsselt.
 
 WAS DU TUN KANNST
 - Dateien und Fotos hochladen und in Ordnern ablegen.
 - Fotos, PDFs und Videos in der App öffnen.
 - Deine Dateien umbenennen und verschieben.
+
+SYNCHRONISIEREN MIT TENSHU CONTROL
+Tenshu Control ist eine kostenlose, optionale App, die deine Geräte verbindet. Installiere sie, wann du willst: Sie übernimmt, was Drive eingerichtet hat, und nichts muss umgezogen oder neu eingerichtet werden. Wenn du die Synchronisierung einschaltest, zeigt dir Control zuerst deine Wiederherstellungsphrase: 24 Wörter, mit denen du deine Dateien zurückbekommst, wenn du dieses iPhone verlierst. Mit eingeschalteter Synchronisierung kannst du außerdem:
 - Deine Fotomediathek sichern oder nur die Alben, die du auswählst. iOS lässt Drive nur ab und zu im Hintergrund sichern, öffne Drive also, damit es aufholt.
 - Eine Datei per Link teilen. Jede Person mit dem Link kann die Datei ansehen, bis du ihn widerrufst.
 - Drive auf deinen anderen Geräten öffnen und deine Dateien dort wiederfinden.
@@ -19,7 +22,6 @@ WIE DRIVE DEINE DATEIEN PRIVAT HÄLT
 
 VORAUSSETZUNGEN
 - iOS 16 oder neuer, auf iPhone oder iPad.
-- Tenshu Control, eingerichtet auf demselben Gerät.
-- Zum Synchronisieren zwischen Geräten: ein Speicherplan. Der kostenlose Plan hat 5 GB.
+- Zum Synchronisieren zwischen Geräten: Tenshu Control auf diesem Gerät und ein Speicherplan. Der kostenlose Plan hat 5 GB.
 
 Hilfe und häufige Probleme: tenshu.app/apps/drive/support/ios/de

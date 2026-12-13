@@ -75,7 +75,12 @@ class ModelsScreenLayoutTest {
         composeTestRule.onNode(hasScrollToNodeAction()).performScrollToNode(feature)
         composeTestRule.onNode(feature).assertIsDisplayed().performClick()
         assertEquals(search, opened)
-        composeTestRule.onNodeWithContentDescription("Download Model 8").assertIsDisplayed().performClick()
+        // ⚠ Scrolled to, not assumed on screen beside the feature: how many rows fit next to it
+        // depends on the machine's fonts (the public CI runner fits fewer) and on how many
+        // features this desktop shows.
+        val lastModel = hasContentDescription("Download Model 8")
+        composeTestRule.onNode(hasScrollToNodeAction()).performScrollToNode(lastModel)
+        composeTestRule.onNode(lastModel).assertIsDisplayed().performClick()
         assertEquals("model-8", downloaded)
         // ⚠⚠ The top went with it. Reaching the last row is not enough: a list squeezed under a
         // fixed header still scrolls inside its sliver, and passes everything above.

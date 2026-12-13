@@ -10,7 +10,29 @@ package app.tenshu.photos.ui
  * phone that has not downloaded the models yet, and only the second has a remedy. Without this flag
  * desktop Photos would tell its user to download a model desktop Control does not offer.
  *  - **Android = true**: Photos always talks to the Control on the same phone.
- *  - **Desktop = macOS only**, with Control's: macOS Control runs Apple Vision + ORT
- *    (`ios-face-grouping.md` §10.8); Windows and Linux Control have no face detector (F2d).
+ *  - **Desktop = true**, with Control's: macOS Control runs Apple Vision + ORT
+ *    (`ios-face-grouping.md` §10.8), every other desktop Control YuNet + ORT (`photos-ai-windows.md` §3).
+ *
+ * ⚠⚠ **A build fact says what a Control OF THIS BUILD can do, not the one actually installed.** An older
+ * Windows or Linux Control has no face backend, and House Rule 9's lockstep is a release practice, not a
+ * guarantee on a user's machine. So the one claim that needs a remedy the Control must hold — "download
+ * the face models" and its button — is also gated on what Control's catalog lists here
+ * (`ControlModelOffer`, `rememberFaceModelOffered`); everything else stays on this fact.
  */
 expect val faceGroupingRunsHere: Boolean
+
+/**
+ * Whether the Control this Photos talks to can group pets, and so whether the *People & pets* section
+ * can exist here to say it is loading or that its read failed (`photos-ai-windows.md` A2). Its own
+ * fact, mirroring Control's `petRecognitionRunsHere`: the pet pair needs no OS face detector, so it
+ * runs where faces do not. ⚠ It gates only the section's loading, failure and empty handling — every
+ * line that talks about faces stays on [faceGroupingRunsHere].
+ *  - **Android = true**: the phone's Control runs RF-DETR + DINOv2-S on ORT.
+ *  - **Desktop = true**: every desktop Control runs the pet pair, a Mac without Vision included.
+ *
+ * ⚠ Not gated on Control's catalog, unlike faces' download line: nothing this fact gates asks for a
+ * download or names a remedy. Beside an older Control without the pet pair the pet read fails or answers
+ * `NO_BACKEND`, which Photos reads as no pets (`photos-pets.md` §10.12), so the section says only what it
+ * already says on a library with nobody in it.
+ */
+expect val petGroupingRunsHere: Boolean

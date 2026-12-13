@@ -14,6 +14,9 @@ interface MailFiles {
 
     /** Let the user choose where to save [bytes], suggesting [suggestedName]. `false` if they cancelled. */
     suspend fun save(suggestedName: String, bytes: ByteArray): Boolean
+
+    /** Let the user choose a file of mail to import (`.eml` or mbox). `null` if they chose none. */
+    suspend fun pickImport(): app.tenshu.mail.data.MailImportSource?
 }
 
 class PickedFile(

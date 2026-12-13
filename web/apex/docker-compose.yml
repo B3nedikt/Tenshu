@@ -1,7 +1,7 @@
 # Production-shaped run of the apex web frontend: a single Caddy container that
 # serves the static SPA (baked into the image) with automatic HTTPS. This is the
-# stack the DigitalOcean apex droplet boots (deploy/digitalocean-apex/), and it
-# also runs as-is on any other Docker host.
+# stack the apex box boots (deploy/scaleway-apex/ builds one), and it also runs
+# as-is on any other Docker host.
 #
 #   docker compose --env-file apex.env up -d --build
 #

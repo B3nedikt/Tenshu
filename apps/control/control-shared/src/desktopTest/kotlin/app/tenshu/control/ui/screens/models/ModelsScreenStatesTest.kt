@@ -127,31 +127,20 @@ class ModelsScreenStatesTest {
         assertEquals(setOf("Remove Faces"), rowButtons())
         composeTestRule.onNodeWithContentDescription("Remove Faces").assertIsEnabled().performClick()
         assertEquals(listOf("remove:faces"), pressed)
-        // ⚠ No second download beside it: this repository runs one at a time, and would refuse.
+        // ⚠ A second download beside it can be pressed: this repository queues it.
         state = ModelsUiState(ControlModelsCapabilities, availability = listed(listOf(absent.row(download = download(104_857_600)), absent.copy(modelId = "other", name = "Other").row())))
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithContentDescription("Download Other").assertIsNotEnabled()
-        // ⚠ And the row says why: a button that cannot be pressed cannot explain itself.
-        composeTestRule.onNodeWithText("383 MB · $WAITS_FOR_A_DOWNLOAD").assertIsDisplayed()
-        val waiting = state
-        // ⚠ Over a store that cannot be changed the line is not said: the other download ending
-        // would free nothing here, and the notice above says why the button is dead.
-        state = waiting.copy(storeReadOnly = StoreReadOnly.OwnedElsewhere)
+        composeTestRule.onNodeWithContentDescription("Download Other").assertIsEnabled().performClick()
+        assertEquals("download:other", pressed.last())
+        // ⚠ Queued, the row says it waits, and offers no second press.
+        state = state.copy(queued = setOf("other"))
         composeTestRule.waitForIdle()
-        assertEquals(0, texts("383 MB · $WAITS_FOR_A_DOWNLOAD"))
-        composeTestRule.onNodeWithContentDescription("Download Other").assertIsNotEnabled()
-        state = waiting.copy(capabilities = state.capabilities.copy(oneDownloadAtATime = false))
+        composeTestRule.onNodeWithText("383 MB · $QUEUED_FOR_A_DOWNLOAD").assertIsDisplayed()
+        assertEquals(0, buttons("Download Other"))
+        // And it goes when it starts.
+        state = ModelsUiState(ControlModelsCapabilities, availability = listed(listOf(absent.row(), absent.copy(modelId = "other", name = "Other").row(download = download(0)))))
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithContentDescription("Download Other").assertIsEnabled()
-        assertEquals(0, texts("383 MB · $WAITS_FOR_A_DOWNLOAD"), "nothing waits where two downloads may run")
-        // And it goes when the slot frees.
-        state = waiting
-        composeTestRule.waitForIdle()
-        assertEquals(1, texts("383 MB · $WAITS_FOR_A_DOWNLOAD"))
-        state = ModelsUiState(ControlModelsCapabilities, availability = listed(listOf(absent.row(), absent.copy(modelId = "other", name = "Other").row())))
-        composeTestRule.waitForIdle()
-        assertEquals(0, texts("383 MB · $WAITS_FOR_A_DOWNLOAD"))
-        composeTestRule.onNodeWithContentDescription("Download Other").assertIsEnabled()
+        assertEquals(0, texts("383 MB · $QUEUED_FOR_A_DOWNLOAD"))
         state = ModelsUiState(ControlModelsCapabilities, availability = listed(listOf(absent.row(download = download(104_857_600)), held.row())))
         composeTestRule.waitForIdle()
         // ⚠ No way to stop it is drawn where the repository has none.

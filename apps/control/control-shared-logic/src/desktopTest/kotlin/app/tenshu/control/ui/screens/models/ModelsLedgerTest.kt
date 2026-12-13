@@ -279,32 +279,82 @@ class ModelsLedgerTest {
     /**
      * ⚠⚠ One operation at a time. One call per model, however many presses; and no second
      * download beside a running one: the progress stream cannot tell two apart, so a second
-     * would show the first one's bytes and be answered on the first one's tick.
+     * would show the first one's bytes and be answered on the first one's tick. ⚠⚠ A second
+     * model pressed meanwhile is **queued**: answered at once, said to be waiting, and started by
+     * the ledger when the first call ends, with nobody pressing again.
      */
     @Test
-    fun oneCallPerModelAndNoSecondDownloadBesideIt() = runTest {
-        val f = fixture(FakeModelCalls(available = ModelRead.Got(listOf(facts("a"), facts("b")))))
+    fun oneCallPerModelAndASecondModelIsQueuedBehindIt() = runTest {
+        val f = fixture(FakeModelCalls(available = ModelRead.Got(listOf(facts("a"), facts("b"), facts("c")))))
         f.now
         val first = async { f.ledger.download("a") }
         val again = async { f.ledger.download("a") }
         runCurrent()
-        assertEquals(ModelActionResult.Refused(ModelActionResult.Why.Busy), f.ledger.download("b"))
+        assertEquals(ModelActionResult.Accepted, f.ledger.download("b"))
+        assertEquals(ModelActionResult.Accepted, f.ledger.download("c"))
+        assertEquals(ModelActionResult.Accepted, f.ledger.download("b"), "a second press of a queued model")
 
         assertEquals(listOf("a"), f.calls.downloads)
         assertEquals(setOf("a"), f.rows.filter { it.fetching }.map { it.modelId }.toSet())
+        assertEquals(listOf("b", "c"), f.now.queued.toList(), "in the order pressed, once each")
 
         f.calls.running.getValue("a").complete(ModelDownloadOutcome.UnknownModel)
         val refused = ModelActionResult.Refused(ModelActionResult.Why.UnknownModel)
         assertEquals(listOf<ModelActionResult>(refused, refused), listOf(first.await(), again.await()))
 
-        // The first has ended: the other model can be downloaded now.
-        val other = async { f.ledger.download("b") }
+        // The first has ended: the next queued one runs, nobody pressed.
+        runCurrent()
+        assertEquals(listOf("a", "b"), f.calls.downloads)
+        assertEquals(setOf("c"), f.now.queued)
         f.calls.begin("b")
         settle()
         f.calls.tick("b", 7)
-        assertEquals(ModelActionResult.Accepted, other.await())
         assertEquals(7L, f.row("b").setup.download?.writtenBytes)
         assertNull(f.row("a").setup.download)
+
+        // ⚠ Nobody waited for its answer: how it ends is its row's, and the next one follows.
+        f.calls.endStream("b")
+        f.calls.running.getValue("b").complete(ModelDownloadOutcome.IntegrityFailed)
+        runCurrent()
+        assertEquals(ModelSetup.DownloadSaid.Failed(integrity = true), (f.row("b").setup as ModelSetup.Absent).last)
+        assertEquals(listOf("a", "b", "c"), f.calls.downloads)
+        assertEquals(emptySet(), f.now.queued)
+        f.calls.running.getValue("c").complete(ModelDownloadOutcome.TransportFailed)
+        runCurrent()
+        assertEquals(listOf("a", "b", "c"), f.calls.downloads, "nothing starts after the queue has run out")
+    }
+
+    /** ⚠⚠ A removal withdraws a queued download of its model: it would install again what was removed. */
+    @Test
+    fun aRemovalWithdrawsItsModelFromTheQueue() = runTest {
+        val f = fixture(FakeModelCalls(ModelRead.Got(listOf(facts("b"))), ModelRead.Got(listOf(facts("a"), facts("b", version = 4)))))
+        f.now
+        async { f.ledger.download("a") }
+        runCurrent()
+        assertEquals(ModelActionResult.Accepted, f.ledger.download("b"))
+        assertEquals(setOf("b"), f.now.queued)
+
+        assertEquals(ModelDeleteOutcome.Removed, f.ledger.delete("b"))
+        assertEquals(emptySet(), f.now.queued)
+
+        f.calls.running.getValue("a").complete(ModelDownloadOutcome.TransportFailed)
+        runCurrent()
+        assertEquals(listOf("a"), f.calls.downloads)
+    }
+
+    /** ⚠ A store that refused one download would refuse the queued ones too: the queue is dropped. */
+    @Test
+    fun aStoreRefusalDropsTheQueue() = runTest {
+        val f = fixture(FakeModelCalls(available = ModelRead.Got(listOf(facts("a"), facts("b")))))
+        f.now
+        async { f.ledger.download("a") }
+        runCurrent()
+        f.ledger.download("b")
+        f.calls.running.getValue("a").complete(ModelDownloadOutcome.StoreNotOwned)
+        runCurrent()
+        assertEquals(StoreReadOnly.OwnedElsewhere, f.now.storeReadOnly)
+        assertEquals(emptySet(), f.now.queued)
+        assertEquals(listOf("a"), f.calls.downloads)
     }
 
     /**
@@ -648,11 +698,13 @@ class ModelsLedgerTest {
      */
     @Test
     fun aCallCancelledUnderALiveLedgerEndsItsRowAndTheNextPressCallsAgain() = runTest {
-        val f = fixture(FakeModelCalls(available = ModelRead.Got(listOf(facts()))))
+        val f = fixture(FakeModelCalls(available = ModelRead.Got(listOf(facts(), facts("other")))))
         f.now
         val answer = async { f.ledger.download("siglip") }
         runCurrent()
         assertTrue(f.row().fetching)
+        f.ledger.download("other")
+        assertEquals(setOf("other"), f.now.queued)
 
         f.calls.running.getValue("siglip").completeExceptionally(CancellationException("the session went"))
 
@@ -661,6 +713,9 @@ class ModelsLedgerTest {
             answer.await(),
         )
         assertFalse(f.row().fetching)
+        // ⚠ And the queue is dropped: each would fail in turn, beside a proxy job that may run on.
+        assertEquals(emptySet(), f.now.queued)
+        assertEquals(listOf("siglip"), f.calls.downloads)
 
         val again = async { f.ledger.download("siglip") }
         runCurrent()

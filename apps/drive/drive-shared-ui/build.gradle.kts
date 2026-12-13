@@ -11,7 +11,8 @@ plugins {
 // affected, since `:drive-desktop` runs on its JDK-25 runtime.
 // ⚠ The bytecode target stays 17 because Android caps the shared modules' `jvmTarget`
 // (`:sync-relay-server`'s build file has the reasoning).
-tasks.withType<Test>().configureEach {
+// ⚠ The WIC (FFM) tests are the exception: `desktopFfmTest` runs them on JDK 25 (end of this file).
+tasks.withType<Test>().matching { it.name != "desktopFfmTest" }.configureEach {
     javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(21)) })
 }
 
@@ -155,10 +156,14 @@ kotlin {
                 // (drive-content-preview.md §3.1). `:ui-core` has it as an
                 // `implementation` dep, so it isn't transitive.
                 implementation(project(":macos-helpers"))
+                // Its Windows twin: whether WIC can read a HEIC (`isImagePreviewSupported`).
+                implementation(project(":windows-helpers"))
             }
         }
         getByName("desktopTest") {
             dependencies {
+                // `HeicFixtures`: the HEIC test image, shared with `:windows-helpers`' own tests.
+                implementation(project.dependencies.testFixtures(project(":windows-helpers")))
                 implementation(project(":ui-test-utils"))
                 implementation(project(":core-test-utils"))
                 implementation(project(":viewmodel-test-utils"))
@@ -187,3 +192,9 @@ compose.resources {
     packageOfResClass = "app.tenshu.drive.shared.resources"
     generateResClass = always
 }
+
+// The HEIC-through-WIC tests reach `:windows-helpers`' FFM, so they run on JDK 25 in `desktopFfmTest`,
+// which every `desktopTest` run finalises (gradle/ffm-tests.gradle.kts).
+extra["tenshu.ffmTest.base"] = "desktopTest"
+extra["tenshu.ffmTest.classes"] = listOf("app.tenshu.drive.ui.common.WicHeicDecodeDesktopTest")
+apply(from = rootProject.file("gradle/ffm-tests.gradle.kts"))

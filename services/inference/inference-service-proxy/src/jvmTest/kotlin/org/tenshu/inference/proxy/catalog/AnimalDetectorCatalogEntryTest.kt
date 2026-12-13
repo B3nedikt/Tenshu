@@ -10,6 +10,8 @@ import kotlinx.serialization.json.jsonObject
 import org.tenshu.inference.InferenceCapability
 import org.tenshu.inference.proxy.onnx.AnimalDetectorModel
 import org.tenshu.inference.proxy.onnx.FaceModel
+import org.tenshu.inference.proxy.onnx.PetEmbedderModel
+import org.tenshu.inference.proxy.onnx.TextRecognitionModel
 import org.tenshu.models.ModelCatalogBuilder
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -17,7 +19,7 @@ import kotlin.test.assertTrue
 
 /**
  * Pets PT-2c (`photos-pets.md` §10.3): the manifest's cat and dog filter IS
- * [AnimalDetectorModel.RfDetrNanoInt8], and only Android can see it.
+ * [AnimalDetectorModel.RfDetrNanoInt8], and only the platforms that run it can see it.
  *
  * ⚠⚠ The failure this exists for is [FaceCatalogEntryTest]'s, and silent the same way: an id,
  * version or role that drifts from the descriptor downloads fine, and `animalDetectorStoreLocator`
@@ -34,10 +36,12 @@ class AnimalDetectorCatalogEntryTest {
     private val pinned = entries.single { it.runtime == FaceModel.RUNTIME }
     /** macOS's: Pets only — the Mac face pair uses Vision and has no veto. */
     private val mac = entries.single { it.runtime == FaceModel.ONNX_VISION_RUNTIME }
+    /** Windows's and Linux's: Pets only (`photos-ai-windows.md` A3), the same hosted bytes. */
+    private val desktop = entries.single { it.runtime == PetEmbedderModel.RUNTIME }
 
     @Test
     fun theEntryIsTheDescriptorsDetector() {
-        assertEquals(3, entries.size, "Android's, macOS's and iOS's: ${entries.map { it.runtime }}")
+        assertEquals(4, entries.size, "Android's, macOS's, Windows/Linux's and iOS's: ${entries.map { it.runtime }}")
         val ios = entries.single { it.runtime == "coreml" }
         assertEquals(listOf(InferenceCapability.PET_RECOGNITION.id), ios.capabilities)
         val iosArtifact = ios.artifacts.single()
@@ -45,6 +49,8 @@ class AnimalDetectorCatalogEntryTest {
         assertEquals(AnimalDetectorModel.RfDetrNanoCoreMl.byteSize, iosArtifact.byteSize)
         assertEquals(listOf(InferenceCapability.FACE_CLUSTERING.id, InferenceCapability.PET_RECOGNITION.id), pinned.capabilities)
         assertEquals(listOf(InferenceCapability.PET_RECOGNITION.id), mac.capabilities)
+        assertEquals(listOf(InferenceCapability.PET_RECOGNITION.id), desktop.capabilities)
+        assertEquals(mac.artifacts.single().path, desktop.artifacts.single().path, "one hosted file, two runtimes")
         for (entry in entries.filter { it.runtime != "coreml" }) {
             assertEquals(model.modelVersion, entry.version)
             assertEquals("Apache-2.0", entry.licence)
@@ -57,17 +63,20 @@ class AnimalDetectorCatalogEntryTest {
     }
 
     /**
-     * ⚠⚠ Android and macOS only — where a detector has a consumer (the veto; Pets). `onnx+mediapipe`
-     * and `onnx+vision` are runtimes iOS, Windows and Linux never declare; plain `onnx` would offer a
-     * Windows desktop a 28.8 MB download nothing there can run. ⚠ Each platform sees exactly ONE entry.
+     * ⚠⚠ Only where a detector has a consumer (the veto; Pets). `onnx+mediapipe`, `onnx+vision` and
+     * `onnx+pets` are each declared only by a host that runs the pet pair (`onnx+pets`: every desktop
+     * without Vision, a Mac included); plain `onnx` would offer a desktop with no pet
+     * backend a 28.8 MB download nothing there can run. ⚠ Each platform sees exactly ONE entry.
      */
     @Test
-    fun onlyAndroidAndMacSeeIt_oneEntryEach() {
+    fun onlyThePlatformsThatRunItSeeIt_oneEntryEach() {
         val listed = parseModelCatalog(asSigned(manifestText)).models
         fun seen(runtimes: Set<String>) = usableModels(listed, supportedRuntimes = runtimes).count { it.modelId == model.modelId }
         assertEquals(1, seen(SUPPORTED_RUNTIMES + FaceModel.RUNTIME), "Android")
         assertEquals(1, seen(SUPPORTED_RUNTIMES + FaceModel.ONNX_VISION_RUNTIME), "macOS")
-        assertEquals(0, seen(SUPPORTED_RUNTIMES), "Windows / Linux")
+        assertEquals(1, seen(SUPPORTED_RUNTIMES + TextRecognitionModel.RUNTIME + PetEmbedderModel.RUNTIME + FaceModel.ONNX_YUNET_RUNTIME), "Windows / Linux")
+        assertEquals(1, seen(SUPPORTED_RUNTIMES + PetEmbedderModel.RUNTIME + FaceModel.ONNX_YUNET_RUNTIME), "a Mac without Vision")
+        assertEquals(0, seen(SUPPORTED_RUNTIMES), "a host declaring no pet runtime")
         assertEquals(1, seen(setOf("coreml", FaceModel.COREML_VISION_RUNTIME)), "iOS: the Core ML archive only")
     }
 

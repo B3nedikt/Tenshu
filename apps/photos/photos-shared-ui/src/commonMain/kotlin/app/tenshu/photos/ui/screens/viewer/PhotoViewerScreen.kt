@@ -87,7 +87,12 @@ import app.tenshu.photos.model.Photo
 import app.tenshu.photos.data.heroPreviewRequestPx
 import app.tenshu.photos.ui.system.HideSystemBars
 import app.tenshu.ui.components.LightSystemBarIcons
+import app.tenshu.ui.image.ImageCodecAdvice
+import app.tenshu.ui.image.AppImageCodecAdviceNote
 import app.tenshu.ui.image.decodePreviewBitmap
+import app.tenshu.ui.image.imageCodecAdvice
+import androidx.compose.ui.text.style.TextAlign
+import org.tenshu.core.common.util.runCatchingCancellable
 import app.tenshu.ui.input.AppShortcuts
 import app.tenshu.ui.input.KeyboardShortcut
 import app.tenshu.ui.input.AppKeyboardShortcutHost
@@ -145,6 +150,12 @@ fun PhotoViewerScreen(
     loadHero: HeroLoader,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    /**
+     * Whether this device holds the bytes of a path itself (`PhotosRepository.holdsOriginal`). Asked only
+     * when a page drew nothing, so "not downloaded here" and "here, but in a format this device cannot
+     * open" are told apart. ⚠ The default answers no, which keeps the old "not downloaded" wording.
+     */
+    holdsBytes: suspend (path: String) -> Boolean = { false },
     /** The pager moved. ⚠ Drives the info sheet, which must follow the page or lie about it. */
     onPhotoShown: (Photo) -> Unit = {},
     /**
@@ -281,6 +292,7 @@ fun PhotoViewerScreen(
             PhotoPage(
                 photo = photos[page],
                 loadHero = loadHero,
+                holdsBytes = holdsBytes,
                 onZoomChanged = { pageZoomed ->
                     // ⚠ Only the page actually on screen may drive the lock. A neighbour is
                     // composed ahead (`beyondViewportPageCount`) and reports its own reset state;
@@ -612,6 +624,7 @@ private fun PhotoPage(
     photo: Photo,
     loadHero: HeroLoader,
     modifier: Modifier = Modifier,
+    holdsBytes: suspend (path: String) -> Boolean = { false },
     /** Reports whether this page is magnified — the pager locks its drag while it is. */
     onZoomChanged: (Boolean) -> Unit = {},
     /** Fired when a downward drag with the panel closed passes [ViewerGestures.DISMISS_FRACTION]. */
@@ -735,7 +748,13 @@ private fun PhotoPage(
             }
             // Nothing decodable at all: keep this photograph's own last picture if it had one, as a
             // spinner over a photograph the user was looking at reads as the photograph vanishing.
-            if (!drew) value = shown ?: HeroState.Absent
+            // ⚠⚠ Otherwise ask whether the bytes are HERE: a HEIC on a Windows PC without the codec
+            // renders nothing either, and "not downloaded" would be a lie about a file on disk.
+            if (!drew) {
+                value = shown
+                    ?: adviceIfHeld(photo.previewPath, holdsBytes)?.let { HeroState.Unopenable(it) }
+                    ?: HeroState.Absent
+            }
         }
 
         // How far the panel may rise. ⚠ A fraction of the SCREEN, not of the content: the panel's
@@ -947,6 +966,11 @@ private fun PhotoPage(
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.align(Alignment.Center).padding(32.dp),
                 )
+
+                is HeroState.Unopenable -> UnopenablePhoto(
+                    advice = shown.advice,
+                    modifier = Modifier.align(Alignment.Center).padding(32.dp),
+                )
             }
 
             // ⚠⚠ **A layer positioned by `reveal`, not an element in a scrolling column.** The
@@ -1036,6 +1060,45 @@ private sealed interface HeroState {
     /** ⚠ Carries its path, so a page never keeps another photograph's picture across a reload. */
     data class Ready(val path: String, val bitmap: ImageBitmap) : HeroState
     data object Absent : HeroState
+
+    /** The bytes are on this device and nothing here decodes them; [advice] says what would. */
+    data class Unopenable(val advice: ImageCodecAdvice) : HeroState
+}
+
+/**
+ * For a page that drew nothing: what to tell the user about a photograph this device HOLDS ([holdsBytes]),
+ * or `null` when it does not hold it — then it is simply not downloaded here. A failed probe reads as
+ * not held.
+ *
+ * ⚠⚠ Cancellation propagates. The producer that asks is cancelled whenever the page's key changes, and a
+ * swallowed cancellation would go on to write `Absent` over the state of the producer that replaced it.
+ */
+internal suspend fun adviceIfHeld(
+    path: String,
+    holdsBytes: suspend (path: String) -> Boolean,
+    adviceFor: suspend (path: String) -> ImageCodecAdvice = ::imageCodecAdvice,
+): ImageCodecAdvice? {
+    val held = runCatchingCancellable { holdsBytes(path) }.getOrDefault(false)
+    return if (held) adviceFor(path) else null
+}
+
+/**
+ * A photograph this device holds but cannot open — said as that, never as "not downloaded". On a Windows
+ * PC missing the HEIF or HEVC codec it names the Store extension and opens its page ([AppImageCodecAdviceNote],
+ * shared with Drive; `drive-content-preview.md` §3.1).
+ */
+@Composable
+private fun UnopenablePhoto(advice: ImageCodecAdvice, modifier: Modifier = Modifier) {
+    if (advice == ImageCodecAdvice.NONE) {
+        Text(
+            text = stringResource(Res.string.photos_viewer_unsupported_format),
+            color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.Center,
+            modifier = modifier,
+        )
+    } else {
+        AppImageCodecAdviceNote(advice, modifier, color = MaterialTheme.colorScheme.onSurface)
+    }
 }
 
 /**

@@ -5,6 +5,7 @@ import app.tenshu.control.inference.LastIndexCoverage
 import app.tenshu.control.inference.ModelSetup
 import app.tenshu.control.inference.ModelsAvailability
 import app.tenshu.control.ui.faceClusteringRunsHere
+import app.tenshu.control.ui.petRecognitionRunsHere
 import app.tenshu.ui.format.LocaleNumbers
 import org.tenshu.inference.InferenceCapability
 import kotlin.test.Test
@@ -227,15 +228,22 @@ class ModelsScreenTextTest {
         val search = CapabilityConsent(InferenceCapability.SEMANTIC_IMAGE_SEARCH)
         val faces = CapabilityConsent(InferenceCapability.FACE_CLUSTERING)
 
-        assertEquals(listOf(search, faces), visibleConsents(listOf(search, faces), runsFaces = true))
-        assertEquals(listOf(search), visibleConsents(listOf(search, faces), runsFaces = false))
+        assertEquals(listOf(search, faces), visibleConsents(listOf(search, faces), runsFaces = true, runsPets = false))
+        assertEquals(listOf(search), visibleConsents(listOf(search, faces), runsFaces = false, runsPets = true))
         // ⚠⚠ An ON switch stays visible even where the build cannot run it — never an invisible consent.
         val on = faces.copy(device = true)
         assertEquals(listOf(search, on), visibleConsents(listOf(search, on), runsFaces = false))
-        // ⚠ This desktop test build IS the desktop actual: macOS with FFM runs faces; Windows, Linux and a
-        // pre-FFM runtime (this module tests on JDK 17) do not.
-        val mac = System.getProperty("os.name").orEmpty().startsWith("Mac", ignoreCase = true)
-        assertEquals(mac && runCatching { app.tenshu.macos.MacFaceVision.isAvailable }.getOrDefault(false), faceClusteringRunsHere)
+        // ⚠ This desktop test build IS the desktop actual, and the switch fact must agree with what the
+        // proxy offers here: a face pair's runtime declared, so its models can be installed.
+        val runtimes = app.tenshu.control.di.desktopSupportedModelRuntimes()
+        assertEquals(app.tenshu.control.inference.DesktopFaces.runtime in runtimes, faceClusteringRunsHere)
+        assertTrue(faceClusteringRunsHere)
+        // ⚠⚠ And on every desktop capability, not just this host's (`photos-ai-windows.md` §3): Vision on
+        // macOS, YuNet on a Mac without it and on Windows/Linux — each declares its face runtime.
+        for ((visionFaces, macOs) in listOf(true to true, false to true, false to false)) {
+            val declared = app.tenshu.control.di.desktopSupportedModelRuntimes(visionFaces, macOs)
+            assertTrue(app.tenshu.control.inference.DesktopFaces.runtimeFor(visionFaces) in declared, "vision=$visionFaces mac=$macOs: $declared")
+        }
     }
 
     /**
@@ -283,17 +291,33 @@ class ModelsScreenTextTest {
     }
 
     /**
-     * Pets PT-3c (`photos-pets.md` §4): the pets switch is shown where faces run (the same build fact),
-     * deletes ITS OWN data when switched off and says so in its own words — never "face data".
+     * Pets PT-3c (`photos-pets.md` §4): the pets switch is shown where pets run — its own build fact, not
+     * the face one (`photos-ai-windows.md` A2) — deletes ITS OWN data when switched off and says so in
+     * its own words — never "face data".
      */
     @Test
-    fun thePetsSwitchIsShownWhereFacesRun_andDeletesPetDataOnly() {
+    fun thePetsSwitchIsShownWherePetsRun_andDeletesPetDataOnly() {
         val search = CapabilityConsent(InferenceCapability.SEMANTIC_IMAGE_SEARCH)
         val pets = CapabilityConsent(InferenceCapability.PET_RECOGNITION)
-        assertEquals(listOf(search, pets), visibleConsents(listOf(search, pets), runsFaces = true))
-        assertEquals(listOf(search), visibleConsents(listOf(search, pets), runsFaces = false))
+        val faces = CapabilityConsent(InferenceCapability.FACE_CLUSTERING)
+        assertEquals(listOf(search, pets), visibleConsents(listOf(search, pets), runsFaces = true, runsPets = true))
+        assertEquals(listOf(search), visibleConsents(listOf(search, pets), runsFaces = true, runsPets = false))
+        // ⚠⚠ Pets without faces — each switch follows its own fact.
+        assertEquals(listOf(search, pets), visibleConsents(listOf(search, faces, pets), runsFaces = false, runsPets = true))
+        assertEquals(listOf(search, faces), visibleConsents(listOf(search, faces, pets), runsFaces = true, runsPets = false))
         val on = pets.copy(realm = true)
-        assertEquals(listOf(search, on), visibleConsents(listOf(search, on), runsFaces = false), "an ON switch is never hidden")
+        assertEquals(listOf(search, on), visibleConsents(listOf(search, on), runsFaces = false, runsPets = false), "an ON switch is never hidden")
+        // ⚠ This desktop test build IS the desktop actual, and the switch fact must agree with what the
+        // proxy actually offers here: the pet pair's runtime declared, so its models can be installed.
+        val runtimes = app.tenshu.control.di.desktopSupportedModelRuntimes()
+        assertEquals(app.tenshu.control.inference.DesktopPets.runtime in runtimes, petRecognitionRunsHere)
+        assertTrue(petRecognitionRunsHere)
+        // ⚠⚠ And on every desktop capability, not just this host's: Vision on macOS, a Mac without it,
+        // and Windows/Linux each declare the runtime their pet decode is served under.
+        for ((visionFaces, macOs) in listOf(true to true, false to true, false to false)) {
+            val declared = app.tenshu.control.di.desktopSupportedModelRuntimes(visionFaces, macOs)
+            assertTrue(app.tenshu.control.inference.DesktopPets.runtimeFor(visionFaces) in declared, "vision=$visionFaces mac=$macOs: $declared")
+        }
 
         val pet = InferenceCapability.PET_RECOGNITION
         assertTrue(turnOffDeletes(pet))
@@ -445,5 +469,17 @@ class ModelsScreenTextTest {
         assertTrue("deletes the text it read" in turnOffText(scans, everywhere = false))
         assertFalse(scans.indexesPhotos)
         assertTrue(InferenceCapability.SEMANTIC_IMAGE_SEARCH.indexesPhotos)
+    }
+
+    /** ⚠⚠ §38.3 — the question names what its yes also writes, and says nothing extra when it writes nothing more. */
+    @Test
+    fun theFeatureQuestionNamesThePrerequisiteItTurnsOn() {
+        val scans = InferenceCapability.TEXT_IN_IMAGES
+        val withDocuments = featureOfferText(scans, alsoTurnsOn = InferenceCapability.TEXT_IN_DOCUMENTS)
+        assertTrue(withDocuments.startsWith(featureDescription(scans)))
+        assertTrue("This also turns on \"Search inside documents\" on this device." in withDocuments, withDocuments)
+        // ⚠⚠ And what that switch costs, in its own words: the press writes it.
+        assertTrue(featureDescription(InferenceCapability.TEXT_IN_DOCUMENTS) in withDocuments, withDocuments)
+        assertEquals(featureDescription(scans), featureOfferText(scans, alsoTurnsOn = null))
     }
 }

@@ -41,6 +41,12 @@ const DRIVE_METHODS: ProxyMethodAllowlist = [
   'driveSettings.get',
   'driveSettings.setListing',
   'driveSettings.setDetailsPane',
+  // drive-content-search.md §27: searching inside documents, and its two switches.
+  'documentSearch.consent',
+  'documentSearch.setRealm',
+  'documentSearch.setDevice',
+  'documentSearch.filesContaining',
+  'documentSearch.status',
   'fs.openContentStream',
   'fs.readContentRange',
   'fs.closeContentStream',

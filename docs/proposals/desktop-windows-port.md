@@ -485,6 +485,59 @@ default-app hand-off; the app lock (`DesktopAppLock`) is a pass-through (Windows
 `UserConsentVerifier` = masterkeystore Phase 3); `DesktopControlPresence` answers `null` (correct per ADR
 0025); launching another app (`open -b`) returns `not_found` (Windows: the Start-menu AUMID, or
 `shell:AppsFolder\<AUMID>` under MSIX). Explorer integration (Cloud Files API) is its own track — §7.
+HEIC and the other formats neither AWT nor Skia reads go through WIC — §3.10.
+
+### 3.10 Image decode through WIC (as built, 2026-12-13)
+
+Reported on a Windows 11 PC: a HEIC uploaded from Drive got a grey thumbnail, and Photos said *"This photo hasn't
+been downloaded to this device yet"* over a file that was on disk. Neither `javax.imageio` nor Skia has a HEIF
+codec, and only macOS had a fallback (`drive-content-preview.md` §3.1).
+
+- **`WicImageDecoder`** (`:windows-helpers`) is the Windows Imaging Component over FFM, the decoder Windows' own
+  apps use: `IWICImagingFactory` → an `IWICStream` over the bytes in native memory (never a temporary file;
+  zeroed before it is freed) → frame 0 → optional Fant `IWICBitmapScaler` → 32bpp BGRA → `CopyPixels` in
+  bands. It answers a typed `Decoded` / `NoCodec` / `Failed`. `decodeUprightBgra` is the client-render entry:
+  WIC's orientation applied during the band copy, straight into the `BGRA_8888` bytes Skia takes, so a viewer
+  render is one full-size copy, not three; a failure, out of memory included, is `null`.
+- **COM, once per process.** The first use calls `CoIncrementMTAUsage` (never released), so the MTA outlives
+  every decode, and creates ONE `IWICImagingFactory` on a fresh thread that never initialised COM — so it lives
+  in the MTA even when the first caller is an STA thread. Every decode shares it (WIC's factory is
+  free-threaded; `decodesConcurrentlyThroughTheSharedFactory`); no call initialises or uninitialises COM on the
+  caller's thread. ⚠ Still loaded lazily and only on Windows, so the object loads on a JVM without FFM.
+- ⚠⚠ **Orientation is WIC's answer, never the EXIF.** WIC applies a HEIC's own `irot`/`imir` and reports
+  orientation 1, ignoring the EXIF tag inside the HEIF — which on an iPhone photo still says 6. Every caller
+  turns by `Image.orientation`; turning by `readMediaMetadata` as well is the double rotation
+  (`WicImageDecoderTest`, `JvmWicFallbackTest`). For a JPEG, TIFF or raw file WIC reports the EXIF orientation
+  and applies none, so the search embedding's fallback (`AwtImageDecoder.withFallback`) turns by it too.
+- **Where it is wired**, always as the fallback after the platform-neutral decoder and in the Mac bridge's
+  position: `JvmImageDecoder` (thumbnails, viewer renders and image OCR in Control), `ImageDecode.desktop.kt`
+  in `:ui-core` (every app's client-side decode), and the inference decoders through an injected
+  `PlatformImageFallback` (`WicImageFallback` in Control; `photos-ai-windows.md` §2.1).
+- ⚠⚠ **The codec is two Store extensions, and only a decode tells which is missing.** HEIC needs the *HEIF Image
+  Extension* (Store product 9PMMSR1CGPWG, free, often preinstalled) for the container AND the *HEVC Video
+  Extensions* (9NMZLZ57R3T7, paid; the free *…from Device Manufacturer*, 9N4WGH0Z6VHQ, is offered only on some
+  PCs) for the iPhone's HEVC payload. A registered HEIF decoder therefore proves nothing: `heifSupport()`
+  **decodes** the bundled 16×16 HEVC HEIC (`HeifProbeSample`) and answers `OK` / `MISSING_HEIF` (no HEIF decoder
+  registered) / `MISSING_HEVC` (registered, the probe decode fails) — `null` off Windows. `OK` is cached for the
+  process, a negative answer for a minute, so an extension installed while the app runs is picked up (⚠ that WIC
+  sees a codec registered mid-process is unverified). Drive's preview gate (`isImagePreviewSupported`) opens a HEIC
+  only on `OK`.
+- **The viewers say so.** Photos tells a photograph it **holds** (`PhotosRepository.holdsOriginal`) from one it
+  has not downloaded; for a held HEIC the typed `ImageCodecAdvice` (`:ui-core`) names the missing extension, and
+  `AppImageCodecAdviceNote` (`:ui-core`, its copy in `:ui-core`'s catalogue — it is the same in every app, ADR 0016
+  #7) says which and opens its Store page. Drive's no-viewer surface uses the same note. ⚠ The HEVC copy names
+  the extension and not its price, because which listing a PC is offered varies.
+- ⚠ **The probe blocks once** (COM, the codec DLLs, one decode). `imageCodecAdvice` is `suspend` and runs it on
+  `Dispatchers.IO`; Drive's desktop `main` starts it in the background (`warmImageCodecProbe`) because the
+  preview gate is asked synchronously while a ViewModel is built.
+- **Tests on JDK 25, the rest stays put.** The WIC tests of `:file-service-proxy` (`JvmWicFallbackTest`) and
+  `:drive-shared-ui` (`WicHeicDecodeDesktopTest`) run in `jvmFfmTest` / `desktopFfmTest`
+  (`gradle/ffm-tests.gradle.kts`): a JDK 25 launcher resolved tolerantly, finalising `jvmTest`/`desktopTest` so
+  the gate runs them, and a task that only warns where no JDK 25 can be found. The HEIC test image and its
+  `irot`/EXIF edits are `:windows-helpers`' `HeicFixtures` (test fixtures).
+- Measured on this port's dev PC (HEIF 1.2.70, HEVC 2.5.48): the probe answers `OK`, the 16×16 HEIC fixture
+  decodes, and an `irot` quarter turn comes back already turned. ⚠ `MISSING_HEVC` has not been seen on a real PC
+  without the HEVC extension.
 
 ---
 

@@ -32,9 +32,15 @@ struct ControlSetUpGate<Content: View>: View {
     let purpose: LocalizedStringResource
     /// Re-read provisioning after the user returns from Control.
     var onRecheck: () -> Void
+    /// `ios-standalone-first-launch.md` §4.4: the app sets this phone up itself (see `ConnectToControlView`).
+    var setUpHere: (() async throws -> SetUpHereResult)? = nil
     @ViewBuilder var content: () -> Content
 
     var body: some View {
+        gatedOrDev
+    }
+
+    @ViewBuilder private var gatedOrDev: some View {
         #if DEBUG
         // `-devShowContentUnprovisioned` (debug builds only): build the app's own root with no
         // provisioning, over the not-connected repositories. For a scripted simulator launch that
@@ -56,7 +62,7 @@ struct ControlSetUpGate<Content: View>: View {
             ProgressView()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         case .absent:
-            ConnectToControlView(appName: appName, purpose: purpose, onRecheck: onRecheck)
+            ConnectToControlView(appName: appName, purpose: purpose, onRecheck: onRecheck, setUpHere: setUpHere)
         case .provisioned:
             content()
         }

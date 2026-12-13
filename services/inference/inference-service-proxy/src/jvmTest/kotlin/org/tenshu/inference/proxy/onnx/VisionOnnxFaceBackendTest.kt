@@ -107,7 +107,7 @@ class VisionOnnxFaceBackendTest {
     private val red = byteArrayOf(0x40, 1, 2)
     private val blue = byteArrayOf(0x70, 1, 2)
 
-    private suspend fun VisionOnnxFaceBackend.oneFace(bytes: ByteArray): DetectedFace =
+    private suspend fun OnnxFaceBackend.oneFace(bytes: ByteArray): DetectedFace =
         assertIs<FaceDetectionOutcome.Detected>(detectFaces(bytes)).faces.single()
 
     // ─── what it claims ────────────────────────────────────────────────────────────────────────
@@ -185,6 +185,13 @@ class VisionOnnxFaceBackendTest {
         // and an OS update would append another Vision's vectors to the store.
         val backend: Any = backend()
         assertIs<ModelBackedBackend>(backend)
+    }
+
+    /** ⚠⚠ The generalisation into [OnnxFaceBackend] left the Mac's id and stamp exactly as they were. */
+    @Test
+    fun theMacBackendKeepsItsIdAndStamp() {
+        assertEquals("vision-onnx-faces", backend().id)
+        assertEquals("auraface-v1-int8@1/1200271445", backend("26B123").provenance.asString())
     }
 
     @Test

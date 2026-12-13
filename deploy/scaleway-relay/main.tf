@@ -1,4 +1,7 @@
-# Tenshu sync relay on Scaleway — the twin of `deploy/digitalocean/`.
+# Tenshu sync relay on Scaleway.
+#
+# ⚠ Not production since 2026-11-16, and its state is empty: production is an OVHcloud copy of the box
+# this module built (deploy/ovh-*, docs/how-to/move-to-ovh.md). Kept as the reference definition.
 #
 #   volume  = block storage for the SQLite DB + content/share blobs (survives an instance rebuild)
 #   ip      = a flexible public IP, so a rebuild keeps the address the DNS record points at
@@ -6,8 +9,7 @@
 #   server  = the instance; cloud-init installs Docker, mounts the volume, brings the relay up
 #   record  = (optional, leave off) an A record, only if the zone were hosted at Scaleway — it is not
 #
-# ⚠⚠ This is the production relay; it was stood up BESIDE `deploy/digitalocean/` rather than
-# converted in place — see versions.tf. Stand up, verify, move the data, cut DNS, then destroy the
+# ⚠⚠ It was stood up BESIDE the box it replaced rather than converted in place — see versions.tf. Stand up, verify, move the data, cut DNS, then destroy the
 # old one. In that order.
 #
 # House Rule #1 is untouched: nothing here decrypts user data; the relay stores ciphertext only.

@@ -88,7 +88,10 @@ import app.tenshu.drive.ui.screens.preview.FileSource
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
 import app.tenshu.ui.chrome.AppTopAppBar
+import app.tenshu.ui.image.ImageCodecAdvice
+import app.tenshu.ui.image.AppImageCodecAdviceNote
 import app.tenshu.ui.image.decodeToImageBitmap
+import app.tenshu.ui.image.imageCodecAdvice
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -280,14 +283,22 @@ private fun NoViewer(state: FilePreviewUiState, canOpen: Boolean, onOpenExternal
                 modifier = Modifier.size(64.dp),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Text(
-                text = stringResource(
-                    if (category == FileCategory.Video) Res.string.video_preview_unsupported
-                    else Res.string.preview_unavailable
-                ),
-                textAlign = TextAlign.Center,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            // ⚠ A HEIC on a Windows PC without the Store's HEIF or HEVC codec says which one to install: the
+            // file is fine, and the fix is one click away (`drive-content-preview.md` §3.1). The advice is
+            // probed off the UI thread; nothing is said until it is known, so no wrong message flashes first.
+            val advice by produceState<ImageCodecAdvice?>(null, state.name) { value = imageCodecAdvice(state.name) }
+            when (val known = advice) {
+                null -> Unit
+                ImageCodecAdvice.NONE -> Text(
+                    text = stringResource(
+                        if (category == FileCategory.Video) Res.string.video_preview_unsupported
+                        else Res.string.preview_unavailable
+                    ),
+                    textAlign = TextAlign.Center,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                else -> AppImageCodecAdviceNote(known)
+            }
             if (canOpen) {
                 if (state.action == FilePreviewAction.OPEN) {
                     CircularProgressIndicator()

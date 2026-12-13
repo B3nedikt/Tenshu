@@ -50,7 +50,7 @@ export interface PlatformOffer {
 export const MICROSOFT_STORE: Record<PlatformApp, { readonly storeId: string | null; readonly published: boolean }> = {
   control: { storeId: '9N7HTCGVX8PV', published: true },
   drive: { storeId: '9NMC0PNRG2HH', published: true },
-  photos: { storeId: null, published: false },
+  photos: { storeId: '9NFXJLSK76WG', published: false },
   calendar: { storeId: null, published: false },
   contacts: { storeId: null, published: false },
   fit: { storeId: null, published: false },

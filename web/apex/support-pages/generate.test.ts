@@ -50,11 +50,12 @@ const site = await buildSupportSite({ chrome })
 const PLATFORMS: Record<string, readonly string[]> = {
   control: ['android', 'ios', 'macos', 'web', 'windows'],
   drive: ['android', 'ios', 'macos', 'web', 'windows'],
-  // Calendar, Contacts, Fit and Photos are not distributed on macOS, Windows or the web yet.
+  // Calendar, Contacts and Fit are not distributed on macOS, Windows or the web yet; Photos is on
+  // Windows (the Microsoft Store listing links its support page), not on macOS or the web.
   calendar: ['android', 'ios'],
   contacts: ['android', 'ios'],
   fit: ['android', 'ios'],
-  photos: ['android', 'ios'],
+  photos: ['android', 'ios', 'windows'],
 }
 const EXPECTED = Object.entries(PLATFORMS)
   .flatMap(([app, platforms]) => platforms.flatMap((platform) => ['de', 'en', 'fr'].map((lang) => `apps/${app}/support/${platform}/${lang}/index.html`)))

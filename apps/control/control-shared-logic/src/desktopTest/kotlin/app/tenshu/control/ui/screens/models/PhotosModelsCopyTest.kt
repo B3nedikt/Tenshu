@@ -397,7 +397,7 @@ class PhotosModelsCopyTest {
         assertEquals(copy.UPDATE, incomplete.labels.first())
     }
 
-    /** What the view model would refuse is not drawn: a store that cannot be changed, a second download where one runs at a time. */
+    /** What the view model would refuse is not drawn: a store that cannot be changed, a second press of a queued download. */
     @Test
     fun nothingIsOfferedThatTheViewModelWouldRefuse() {
         val readOnly = row(ModelSetup.Absent(offered, null)) { it.copy(storeReadOnly = StoreReadOnly.OwnedElsewhere) }
@@ -410,7 +410,7 @@ class PhotosModelsCopyTest {
                 listOf(ModelRow("other", "Other", ModelSetup.Fetching(offered, download())), ModelRow("siglip", "SigLIP", ModelSetup.Absent(offered, null))),
             ),
             capabilities = OnDeviceModelsCapabilities.copy(oneDownloadAtATime = true),
-        )
+        ).copy(queued = setOf("siglip"))
         val rows = assertIs<PhotosModelsScreen.Body.Rows>(photosModelsScreen(oneAtATime, "iPhone", null).body).rows
         assertEquals(emptyList(), rows.last().kinds)
         assertEquals(listOf(Kind.CANCEL), rows.first().kinds)

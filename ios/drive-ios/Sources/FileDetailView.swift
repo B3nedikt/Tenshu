@@ -83,6 +83,7 @@ struct FileDetailView: View {
                 Button { showingMove = true } label: {
                     Label("Move", systemImage: "folder")
                 }
+                // ⚠ Always offered: without sync the sheet says what it needs (`SyncAvailability`).
                 Button { showingShareLink = true } label: {
                     Label("Share Link", systemImage: "link")
                 }

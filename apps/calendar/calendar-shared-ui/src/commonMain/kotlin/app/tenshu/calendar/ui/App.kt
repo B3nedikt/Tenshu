@@ -1,5 +1,6 @@
 package app.tenshu.calendar.ui
 
+import app.tenshu.ui.feedback.appControlBlockedLabel
 import app.tenshu.ui.feedback.SyncActivityCapsule
 import app.tenshu.ui.feedback.rememberSyncActivity
 import org.tenshu.sync.client.anyCatchUpHeartbeat
@@ -457,6 +458,7 @@ private fun ControlBannerFor(reason: UnreachableReason?) {
                 ControlInstallRoute.SameChannelAsThisApp ->
                     stringResource(Res.string.calendar_control_not_installed_other_channel)
             }
+            UnreachableReason.Blocked -> appControlBlockedLabel()
             UnreachableReason.Transport, null ->
                 stringResource(Res.string.calendar_control_unreachable)
         },

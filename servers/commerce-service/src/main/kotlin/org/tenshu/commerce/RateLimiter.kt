@@ -1,5 +1,7 @@
 package org.tenshu.commerce
 
+import java.net.Inet6Address
+import java.net.InetAddress
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -90,6 +92,20 @@ class RateLimiter(
     }
 
     /**
+     * Give back one unit [tryAcquire] took from [key]'s current window: for a budget charged up front,
+     * atomically, and refunded once the attempt turns out not to count (see the redeem route).
+     */
+    fun release(key: String, nowMs: Long) {
+        if (limit <= 0) return
+        windows.computeIfPresent(key) { _, w ->
+            if (nowMs - w.startedAt < windowMs && w.count > 0) w.count--
+            // ⚠ A window refunded to nothing is dropped: the table's capacity is fail-closed, so a
+            // zero-count entry would let successful callers fill it and refuse unseen keys.
+            w.takeIf { it.count > 0 }
+        }
+    }
+
+    /**
      * Whether the key table can hold [key] — trivially true while it is under the ceiling or the
      * key is already tracked, otherwise true only if pruning elapsed windows makes room. This is
      * the fail-closed gate described in the class note.
@@ -113,4 +129,24 @@ class RateLimiter(
          */
         const val DEFAULT_MAX_TRACKED_KEYS = 100_000
     }
+}
+
+/**
+ * The budget key for a client address: an IPv4 address as is, an IPv6 address by its /64 prefix —
+ * the unit one subscriber is handed, so per-address keying would give one host 2^64 budgets. The
+ * relay's `clientNetworkKey` is the same function.
+ *
+ * ⚠ Never resolves a name: only a string containing `:` is parsed, and bracketed, so a bad literal
+ * throws instead of falling through to DNS. Anything unparseable is returned unchanged.
+ */
+fun clientNetworkKey(address: String): String {
+    if (':' !in address) return address
+    val literal = address.removePrefix("[").substringBefore(']').substringBefore('%')
+    val parsed = try {
+        InetAddress.getByName("[$literal]")
+    } catch (_: Exception) {
+        return address
+    }
+    if (parsed !is Inet6Address) return parsed.hostAddress
+    return parsed.address.copyOfRange(0, 8).joinToString(separator = "", postfix = "/64") { "%02x".format(it) }
 }

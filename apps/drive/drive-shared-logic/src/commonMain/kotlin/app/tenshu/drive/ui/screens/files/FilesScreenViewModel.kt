@@ -330,7 +330,8 @@ class FilesScreenViewModel(
         (filesRepository.ownerBadgePaths() as? RepositoryResult.Success)?.value?.let { _ownerSharedPaths.value = it }
         val all = (filesRepository.memberPlacements() as? RepositoryResult.Success)?.value ?: return
         _sharedPlacements.value = placementsShownIn(folderPath, all) { parents ->
-            filesRepository.filesAt(parents)?.map { it.path }?.toSet()
+            // ⚠ Folders only: a file now at a deleted folder's path is no parent, and counting it would hide the orphan.
+            filesRepository.filesAt(parents)?.filterIsInstance<FileModel.Folder>()?.map { it.path }?.toSet()
         }.sortedBy { it.name.lowercase() }
     }
 

@@ -1,7 +1,7 @@
 Tenshu Timeline zeichnet auf deinem iPhone die Orte auf, die du besuchst, und die Strecken dazwischen. Deine Timeline wird verschlüsselt, bevor sie dein Gerät verlässt, und nur deine eigenen Geräte können sie lesen.
 
-TENSHU TIMELINE BRAUCHT TENSHU CONTROL
-Tenshu Control verwahrt deine Schlüssel und verbindet deine Geräte. Installiere Tenshu Control aus dem App Store und richte es zuerst ein, dann öffne Timeline. Timeline findet Control von selbst.
+FUNKTIONIERT FÜR SICH ALLEIN
+Öffne Timeline und leg los. Timeline richtet deine Schlüssel für die Verschlüsselung in wenigen Sekunden auf diesem iPhone ein, und alles bleibt hier Ende-zu-Ende-verschlüsselt.
 
 WAS DU TUN KANNST
 - „Orte und Strecken aufzeichnen“ in den Einstellungen einschalten. Timeline fragt nach dem Standortzugriff „Immer“, damit es auch aufzeichnen kann, wenn die App geschlossen ist. iOS weckt Timeline, wenn du irgendwo ankommst oder losgehst, deshalb kann eine sehr kurze Strecke fehlen.
@@ -9,6 +9,11 @@ WAS DU TUN KANNST
 - Wenn mehrere Tage nach einer Reise aussehen, schlägt Timeline vor, sie zusammenzufassen. Nimm den Vorschlag an oder sag, dass es keine Reise war.
 - Alle deine Orte und ihre Aufenthalte sehen. Einen Ort benennen, zwei Orte zusammenführen, die derselbe sind, oder für einen Aufenthalt den richtigen Ort wählen.
 - Für die Karten Apple Maps verwenden, wenn du möchtest. Es ist aus, bis du es einschaltest.
+
+SYNCHRONISIEREN MIT TENSHU CONTROL
+Tenshu Control ist eine kostenlose, optionale App, die deine Geräte verbindet. Installiere sie, wann du möchtest: Sie übernimmt, was Timeline eingerichtet hat, und nichts muss verschoben oder neu eingerichtet werden. Wenn du die Synchronisierung in Control einschaltest, kannst du außerdem:
+- Timeline auf deinen anderen Geräten öffnen und dort deine Orte und Strecken finden.
+- Eine verschlüsselte Kopie deiner Timeline auf den Servern von Tenshu behalten, damit sie mit diesem Gerät nicht verloren geht.
 
 WIE TIMELINE DEINEN STANDORT PRIVAT HÄLT
 - Timeline zeichnet deinen Standort erst auf, wenn du „Orte und Strecken aufzeichnen“ einschaltest.
@@ -20,7 +25,6 @@ WIE TIMELINE DEINEN STANDORT PRIVAT HÄLT
 
 VORAUSSETZUNGEN
 - iOS 16 oder neuer, auf iPhone oder iPad.
-- Tenshu Control, eingerichtet auf demselben Gerät.
-- Zum Synchronisieren zwischen Geräten: ein Speicherplan. Der kostenlose Plan hat 5 GB.
+- Zum Synchronisieren zwischen Geräten: Tenshu Control auf diesem Gerät und ein Speicherplan. Der kostenlose Plan hat 5 GB.
 
 Hilfe und häufige Probleme: tenshu.app/apps/timeline/support/ios/de

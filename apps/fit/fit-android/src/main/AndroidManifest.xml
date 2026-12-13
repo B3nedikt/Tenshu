@@ -50,6 +50,15 @@
              like our bug (ImportNotices.GOOGLE_FIT_PACKAGE). Without this entry the probe
              reports an installed Google Fit as absent and the explanation never appears. -->
         <package android:name="com.google.android.apps.fitness" />
+        <!-- Vendor autostart screens (ui-core VendorBackgroundSettings), launched only on the user's
+             tap. Visibility for the package-pinned ColorOS action, and for anything that later asks
+             whether one of these screens exists. -->
+        <package android:name="com.miui.securitycenter" />
+        <package android:name="com.coloros.safecenter" />
+        <package android:name="com.oppo.safe" />
+        <package android:name="com.oplus.battery" />
+        <package android:name="com.huawei.systemmanager" />
+        <package android:name="com.vivo.permissionmanager" />
     </queries>
 
     <!-- First-party recorder (§9.8). GPS is acquired ONLY during an active workout (no background

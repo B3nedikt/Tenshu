@@ -19,6 +19,10 @@ import org.tenshu.core.trait.TerminalOperation
  * folder / multi-file upload sums its sizes locally and asks once before
  * starting a long job, rather than failing file-by-file. Single-item actions
  * don't call this; they rely on the Tier-2 op-embedded check.
+ *
+ * ⚠ It answers for an **upload**, which is local-first: a realm with no storage plan
+ * fits anything (the bytes stay on the device until a plan binds), exactly as the
+ * single-file gate allows it. Not the question to ask for a relay-only action.
  */
 suspend fun StorageService.checkCapacity(
     requiredBytes: Long,

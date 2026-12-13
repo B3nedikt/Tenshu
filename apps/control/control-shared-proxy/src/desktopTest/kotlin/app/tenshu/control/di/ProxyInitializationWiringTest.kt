@@ -382,7 +382,7 @@ class ProxyInitializationWiringTest {
             initHomeDeviceService()
             initRoutineService()
             initContactService { get<FileDatabase>() }
-            initMailService()
+            initMailService { get<FileDatabase>() }
             sessionScope.launch { registerContactPhotoSweepSchedule() }
             initPhotoService()
             initCalendarService(implementationFactory, planRemindersOnStart = true)
@@ -447,7 +447,7 @@ class ProxyInitializationWiringTest {
             initHomeDeviceService()
             initRoutineService()
             initContactService { get<FileDatabase>() }
-            initMailService()
+            initMailService { get<FileDatabase>() }
             sessionScope.launch { registerContactPhotoSweepSchedule() }
             initPhotoService()
             initCalendarService(
@@ -506,7 +506,7 @@ class ProxyInitializationWiringTest {
             initHomeDeviceService()
             initRoutineService()
             initContactService { get<FileDatabase>() }
-            initMailService()
+            initMailService { get<FileDatabase>() }
             sessionScope.launch { registerContactPhotoSweepSchedule() }
             initPhotoService()
             initCalendarService(implementationFactory)

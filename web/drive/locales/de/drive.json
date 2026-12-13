@@ -105,7 +105,16 @@
     "placeholder": "Dateien durchsuchen",
     "prompt": "Tippe, um dein ganzes Drive zu durchsuchen.",
     "searching": "Wird gesucht…",
-    "noMatches": "Nichts passt zu „{query}“."
+    "noMatches": "Nichts passt zu „{query}“.",
+    "documentsHeader": "Dokumente, in denen das vorkommt",
+    "documentsLoading": "{count, plural, one {# Dokument wird} other {# Dokumente werden}} noch geladen, es kann also mehr erscheinen.",
+    "documentsOff": "Die Suche in Dokumenten ist in diesem Browser ausgeschaltet. Aktiviere „In Dokumenten suchen“ unter Einstellungen.",
+    "documentsNotIndexed": "In diesem Browser ist noch kein Dokumenttext angekommen. Deine anderen Geräte lesen deine Dokumente und teilen den Text verschlüsselt mit deinem Realm.",
+    "documentsUnavailable": "Die Suche in Dokumenten ist in diesem Browser gerade nicht verfügbar.",
+    "documentsFailed": "Die Suche in Dokumenten hat dieses Mal nicht funktioniert.",
+    "documentsLoadFailed": "Nicht alle Dokumente wurden in diesen Browser geladen, ein Treffer kann also fehlen. Suche erneut, um es nochmal zu versuchen.",
+    "documentsAwaiting": "Der Text von {count, plural, one {# Dokument} other {# Dokumenten}} konnte gerade nicht abgerufen werden, ein Treffer kann also fehlen.",
+    "documentsIncomplete": "Noch nicht alle Dokumente wurden in diesen Browser gelesen, ein Treffer kann also fehlen."
   },
   "settings": {
     "about": "Über",
@@ -116,7 +125,22 @@
     "usage": "{used} von {limit} belegt",
     "account": "Konto",
     "accountBody": "Dein Konto, deine Geräte und deine Wiederherstellungsphrase verwaltest du in Tenshu.",
-    "manageAccount": "Konto in Tenshu verwalten"
+    "manageAccount": "Konto in Tenshu verwalten",
+    "documents": "In Dokumenten suchen",
+    "documentsBody": "Finde Dateien anhand der Wörter darin. Dieser Browser liest die Textdateien und Office-Dokumente, die du hier hochlädst, und teilt ihren Text verschlüsselt mit deinem Realm. Für andere Dokumente, etwa PDFs, nutzt er den Text, den deine anderen Geräte lesen. Er bewahrt diesen Text hier verschlüsselt auf und hält den Suchindex nur, solange Drive geöffnet ist.",
+    "documentsRealm": "Für deinen Realm",
+    "documentsRealmHint": "Deine Geräte lesen Dokumente und teilen deren Text verschlüsselt miteinander.",
+    "documentsDevice": "In diesem Browser",
+    "documentsDeviceHint": "Hier suchen und die Textdateien und Office-Dokumente lesen, die du hier hochlädst.",
+    "scans": "Scans einbeziehen",
+    "scansHint": "Text, der aus gescannten Seiten und Fotos von Dokumenten gelesen wurde.",
+    "documentsSearchable": "{count, plural, one {# Dokument kann} other {# Dokumente können}} in diesem Browser durchsucht werden.",
+    "documentsLoadingCount": "{done} von {total} Dokumenten geladen.",
+    "documentsReadFailed": "Diese Einstellungen konnten nicht gelesen werden.",
+    "documentsWriteFailed": "Die Einstellung wurde nicht geändert. Versuche es erneut.",
+    "documentsOffTitle": "Für deinen Realm ausschalten?",
+    "documentsOffBody": "Alle Geräte hören auf, Dokumente zu lesen, und der geteilte Text wird von allen zurückgezogen.",
+    "documentsOffConfirm": "Ausschalten"
   },
   "browser": {
     "selection": "Auswahl",

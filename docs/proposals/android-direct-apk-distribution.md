@@ -11,6 +11,10 @@ is built too. **Item 2, first half (2026-11-06):** the side-channel key exists i
 Keychain and is pinned in source and in `assetlinks.json` (live on tenshu.app). **The pin reached Play
 production in 1.0.2 on 2026-11-06** (D1; code 9, Fit 10), so a website APK is admitted by a Play copy
 once that copy has updated. The offline backup of the key is still owed. The rest of Phase 1 is not built.
+**First direct release published 2026-12-12:** 1.0.7 (code 16) for all ten apps, from master `ce5e224db`,
+the same commit as Play's 1.0.7; `store/android-release.json` records it.
+**D6 (2026-12-12): Tenshu's own F-Droid repository** at `https://releases.tenshu.app/fdroid/repo` lists
+the same APKs (`scripts/fdroid-repo.sh`, `store/fdroid-repo.json`); this amends D4.
 **Builds on:** item 1 (side-channel pin slot in `FirstPartySigning`, `scripts/android-release.sh
 --direct`, the website "Get Control" route, and the runbook in `docs/how-to/android-release.md`
 *Releasing outside Play* / *The side-channel key* / *Updates outside Play*);
@@ -51,11 +55,13 @@ the other Tenshu apps and buys storage through Stripe. Updating means downloadin
    key signed it. Same per-bucket isolation the assets README already applies.
 4. **D4. The direct channel has no update mechanism.** Updating means downloading the latest APK from
    the download page and installing it over the old one. No self-updater, no
-   `REQUEST_INSTALL_PACKAGES`, no F-Droid client, no update check in the app. House Rule 9 still holds,
+   `REQUEST_INSTALL_PACKAGES`, no update check in the app. ⚠ Amended by D6: an F-Droid client the
+   user installs may now update these same APKs from our own repository; the apps themselves still
+   carry no update mechanism. House Rule 9 still holds,
    so a user who updates one app and not another hits the existing schema-skew fence; its message must
    send them to the download page (Phase 1 item 11).
-   - **F-Droid is a separate, later channel** (Phase 3), with its own build. It is not how the website
-     APKs update.
+   - **F-Droid's main repository is a separate, later channel** (Phase 3), with its own build. Our own
+     repository (D6) is not that channel: it serves the website's binaries.
 5. **D5. Google's developer verification: register the side-channel key in Play Console.** Checked
    2026-10-31 against developer.android.com/developer-verification and Play Console Help 16761053:
    - Identity: done. Our verified Play organisation account meets it; no new action.
@@ -71,6 +77,25 @@ the other Tenshu apps and buys storage through Stripe. Updating means downloadin
      (`scripts/lib/check_developer_verification.py`, the Android Developer ID Status API).
    - Not verified: the enforcement dates. A third-party source names 2026-09-30 for Brazil, Indonesia,
      Singapore and Thailand and 2027+ globally; Google's pages do not state them.
+
+6. **D6. Tenshu's own F-Droid repository serves the website APKs (maintainer, 2026-12-12).** Taken
+   because F-Droid's main repository cannot list Tenshu before 2027-02-06 (its three-months-public
+   rule), and the website channel otherwise has no way to tell a user that an update exists.
+   - **What it lists:** exactly `store/android-release.json`, the same files, signer (A43) and
+     versionCodes as the download pages. One version per app, no archive. A copy installed from the
+     website updates from the repository and the reverse, with no reinstall.
+   - **Where:** `https://releases.tenshu.app/fdroid/repo`, the A44 bucket under `fdroid/repo/`, not a
+     GitHub Pages site: the address is permanent once users add it, and our own domain can change host
+     without them noticing. Cost is inside R2's free tier.
+   - **Its own key (A50)** signs the index; clients pin its fingerprint, which the download pages show.
+     A trust anchor like A43, backed up with it.
+   - **Every direct release publishes it again** (`scripts/fdroid-repo.sh` after
+     `android-direct-publish.sh`); `fdroid_repo.py check` fails while the record lags the manifest.
+   - ⚠ An F-Droid client that did not install an app asks once per app before updating it (Android's
+     installer-of-record rule), so a website copy gets the update *offer*, then one tap.
+   - ⚠ If F-Droid's main repository later ships our signature (the reproducible route in Phase 3), a
+     user with both repositories is offered whichever versionCode is higher. Never reuse a
+     versionCode for a different binary across the two.
 
 ## Phase 1: the first public APK
 
@@ -117,7 +142,8 @@ the other Tenshu apps and buys storage through Stripe. Updating means downloadin
 
 ## Phase 3: later
 
-- **An F-Droid channel**, its own build, independent of the website APKs (D4). Open: whether F-Droid
+- **An F-Droid main-repository channel**, its own build, independent of the website APKs (D4; our own
+  repository, D6, already serves those). Open: whether F-Droid
   signs it (then its key is a third channel for `FirstPartySigning` and needs registering under D5 via
   the delegated-key path) or ships our signature through a reproducible build. ⚠ On that second route
   F-Droid's build must equal an APK we signed, in practice the `--direct` one: the two channels then

@@ -341,6 +341,107 @@ class ContentReclaimJobTest {
         assertNotNull(files.get("alice/${ref("chunk-of-z")}"))
     }
 
+    private fun Env.freeContent(owner: String, contentId: String) =
+        SqliteContentFreedStore(db, SqliteContentRefStore(db)).free(owner, contentId, now)
+
+    /** A content with an edge and a stored manifest but no description: mid-declaration, or a lost describe. */
+    private fun Env.edgeOnly(owner: String, contentId: String) {
+        db.edge(owner, "h-$contentId", contentId)
+        store.put(owner, manifestRefOf(contentId), byteArrayOf(7), nowMs = now)
+    }
+
+    @Test
+    fun aFreedContentDrains_evenWhileAnotherContentIsEdgeOnly() = env {
+        // ⚠⚠ T-R-18: one edge-only content (made on purpose, or left by a lost describe) paused EVERY
+        // deletion of the owner's for good, while the quota kept the queued bytes uncharged.
+        store.put("alice", ref("gone-chunk"), byteArrayOf(1, 2, 3), nowMs = 0)
+        db.describe("alice", "gone", ref("gone-chunk"))
+        assertEquals(org.tenshu.sync.relay.mailbox.ContentFreeing.FreeResult.FREED, freeContent("alice", "gone"))
+        edgeOnly("alice", "never-described")
+
+        val result = job.drain("alice")
+
+        assertEquals(1, result.deletedBlobs, "the freed content's bytes go")
+        assertEquals(1, result.pausedOnEdgeOnly, "the pause is still reported")
+        assertNull(files.get("alice/${ref("gone-chunk")}"))
+        assertNotNull(files.get("alice/${manifestRefOf("never-described")}"), "the edge-only content is untouched")
+    }
+
+    @Test
+    fun anOperatorRowStillPauses_whileAFreedOneDrains() = env {
+        store.put("alice", ref("undescribed"), byteArrayOf(1), nowMs = 0)
+        enqueuePlanned()
+        store.put("alice", ref("gone-chunk"), byteArrayOf(1, 2), nowMs = 0)
+        db.describe("alice", "gone", ref("gone-chunk"))
+        freeContent("alice", "gone")
+        edgeOnly("alice", "z")
+
+        val result = job.drain("alice")
+
+        assertEquals(1, result.deletedBlobs)
+        assertNull(files.get("alice/${ref("gone-chunk")}"))
+        assertNotNull(files.get("alice/${ref("undescribed")}"), "it may be the half-declared content's chunk")
+        assertEquals(1, job.queued("alice"))
+    }
+
+    @Test
+    fun aReadOfAFreedRef_doesNotTakeItBackOutOfTheQueue() = env {
+        // ⚠⚠ T-R-18: the read un-queued it, turning held (uncharged) bytes into kept ones, again and again.
+        store.put("alice", ref("gone-chunk"), byteArrayOf(4, 5), nowMs = 0)
+        db.describe("alice", "gone", ref("gone-chunk"))
+        freeContent("alice", "gone")
+
+        assertContentEquals(byteArrayOf(4, 5), store.get("alice", ref("gone-chunk"), nowMs = now), "a stale reader is still served")
+        assertEquals(1, job.queued("alice"), "but the deletion stands")
+        assertEquals(1, job.drain("alice").deletedBlobs)
+    }
+
+    @Test
+    fun anOperatorRowThatIsThenFreed_becomesAFreeRow() = env {
+        // An undescribed blob queued by the operator, described by a backfill, then freed: it is no
+        // longer "maybe live", so it must not keep the operator row's caution.
+        store.put("alice", ref("c"), byteArrayOf(1), nowMs = 0)
+        enqueuePlanned()
+        db.describe("alice", "late", ref("c"))
+        freeContent("alice", "late")
+        edgeOnly("alice", "z")
+
+        assertEquals(1, job.drain("alice").deletedBlobs)
+        assertNull(files.get("alice/${ref("c")}"))
+    }
+
+    @Test
+    fun aReadOfAFreedRefWhoseDeleteSilentlyFailed_doesNotRestoreItsIndex() {
+        val silent = object : BlobStore by FileBlobStore(blobDir) {
+            override fun deleteAll(keys: Collection<String>) = Unit
+        }
+        env(blobs = silent) {
+            store.put("alice", ref("gone-chunk"), byteArrayOf(4, 5), nowMs = 0)
+            db.describe("alice", "gone", ref("gone-chunk"))
+            freeContent("alice", "gone")
+            job.drain("alice")
+            assertEquals(0, store.blobCount("alice"), "the drain dropped the index; the bytes stayed")
+
+            assertContentEquals(byteArrayOf(4, 5), store.get("alice", ref("gone-chunk"), nowMs = now))
+            assertEquals(0, store.blobCount("alice"), "⚠⚠ a freed ref's read never brings it back into the index")
+            assertEquals(1, job.queued("alice"), "and the queue row still finishes the delete")
+        }
+    }
+
+    @Test
+    fun aQueueRowFromBeforeTheOriginColumn_isTreatedAsAnOperatorRow() = env {
+        store.put("alice", ref("legacy"), byteArrayOf(1), nowMs = 0)
+        db.withConnection { conn ->
+            conn.createStatement().use {
+                it.executeUpdate("INSERT INTO content_free_queue(owner_id, ref, enqueued_at, byte_len) VALUES('alice', '${ref("legacy")}', 0, 1)")
+            }
+        }
+        edgeOnly("alice", "z")
+        assertEquals(0, job.drain("alice").deletedBlobs, "unknown origin: paused, the cautious reading")
+        store.get("alice", ref("legacy"), nowMs = now)
+        assertEquals(0, job.queued("alice"), "and a read still rescues it")
+    }
+
     @Test
     fun aReadBeforeTheEnqueue_stopsAnEarlierPlanFromQueuingIt() = env {
         // A plan taken before a read must not re-queue the ref after it.

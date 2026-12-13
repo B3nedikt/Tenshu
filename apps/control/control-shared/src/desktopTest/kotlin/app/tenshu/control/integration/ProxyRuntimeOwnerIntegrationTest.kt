@@ -48,9 +48,18 @@ class ProxyRuntimeOwnerIntegrationTest {
 
     private fun registry(): ClientRegistry = GlobalContext.get().get()
 
-    /** A session's saves go to its own part, not to the engine's: the hook attached it. */
+    /**
+     * A session's saves go to its own part, not to the engine's: the hook attached it.
+     *
+     * ⚠ Waits for the session's hook first. Control's session is often minted by the constraint
+     * gate's collector on another thread, and [ClientRegistry.getSessionContext] hands it to this
+     * thread as soon as it is published, which is before its hook has attached it.
+     */
     private fun assertAttached(clientId: String, sessionIdentity: Any? = null) {
-        val session = assertNotNull(registry().getSessionContext(clientId, sessionIdentity).session)
+        val minted = registry().getSessionContext(clientId, sessionIdentity)
+        val context = runBlocking { registry().awaitInitializedSession(clientId) }
+        assertSame(minted, context, "$clientId's session was replaced while the test read it")
+        val session = assertNotNull(context?.session)
         val observer = runtime().components.syncObserver
         assertNotSame(observer.emitterFor(null), observer.emitterFor(session), "$clientId's session has no part of the engine")
     }

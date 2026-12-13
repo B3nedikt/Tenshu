@@ -126,6 +126,28 @@ class CollectionsLayoutTest {
         }
     }
 
+    /**
+     * ⚠⚠ An older Control beside this build (`photos-ai-windows.md` §3.5): it answers NO_BACKEND for good,
+     * and where its catalog lists no face model People says so, with no download line and no button.
+     * Unknown (`null`) keeps the download line and its button.
+     */
+    @Test
+    fun whereControlOffersNoFaceModelPeopleNeverAsksForADownload() {
+        val state = CollectionsUiState(
+            years = listOf(smart("2024")),
+            peopleStatus = PeopleStatus.Unavailable(org.tenshu.inference.FaceGroupsUnavailable.Reasons.NO_BACKEND),
+        )
+        fun people(offered: Boolean?) =
+            assertIs<CollectionsLayout.Content>(CollectionsLayout.of(state, groupingRunsHere = true, faceModelOffered = offered)).people!!
+        val old = people(false)
+        assertEquals(app.tenshu.photos.ui.screens.collections.NO_FACE_MODEL_OFFERED, old.statusLine)
+        assertNull(old.setup, "no page to open: that Control has no download")
+        for (offered in listOf(true, null)) {
+            assertEquals("To see people here, download the face models in Control, under Settings → Models.", people(offered).statusLine)
+            assertNotNull(people(offered).setup)
+        }
+    }
+
     @Test
     fun theTilesAreFavouritesAndDuplicates_plusVideosWhenThereAreAny() {
         assertEquals(
@@ -280,6 +302,46 @@ class CollectionsLayoutTest {
         val state = CollectionsUiState(peopleLoad = SectionLoad.FAILED)
         assertNotNull(content(state, groupingRunsHere = false).emptyText)
         assertNull(content(state, groupingRunsHere = true).emptyText)
+    }
+
+    /**
+     * ⚠⚠ Pets without faces (`photos-ai-windows.md` A2): the People & pets section
+     * exists there, so it says it is loading and that its read failed, and a failed read is not an
+     * empty tab — while every line about FACES stays silent, since their remedy cannot be taken.
+     */
+    @Test
+    fun petsWithoutFaces_theSectionLoadsAndFails_butNeverTalksAboutFaces() {
+        fun petsOnly(state: CollectionsUiState) = assertIs<CollectionsLayout.Content>(
+            CollectionsLayout.of(state, groupingRunsHere = false, petGroupingRunsHere = true),
+        )
+        val failed = CollectionsUiState(years = listOf(smart("year:2026")), peopleLoad = SectionLoad.FAILED)
+        assertEquals("Couldn't load people.", petsOnly(failed).people?.failure)
+        assertEquals("Couldn't refresh people.", petsOnly(failed.copy(people = listOf(smart("pet:mochi")))).people?.failure)
+        assertEquals(
+            "Couldn't load people.",
+            CollectionsLayout.sectionFailure(CollectionSection.PEOPLE, failed, groupingRunsHere = false, petGroupingRunsHere = true),
+        )
+        assertNull(petsOnly(CollectionsUiState(peopleLoad = SectionLoad.FAILED)).emptyText, "a failed read is not an empty tab")
+
+        val loading = CollectionsUiState(years = listOf(smart("year:2026")), peopleLoad = SectionLoad.LOADING)
+        assertEquals(true, petsOnly(loading).people?.pending, "a placeholder row while the read is in flight")
+
+        // Loaded, no pets yet, faces unavailable: no face line and no setup button — the row stays away.
+        val noBackend = CollectionsUiState(
+            years = listOf(smart("year:2026")),
+            peopleStatus = PeopleStatus.Unavailable(org.tenshu.inference.FaceGroupsUnavailable.Reasons.NO_BACKEND),
+        )
+        assertNull(petsOnly(noBackend).people)
+        val withPets = petsOnly(noBackend.copy(people = listOf(smart("pet:mochi")), petsOn = true)).people
+        assertNotNull(withPets)
+        assertNull(withPets.statusLine, "no face line beside pet cards")
+        assertNull(withPets.setup)
+        assertEquals("People & pets", withPets.title)
+
+        // Neither faces nor pets: the section never exists, as before.
+        val neither = assertIs<CollectionsLayout.Content>(CollectionsLayout.of(failed, groupingRunsHere = false, petGroupingRunsHere = false))
+        assertNull(neither.people)
+        assertNull(CollectionsLayout.sectionFailure(CollectionSection.PEOPLE, failed, groupingRunsHere = false, petGroupingRunsHere = false))
     }
 
     /** After a failed walk, kept Places and Things cards say they are not current. */

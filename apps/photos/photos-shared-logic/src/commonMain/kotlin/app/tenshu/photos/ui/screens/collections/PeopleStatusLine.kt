@@ -35,6 +35,12 @@ import org.tenshu.inference.FaceGroupsUnavailable
  *
  * ⚠ A refusal is shown even when [hasPeople]: a name synced from another device appears here from
  * its labels alone, while this device still groups nobody. Only `Available` goes quiet with people.
+ *
+ * ⚠⚠ [faceModelOffered] is whether Control's catalog lists a face model for this device
+ * ([app.tenshu.photos.ui.setup.ControlModelOffer]); `null` while unknown. [groupingRunsHere] is this
+ * build's fact, and the Control beside it may be older: one with no face backend answers `NO_BACKEND`
+ * for good, and "download" would send the user to a page with nothing to download. Only `false` changes
+ * the line; unknown keeps it.
  */
 fun peopleStatusLine(
     status: PeopleStatus,
@@ -42,6 +48,7 @@ fun peopleStatusLine(
     groupingRunsHere: Boolean,
     modelsSwitch: ModelsSwitchHome = ModelsSwitchHome.CONTROL,
     faceModelPending: Boolean = false,
+    faceModelOffered: Boolean? = null,
 ): String? {
     if (!groupingRunsHere) return null
     if (modelsSwitch == ModelsSwitchHome.THIS_APP) return thisAppLine(status, hasPeople, faceModelPending)
@@ -53,7 +60,11 @@ fun peopleStatusLine(
                 "To see people here, turn on \"Group photos by people\" for this device in Control, " +
                     "under Settings → Models."
             FaceGroupsUnavailable.Reasons.NO_BACKEND ->
-                "To see people here, download the face models in Control, under Settings → Models."
+                if (faceModelOffered == false) {
+                    NO_FACE_MODEL_OFFERED
+                } else {
+                    "To see people here, download the face models in Control, under Settings → Models."
+                }
             FaceGroupsUnavailable.Reasons.NOT_INDEXED ->
                 // ⚠ "Idle and charging" is Control's own schedule (Settings → Models), said here so
                 // the wait does not read as a stall.
@@ -64,6 +75,15 @@ fun peopleStatusLine(
         }
     }
 }
+
+/**
+ * People's line where Control lists no face model for this device: an older Control without a face
+ * backend, or a current Control whose published catalog has no entry for it yet. ⚠ The copy fits both
+ * causes: it offers updating Control and waiting, and claims neither will work. No button goes with it
+ * ([app.tenshu.photos.ui.setup.ModelSetup.forPeople]).
+ */
+const val NO_FACE_MODEL_OFFERED: String =
+    "Control doesn't offer a face model for this device yet. Update Control, or try again later."
 
 /**
  * [peopleStatusLine] where this app runs its own proxy and has its own Models screen (Photos on iOS).

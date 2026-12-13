@@ -311,6 +311,8 @@ class RemoteBinaryTaskExecutor(
 
     override fun bindPending(): Boolean = transport.bindPending()
 
+    override fun bindRefused(): Boolean = transport.bindRefused()
+
     override fun bind() {
         if (externalScope == null) {
             if (binderJob == null || binderJob?.isCompleted == true) {

@@ -2,9 +2,8 @@ package app.tenshu.drive.ui.common
 
 import app.tenshu.macos.MacImageDecoder
 import app.tenshu.ui.image.decodeToImageBitmap
+import app.tenshu.windows.HeicFixtures
 import org.jetbrains.skia.Image
-import kotlin.io.encoding.Base64
-import kotlin.io.encoding.ExperimentalEncodingApi
 import org.junit.Assume.assumeTrue
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -25,28 +24,12 @@ import kotlin.test.assertTrue
  *
  * ImageIO-dependent tests self-skip off macOS (the helper is swiftc-built and
  * simply absent elsewhere), which is also exactly the production behaviour the
- * routing gate encodes.
+ * routing gate encodes. The Windows twin, WIC, is [WicHeicDecodeDesktopTest].
  */
-@OptIn(ExperimentalEncodingApi::class)
 class HeicDecodeDesktopTest {
 
     /** A real 16x16 HEIC (`sips -s format heic`), the smallest honest fixture — no JVM library can encode one. */
-    private val heicBytes: ByteArray = Base64.decode(
-        "AAAAJGZ0eXBoZWljAAAAAG1pZjFNaVBybWlhZk1pSEJoZWljAAABw21ldGEAAAAAAAAAIWhkbHIAAAAAAAAAAHBp" +
-        "Y3QAAAAAAAAAAAAAAAAAAAAAJGRpbmYAAAAcZHJlZgAAAAAAAAABAAAADHVybCAAAAABAAAADnBpdG0AAAAAAAEA" +
-        "AAA4aWluZgAAAAAAAgAAABVpbmZlAgAAAAABAABodmMxAAAAABVpbmZlAgAAAQACAABFeGlmAAAAABppcmVmAAAA" +
-        "AAAAAA5jZHNjAAIAAQABAAAA5mlwcnAAAADFaXBjbwAAABNjb2xybmNseAACAAIABoAAAAAMY2xsaQDLAEAAAAAU" +
-        "aXNwZQAAAAAAAAAQAAAAEAAAAAlpcm90AAAAABBwaXhpAAAAAAMICAgAAABxaHZjQwEDcAAAALAAAAAAAB7wAPz9" +
-        "+PgAAAsDoAABABdAAQwB//8DcAAAAwCwAAADAAADAB5wJKEAAQAjQgEBA3AAAAMAsAAAAwAAAwAeoBQgQcCTDOIe" +
-        "5FlU3AgIGAKiAAEACUQBwGFyyERTZAAAABlpcG1hAAAAAAAAAAEAAQaBAgMFhoQAAAAsaWxvYwAAAABEAAACAAEA" +
-        "AAABAAACdQAAAOcAAgAAAAEAAAH3AAAAfgAAAAFtZGF0AAAAAAAAAXUAAAAGRXhpZgAATU0AKgAAAAgABQEGAAMA" +
-        "AAABAAIAAAESAAMAAAABAAEAAAFCAAQAAAABAAACAAFDAAQAAAABAAACAIdpAAQAAAABAAAASgAAAAAAA6ABAAMA" +
-        "AAABAAEAAKACAAQAAAABAAAAEKADAAQAAAABAAAAEAAAAAAAAADjKAGvoRYwGmG1UxXrw1rVoP4nlBgCHfR7QtW0" +
-        "hF7TaMEsi2gXHEqr5SxnpS2CMKmPwWfTusglkmZQC4/h96+LY055nnnsEcf+HbYofT87VRG+tXit//f2aA1H8d9J" +
-        "P2wTasEiUTfGLPEzDA6lzhw5Pouszy/644Byht2TX9dF9MI9V9MjBoIPbBF92tLRi5Ux391Hiq1PKxTArAwia7iC" +
-        "J8yeiA7bznY9f+kH//5A3OdiZr9k++X+gDAZHBcWlIOahK58mmSbr2j6CjKxLOu7VU2ZoZVSFR436LP4w+dFfenV" +
-        "5/g="
-    )
+    private val heicBytes: ByteArray = HeicFixtures.HEIC
 
     @Test
     fun skiaAloneCannotDecodeHeic() {
@@ -66,12 +49,6 @@ class HeicDecodeDesktopTest {
         )
         assertEquals(16, bitmap.width)
         assertEquals(16, bitmap.height)
-    }
-
-    @Test
-    fun heicIsPreviewableOnlyWhereTheBridgeExists() {
-        assertEquals(MacImageDecoder.isAvailable(), isImagePreviewSupported("IMG_0421.HEIC"))
-        assertEquals(MacImageDecoder.isAvailable(), isImagePreviewSupported("scan.heif"))
     }
 
     @Test

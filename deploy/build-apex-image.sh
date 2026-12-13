@@ -244,7 +244,7 @@ Image is on $SHIP_HOST but NOTHING is running it yet.
     && cd /opt/tenshu \\
     && docker compose --env-file /opt/tenshu/apex.env up -d --force-recreate apex"
 
-Then mirror the tag into deploy/digitalocean-apex/terraform.tfvars (apex_image_tag), or the next
+Then mirror the tag into deploy/scaleway-apex/terraform.tfvars (apex_image_tag), or the next
 \`terraform apply\` silently rolls apex back to whatever is pinned there.
 EOF2
 fi

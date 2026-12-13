@@ -5,6 +5,10 @@
 app surface, the Rei trust chain (publications / issues / evaluations), shared realms, and
 desktop deployment (Control as a system-tray daemon + IPC peer-credential checks + the macOS
 native-bridge surface backing the Drive File Provider).
+**F-Droid repository sub-amendment (2026-12-12, [`android-direct-apk-distribution.md`](../proposals/android-direct-apk-distribution.md) D6):** adds asset **A50** (the index-signing key of Tenshu's own F-Droid repository) and threats **T-FR-01/02** (§8.23), and widens attack surface #20 to `scripts/fdroid-repo.sh`. The repository lists the same A43-signed APKs as the download pages, so an update is still guarded by A43 alone; A50 decides only what an F-Droid client is *offered*.
+**iOS shared-custody sub-amendment (2026-12-10, [`ios-standalone-first-launch.md`](../proposals/ios-standalone-first-launch.md) §4.2/§6, S1):** amends **A4** and **A9** custody on iOS. Control's whole custody bucket (`ControlCustodyKeychain`: device id, the A4 pair, `REALM_DEVICE_KEYS`, the A9 recovery phrase and its unlock/biometric wrappers, owner id, relay latches, the bucket's wrap key, and the commerce/mock-account items under the same service) moves from Control's **private** Keychain group into the shared first-party group (`app.tenshu.shared`, team-prefixed on device), by copy, verify, then delete; anything short of a finished move leaves it where it was. ⚠⚠ **New device-exposure delta: every first-party app's process can now read A9 with no prompt** while it sits in its own slot — the default, headless onboarding — because the wrap key is not gated (`AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY`), and A9 derives A1. (Once a passphrase or Face ID lock is set up, `setUpLocalUnlock`/`setUpBiometricUnlock` delete that slot and A9 is only in the credential-wrapped one.) The Face ID unlock key is a separate service (`app.tenshu.control.ios.biometric-unlock`) and stays in Control's private group, so the biometric wrapper stays Control-only. So beyond what Decision C (A4) already grants them (all realm content and metadata via `RealmKeyMaterial`, plus A4), a compromised first-party app can now perform A1 operations: sign revocations and admissions, act as the realm's genesis device. Accepted under Decision C (one team, one signing identity; a compromised first-party binary already reads every byte). Gating the shared wrap key instead would break headless genesis and background autoload (`onboarding-low-friction.md` §4). Unchanged: `ThisDeviceOnly` (never iCloud Keychain or device transfer), the relay sees ciphertext only (House Rule #1), no key leaves the device, no sync-protocol or stored-shape change. Purpose: a later phase lets any first-party app run genesis, so App Review's standalone rule (4.2.3(i)) is met without a second device identity per phone.
+**iOS in-app genesis sub-amendment (2026-12-10, [`ios-standalone-first-launch.md`](../proposals/ios-standalone-first-launch.md) §9.3, S2b):** amends **A1**, **A4** and **A9** custody on iOS. Any first-party app can now run genesis (`StandaloneCustodian.mint`) or republish the bridge (`republish`) itself when Control is absent: **A9 is generated, A1 derived, and the A4 pair minted in that app's process**, written into the shared custody bucket of the sub-amendment above, then the app's graph is closed and A1 dropped from memory. A9 never leaves custody into the app (§4.4 v0.10, §9.10: the outcome carries no phrase, nothing shows it, its words are never logged); Tenshu Control shows it as the first step of turning on sync, behind its re-auth. A purge waits while any app holds a live claim, so a genesis's store is never wiped under it. No new exposure beyond the shared-custody sub-amendment (every first-party app could already read A9 there and derive A1); what is new is that an app *writes* custody. Guarded so that no phone gets two identities: an add-only claim item in the shared group (one minter at a time; the bridge is never published after a takeover), refusal over present custody or a forget under way, and custody written only in the shared group (a refused grouped write throws; never app-local). Control's own genesis, recovery and joining by pairing obey the same rule (§9.9): refused while custody holds an identity Control's own manager has not loaded, and a genesis or recovery holds the claim (none when no shared group resolved, where custody is Control's own); the window left is an app minting during a wait that outlasts the claim (pairing, or a relay step before custody is written). A realm locked in Control (a passphrase or Face ID wrapper) is never opened by an app. Unchanged: `ThisDeviceOnly`, House Rule #1, no key leaves the device, no sync-protocol or stored-shape change; genesis is the same local-first `CreateRealm` as Control's.
+
 **A4-lifecycle sub-amendment (2026-11-12, [`admission-revocation-names-the-capability.md`](../proposals/admission-revocation-names-the-capability.md) §7i.5):** amends **A4** — Forget this device replaces the A4 pair in the running process (new key ⇒ new id, old pair dropped and zeroed), persists the new key before using it (a failed persist is reported, never held in memory alone), and tears down the pairing sessions and shared-realm runtimes of the forgotten identity. No relay, wire or stored-shape change (House Rule #1).
 **Admission-stamp sub-amendment (2026-11-25):** amends **T-K-02** and adds **T-DA-07** (§8.17) — a delegated (A33) admission can no longer move, or stand in for, the admission stamp of a device that is already registered, and an admission whose new device is its own approver is refused. Corrects the 2026-08-18 claim that a pairing joiner cannot refresh its own stamp, which delegated admission made false. Relay only; no wire or stored-shape change.
 **Web-disconnect sub-amendment (2026-11-16, [`web-control-plane.md`](../proposals/web-control-plane.md) §3.2):** amends **A1/A4** on web — a disconnect persists a purge marker first and clears the session record last; an interrupted disconnect is resumed at the next boot, and a failed resume keeps the marker and reads `locked`. No relay, wire or stored-shape change.
@@ -72,6 +76,10 @@ custody) and **A44** (the release bucket, its publish key and the committed rele
 
 **Office documents note (2026-12-07, [`drive-content-search.md`](../proposals/drive-content-search.md) §25):** no new asset and no change to A1–A4, A9 or the sync protocol. A47's text and A48's mentions may now come from Word, Excel, PowerPoint and OpenDocument files, under the same `TEXT_IN_DOCUMENTS` consent, on every platform with an index; text read from them is published to the A49 text-layer slot like a PDF's. New parsers of untrusted bytes run in Control's process (Drive's on iOS), all in `commonMain` Kotlin: the ZIP directory reader (`:zip-archive`), a DEFLATE decoder (`inflateRaw`) that stops at a caller-set limit whatever the archive claims, and an XML text scanner that processes no DTD, so no declared entity is expanded and no external one fetched. Budgets: a file over 32 MiB is refused, each part is inflated to at most 8 MiB, a document's parts cost at most 32 MiB together (each what it inflates to or what is read for it, whichever is more), at most 4 096 parts and 1 Mi characters are kept. Encrypted documents are refused, never read.
 
+**Web search-inside-documents sub-amendment (2026-12-11, [`drive-content-search.md`](../proposals/drive-content-search.md) §27, CS-6a):** amends **A47**, **A49** and **T-C-25** (new item (g)). A browser is now a device that holds A49 and A47: with both halves of `TEXT_IN_DOCUMENTS` on (and of `TEXT_IN_IMAGES` for the OCR slot), the web runtime fetches the published text of marked contents when Drive or Mia searches, through the same on-demand resolver every platform uses, and indexes it in an `InMemoryTextIndex` that lives in the apex tab's memory only. ⚠⚠ **The resolver writes the decrypted blob into the origin's file store, so the web reseals it** (`SealedTextFileDatabase`): every path under `/.text/` and `/.text-withdrawn/` is AEAD-sealed, with the path as associated data, under a key derived by HKDF from the realm's shared volume key (`tenshu/web/extracted-text-cache/v1`); with no key in memory nothing is written (a write deletes the path instead) and nothing reads. The seal is worth exactly what the realm key's custody on the web is worth: wrapped under the WebAuthn-PRF key once a passkey is registered, and in the same origin's IndexedDB before that, like the rest of the browser's realm data. Cleared on either switch off (the indexer's own withdrawal clears the index and deletes the cached blobs), on *Disconnect this browser* and on a realm reset (`purgeRealmStorage`). No change to A1–A4, A9, the wire or stored shapes, or the sync protocol; no service version moves (`ExtractedTextMark` was already in the web's synced schema). The browser publishes nothing (CS-6b, below, changes that), but under a realm-wide off it withdraws marked blobs it can place, as any device does (CS3-D6).
+
+**Web publishing sub-amendment (2026-12-11, [`drive-content-search.md`](../proposals/drive-content-search.md) §27.7, CS-6b):** amends **A47**, **A48**, **A49** and **T-C-25** (new item (h)). A browser now also **writes** A49 and A48: with both halves of `TEXT_IN_DOCUMENTS` on, it reads the plain-text and Office files whose bytes its own file store holds (an upload, read at once; or a file opened here, read by the next search's load), with the common-code readers every native device runs (`TextExtractors.Default`; no PDF and no OCR in a browser), and publishes their text through the native `DocumentIndexer` (blob, then mark; only where no mark stands or its blob is missing), and writes the amounts it finds as A48 rows. Nothing new is read: those bytes already sit in the clear in the origin's IndexedDB (`tenshu-sdk-files`), and the local copy of the published blob goes through the CS-6a seal (`SealedTextFileDatabase`) before it reaches IndexedDB; the sync plane reads it opened and seals it for the relay as every content emit is sealed. A new place parses untrusted bytes: the CS-4 Office readers (`:zip-archive`'s ZIP reader and `inflateRaw`, the XML scanner) now also run in the apex tab, as Kotlin/JS (memory-safe), under their own budgets plus a browser cap of 8 MiB on what a reader is handed; the worst a hostile file can do there is hold the tab. The blob is published uncompressed (format 1; the web has no synchronous deflate), so the relay sees the raw text length for a browser's publish (T-C-25 (a)). No change to A1–A4, A9, the wire or stored shapes, or the sync protocol; no service version moves.
+
 **Content-search sub-amendment (2026-12-01, [`drive-content-search.md`](../proposals/drive-content-search.md) §5, §10):** adds asset **A47** (the device-local document text index, and the snippets `filesContaining` returns) and threat **T-C-23** (§8.4). Two things are new on a device: a **plaintext derivative of A5 at rest** in Control's own storage on Android, desktop and a hub, and **document content on the IPC wire in a search result** — the first inference-service operation that returns content rather than a path. No asset (A1–A4 / A9), relay surface or sync-protocol change: nothing here is synced or written to the content plane, so the relay observes nothing it did not before (House Rule #1). ⚠⚠ The proposal's CS-D6 (extracted text synced as a derivative of the content) is **not** built and is **not** covered by this amendment: it changes what the relay stores per file and owes its own.
 **Mail-server sub-amendment (2026-11-24, [`mail-private-email-service.md`](../proposals/mail-private-email-service.md) §3.5–§3.7):** adds asset **A46** (sealed mail queued on the mail server), surface **#21** (the `:mail-server` routes) and threat group **§8.27 (T-ML-01–08; T-ML-09–10 added by the amendment below; T-ML-11 by the content-plane one)**. ⚠ `:mail-server` is a **new server, separate from the relay**: the relay gains no route, table or protocol change, and holds no mail. The server and the client that sends and collects through it are built and tested together; neither is deployed or wired into an app. Mail reuses each contact's handshake secret (`TenshuIdentity.grantSeed`, A24) as key material for a second purpose, under its own HKDF labels.
 
@@ -91,6 +99,10 @@ custody) and **A44** (the release bucket, its publish key and the committed rele
 **Member verified copy sub-amendment (2026-11-24, [`drive-streaming-preview.md`](../proposals/drive-streaming-preview.md) §3.6):** amends **T-GR-11** and **A5**. A member's Control now keeps the shared file it streamed whole, under `/.shared/<realmId>/`, with a record naming the content id its whole-file hash matched, and serves the next open from it, so a member opens a file offline. Device-local only: no asset (A1–A4 / A9), wire or relay change. ⚠⚠ A copy is served only through its realm's own runtime and only while the row still names that content; it goes with the realm's byte directory when access ends. ⚠ **A5, personal files ([`drive-content-preview.md`](../proposals/drive-content-preview.md) §2.1):** the one viewer renders a personal image or PDF from the same transient private file as a shared one (`SharedFileStore`, app-private, deleted when the viewer goes and swept after an hour). An image used to be decoded in memory only.
 **Background grant poll sub-amendment (2026-11-23, [`shared-realm-lifecycle.md`](../proposals/shared-realm-lifecycle.md) SL-1):** amends **T-GR-05**'s timing residual. Every runtime with a grantable contact now reads its grant mailbox from the sync cycle. No asset (A1–A4 / A9), route, envelope or stored shape changes.
 **Settings-topic sub-amendment (2026-11-24, [`control-settings-topics.md`](../proposals/control-settings-topics.md) ST-1):** adds **T-C-22**, the `openTarget` channel, which `control-cross-app-open.md` §4 owed since TT-1, with its new settings topics: a closed allowlist of setup pages, opened only for the app in front. No asset (A1–A4 / A9), relay surface or sync-protocol change; device-local only (House Rule #1).
+**Faces on Windows and Linux sub-amendment (2026-12-12, [`photos-ai-windows.md`](../proposals/photos-ai-windows.md) §3):**
+amends **A40** (*Faces on Windows and Linux*): every desktop without Vision runs People with YuNet on ONNX Runtime in
+Control's own process, under the macOS paragraph's custody — device-local templates in `faces.log`, never synced, only
+typed names sync. No asset (A1–A4 / A9), relay surface, stored shape or sync-protocol change (House Rule #1).
 **Linux file manager sub-amendment (2026-12-06, [`desktop-linux-file-manager.md`](../proposals/desktop-linux-file-manager.md) §7, F1):**
 adds a Linux paragraph to **T-C-21**. With the (off-by-default) *Show Drive in the file manager* switch on, Control serves
 the default realm as a read-only FUSE mount at `~/Tenshu Drive`: the kernel asks Control for a file's bytes whenever **any**
@@ -2740,14 +2752,28 @@ Explicitly not trusted:
   protocol, relay data shape or schema'd row is touched, so no House Rule 9 bump.
 
   **Faces on macOS desktop (2026-11-18, [`ios-face-grouping.md`](../proposals/ios-face-grouping.md)
-  §10.8).** Desktop Control binds `VisionOnnxFaceBackend` on macOS only (`MacFaces.runsHere`); Windows
-  and Linux bind none. **The detector is Apple Vision**, called in Control's own process through FFM
+  §10.8).** Desktop Control binds `VisionOnnxFaceBackend` where Vision runs (`MacFaces.runsHere`); every
+  other desktop binds YuNet's pair (*Faces on Windows and Linux*, below). **The detector is Apple Vision**, called in Control's own process through FFM
   at a pinned revision, and the embedder is Android's own file on ORT: nothing of a photograph leaves
   the device to find or embed a face. Templates go to the same device-local log as Android's
   (`/inference/faces.log` under Control's data directory), and `faceGroups` keeps the process
   boundary the first paragraph describes: Control's process holds templates, and no app process does.
   Consent, the realm stamp and the never-sync rule are unchanged. **Relay exposure unchanged (House
   Rule #1)**; no asset (A1–A4 / A9), sync protocol, relay data shape or schema'd row is touched.
+
+  **Faces on Windows and Linux (2026-12-12, [`photos-ai-windows.md`](../proposals/photos-ai-windows.md)
+  §3).** Every desktop where Vision does not run — Windows, Linux, and a Mac without the FFM bridge —
+  binds `YuNetOnnxFaceBackend` (`DesktopFaces`). **The detector is YuNet on ONNX Runtime**, a 232 kB model
+  run in Control's own process like the embedder (Android's own file, on ORT): nothing of a photograph
+  leaves the device to find or embed a face. The custody is the macOS paragraph's exactly: templates go
+  to the same device-local log (`/inference/faces.log` under Control's data directory, with the
+  rejections beside it), Control's process holds them and no app process does, and **templates never
+  sync** — only typed names do, as `MediaLabel`s. Consent (two switches, absence means no), the realm
+  stamp and the store's erase paths are unchanged. The two models are downloaded from the signed
+  catalog (digest-pinned) or side-loaded by hand; neither is personal data. **Relay exposure unchanged
+  (House Rule #1)**; no asset (A1–A4 / A9), sync protocol, relay data shape or schema'd row is touched.
+  ⚖️ YuNet's training-data lineage is accepted for shipping (`photos-ai-windows.md` AW-D5); that is a
+  licensing question, not a custody one.
 
   **Name suggestions (IN-6 F6c name suggestions, 2026-11-11; `photos-people-and-pets.md` §6a
   *F6c-s as built*).** Two new things, neither of them realm data:
@@ -2983,6 +3009,12 @@ Explicitly not trusted:
     the desktop proxy graph (`HubRuntime`) and so has the index and the operation too; no iOS
     graph binds an index (`ContentSearchWiringTest`). The file is created on first use, never at
     start.
+  - **In a browser (CS-6a, `drive-content-search.md` §27)** the index is an `InMemoryTextIndex` in
+    the apex tab's memory, built from fetched A49 text and, since CS-6b (§27.7), from the plain-text
+    and Office files whose bytes the browser's own file store holds, and never written to the
+    origin's storage; it dies with the tab and is rebuilt each visit from
+    the sealed A49 cache. Snippets cross the apex bridge to Drive's origin only (its allowlist), as
+    file names already do.
   - **At rest** it has the protection of the local content cache it was read from and no more (A5's
     *durable content cache* amendments): no app-layer encryption, the app sandbox, and the
     platform's disk encryption. On Android the app is excluded from backup (`allowBackup=false`).
@@ -3058,6 +3090,10 @@ Explicitly not trusted:
     content. **Orphans** — mentions of content no live file carries — are never summed (a reader
     starts from live files) and are forgotten by the document pass's complete-walk reconcile (A3),
     under A47's two-proof rule. **Leaving**: a realm reset removes them with every other row.
+  - **A browser writes them too** (CS-6b, `drive-content-search.md` §27.7, CS6-D15): for the plain-text
+    and Office files it reads itself, under the same consent and with the same writer, because a
+    content it publishes is indexed everywhere else from that text and nobody else would write its
+    rows. It also deletes them under a realm-wide off, as every device's pass does.
   - ⚠ Not covered: amounts read out of images (OCR, CS-5), and a model-based extractor (A5 of the
     proposal), which would change what a line may be cut from. Threat: T-C-24.
 
@@ -3083,7 +3119,26 @@ Explicitly not trusted:
   `TEXT_IN_IMAGES` as well, withdrawn alone under a realm-wide off of it, and with both kinds under a
   documents off; any `TEXT_IN_IMAGES` off deletes the device's local OCR copies, found by the OCR
   marks and by the device's own index (the marks may already be gone under a realm-wide off).
-  Threat: T-C-25.
+  ⚠ **In a browser (CS-6a, `drive-content-search.md` §27):** fetched only under both halves of the
+  switch, and kept in the origin's IndexedDB **resealed** under a key derived from the realm's
+  shared volume key (`SealedTextFileDatabase`), never as the resolver writes it; deleted on any off,
+  on *Disconnect this browser* and on a realm reset. ⚠ **Since CS-6b (§27.7) a browser publishes
+  too**: the text layer of the plain-text and Office files it holds, read by the common readers
+  every device runs, through the same pass and the same first-writer rule, uncompressed (format 1).
+  Never a PDF's or OCR text. Threat: T-C-25.
+- **A50. The F-Droid repository's index-signing key.** One RSA-4096 key of ours (alias
+  `tenshu-fdroid`) that signs the index of `https://releases.tenshu.app/fdroid/repo`
+  (`scripts/fdroid-repo.sh`, `docs/how-to/android-release.md` *Tenshu's F-Droid repository*). An
+  F-Droid client pins its certificate fingerprint when the user adds the repository, from the link on
+  the download pages, which carry the committed `store/fdroid-repo.json`. The index names each APK by
+  SHA-256 and the client checks it, so the key vouches for **which** APK is offered; it does not sign
+  APKs, and Android still installs an update only with A43's signature. **Custody: a trust anchor**
+  under `ops-secret-custody.md` D1, kept like A43: Keychain items `fdroid-repo-keystore` /
+  `-password`, materialised for one `fdroid update` into a temporary directory removed on exit, the
+  password passed through the environment only; offline backup owed with A43's (D5). **Compromise**
+  plus A44's write key lets an attacker offer other packages, or older APKs, to every client of the
+  repository (T-FR-01); **loss** means every user removes the repository and adds it again under a
+  new fingerprint (T-FR-02).
 
 ## 6. Adversaries
 
@@ -3213,7 +3268,7 @@ invariants even if it is true. It is not a subset of AD4; it is the assumed defa
 20. **App distribution outside the stores (Android direct APKs, macOS `.dmg`, Windows `.msix`).** The release bucket
     (A44) a browser or Homebrew downloads an APK, `.dmg` or `.msix` from, the download pages on tenshu.app that link it, the publish steps that
     write both (`scripts/android-direct-publish.sh`, `macos-direct-publish.sh`, `windows-direct-publish.sh`), the side-channel key (A43) that signs every
-    such APK, and the Windows release certificate (A45) users are asked to trust. Integrity only: nothing user-owned passes through it. See §8.23–§8.25.
+    such APK, the F-Droid repository under `fdroid/repo/` in the same bucket and its index key (A50, `scripts/fdroid-repo.sh`), and the Windows release certificate (A45) users are asked to trust. Integrity only: nothing user-owned passes through it. See §8.23–§8.25.
 
 21. **The mail server** (`:mail-server`, a host of its own: an entitlement-token-gated append
     `POST /mail/{address}`, and an anonymous capability-addressed read `GET /mail/{address}` and
@@ -3762,9 +3817,10 @@ Defense, on the relay:
 Pinned also by `PairingRequestAbuseBoundsTest` (the shared budget).
 Residual risk: **Low.** ⚠ The cap trades one failure for another, and cheaply: a sender who keeps
 4 096 live offers posted (about ten posts a second, sustained) denies hub *arming* to everyone for
-as long as they keep posting. With the default budget that takes a few hundred IPv4 addresses, but
-the limiter keys on the full address, so a single IPv6 /64 gets past it. Nothing else on the relay
-is affected, and a hub retries by itself. ⚠ No `RELAY_PROTOCOL_VERSION` bump: a conforming hub
+as long as they keep posting. With the default budget that takes a few hundred IPv4 addresses or
+IPv6 /64s. (⚠ *Amended 2026-12-09:* the limiter used to key on the full address, so a single /64
+got past it; it now keys per /64, T-R-16 (c).) Nothing else on the relay is affected, and a hub
+retries by itself. ⚠ No `RELAY_PROTOCOL_VERSION` bump: a conforming hub
 already sends exactly these shapes.
 
 **T-P-19. The pairing code is copied to the clipboard.** *(2026-11-28, copyable code beside the QR)*
@@ -5594,6 +5650,125 @@ does not close. (2) A share descriptor's `chunkHashes` is now bounded by the 4 M
 count. (3) Per-IP concurrency is still not limited at the proxy.
 ⚠ Operationally: **no `RELAY_PROTOCOL_VERSION` bump.** The relay enforces its limits by itself;
 the Caddyfile change is defence in depth and reaches a box only when it is copied there by hand.
+⚠ *Amended 2026-12-09:* residual (1)'s read side — a few large stored blocks turning one pull into
+gigabytes — is closed by **T-R-16** (b).
+
+**T-R-16. One cheap request stalls or exhausts the relay for every realm.** *(adversarial review, found
+and fixed 2026-12-09)*
+Actors: AD2–AD5 holding any registered device, a free realm's included (realm creation is open); for
+(c) anyone. Surfaces: 3. Assets: availability (the one relay process). Invariants: I6.
+The relay is one process over one SQLite connection behind one lock, which every request takes, JWT
+checks included. Four paths turned a small request into minutes of that lock or gigabytes of heap:
+- (a) **A content PUT held the lock across its object-store I/O**: the 8 MiB byte write and, for a
+  body that is not a chunk, a full GET of the stored blob to check immutability (T-R-09). A stream of
+  40-byte PUTs aimed at existing chunk refs queued every tenant. Account erasure also listed the
+  owner's whole object space (`deleteByPrefix`; on the file store, every owner's) under the lock, once
+  per 1 000-ref batch.
+- (b) **Log reads were capped by rows, not bytes.** A block or tombstone may be 64 MiB (T-R-15), so a
+  500-row page from cursor 0 could be 32 GiB, read under the lock and copied again to serialize;
+  `/sync/fetch-entity-blocks` had no cap at all.
+- (c) **The genesis and pairing caps used Ktor's `RateLimit` plugin**, whose registry has no size bound
+  (an entry and a waiting coroutine per key for up to an hour) and which keyed on the full address, so
+  one IPv6 /64 both bypassed the caps (filling `MAX_LIVE_HUB_OFFERS`, T-P-18) and grew the heap.
+- (d) **A share's `chunkCount` had no upper bound.** The GC, a takedown and closure each build one key
+  per declared chunk; `2e9` is an `OutOfMemoryError` on every pass, and closure deletes the row only
+  after its bytes, so every commerce re-post hit it again.
+- (e) **The auth-failure budget (`AuthFailureLimiter`) counted only header-less requests.** A bad
+  signature, an unknown device and an expired token answered `401` uncounted — so the storm it was
+  built for (a device whose registration is gone) never spent it, and a forger replaying signatures
+  against a known device cost an Ed25519 verify each. Yet a spent budget refused every token from that
+  address *unverified*: anyone sharing a victim's public IP (CGNAT, a café) locked it out with a few
+  hundred header-less requests an hour. It also keyed IPv6 per address.
+Defense: (a) the bytes move out of the database lock (`SqliteContentBlobStore.store`): the
+immutability check runs under a per-`(owner, ref)` lock instead, so two PUTs of one ref still cannot
+race past it; the quota check and the deletion-queue dequeue run under the database lock *before* the
+write, and the commit re-dequeues, **re-checks that the bytes still exist** and re-checks the quota
+under it. The existence check is what keeps "never an index row without bytes": the drain and closure
+delete while holding that lock, so the answer cannot change before the row commits, and a PUT whose
+bytes were reclaimed in flight fails and is retried. (On S3 that existence check is a network round
+trip, so it runs only when a deleter bumped `RelayDatabase.contentByteDeletions` since the PUT
+started; every deleter bumps it first.) The commit also refuses an owner erased in
+flight (`erased_realm`), whose prefix delete could otherwise remove bytes under a fresh row. Only a
+*new* ref is refused by the commit's quota re-check: a growing re-PUT has already replaced its bytes,
+so it commits and the owner overshoots by at most what concurrent PUTs passed the first check with —
+refusing it would leave the index naming the old length for the new bytes, uncounted. Erasure lists
+the owner's prefix once, after its ledger is empty, outside the lock. (b) The durable mailbox stops a page at `SYNC_LOG_PAGE_BYTES`
+(32 MiB) of stored envelopes as well as at 500 rows, always taking one row so a page progresses;
+`hasMore` stays exact. ⚠⚠ An entity fetch is **never** cut: older blocks are not superseded by newer
+ones (property-level updates; a file's content manifest is found only through this call), so a
+history past `ENTITY_FETCH_BYTES` (128 MiB) is refused with `413` rather than served partial.
+(c) Genesis, pairing and hub-offer are on `ClientRateLimiter` (LRU-bounded, IPv6 keyed per /64), like
+the recovery challenge. (d) `chunkCount` is capped at 131 072 (256 GiB at the sharer's 2 MiB chunk),
+and `chunkHashes` may not outnumber it. (e) Every `401` the authenticator gives is charged to the
+address (IPv6 per /64). ⚠⚠ **A token naming a registered device is always verified**, whatever the
+budget says: every way of answering one unverified is a lockout lever for whoever shares its address
+— an over-budget IP refusing all tokens costs the whole address, and a bucket per *claimed* device
+(tried, and dropped in review) lets a peer forging one device's `(iss, sub)` keep that device out.
+The storm the budget was built for names an *unknown* device, which costs a registry lookup and
+never a signature check, so its crypto cost is gone without any skip. Past the budget the answer is
+the same `401` (never `429`) plus `Retry-After`.
+Pinned by `ContentPutOutsideTheLockTest`, `SqliteSyncMailboxTest`, `GenesisRateLimitTest`,
+`ShareRoutingTest` and `JwtAuthFailureAccountingTest`.
+Residual risk: **Medium**, unchanged where it was accepted. (1) A non-chunk PUT to a stored chunk
+still reads the whole blob — no longer under the shared lock, but it remains an 8 MiB read for a
+40-byte request, bounded only by the owner's own request rate. (2) The tombstone GC still parses each
+target's winning envelope (`tombstoneIndex`), and tombstones still have neither a size below 64 MiB
+nor a count or quota bound (T-R-15 residual 1). *Decided 2026-12-09:* not bounded on their own. A refused
+tombstone is a delete that never reaches the other devices, and a large folder's cascade is legitimately large;
+the tombstone log is part of the delivery log (tier 1), which has no per-owner budget at all, so a bound belongs
+to the log as a whole (`retention-quota-model.md`), with the relay-wide storage ceiling covering exhaustion meanwhile. (3) The in-memory mailbox cuts pages by rows only;
+it is not a production backend. (4) An entity history past 128 MiB is refused outright: the failure is visible, but that entity
+cannot be fetched by this call at all. (5) A forger replaying bad signatures against a known device costs the relay one Ed25519
+verification per request, bounded only by its request rate, like any other authenticated work; an
+unknown-device claim costs a registry lookup under the database lock. Route-level `401`s outside the
+authenticator are not charged.
+⚠ Operationally: **no `RELAY_PROTOCOL_VERSION` bump.** A forward or backward log page already
+reports a cut through `hasMore`; the legacy `/sync/tombstones` reader infers a cut from the row count,
+so a byte-cut page there only delays the rest to its next pull.
+
+**T-R-17. A dropped body stays on disk (found and fixed 2026-12-09, adversarial review).**
+Actors: AD5 and anyone holding a copy of the relay's database file or a backup of it. Assets: the ciphertext of
+data its owner deleted (A1–A4 stay encrypted; what fails is the retention promise, `retention-quota-model.md`).
+The SQLite mailbox's body drop only set `sync_block.body_dropped = 1` and masked the payload on read: the whole
+encrypted block stayed in the row, in the file and in every backup, and freed no disk. The in-memory backend did
+drop it, so the two disagreed.
+Defense: a drop **rewrites the row's envelope without its ciphertext** (`SqliteSyncMailbox.dropBodiesFor`,
+`body_dropped = 2`); rows a pre-fix relay only flagged are rewritten once at startup
+(`scrubLegacyDroppedBodies`, found through a partial index, migration 5); and `PRAGMA secure_delete=ON` makes
+SQLite zero the pages a rewrite or delete frees, which also covers erasure and every other relay table.
+Pinned by `SqliteSyncMailboxTest`, which checks the raw row and searches the database file's bytes for the
+payload after a checkpoint; each of the three parts alone turns it red when removed.
+A row whose envelope does not parse is skipped and logged, never allowed to stop the relay starting.
+Residual: **Low.** (1) A backup taken before the drop keeps the ciphertext until it ages out. (2) WAL frames
+written before a checkpoint can hold the old page until the WAL is reused. (3) Content bytes live in the blob
+store, whose deletion is the content plane's (T-R-18). (4) Costs, accepted: `secure_delete` adds a write per
+freed page on every delete, and a drop now parses and rewrites each of the entity's rows under the database lock
+where it was one `UPDATE` (lock latency proportional to that entity's history). (5) An unparseable row keeps
+its ciphertext; it already fails its owner's reads.
+
+**T-R-18. One edge-only content stops an owner's deletions for good (found and fixed 2026-12-09, adversarial review).**
+Actors: AD2–AD4 (the owner's own devices), or no attacker at all. Assets: storage cost and the quota (A29's
+promise), and the retention promise for freed content.
+The drain of `content_free_queue` (`ContentReclaimJob.drain`, which the armed sweep also uses) stopped
+**every** deletion of an owner while any content had an edge and a stored manifest but no description. That
+pause protects the operator's one-off reclamation of *undescribed* blobs from a declaration in flight, but it
+also held back the sweep's frees, and nothing ever ends it: a content whose describe was lost, or one made that
+way on purpose, paused the owner's deletions for ever. Freed bytes are **held**, added to the quota instead of
+charged, so the owner could delete, upload again, and repeat. And a GET took a queued ref back out of the queue,
+so held bytes became kept bytes: several times the quota, kept for good.
+Defense: each queue row records its **origin** (`FreeQueueOrigin`: `free`, `operator`, `erasure`; migration 6).
+(1) The edge-only pause holds back only `operator` rows, and legacy rows of unknown origin. A freed ref was
+described by content that now has no edge and no description; an in-flight declaration of other content cannot
+name it (refs are per content key), and re-declaring the freed content itself is a revive, which re-PUTs a
+queued ref. (2) A read rescues only an `operator` row (its blob was merely undescribed, and a read is evidence
+it is live). A freed or erased ref is still served to a stale reader, but stays queued and is deleted.
+Pinned by `ContentReclaimJobTest` (a freed content drains beside an edge-only one, an operator row still pauses,
+a read leaves a freed ref queued, a legacy row is treated as an operator row), each mutation-checked.
+A free also turns an operator row for the same ref into a free row, since the ref it just took the description
+from is not "maybe live"; and a read of a freed ref whose byte delete failed never restores its index row.
+Residual: **Low.** (1) Queue rows from before migration 6 behave as before until drained or read. (2) An
+edge-only content still pauses the operator's reclamation, which is a supervised one-off. (3) Held bytes are
+uncharged until the next sweep run drains them, so an owner can exceed the quota by what one sweep period frees.
 
 ### 8.4 Client device
 
@@ -6640,6 +6815,27 @@ by derivation. Invariants: I1 (the relay sees ciphertext only).
   Linux, Windows); the bound is unchanged, and a device still holds OCR text only under its own yes.
   The relay learns, by the edge register filling, **which photos have text in them**; never which have
   none, since a blank reading is not published.
+- **(g) A browser holding the text (CS-6a, 2026-12-11, `drive-content-search.md` §27).** *Mitigated:*
+  the cached blobs are resealed under a key derived from the realm's shared volume key, with the slot
+  path as associated data, so a blob copied to another path does not open; the searchable plaintext
+  (A47) exists only in the tab's memory. ⚠ *Accepted:* the seal adds nothing against a reader of the
+  origin's storage before a passkey wraps the realm key, since the derived keys sit in the same origin
+  then, as for all of the browser's realm data. ⚠ *Accepted:* script running in Drive's origin can
+  call what Drive's allowlist names, so it can search the realm's document text and **turn the realm
+  switch on or off** (on: every device starts reading documents; off: the published text is
+  withdrawn). The same reach iOS Drive's own Settings has; the apex holds the keys and the text.
+- **(h) A browser publishing text (CS-6b, 2026-12-11, `drive-content-search.md` §27.7).** *Mitigated:*
+  the browser publishes only what the common readers every native device runs read out of bytes it
+  holds (CS6-D12), through the native pass, so a race with a native publisher writes the same text
+  (CS6-D11) and CS3-D4's first writer stands; it never publishes a PDF's text layer (no reader in a
+  browser) or OCR text. The Office parsers run memory-safe in the tab under CS-4's budgets and an
+  8 MiB cap on what one reader is handed (CS6-D13), decided before any byte is read. ⚠ *Accepted:*
+  the browser's blob is uncompressed, so the relay learns the raw text length of what a browser
+  published, where a native publisher's would show the compressed one ((a)). ⚠ *Accepted:* a
+  hostile file can hold the tab while it is read (no clock bounds a read), and script in Drive's
+  origin can make the browser publish whatever text it uploads as a file, which is no more than it
+  could already do by uploading the file. ⚠ *Accepted:* this is (d) with the browser as the realm
+  device whose text is believed.
 Residual risk: **Low–Medium**, driven by (b). House Rule #1 unaffected.
 
 ### 8.5 Key management and revocation
@@ -7313,7 +7509,7 @@ Residual risk: **Low.** What remains:
 - (a) availability only. One source can hold at most ~36 challenges per 5-minute TTL (a burst of 6
   plus 6 a minute), so filling the 10 000 slots and delaying recoveries for one TTL takes ~280
   IPv4 addresses or IPv6 /64s acting together. Bounding a distributed flood is the open CDN decision
-  (`deploy-relay-digitalocean.md` §"DDoS & abuse resistance"). A household behind one NAT shares one
+  (`relay-abuse-resistance.md` §"DDoS & abuse resistance"). A household behind one NAT shares one
   budget, which is ample for a recovery that needs one challenge per attempt.
 - (b) the challenge route still answers, so a prober learns a relay is up, and nothing about any realm.
 
@@ -8523,8 +8719,9 @@ Defense (`SharedRealmEnder`, `MemberStanding`):
   exists to have accepted anything. ⚠ That state is read from the registrar's latch and a past personal pull, never
   from a `401`. A record once verified for the current key is kept until that pull, through a later answer that holds
   none (the relay's sweep erases a stopped realm): a forged or withheld answer can delay an end, never cause one.
-  ⚠ iOS route 1 always reads as on the relay (`FirstPartyLocalRuntime.adopt`), so there the wait is never skipped: the
-  safe direction.
+  ⚠ On iOS route 1 the app's runtime takes the state from Control's `personal-realm-on-relay` item in the shared
+  Keychain group (`RealmKeyMaterialBridge`), beside the A4 custody it already shares; only an explicit `"0"` skips the
+  wait, and an absent item reads as on the relay. Writing that item takes the same group access as the realm keys.
 - ⚠⚠ **No device emits personal tombstones.** Those rows are keyed by realm id alone, so a tombstone stamped after
   another device accepted a re-invitation would delete it. Each device deletes locally, and every device admitted
   under the revoked key ends on its own `401`.
@@ -9065,6 +9262,16 @@ Defense:
   spelling to one mailbox; and `OTP_SEND_GLOBAL_PER_DAY` (default 200) caps all code mail service-wide,
   the only bound on a source rotating IPs *and* addresses. ⚠ That cap is a deliberate availability
   trade: spent, nobody receives a code until the day rolls (**Low** DoS, logged).
+  *Amendment (2026-12-09, adversarial review):* ⚠⚠ **one source could spend the whole day alone.** At 20/hour
+  per address against 200/day in total, one address emptied the global budget in ten hours, and an IPv6
+  subscriber had a fresh per-address budget for every address in its /64. Now the send budgets key on the
+  **network** (`clientNetworkKey`: the IPv4 address, or the IPv6 /64), and each source also gets a daily share
+  of a tenth of the global budget (`SOURCES_TO_SPEND_THE_DAY`), so emptying the day takes ten networks. Pinned
+  by `AccountRateLimitRoutingTest`. ⚠ New residual, a deliberate trade: at the default 200/day, one IPv4 address
+  gets 20 codes **a day** (it was 20 an hour), and a campus, office or carrier-grade NAT shares that, for sign-in
+  and deletion requests alike. Raise `OTP_SEND_GLOBAL_PER_DAY` if real users hit it. Residual, unchanged: a request with no `Origin` is still not challenged by
+  Turnstile, because the native apps cannot run the widget (D16). Until app attestation reaches commerce, that
+  path is bounded only by these budgets.
 - **A self-made closure cannot delete somebody else's files.** ⚠⚠ The closure sweep now **skips any
   `ownerId` still live-bound to an account that is not closed** (`closedAccountsWithOwners`). Without
   it, erasure opened a real hole: the address no longer finds the erased row, so the same person
@@ -9378,14 +9585,70 @@ consumes nothing.
 Pinned by `RedemptionSpendContract`, one set of assertions run against both stores so they cannot disagree
 (`InMemoryCommerceStoreTest`; `PostgresRedemptionSpendTest`, opt-in on `COMMERCE_TEST_DATABASE_URL`), and by
 `RedeemRoutingTest`, which makes every parallel request read the code before any of them spends.
-Residual: **Low for long random codes, open otherwise.** (1) ⚠⚠ **The route has no rate limit.** A wrong
-guess costs the caller nothing, so a code is exactly as strong as its own entropy, and a short or guessable
-one can be searched online. (2) ⚠ Codes are stored as **unsalted SHA-256**: a database leak lets a
-low-entropy code be recovered offline and redeemed while it has uses left. Until a budget exists, both are
-kept harmless only by the operator seeding long random codes. (3) The use is counted before the record is
+Residual: **Low.** (1) *Amended 2026-12-09 (adversarial review):* the route had **no rate limit**, so a
+code was exactly as strong as its own entropy. Now a wrong code is charged to the caller's address (an IPv6
+caller per /64) against `REDEEM_FAILED_PER_IP_PER_HOUR` (default 10), and past it the route answers `429`
+before any lookup. The unit is taken atomically *before* the lookup and refunded for a real code, so a
+correct code is never charged and a parallel burst cannot outrun the budget. And a non-dev deployment **refuses to start** with a
+`REDEMPTION_CODES` code shorter than 16 characters (`MIN_REDEMPTION_CODE_LENGTH`), naming the entry's
+position, never the code. The budget bounds one source; the length floor is what holds against a
+distributed guesser. Pinned by `RedeemRoutingTest` and `CommerceConfigTest`. (2) ⚠ Codes are stored as
+**unsalted SHA-256**: a database leak lets a low-entropy code be recovered offline and redeemed while it has
+uses left. The length floor makes that a brute force of ≥16 characters, but a 16-character *memorable*
+code passes it, so the operator still owes long random codes. (3) The use is counted before the record is
 minted and the ledger row written; a crash between them loses a use and mints nothing, which fails toward the
 operator. (4) A code redeemed without a session binds no account (§2.3, by design), so the `ownerId` stays
 caller-chosen.
+
+**T-CB-19. One Stripe payment, two statutory invoices (found and fixed 2026-12-09, adversarial review).**
+Actors: Stripe itself, redelivering a webhook while the first delivery is still being processed. Assets: the
+statutory invoice ledger (append-only, kept ~10 years; `commerce-accounts-and-sessions.md` §5.2).
+The webhook's duplicate check (`stripeEventSeen`) is a plain read, and the event is recorded only once
+processing has finished, deliberately: a failed delivery answers `503` so that Stripe retries it. A retry that
+arrived during a slow `invoice.paid` therefore passed the check too, and both deliveries appended an invoice.
+The append-only trigger then made the second invoice, and its number, permanent.
+Defense: **`appendInvoice` is idempotent per Stripe invoice id.** On Postgres it takes a transaction-scoped
+advisory lock on the id, then returns the existing row if one exists, **before** `nextval`, so a duplicate burns
+no invoice number (credit notes already worked this way). The in-memory store does the same under a lock. Not a
+UNIQUE index: a duplicate already in production would fail that migration and keep commerce from starting.
+Pinned by `StatutoryInvoiceContract`, run against both stores (`InMemoryCommerceStoreTest`,
+`PostgresStatutoryInvoiceTest`): 20 rounds of 16 parallel deliveries each write one row, and every delivery gets
+its number. Deleting the advisory lock alone turned it red in every run tried, but a race test is probabilistic,
+and the Postgres half runs only where `COMMERCE_TEST_DATABASE_URL` is set (the gate sets it).
+Residual: **Low.** (1) An invoice with no Stripe id has nothing to deduplicate on, so it is never merged.
+(2) A redelivery gets the first invoice as written: if that one lacked its `payment_ref`, a later delivery that
+resolved it cannot add it (the row is append-only).
+
+**T-CB-20. A commerce session that cannot be ended (found and fixed 2026-12-09, adversarial review).**
+Actors: whoever holds a session token taken from a lost or compromised device. Assets: the account's billing
+surface and its entitlement minting (A29).
+There was no way to end a session: no sign-out, and the 30-day TTL slid forward at every refresh, so a token
+kept in use lived for ever. And the refresh was an **upsert**: an erasure or closure that deleted the session
+between the refresh's read and its write was undone, and the session came back for an account that no longer
+had one.
+Defense: (1) the refresh is **UPDATE-only** (`CommerceStore.extendSession`), so a deleted session stays
+deleted and the refresh answers `401`; (2) a session has an **absolute lifetime** of 180 days from sign-in
+(`Session.MAX_LIFETIME_MS`), however often it is refreshed, after which the client signs in again with an
+emailed code. It is checked at every gate (`Session.isValid`, and its SQL twin), not only where the refresh caps
+the expiry, because a session refreshed before the cap existed can carry an expiry past it; (3) `POST /commerce/account/signout` ends the session, or with `everywhere` (from a live session
+only, never an expired one) every session of its account. It always answers `200`, so it reveals nothing about a token the caller does not hold.
+Pinned by `SessionLifecycleTest` (which deletes the session between the refresh's read and its write) and
+`PostgresSessionExtendTest`.
+Control's *Disconnect* now calls the route after dropping the token locally (best effort: offline, the device
+is still signed out, and the server's session ends at its TTL).
+Residual: **Low.** No UI offers *everywhere* yet, so a lost device's session is ended only by its lifetime, by
+an erasure or closure, or by a sign-in code rotation on a review account.
+
+**T-CB-21. Fail-open defaults in commerce (found and fixed 2026-12-09, adversarial review).**
+Actors: an operator's typo. Assets: A29 (entitlements beyond what was sold), and every commerce record.
+(1) A product id outside the catalogue fell back to the **top tier's** quota when a token or a shared-realm
+allowance was minted, so a mistyped redemption-code product or price mapping issued 2 TiB credentials. Now an
+unknown id is credentialed at **Free's** quota, the floor the relay applies to a tier it does not know
+(`ProductCatalog.credentialQuotaBytes`). The configured top tier keeps its configured quota, and a
+`REDEMPTION_CODES`, `STRIPE_PRICE_IDS` or `GOOGLE_PLAY_PRODUCTS` entry naming a product this deployment does
+not sell is **refused at startup**, in dev too. (2) `DEV_MODE=false` without `DATABASE_URL` ran on the **in-memory store**, losing every
+account, invoice and erasure record at the next restart. Now it refuses to start. Pinned by `CommerceConfigTest`.
+Residual: none known.
 
 House Rule #1 audit: the relay's entitlement surface reads **one signed credential** (a token, or a
 proof on the separate header) and a configured **public** key — no account data, no commerce callback, no decrypt code
@@ -10079,7 +10342,8 @@ D1–D5; built: `scripts/android-release.sh --direct`, `deploy/cloudflare-releas
 `scripts/android-direct-publish.sh`). The path carries no user data, so the concern is which binary a
 user ends up running. Android's own rule shapes every entry: an **update** installs only with the
 installed copy's signer, so it is guarded by A43 alone; a **fresh install** has no signer to match and
-trusts what it is given, so it is guarded by A44 and by the user.
+trusts what it is given, so it is guarded by A44 and by the user. Since D6 (2026-12-12) the same APKs
+are also listed by Tenshu's own F-Droid repository, whose index A50 signs (T-FR-01/02).
 
 **T-DA-01. A replaced APK in the release bucket, taken by a fresh install.**
 Actors: anyone holding A44's publish key or the Cloudflare account (a leaked key, a compromised
@@ -10150,6 +10414,27 @@ last), and `direct_publish.py check` enforces the manifest's shape (one signer, 
 hash). The manifest is reviewed like any other committed file. Residual: **Low** — the publish step
 re-reads each APK's signer, hash and ABI, but trusts `release.json`'s versionCode (the build checked
 it with `aapt2`), so a hand-assembled `build/direct/` with a mislabelled APK would pass.
+
+**T-FR-01. The F-Droid repository offers something other than the manifest's APKs.**
+Actors: anyone holding A50 together with A44's publish key, or the maintainer by mistake.
+Assets: A50, A44.
+An index signed by A50 could list a package that is not ours, an older versionCode, or a file other
+than the website's. *Mitigated:* Android refuses an update not signed by A43, so an installed Tenshu
+app cannot be replaced, nor downgraded; F-Droid clients check each APK's SHA-256
+against the signed index; the publish step builds the index only from APKs downloaded from
+`store/android-release.json`'s URLs and hashed against it, refuses an index that lists anything else
+(`fdroid_repo.py check-index`), refuses to sign with a key other than the committed fingerprint, and
+hashes every APK back from the bucket before uploading the index (entry point last). `--verify`
+checks the public repository end to end. Residual: **Low** — a *fresh* install from a forged index
+trusts the signer it gets, as T-DA-01 already accepts for the website.
+
+**T-FR-02. A50 is lost or must be replaced.**
+Actors: none (hardware loss, a wiped Keychain) or a compromise forcing rotation.
+Assets: A50.
+Clients pin the fingerprint, so a new key cannot be rolled out silently: every user removes the
+repository and adds it again, and installed apps keep working meanwhile (they are A43's, not A50's).
+*Mitigated:* offline backup with A43's; the publish step refuses a key change against the committed
+record. Residual: **Low** — an availability cost, never a compromise.
 
 Privacy note: Cloudflare sees the downloader's IP address and which APK was fetched, as it already
 does for `assets.tenshu.app` — infrastructure metadata about an anonymous download, never user data
@@ -10467,10 +10752,29 @@ app's and the user's risk, as with any mail.
 
 ⚠ **The body part (2026-12-07)** is held to the same rules, plus: its type must be `text/plain`
 or `text/html`, its size at most 2 MiB, and it carries no `cid`. An HTML body is attacker-chosen
-markup. The desktop app never renders it: it shows `MailHtml.toPlainText` of it, which drops
-scripts, styles, frames, images and link targets, and drops control characters and
-bidirectional overrides whether raw or written as entities, so nothing in the body can load a remote resource or run (*client requirement*:
-whatever renders HTML later must not fetch remote content by default).
+markup. The desktop app never hands it to an HTML engine. It reads it, in linear time, into
+plain text (`MailHtml.toPlainText`) or into a `MailDocument` (`MailHtml.toDocument`, 2026-12-10,
+[`mail-private-email-service.md`](../proposals/mail-private-email-service.md) §3.9 *Showing an
+HTML body*). Both drop scripts, styles, frames, forms and image sources, and drop control
+characters and bidirectional overrides whether raw or written as entities, so nothing in the body
+runs. The document keeps text, structure and a few inline styles, an image's `alt` text and its
+source when that is `https`, and a link's target only when it is `http` or `https`, has no user
+part, and holds no invisible character. A click on a link shows its host and whole target and asks
+before opening it, because a link's text may name another place. ⚠⚠ Remote images are fetched only
+when the user asks, per message (2026-12-10): a fetch tells the sender the message was opened, when,
+and from which IP address (*client requirement*: never by default). The user may let one contact's
+images always load: that contact then learns each time the user opens their mail. Only a contact,
+identified by the key fingerprint that sealed the message, can be trusted so; an internet sender's
+address is the message's own claim and is never trusted. A fetch goes, never through a
+proxy, only to a host whose every address is public (private, link-local, 6to4 and NAT64 forms are
+refused), so a mail cannot direct requests into the user's own network, with no cookies or
+`Referer`, and per image at most 5 MiB in 30 s and 16 million pixels, the size read from the header
+before decoding; a conversation keeps at most 40 million pixels of images. The connection goes only
+to an address that passed the check: the client's one lookup of the host is the check itself, so a
+name that answers with a public address once and a private one next (DNS rebinding) is refused; the
+host is judged as the client decodes it, and every socket refuses a non-public address as well.
+Residual: the decoder parses a sender's bytes, as in any mail client that shows images. **Low**, and
+only after the user's click or for a contact the user chose.
 
 **T-ML-11. Mail content at rest on the relay's content plane.**
 Actors: AD5 (the relay); a compromised device of the user. Assets: mail bodies and attachments

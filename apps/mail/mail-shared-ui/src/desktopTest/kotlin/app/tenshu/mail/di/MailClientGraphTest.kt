@@ -5,6 +5,7 @@ import kotlin.test.assertEquals
 import org.tenshu.contact.ContactService
 import org.tenshu.core.common.assertClientGraphRegisters
 import org.tenshu.mail.MailService
+import org.tenshu.preference.PreferenceService
 import org.tenshu.sync.SyncService
 
 /**
@@ -17,6 +18,7 @@ class MailClientGraphTest {
     private val reached = mapOf(
         "the mailbox and every mail operation" to MailService.ID,
         "the contacts mail is addressed to, and their names" to ContactService.ID,
+        "the contacts whose remote images load without asking" to PreferenceService.ID,
         "the realm pull fence behind the update banner, and whether Control has a realm" to SyncService.ID,
     )
 

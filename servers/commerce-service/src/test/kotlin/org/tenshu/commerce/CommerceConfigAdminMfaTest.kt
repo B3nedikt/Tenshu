@@ -24,6 +24,7 @@ class CommerceConfigAdminMfaTest {
         "ISSUER_SEED" to Base64.getEncoder().encodeToString(ByteArray(32) { (it + 7).toByte() }),
         "SMTP_HOST" to "smtp.example.test",
         "SMTP_FROM" to "no-reply@tenshu.app",
+        "DATABASE_URL" to "jdbc:postgresql://db.example.test/commerce",
     ) + extra
 
     @Test

@@ -3,8 +3,8 @@
 **Status:** Phases 1–3 landed; **Phase 4 (persistence + deployment) has also largely landed**,
 contrary to the May-2026 snapshot in §2 below — the relay runs durable SQLite stores
 (`SqliteDeviceRegistry`, `SqliteContentBlobStore`) with S3-compatible blob storage, deployed by
-the Terraform + cloud-init under `deploy/scaleway-relay/`. (`deploy/digitalocean/` is the retired
-box it replaced; never `apply` it.)
+the Terraform + cloud-init under `deploy/scaleway-relay/`, and production runs on an OVHcloud copy of
+that box (`deploy/ovh-relay/`, `how-to/move-to-ovh.md`).
 
 ⚠⚠ **Two things in this document are stale and are kept only as history.** §1 names a
 Fly.io + Supabase Postgres stack that was never used — `sync-relay-persistence.md` is the

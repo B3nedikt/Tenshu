@@ -233,18 +233,35 @@ class FilePreviewViewModel(
         }
     }
 
+    /**
+     * The viewer for [fileName], before the image gate: [gateImageViewer] asks [FilePreviewSupport.drawImage] once the
+     * load starts, off the thread that builds this ViewModel.
+     */
     private fun viewerFor(fileName: String): SharedFileKind {
         val kind = sharedFileKindFor(fileName)
         return when {
             kind == SharedFileKind.VIDEO && !support.playVideo() -> SharedFileKind.OTHER
-            kind == SharedFileKind.IMAGE && !support.drawImage(fileName) -> SharedFileKind.OTHER
             else -> kind
         }
     }
 
-    private suspend fun load() = when (source) {
-        is FileSource.Personal -> loadPersonal()
-        is FileSource.Shared -> loadShared()
+    /**
+     * Turns an image this platform cannot draw into [SharedFileKind.OTHER] before anything is read. ⚠ On [ioContext]:
+     * the desktop answer for a HEIC can probe WIC (COM, the codec DLLs and one decode), which would block the UI
+     * thread if asked while the ViewModel is built. The screen shows its loading state until then.
+     */
+    private suspend fun gateImageViewer() {
+        if (_uiState.value.kind != SharedFileKind.IMAGE) return
+        val drawable = withContext(ioContext) { support.drawImage(source.name) }
+        if (!drawable) _uiState.update { it.copy(kind = SharedFileKind.OTHER) }
+    }
+
+    private suspend fun load() {
+        gateImageViewer()
+        when (source) {
+            is FileSource.Personal -> loadPersonal()
+            is FileSource.Shared -> loadShared()
+        }
     }
 
     private suspend fun loadShared() {
@@ -562,6 +579,7 @@ data class FilePreviewSupport(
      * only when a video was opened, and a test JVM without the foreign-function API cannot.
      */
     val playVideo: () -> Boolean = { true },
+    /** ⚠ May block (a first WIC probe on Windows), so it is asked on the ViewModel's IO context, never while it is built. */
     val drawImage: (fileName: String) -> Boolean = { true },
 )
 

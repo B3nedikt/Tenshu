@@ -1,7 +1,8 @@
 # Commerce on Scaleway
 
-**This is production commerce** (`commerce.service.tenshu.app`, since 2026-09-14).
-[`deploy/digitalocean-commerce/`](../digitalocean-commerce/) is the retired box it replaced. See
+⚠ **Not production since 2026-11-16, and its Terraform state is empty.** Production `commerce.service.tenshu.app` is an
+OVHcloud copy of the box this module built (`deploy/ovh-*`, [`move-to-ovh.md`](../../docs/how-to/move-to-ovh.md)).
+This module stays as the reference for building the box from scratch. See
 [`../scaleway-relay/README.md`](../scaleway-relay/README.md) for the five DigitalOcean→Scaleway
 differences.
 
@@ -87,7 +88,7 @@ ambiguous between them.
 ## ⚠ Copy the secrets, do not retype them
 
 Commerce carries ~20 provider-independent settings (issuer keys, Stripe, admin, quotas). Copy them
-from your existing `deploy/digitalocean-commerce/terraform.tfvars`. Retyping secrets is how one gets
+from the running box's `/opt/tenshu/deploy.env` or an existing `terraform.tfvars`. Retyping secrets is how one gets
 mistyped.
 
 ## ⚠ `:22` is open to the whole internet, and there is no CA

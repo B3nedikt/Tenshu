@@ -1,14 +1,17 @@
-Tenshu Mia needs Tenshu Control installed and set up on the same device first. Control holds the encryption keys; Mia cannot open without it.
+Tenshu Mia works on its own. No other app is needed to review it.
 
-To review:
-1. Install Tenshu Control and open it. Tap "Start fresh on this device", then "Continue", then "I've saved it".
-2. Open Tenshu Mia, go through the welcome pages ("Next", "Get started"). It shows "Chat", "History" and "Settings".
-3. In "Chat", type a question into "Ask Mia…", for example about your photos, files, places, workouts or calendar.
+To review, from a fresh install:
+1. Open Tenshu Mia. It shows "Welcome to Mia". Tap "Start Using Mia".
+2. Mia sets up the encryption keys on the device, which takes a few seconds.
+3. Go through Mia's welcome pages ("Next", "Get started"). Mia shows "Chat", "History" and "Settings".
+4. In "Chat", type a question into "Ask Mia…", for example about your photos, files, places, workouts or calendar.
 
-What works today: Mia answers questions about what the other Tenshu apps hold on this device, and shows what it found. It only reads; it never changes anything. Questions are answered on the device: no question is sent to a server or an AI service. On a new device there is little data, so most answers say that nothing matched. The settings are marked "Coming soon".
+What works today: Mia answers questions about what the other Tenshu apps hold on this device, and shows what it found. It only reads; it never changes anything. Questions are answered on the device: no question is sent to a server or an AI service. On a device with only Mia installed there is no data, so most answers say that nothing matched; that is expected. Installing another Tenshu app on the same device (for example Tenshu Calendar, and adding an event) gives Mia something to find, without sync. The settings are marked "Coming soon".
 
-Permissions: none. Mia has no microphone or dictation.
+Permissions: the microphone and speech recognition, asked only on the first tap of the microphone button; Mia is fully usable by typing. Recognition runs on the device only: on a device that cannot recognise speech on the device, the microphone button is not shown.
 
-"Turn on sync" in Control is optional: it asks for an email address and then a 6-digit code. To try it without a mailbox, use the sign-in details in App Review Information: enter the user name as the email address and the password as the code (no email is sent to that address). Any address you can receive mail at also works, and a new account is free.
+Without sync, a strip says the data is saved on this iPhone only; that is expected.
+
+Sync is optional and lives in Tenshu Control, a separate free app. To try it, install Tenshu Control (app.tenshu.control.ios) and open it: it picks up what Mia set up and opens on its Home screen. Tap "Turn on sync" (under "Finish setting up"). Control first shows the 24-word recovery phrase, which from then on restores the synced data on a new device: tap "Show my recovery phrase", confirm with Face ID or the passcode, then tap "I've saved it" and "Sign in or create": it asks for an email address and then a 6-digit code. To try it without a mailbox, use the sign-in details in App Review Information: enter the user name as the email address and the password as the code (no email is sent to that address). Any address you can receive mail at also works, and a new account is free.
 
 All data is end-to-end encrypted on the device before it reaches our servers; the servers cannot read it.

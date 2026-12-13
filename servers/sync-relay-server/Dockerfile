@@ -1,11 +1,11 @@
 # Multi-stage build for the Tenshu sync relay (`:sync-relay-server`).
 #
-# The build context is the REPO ROOT (the Gradle build is multi-module), so deploy with
+# The build context is the REPO ROOT (the Gradle build is multi-module), so build with
 # the context at the root, e.g. from the repo root:
 #
-#   fly deploy --config servers/sync-relay-server/fly.toml --dockerfile servers/sync-relay-server/Dockerfile
+#   docker build -f servers/sync-relay-server/Dockerfile .
 #
-# See docs/how-to/deploy-relay-fly.md.
+# See docs/how-to/run-the-relay.md ("Shipping an image").
 
 # ---- build stage: assemble the Ktor fat jar ----
 FROM eclipse-temurin:21-jdk AS build
@@ -47,7 +47,7 @@ FROM eclipse-temurin:21-jre AS base
 WORKDIR /app
 
 # Documentary; the relay actually binds $PORT (default 8080) via RelayConfig.fromEnv().
-# /data is the Fly volume mount (SQLite db + blob dir); see fly.toml [[mounts]].
+# /data is the data volume mount (SQLite db + blob dir); see docker-compose.yml.
 EXPOSE 8080
 
 # Heap sizing. Left implicit, HotSpot's ergonomics take **25% of RAM** — on the 1 GB relay

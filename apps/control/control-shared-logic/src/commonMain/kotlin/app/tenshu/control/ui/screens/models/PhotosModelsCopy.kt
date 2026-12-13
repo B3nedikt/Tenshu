@@ -857,8 +857,8 @@ private fun PhotosModelsScreen.Row.takeable(state: ModelsUiState): PhotosModelsS
     val starts = setOf(PhotosModelsScreen.Action.Kind.DOWNLOAD, PhotosModelsScreen.Action.Kind.DOWNLOAD_WITH_MOBILE_DATA)
     // A store that cannot be changed takes neither a download nor a removal.
     val readOnly: Boolean = state.storeReadOnly != null
-    // Where one download runs at a time, none is offered beside one that runs.
-    val waits: Boolean = state.capabilities.oneDownloadAtATime && state.models.any { it.setup.download != null }
+    // A queued download is not offered again: it starts when the running one ends.
+    val waits: Boolean = modelId in state.queued
     return copy(
         actions = actions.filterNot { action ->
             (action.kind in starts && (readOnly || waits)) || (action.kind == PhotosModelsScreen.Action.Kind.REMOVE && readOnly)

@@ -17,6 +17,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import org.tenshu.core.common.delegate.SecureStorageDelegate
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.tenshu.core.common.util.runCatchingCancellable
 import org.tenshu.identity.EntitlementSignature
 import kotlin.io.encoding.Base64
@@ -211,7 +214,7 @@ class CommercePublisherClient(
             // A token the service no longer knows is dead; keeping it would leave the device
             // showing a signed-in account that can buy nothing.
             HttpStatusCode.Unauthorized -> {
-                disconnect()
+                forgetSession()
                 PublisherClient.CheckoutResult.SignInRequired
             }
             // 409 = this customer already has a subscription billing. The body says which case.
@@ -252,7 +255,7 @@ class CommercePublisherClient(
                 )
             }
             HttpStatusCode.Unauthorized -> {
-                disconnect()
+                forgetSession()
                 PublisherClient.BillingResult.SignInRequired
             }
             // An older commerce without the route answers 404; treat it as "nothing to sell".
@@ -285,7 +288,7 @@ class CommercePublisherClient(
                 PublisherClient.StoreVerifyResult.Verified(body.productId, body.validUntil)
             }
             response.status == HttpStatusCode.Unauthorized -> {
-                disconnect()
+                forgetSession()
                 PublisherClient.StoreVerifyResult.SignInRequired
             }
             // 4xx other than auth is a refusal commerce will not change its mind about.
@@ -316,7 +319,7 @@ class CommercePublisherClient(
                 PublisherClient.PlanSyncResult.Synced(signed.productId)
             }
             HttpStatusCode.Unauthorized -> {
-                disconnect()
+                forgetSession()
                 PublisherClient.PlanSyncResult.SignedOut
             }
             // 403 = no live entitlement, or the account is closed.
@@ -380,7 +383,7 @@ class CommercePublisherClient(
             // The session is gone on commerce (expired, or the account was deleted): holding it on
             // would only fail every later call. Drop it, and say what most likely happened.
             HttpStatusCode.Unauthorized -> {
-                disconnect()
+                forgetSession()
                 PublisherClient.AccountDeletionResult.SignedOut
             }
             HttpStatusCode.TooManyRequests -> PublisherClient.AccountDeletionResult.Error(RATE_LIMITED)
@@ -401,7 +404,7 @@ class CommercePublisherClient(
             HttpStatusCode.OK -> {
                 // The account and every session of it are gone on commerce; holding the dead token
                 // would only make the next screen fail. Same local effect as disconnecting.
-                disconnect()
+                forgetSession()
                 PublisherClient.AccountDeletionResult.Deleted
             }
             // ⚠⚠ 401 is the uniform "wrong / expired / spent code" — but also what a RETRY gets
@@ -409,7 +412,7 @@ class CommercePublisherClient(
             // Telling them apart takes one more question: is the session still alive?
             HttpStatusCode.Unauthorized ->
                 if (sessionIsDead(token)) {
-                    disconnect()
+                    forgetSession()
                     PublisherClient.AccountDeletionResult.SignedOut
                 } else {
                     PublisherClient.AccountDeletionResult.InvalidCode
@@ -432,6 +435,26 @@ class CommercePublisherClient(
     }.getOrDefault(false)
 
     override suspend fun disconnect() {
+        val token = currentSessionToken()
+        forgetSession()
+        // Ends the session on commerce too, or it lives on there until its TTL (threat model T-CB-20).
+        // Best effort and AFTER the local drop: offline, the device is still signed out. Bounded, so a
+        // black-holed network does not hold the Disconnect screen until the client's own timeout. On
+        // Default, so the bound is wall-clock time even under a caller's virtual-time test scheduler.
+        if (token != null) withContext(Dispatchers.Default) {
+            withTimeoutOrNull(SIGN_OUT_WAIT_MS) {
+                runCatchingCancellable {
+                    httpClient.post("${baseUrl.trimEnd('/')}$SIGN_OUT_PATH") {
+                        contentType(ContentType.Application.Json)
+                        setBody(SessionProbeBody(sessionToken = token))
+                    }
+                }
+            }
+        }
+    }
+
+    /** Drops the session on this device only: for a session commerce has already ended (a `401`, an erasure). */
+    private fun forgetSession() {
         dropStoredSession()
         sessionToken = null
         pendingEmail = null
@@ -546,6 +569,8 @@ class CommercePublisherClient(
             "Too many wrong codes for this address. Wait an hour, then try again."
 
         private const val SESSION_PATH = "/commerce/account/session"
+        private const val SIGN_OUT_PATH = "/commerce/account/signout"
+        private const val SIGN_OUT_WAIT_MS = 5_000L
         private const val DELETE_REQUEST_PATH = "/commerce/account/delete/request"
         private const val DELETE_CONFIRM_PATH = "/commerce/account/delete/confirm"
         private const val REGISTER_PATH = "/commerce/account/register"

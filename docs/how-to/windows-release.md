@@ -1,4 +1,4 @@
-# Windows — the direct download (Control and Drive from tenshu.app)
+# Windows — the direct download (Control, Drive and Photos from tenshu.app)
 
 **Status:** written 2026-11-17 for D6 of [`desktop-windows-port.md`](../proposals/desktop-windows-port.md) (§5.1
 as-built). Everything below is built and tested off Windows; **nothing has been minted, built on Windows or
@@ -58,18 +58,21 @@ From a **clean, committed** tree, at the commit you will publish:
 ```
 
 It deletes each app's `build\msix\direct\` first (an unchanged re-run would otherwise be UP-TO-DATE and
-rewrite nothing), computes the publisher id (`xs68hk207yka0` for `CN=Tenshu Beta`), runs one Gradle invocation for both apps
-(`packageMsix -Ptenshu.msix.direct=true …`: both peer gates are compiled for exactly that publisher), then checks
+rewrite nothing), computes the publisher id (`xs68hk207yka0` for `CN=Tenshu Beta`), runs one Gradle invocation for every app
+(`packageMsix -Ptenshu.msix.direct=true …`: every peer gate is compiled for exactly that publisher), then checks
 each package — signed by that thumbprint, timestamped, `Identity` name/publisher/version/x64 as expected — and
 leaves `build\windows-release\`:
 
 ```
-TenshuControl-<version>.msix   TenshuDrive-<version>.msix   TenshuBeta.cer   release.json   SHA256SUMS
+TenshuControl-<version>.msix   TenshuDrive-<version>.msix   TenshuPhotos-<version>.msix   TenshuBeta.cer   release.json   SHA256SUMS
 ```
 
-The version is the suite's `desktopMarketingVersion` (`apps/control/control-desktop/build.gradle.kts`, lockstep with Drive),
-packed as `x.y.z.0`. Windows refuses to install a lower version over a higher one; every release that should reach
-users needs a bump of both apps.
+The version is the suite's `desktopMarketingVersion` (`apps/control/control-desktop/build.gradle.kts`, lockstep with Drive
+and Photos), packed as `x.y.z.0`. Windows refuses to install a lower version over a higher one; every release that
+should reach users needs a bump of every app.
+
+A release carries every app in `windows_publish.py` `APPS`; a manifest published before an app joined stays valid,
+and that app's download page says "not available yet" until a release carries it.
 
 ⚠ The timestamp server (`http://timestamp.digicert.com`, override `-Ptenshu.msix.timestampUrl`) must be reachable.
 Without a timestamp the signature dies with the certificate, and the package with it.
@@ -128,7 +131,8 @@ On a **clean** Windows VM (no developer mode, no side-loaded copies, no Store co
    (Microsoft's redistributable) before anyone is told to download.
 3. Control starts; the tray icon appears; start fresh or pair; a toast shows.
 4. Install Drive the same way; it connects. `%USERPROFILE%\.tenshu\…\diagnostics\ipc-gate.log` says
-   `peer attested: Tenshu.Drive (publisher xs68hk207yka0)`.
+   `peer attested: 62647B3nedikt.TenshuDrive (publisher xs68hk207yka0)`. Then Photos: the same line for
+   `62647B3nedikt.TenshuPhotos`.
 5. Install the next version over it (after a bump): it upgrades in place, data stays.
 6. ❓ Windows 10 1809+: nothing has run there yet (`windows-store-submission.md` §6). Test one, or raise
    `MinVersion` (manifest **and** `TrayAgent.csproj`).
@@ -144,5 +148,5 @@ On a **clean** Windows VM (no developer mode, no side-loaded copies, no Store co
   beside the content-addressed objects. Not built.
 - **winget-pkgs**: supports MSIX installers; needs the publicly trusted signer first (winget's validation will not
   trust A45).
-- **The other eight apps** (W5): `packageMsix` for each module, their identity names in
+- **The other seven apps** (W5): `packageMsix` for each module, their identity names in
   `scripts/lib/windows_publish.py` `APPS`, `windows-release.ps1` `$apps` and `windowsDownload.ts` `IDENTITY`.

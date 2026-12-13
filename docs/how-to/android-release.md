@@ -854,13 +854,47 @@ its own `versionCode`.
 channel has no update mechanism.** Updating means downloading the latest APK from the download page
 and installing it over the old one. Android accepts it because the signer matches; it refuses an
 older `versionCode`. No self-updater, no `REQUEST_INSTALL_PACKAGES`, no F-Droid client, no update
-check in the app.
+check in the app. ⚠ **Amended by D6 (2026-12-12):** Tenshu's own F-Droid repository lists the same
+APKs, so a user who adds it to an F-Droid client is offered updates (see *Tenshu's F-Droid
+repository* below).
 
 House Rule 9 still moves every app across a schema bump in lockstep, so a user who updates one app
 and not another hits the schema-skew fence
 ([`core-schema-skew-surface.md`](../proposals/core-schema-skew-surface.md) §8.5). On a downloaded copy
 that fence must send them to the download page (the proposal's Phase 1 item 11; not built).
 
-⚠ F-Droid is a **separate, later channel** with its own build (the proposal's Phase 3), not how the
-website APKs update. A copy installed from the browser records the system package installer as its
-installer of record, so another client updating it would ask the user once per app anyway.
+⚠ F-Droid's **main repository** is a separate, later channel with its own build (the proposal's
+Phase 3). A copy installed from the browser records the system package installer as its installer of
+record, so an F-Droid client updating it asks the user once per app.
+
+### Tenshu's F-Droid repository
+
+`https://releases.tenshu.app/fdroid/repo` (D6) lists the APKs `store/android-release.json` names,
+nothing else. Publish it **after every direct release**, once that manifest is committed:
+
+```bash
+scripts/fdroid-repo.sh --init-key   # once, by the maintainer: the index key (A50) into the Keychain
+scripts/fdroid-repo.sh --dry-run    # build into build/fdroid-repo with a throwaway key; no upload
+scripts/fdroid-repo.sh              # build, sign, upload, write store/fdroid-repo.json
+scripts/fdroid-repo.sh --verify     # the public repository against the committed files
+```
+
+Needs fdroidserver (measured with 2.4.6: `pipx install fdroidserver`, or `FDROID=<path>`), Pillow and
+the R2 key pair of *Publishing a direct release*. No app is built: each APK is downloaded from the
+manifest's URL and must hash to it. The listing (text, icon, feature graphic, screenshots) is the Play
+listing, through `fdroid-listing.py`'s F-Droid wording and `play-listing-assets.py`'s images; names,
+categories and anti-features come from `fdroid-metadata.py`, so both F-Droid routes say the same.
+
+What the publish step guarantees: the index lists exactly the manifest's APKs (`fdroid_repo.py
+check-index`); it is signed only with the key `store/fdroid-repo.json` pins (a different key is
+refused: every client would reject it); APKs are uploaded and hashed back before the index, and
+`entry.jar`, the clients' entry point, goes last; objects under `fdroid/repo/` that neither the new
+index nor the one it replaced names are deleted after it (the previous release's files stay one more
+release, for clients still holding the old index). Index files are cached 5
+minutes, APKs a day.
+
+`store/fdroid-repo.json` (schema 1, written by the script, read by the download pages):
+`address`, `fingerprint` (the index certificate's SHA-256, lower-case hex, what a client pins) and
+`versionCodes` (per app; `fdroid_repo.py check` fails while they lag `android-release.json`).
+⚠ The address and the key are permanent: changing either means every user removes the repository and
+adds it again.

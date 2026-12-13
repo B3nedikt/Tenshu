@@ -24,6 +24,9 @@ sealed interface MailProblem {
     /** The attachment's transit copy is gone and this device never fetched it. */
     data object AttachmentUnavailable : MailProblem
 
+    /** A draft the composer did not open, or closed on: why, as [ComposeDone] says. */
+    data class DraftNotOpened(val why: ComposeDone) : MailProblem
+
     companion object {
         fun of(action: MailAction, failure: MailResult.Failure): Failed = Failed(action, failure.key, failure.reason)
     }

@@ -383,7 +383,11 @@ struct PhotosRootView: View {
                 ConnectToControlView(
                     appName: "Photos",
                     purpose: "keep your photos end-to-end encrypted and backed up across your devices",
-                    onRecheck: adopt
+                    onRecheck: adopt,
+                    setUpHere: {
+                        let outcome = try await PhotosLocalRuntime.shared.setUpStandalone()
+                        return SetUpHereResult(route: outcome.route)
+                    }
                 )
             }
         }

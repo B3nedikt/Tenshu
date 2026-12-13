@@ -87,6 +87,26 @@ data class FaceModel(
             return 1_000_000_000 + pipeline * 1_000_000 + (crc32(osBuild.encodeToByteArray()) % 1_000_000L).toInt()
         }
 
+        /**
+         * ⚠⚠ The catalog runtime of the **YuNet** face pair (`photos-ai-windows.md` §3): YuNet on ORT detects
+         * ([YuNetModel], a downloaded artifact, unlike Vision) and the ONNX embedder Android ships embeds.
+         * Never bare `"onnx"`: every desktop build contributes that for SigLIP. Contributed by every desktop
+         * where the Vision pair does not run (Windows, Linux, a Mac without the FFM bridge), so each host
+         * declares exactly one face runtime.
+         */
+        const val ONNX_YUNET_RUNTIME = "onnx+yunet"
+
+        /**
+         * ⚠⚠ The YuNet detection pipeline (`photos-ai-windows.md` §3.5): [YuNetModel.Yunet2023Mar] over the
+         * letterbox at the 640 and 320 long edges, score 0.9, NMS 0.3, the five points averaged with the
+         * mirrored photograph's ([YuNet.MIRROR_AVERAGED]), mapped to the template with no swap, embedded by
+         * AuraFace int8 on ORT. Its own range (**300–399**), apart from Android's (< 100), iOS's (100, 101)
+         * and the Mac's (200–299). It carries no OS build: YuNet runs on ORT, not on the OS.
+         * ⚠ A new detector file, pass, threshold, mapping, decode or embedder runtime takes a NEW number;
+         * never reuse one.
+         */
+        const val ONNX_YUNET_PIPELINE_VERSION = 300
+
         /** Plain CRC-32 (IEEE), so the stamp is the same number on every JVM and in every test. */
         internal fun crc32(bytes: ByteArray): Long {
             var crc = 0xFFFFFFFFL
@@ -200,6 +220,21 @@ data class FaceModel(
          * [macVisionStamp]. No norm gate, for [PinnedAuraFace]'s reason.
          */
         val AuraFaceOnnxMac = FaceModel(
+            modelId = "auraface-v1-int8",
+            modelVersion = 1,
+            template = ArcFaceTemplate,
+            profile = ImagePreprocessing.Profile.SIGLIP,
+            dimensions = 512,
+            minFaceNorm = null,
+        )
+
+        /**
+         * ⭐ The YuNet pair's embedder (`photos-ai-windows.md` §3): Android's very artifact
+         * (`auraface_int8.onnx`, the [PinnedAuraFace] weights) on ORT, beside YuNet under
+         * [ONNX_YUNET_RUNTIME]. Same id and version (FD4): what tells its stamp apart is
+         * [ONNX_YUNET_PIPELINE_VERSION]. No norm gate, for [PinnedAuraFace]'s reason.
+         */
+        val AuraFaceOnnxYuNet = FaceModel(
             modelId = "auraface-v1-int8",
             modelVersion = 1,
             template = ArcFaceTemplate,

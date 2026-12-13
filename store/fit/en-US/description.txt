@@ -1,7 +1,7 @@
-Tenshu Fit records your workouts and brings in your activity from Apple Health, encrypted and in sync across your devices. Only your own devices can read it.
+Tenshu Fit records your workouts and brings in your activity from Apple Health, end-to-end encrypted on your iPhone. Add Tenshu Control, a free app, whenever you want it in sync across your devices.
 
-TENSHU FIT NEEDS TENSHU CONTROL
-Tenshu Control holds your keys and connects your devices. Install Tenshu Control from the App Store and set it up first, then open Fit. Fit finds Control on its own.
+WORKS ON ITS OWN
+Open Fit and start using it. Fit sets up your encryption keys on this iPhone in a few seconds, and everything stays end-to-end encrypted here.
 
 WHAT YOU CAN DO
 - Record a run, walk, ride or strength workout. See time, distance, pace and steps as you go, with the route from GPS.
@@ -12,6 +12,11 @@ WHAT YOU CAN DO
 - Look back over your workouts, each with its route, laps and heart rate, and see simple trends over time.
 - Set a daily goal for active minutes.
 - Use Apple Maps for workout maps, if you prefer. It is off until you turn it on.
+
+ADD SYNC WITH TENSHU CONTROL
+Tenshu Control is a free, optional app that connects your devices. Install it whenever you like: it picks up what Fit set up, and nothing has to be moved or set up again. With sync turned on in Control, you can also:
+- Open Fit on your other devices and find your workouts and activity there.
+- Keep an encrypted copy of your workouts on Tenshu's servers, so they are not lost with this device.
 
 Fit is for keeping track of your activity. It is not a medical device and gives no medical advice.
 
@@ -25,7 +30,6 @@ HOW FIT KEEPS YOUR DATA PRIVATE
 
 REQUIREMENTS
 - iOS 16 or later, on iPhone. On iPad, Apple Health needs iPadOS 17 or later.
-- Tenshu Control, set up on the same device.
-- To sync between devices: a storage plan. The free plan has 5 GB.
+- To sync between devices: Tenshu Control on this device, and a storage plan. The free plan has 5 GB.
 
 Help and common problems: tenshu.app/apps/fit/support/ios/en

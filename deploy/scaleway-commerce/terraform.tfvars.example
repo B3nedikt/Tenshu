@@ -42,8 +42,8 @@ smtp_port     = "2587"
 smtp_starttls = "true"
 
 # --- the rest -----------------------------------------------------------------
-# ⚠ Commerce carries ~20 more settings (issuer keys, Stripe, admin, quotas). Copy them from your
-# existing deploy/digitalocean-commerce/terraform.tfvars — they are provider-independent, and
+# ⚠ Commerce carries ~20 more settings (issuer keys, Stripe, admin, quotas). Copy them from the
+# running box's /opt/tenshu/deploy.env — they are provider-independent, and
 # retyping secrets is how one gets mistyped.
 
 # ⚠⚠ The repo is PRIVATE, and the box clones it even when pulling a prebuilt image (the compose

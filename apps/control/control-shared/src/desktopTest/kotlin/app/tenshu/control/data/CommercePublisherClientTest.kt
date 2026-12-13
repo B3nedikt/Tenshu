@@ -585,6 +585,33 @@ class CommercePublisherClientTest {
         }
     }
 
+    @Test
+    fun disconnect_endsTheSessionOnCommerce_andStillSignsOutOffline() = runTest {
+        val seen = mutableListOf<Pair<String, String>>()
+        val online = CommercePublisherClient(
+            baseUrl = "http://commerce.test",
+            httpClient = httpClientFor(MockEngine { request ->
+                seen += request.url.encodedPath to (request.body as TextContent).text
+                respond("""{"status":"signed_out"}""", HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+            }),
+            ownerIdProvider = { "owner-1" },
+            storageDelegate = signedInStorage(),
+        )
+        online.disconnect()
+        assertEquals(listOf("/commerce/account/signout"), seen.map { it.first })
+        assertTrue("\"tok-1\"" in seen.single().second, "the server is told which session to end")
+        assertNull(online.currentSessionToken())
+
+        val offline = CommercePublisherClient(
+            baseUrl = "http://commerce.test",
+            httpClient = httpClientFor(MockEngine { error("no network") }),
+            ownerIdProvider = { "owner-1" },
+            storageDelegate = signedInStorage(),
+        )
+        offline.disconnect()
+        assertNull(offline.currentSessionToken(), "no network still signs the device out")
+    }
+
     // ── account deletion (§9.7) ─────────────────────────────────────────────
 
     private fun signedInStorage() = InMemorySecureStorageDelegate().apply {

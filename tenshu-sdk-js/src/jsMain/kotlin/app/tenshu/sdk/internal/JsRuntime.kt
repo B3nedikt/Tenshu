@@ -441,6 +441,9 @@ internal object JsRuntime : RuntimeContext {
     // through the `Session.clear` Promise: resolving the Promise means
     // "purge committed, time to reload."
     internal suspend fun purgeRealmStorage() {
+        // CS-6a: the in-memory index of the realm's document text goes with the realm (its sealed
+        // cache is in the file store cleared below).
+        DocumentSearchPlugin.forget()
         objectStore.clearAll()
         fileHydration.getCompleted().clearAll()
         secureStorageHydration.getCompleted().clearAll()
@@ -477,7 +480,18 @@ internal object JsRuntime : RuntimeContext {
     // level `GetData` operation: the in-process runtime IS the source of
     // truth on this device, the multi-device/multi-process round-trip is
     // a higher-layer concern.
-    override val fileDatabase: FileDatabase get() = fileHydration.getCompleted()
+    override val fileDatabase: FileDatabase get() = sealedFileDatabase
+
+    // ⚠⚠ CS6-D1 (`drive-content-search.md` §27.6): every synced extracted text the resolver writes
+    // into the origin's IndexedDB goes through this seal. Built on first read, after hydration (a
+    // `lazy` whose initializer throws runs again on the next access).
+    private val sealedFileDatabase: FileDatabase by lazy {
+        SealedTextFileDatabase(
+            inner = fileHydration.getCompleted(),
+            crypto = syncCryptoManager,
+            volumeKey = { syncManager.getDerivedKeys()?.sharedVolumeKey },
+        )
+    }
 
     // SecureStorage holds device-scoped material that must outlive a single
     // SyncManager instance — most importantly the Ed25519 device-ID, which

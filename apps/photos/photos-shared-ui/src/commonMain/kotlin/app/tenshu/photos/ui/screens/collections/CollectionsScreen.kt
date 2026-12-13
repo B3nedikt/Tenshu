@@ -50,7 +50,9 @@ import app.tenshu.photos.ui.components.PersonCard
 import app.tenshu.photos.ui.components.PreviewLoader
 import app.tenshu.photos.ui.components.toAlbumSummary
 import app.tenshu.photos.ui.faceGroupingRunsHere
+import app.tenshu.photos.ui.petGroupingRunsHere
 import app.tenshu.photos.ui.screens.feed.FeedError
+import app.tenshu.photos.ui.setup.rememberFaceModelOffered
 
 /**
  * The Collections tab (`photos-app.md` S4, renamed §21): everything the library groups into —
@@ -88,9 +90,16 @@ fun CollectionsScreen(
     groupingRunsHere: Boolean = faceGroupingRunsHere,
     /** A row under *Utilities* (PIO-D3) — the Trash today. */
     onOpenUtility: (CollectionsUtility.Kind) -> Unit = {},
+    /** Whether the People & pets section can hold pets here — see [petGroupingRunsHere]. A seam for tests. */
+    petsRunHere: Boolean = petGroupingRunsHere,
+    /**
+     * Whether Control lists a face model here, `null` while unknown ([rememberFaceModelOffered]): an older
+     * Control beside this build has none to offer, and People must not ask for a download. A seam for tests.
+     */
+    faceModelOffered: Boolean? = rememberFaceModelOffered(),
 ) {
     // ⚠ What the tab shows is the shared `CollectionsLayout`; the iOS tab draws the same one.
-    when (val layout = CollectionsLayout.of(state, groupingRunsHere)) {
+    when (val layout = CollectionsLayout.of(state, groupingRunsHere, petGroupingRunsHere = petsRunHere, faceModelOffered = faceModelOffered)) {
         CollectionsLayout.Loading ->
             Centered(modifier) { CircularProgressIndicator() }
 

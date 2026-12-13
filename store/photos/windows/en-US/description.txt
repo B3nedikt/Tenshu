@@ -1,0 +1,29 @@
+Tenshu Photos shows your photos in one end-to-end encrypted library, the same on each of your devices. Your photos are encrypted on your device before they are uploaded, and only your own devices can read them.
+
+TENSHU PHOTOS NEEDS TENSHU CONTROL
+Tenshu Control holds your keys and connects your devices. Install Tenshu Control from the Microsoft Store and set it up first, then open Photos. Photos finds Control on its own.
+Photos shows the photos in your Tenshu Drive. Add them with Tenshu Drive on this PC, or from your other devices, and they appear in Photos.
+
+WHAT YOU CAN DO
+- Browse your library by day, month or year, and jump through the years with the scrubber.
+- Open a photo, zoom in, and move to the next one. See its date, details and albums.
+- Mark favorites, make albums and add photos to them.
+- See your photos by place, from the places you visited in Tenshu Timeline.
+- Edit a photo: crop and straighten it, adjust light and color, add a filter, draw on it, add text or black out what to hide. Your original stays, and you can revert to it.
+- Find exact duplicates, choose the copy to keep, and move the rest to the trash.
+- Move photos to the trash, restore them, or delete them for good.
+- Search your photos by file name, or by what is in them: download the search model and turn it on in Tenshu Control (Settings > Models), and search runs on your PC.
+
+HOW PHOTOS KEEPS YOUR PHOTOS PRIVATE
+- Your photos are encrypted on your device before they are uploaded. Tenshu's servers store only encrypted data, and they don't have the keys to read it.
+- Your albums and favorites are encrypted too. The server can still see some facts it needs to sync: how much you store, how many devices you have, and when they sync.
+- The AI features run on your device: the model that recognises what is in your photos is downloaded once and runs locally on your PC. Your photos are never sent to a server to be analysed.
+- Without a storage plan, nothing leaves your PC. Your photos only go to Tenshu's servers, encrypted, once you pick a storage plan in Tenshu Control.
+
+REQUIREMENTS
+- Windows 10 version 1809 or later, or Windows 11, on a 64-bit (x64) PC.
+- Tenshu Control, set up on the same PC.
+- Tenshu Drive, to add photos from this PC.
+- To sync between devices: a storage plan. The free plan has 5 GB.
+
+Help and common problems: tenshu.app/apps/photos/support/windows/en

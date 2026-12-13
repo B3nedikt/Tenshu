@@ -489,6 +489,7 @@ Native reference: `FilesRepository` (34 operations) + the `files` / `filedetails
 | **Identity survives normal OS/browser behaviour** | ✅ KeyStore / Keychain | ⚠ `persist()` requested + reported (W10a) | W10b |
 | **One shared "forget this device"** | ✅ `ForgetThisDevice` op | ❌ **reimplemented, in-memory half missing** | **W13** |
 | Search | ✅ | ✅ | — |
+| Search inside documents | ✅ | ✅ from other devices' text only (CS-6a) | `drive-content-search.md` §27 |
 | Sort menu + list/grid + persistence | ✅ | ✅ (⚠ local-only, no PreferenceService) | — |
 | Paged listing + scroll restoration | ✅ (SR-1…SR-5) | ❌ `listPaged` deferred | W5 |
 | Keep-offline / evict / `hasLocalData` | ✅ | ⚠ presence only (evict blocked) | W6 |
@@ -621,6 +622,23 @@ a path match surfaces every unrelated descendant of a folder whose name contains
 ⚠ `ignoreCase` is an explicit opt-in — `contains` defaults case-sensitive. ⚠ A full traverse per
 query, not an index: the same trade native made, and on web the resident-set ceiling bites before
 the CPU one. The UI debounces at 250 ms so a burst of typing costs one traverse, not one per key.
+
+**W4b — search inside documents** ✅ *CS-6a, 2026-12-11* (`drive-content-search.md` §27.6)
+Below the name results, *Documents that mention this* lists the files whose text holds the query,
+each with the passage that matched, from `documentSearch.filesContaining`. ⚠ It appears only once
+the name search has settled (a file listed by its name is left out below, so earlier a row would
+show and then vanish) and only for a query with a word of at least three characters (the index
+keeps no shorter one). ⚠⚠ Every reason it cannot answer is said as that reason: switched off points
+at Settings, *nothing has reached this browser yet* is not "nothing matched". While the index loads
+a line says how many documents are still loading, re-read every 1.5 s only while it says so; an
+index that failed to load, still awaits text, or did not reach the end of the library says so too.
+Settings gains *Search inside documents*: the realm switch and this browser's, with scans nested
+under documents once the realm's is on; turning the realm off asks first, as Control does, because
+it withdraws the published text from every device. ✅ *CS-6b, 2026-12-11* (§27.7): the browser
+reads the text files and Office documents it holds (an upload at once, a file held but unpublished
+on the next search) and publishes their text, so a document only the web holds is found on every
+device; the Settings description and this browser's hint say so. ⚠ A PDF uploaded only from the
+web is still not found until a native device reads it: a browser has no PDF reader (CS6-D12).
 
 **W5 — listing at scale** ⚠ *sort + layout done; paging is blocked, and not on web*
 Sort (name / modified / created / size, each with its own default direction) and a list/grid

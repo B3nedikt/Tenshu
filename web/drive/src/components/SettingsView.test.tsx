@@ -1,11 +1,20 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const storageStatus = vi.fn()
+const documentConsent = vi.fn()
+const documentSearchStatus = vi.fn()
+const setDocumentRealmConsent = vi.fn()
+const setDocumentDeviceConsent = vi.fn()
 vi.mock('../lib/proxy', () => ({
   APEX: 'http://localhost:5173',
   storageStatus: () => storageStatus(),
+  documentConsent: () => documentConsent(),
+  documentSearchStatus: () => documentSearchStatus(),
+  setDocumentRealmConsent: (f: string, on: boolean) => setDocumentRealmConsent(f, on),
+  setDocumentDeviceConsent: (f: string, on: boolean) => setDocumentDeviceConsent(f, on),
 }))
 
 const { SettingsView } = await import('./SettingsView')
@@ -21,8 +30,21 @@ function renderSettings() {
   )
 }
 
+const unset = { realm: 'unset', device: 'unset' }
+
+beforeEach(() => {
+  documentConsent.mockResolvedValue({ ok: true, documents: unset, scans: unset })
+  documentSearchStatus.mockResolvedValue({ ok: true, loading: false, total: 0, done: 0, awaiting: 0, completed: true, searchable: 0 })
+  setDocumentRealmConsent.mockResolvedValue({ ok: true })
+  setDocumentDeviceConsent.mockResolvedValue({ ok: true })
+})
+
 afterEach(() => {
   storageStatus.mockReset()
+  documentConsent.mockReset()
+  documentSearchStatus.mockReset()
+  setDocumentRealmConsent.mockReset()
+  setDocumentDeviceConsent.mockReset()
 })
 
 describe('SettingsView', () => {
@@ -77,6 +99,70 @@ describe('SettingsView', () => {
 
     await waitFor(() => {
       expect(screen.getByText(/512 MB of 1 GB used/)).toBeInTheDocument()
+    })
+  })
+
+  // drive-content-search.md §27, CS6-D3: the same two switches as every device.
+  describe('search inside documents', () => {
+    it('shows an unset switch as off, and hides scans until documents are on', async () => {
+      storageStatus.mockResolvedValue(null)
+      await i18n.changeLanguage('en')
+      renderSettings()
+      const realm = await screen.findByRole('switch', { name: /For your realm/ })
+      expect(realm).not.toBeChecked()
+      expect(screen.getByRole('switch', { name: /In this browser/ })).toBeDisabled()
+      expect(screen.queryByText('Include scans')).not.toBeInTheDocument()
+    })
+
+    it('turns the realm on with one tap', async () => {
+      storageStatus.mockResolvedValue(null)
+      await i18n.changeLanguage('en')
+      const user = userEvent.setup()
+      renderSettings()
+      await user.click(await screen.findByRole('switch', { name: /For your realm/ }))
+      await waitFor(() => expect(setDocumentRealmConsent).toHaveBeenCalledWith('documents', true))
+    })
+
+    // ⚠⚠ Off for the realm withdraws the shared text from every device: it asks first.
+    it('asks before turning the realm off, and writes nothing on cancel', async () => {
+      storageStatus.mockResolvedValue(null)
+      documentConsent.mockResolvedValue({ ok: true, documents: { realm: 'on', device: 'on' }, scans: unset })
+      await i18n.changeLanguage('en')
+      const user = userEvent.setup()
+      renderSettings()
+      const switches = await screen.findAllByRole('switch', { name: /For your realm/ })
+      expect(switches[0]).toBeChecked()
+      expect(screen.getByText('Include scans')).toBeInTheDocument()
+      await user.click(switches[0]!)
+      expect(await screen.findByText('Turn off for your realm?')).toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: 'Cancel' }))
+      expect(setDocumentRealmConsent).not.toHaveBeenCalled()
+
+      await user.click(switches[0]!)
+      await user.click(await screen.findByRole('button', { name: 'Turn off' }))
+      await waitFor(() => expect(setDocumentRealmConsent).toHaveBeenCalledWith('documents', false))
+    })
+
+    it('turns this browser off alone', async () => {
+      storageStatus.mockResolvedValue(null)
+      documentConsent.mockResolvedValue({ ok: true, documents: { realm: 'on', device: 'on' }, scans: unset })
+      await i18n.changeLanguage('en')
+      const user = userEvent.setup()
+      renderSettings()
+      const browser = await screen.findAllByRole('switch', { name: /In this browser/ })
+      await user.click(browser[0]!)
+      await waitFor(() => expect(setDocumentDeviceConsent).toHaveBeenCalledWith('documents', false))
+      expect(setDocumentRealmConsent).not.toHaveBeenCalled()
+    })
+
+    it('says a switch that did not change did not change', async () => {
+      storageStatus.mockResolvedValue(null)
+      setDocumentRealmConsent.mockResolvedValue({ ok: false })
+      await i18n.changeLanguage('en')
+      const user = userEvent.setup()
+      renderSettings()
+      await user.click(await screen.findByRole('switch', { name: /For your realm/ }))
+      expect(await screen.findByText(/The setting didn't change/)).toBeInTheDocument()
     })
   })
 })

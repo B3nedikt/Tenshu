@@ -1,4 +1,7 @@
-# Tenshu commerce on Scaleway — the twin of `deploy/digitalocean-commerce/`.
+# Tenshu commerce on Scaleway.
+#
+# ⚠ Not production since 2026-11-16, and its state is empty: production is an OVHcloud copy of the box
+# this module built (deploy/ovh-*, docs/how-to/move-to-ovh.md). Kept as the reference definition.
 #
 #   volume  = block storage for the commerce DB (survives an instance rebuild)
 #   ip      = a flexible public IP, so a rebuild keeps the address the DNS record points at
@@ -6,9 +9,7 @@
 #   server  = the instance; cloud-init installs Docker, mounts the volume, brings commerce up
 #   record  = (optional, leave off) an A record, only if the zone were hosted at Scaleway — it is not
 #
-# ⚠⚠ This is PRODUCTION commerce (in production since 2026-08-07, on this module since 2026-09-14): a
-# mistaken apply is a billing outage, not a test failure. It was stood up BESIDE
-# `deploy/digitalocean-commerce/` (now retired) rather than converted in place — see versions.tf.
+# ⚠⚠ It was stood up BESIDE the box it replaced rather than converted in place — see versions.tf.
 #
 # ⭐ SMTP needs no special handling: `enable_default_security` blocks 25/465/587, and this deploy
 # uses 2587, which is not on that list. ⚠⚠ The trap is "tidying" the port to 587 — the value
