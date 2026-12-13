@@ -130,6 +130,12 @@ ignores. `contentTagging`, `semanticImageSearch`, `textInImages`, `faceClusterin
 (IN-D13). `onnx` on JVM and Android; `onnx+mediapipe` (IN-6's face pair, `FaceModel.RUNTIME`) on
 Android only, so desktop filters that entry out by construction; `coreml+vision` (AuraFace on iOS:
 Vision detects, Core ML embeds, `ios-face-grouping.md` FD4) on no build at all until that plan's F5;
+`onnx+vision` (the Mac's face pair and pets) on macOS desktop with Vision only; `onnx+pets` (the pet pair
+alone, `PetEmbedderModel.RUNTIME`, `photos-ai-windows.md` A2/A3) on every desktop without Vision —
+Windows, Linux, a Mac without the FFM bridge; `onnx+yunet` (People with YuNet detecting and AuraFace
+embedding, `FaceModel.ONNX_YUNET_RUNTIME`, `photos-ai-windows.md` §3) on the same desktops — two entries,
+AuraFace's embedder alone and `yunet-2023mar` (the detector, staged at
+`yunet-2023mar/1/face_detection_yunet_2023mar.onnx`);
 `coreml` on Photos for iOS alone:
 it contributes it since 2026-10-11, **behind a build flag, on since 2026-11-27**
 and two static gates (`ios-on-device-inference.md` §3.1, §14.11); every other iOS app, and Photos
@@ -141,6 +147,13 @@ a client resolves a model by id alone, so it must see one entry per id. The sign
 manifest's half and refuses to sign:
 - the same `(id, runtime)` twice;
 - entries that share an `id` and differ in `version` or `labelSetVersion`.
+
+⚠⚠ **Entries that share an `id` must carry the same artifacts when one host can move between their
+runtimes.** Nothing enforces it. The install index, the Models rows and the download journal are keyed
+by id, so a record from one runtime reads as the other's entry installed, at the same version, and no
+download is offered for an artifact only the other carries. A Mac moves between `onnx+vision` and
+`onnx+yunet` when its Vision bridge comes or goes: that is why YuNet is its own id (`yunet-2023mar`) and
+AuraFace's `onnx+yunet` entry is the `onnx+vision` one but for the runtime (`photos-ai-windows.md` §3.5).
 
 ⚠ **The other half is a rule for whoever wires a build: contribute one runtime per model id.**
 Nothing in the client checks it. A build contributing both `onnx` and `coreml` would keep both

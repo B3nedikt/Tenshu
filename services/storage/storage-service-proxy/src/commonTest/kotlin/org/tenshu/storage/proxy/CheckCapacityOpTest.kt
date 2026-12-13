@@ -47,16 +47,26 @@ class CheckCapacityOpTest {
     }
 
     @Test
-    fun checkCapacity_noStorage_doesNotFit() = runTest {
+    fun checkCapacity_noStoragePlan_fitsLocalFirst() = runTest {
+        // ⚠⚠ ADR 0019's local-first amendment: a realm with no plan stores uploads on the device, so
+        // the folder pre-flight must agree with the single-file gate (`ensureWithinQuota`, a no-op
+        // here). Answering "does not fit" refused every folder upload on a planless device while the
+        // same files went up one at a time.
+        val holder = StorageCapacityHolder()
         val provider = FakeStorageProvider(
             StorageFigures(hasStorage = false, usedBytes = 0L, limitBytes = 0L),
         )
-        val service = serviceFor(createStorageProxy(provider, backgroundScope))
+        val proxy = createStorageProxy(provider, backgroundScope, holder)
+        val service = serviceFor(proxy)
         service.status().filterNotNull().first()
 
-        val result = service.checkCapacity(0L).result()
-        assertFalse(result.fits.get(), "no storage ⇒ nothing fits")
-        assertEquals(0L, result.availableBytes.get())
+        val result = service.checkCapacity(5_000_000L).result()
+        assertTrue(result.fits.get(), "no plan ⇒ local-first, nothing caps the upload")
+        assertEquals(Long.MAX_VALUE, result.availableBytes.get())
+
+        // The single-file gate on the same figures — the two scales must give the same answer.
+        // It throws on refusal, so returning is the assertion.
+        holder.ensureWithinQuota(proxy.sessionContext, 5_000_000L)
     }
 
     @Test

@@ -66,6 +66,7 @@ import {
   androidDownloadNeutralUrl,
   androidDownloadUrl,
   loadAndroidRelease,
+  loadFdroidRepo,
 } from './androidDownload.ts'
 import {
   MACOS_APPS,
@@ -1177,12 +1178,13 @@ function buildPricing(renderChrome: ChromeRenderer, cssHref: string): Output[] {
  */
 function buildAndroidDownloads(renderChrome: ChromeRenderer, cssHref: string, storeDir: string): Output[] {
   const release = loadAndroidRelease(storeDir)
+  const fdroid = loadFdroidRepo(storeDir)
   return ANDROID_APPS.flatMap((app) => {
     const pages: Record<string, TextPage> = Object.fromEntries(
       ANDROID_DOWNLOAD_LANGUAGES.map((lang) => {
         const page = ANDROID_DOWNLOAD[lang]!
         const name = androidAppName(app)
-        return [lang, { title: page.title(name), description: page.description(name), html: androidDownloadHtml(page, app, lang, release) }]
+        return [lang, { title: page.title(name), description: page.description(name), html: androidDownloadHtml(page, app, lang, release, fdroid) }]
       }),
     )
     const set: TextPageSet = {

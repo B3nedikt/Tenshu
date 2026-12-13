@@ -4,6 +4,7 @@ import org.tenshu.core.common.proxy.db.StoreHandleFenced
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
@@ -336,6 +337,12 @@ class SyncManagerImpl(
     // Process-lifetime scope for the off-thread legacy auto-load below.
     private val autoLoadScope = CoroutineScope(SupervisorJob() + autoLoadDispatcher)
 
+    /**
+     * The host phrase's stretch [loadPersistedIdentity] launched, while it runs. ⚠ Declared before
+     * `init`, which sets it: an initializer below `init` would run after it and reset it.
+     */
+    private var persistedIdentityLoad: Job? = null
+
     init {
         // Auto-load on construction only when this device's A1 material sits
         // unwrapped in `SecureStorage`. Three "loaded" cases, all symmetric:
@@ -373,6 +380,25 @@ class SyncManagerImpl(
         // Joiner autoload is synchronous on the construction thread — no
         // KDF, just an in-memory decode + ref assignment — so it does not
         // share the host-side ANR concern.
+        loadPersistedIdentity()
+    }
+
+    /**
+     * The construction-time load above: the identity this device's custody already holds, into
+     * memory, when it sits there unwrapped. Nothing when this manager is already enabled, or when a
+     * wrapper seals the custody. A joiner identity is loaded on return; a host phrase is stretched
+     * on [autoLoadScope], and the job doing it is returned (the one already running, if any), so a
+     * caller can wait for it.
+     *
+     * ⚠ Called again by iOS Control when a Tenshu app set the phone up after Control's graph was
+     * built (`ios-standalone-first-launch.md` §9.9): the custody is shared, and a manager built over
+     * an empty bucket never looks again. Such a caller passes [contained]: a phrase `initialize`
+     * refuses then leaves the manager disabled, for the caller to see, rather than escaping the
+     * scope uncaught. The construction-time load is unchanged.
+     */
+    fun loadPersistedIdentity(contained: Boolean = false): Job? {
+        if (derivedKeys != null) return null
+        persistedIdentityLoad?.takeIf { it.isActive }?.let { return it }
         if (storageDelegate.getSecret(Keys.UNLOCK_WRAPPER) == null &&
             storageDelegate.getSecret(Keys.BIOMETRIC_WRAPPER) == null
         ) {
@@ -380,9 +406,16 @@ class SyncManagerImpl(
             val joinerPayload = storageDelegate.getSecret(Keys.JOINER_PAYLOAD)
             val ownerId = storageDelegate.getSecret(Keys.OWNER_ID)
             when {
-                phrase != null -> autoLoadScope.launch {
-                    if (derivedKeys == null) initialize(phrase)
-                }
+                phrase != null -> return autoLoadScope.launch {
+                    if (derivedKeys == null) {
+                        if (contained) {
+                            runCatching { initialize(phrase) }
+                                .onFailure { println("[sync-manager] the phrase in custody did not load: ${it::class.simpleName}") }
+                        } else {
+                            initialize(phrase)
+                        }
+                    }
+                }.also { persistedIdentityLoad = it }
 
                 joinerPayload != null && ownerId != null -> {
                     val joiner = decodeJoinerPayload(joinerPayload)
@@ -404,6 +437,7 @@ class SyncManagerImpl(
                 }
             }
         }
+        return null
     }
 
     override fun startHandshake(

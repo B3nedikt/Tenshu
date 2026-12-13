@@ -11,6 +11,8 @@ import org.tenshu.commerce.store.EntitlementHistory
 import org.tenshu.commerce.store.EntitlementSource
 import org.tenshu.commerce.EntitlementMinter
 import org.tenshu.commerce.OtpCodes
+import org.tenshu.commerce.RateLimiter
+import org.tenshu.commerce.clientNetworkKey
 import org.tenshu.commerce.store.CommerceStore
 import java.util.Base64
 
@@ -21,8 +23,10 @@ import java.util.Base64
  * Stripe sale. A valid code mints the signed entitlement directly for the caller's `ownerId` and
  * skips checkout; the only state touched is the code's `used_count`.
  *
- * ⚠ No request budget: a code is as strong as its own entropy, and a wrong guess costs the caller
- * nothing here (threat model T-CB-18, residual).
+ * ⚠ Failed redemptions are budgeted per client ([failuresPerClient], IPv6 per /64) and a non-dev
+ * deployment refuses to seed a code shorter than `MIN_REDEMPTION_CODE_LENGTH` (threat model
+ * T-CB-18). The budget bounds one source; the length floor is what holds against a distributed
+ * guesser. Only a wrong code is charged, so a caller who has a real one is never slowed.
  *
  * The whitelist's old founder/debug-grant role lives here now (§4.3): codes are seeded from
  * `REDEMPTION_CODES` at startup.
@@ -31,6 +35,8 @@ fun Route.configureRedeemRouting(
     store: CommerceStore,
     minter: EntitlementMinter,
     now: () -> Long = System::currentTimeMillis,
+    /** Failed redemptions per client per window; `limit <= 0` (this default) is no budget. */
+    failuresPerClient: RateLimiter = RateLimiter(limit = 0, windowMs = AccountRateLimits.HOUR_MS),
 ) {
     post("/commerce/entitlement/redeem") {
         val request = runCatching { call.receive<RedeemRequest>() }.getOrNull()
@@ -40,13 +46,23 @@ fun Route.configureRedeemRouting(
         }
 
         val nowMs = now()
+        // ⚠⚠ Charged BEFORE the lookup and atomically, then refunded for a real code. A check here and
+        // a charge after the lookup let every one of N parallel guesses pass the check before any was
+        // charged — one burst, N guesses, whatever the budget said.
+        val client = clientNetworkKey(call.clientIp())
+        if (!failuresPerClient.tryAcquire(client, nowMs)) {
+            call.respond(HttpStatusCode.TooManyRequests, mapOf("error" to "rate_limited"))
+            return@post
+        }
         val code = store.getRedemptionCode(OtpCodes.hash(request.code))
         if (code == null || !code.isRedeemable(nowMs)) {
-            // Unknown, exhausted, or expired → uniform 403, no mint, no detail leaked.
+            // Unknown, exhausted, or expired → uniform 403, no mint, no detail leaked; the charge stands.
             // ⚠ An early refusal only. This read decides nothing: see the spend below.
             call.respond(HttpStatusCode.Forbidden, mapOf("error" to "forbidden"))
             return@post
         }
+        // A real code is never a guess, whatever happens to it next.
+        failuresPerClient.release(client, nowMs)
 
         // ⚠⚠ Resolve the session BEFORE spending the code. A supplied-but-invalid session must not
         // consume a redemption: the caller would get a signed record whose tier the account ledger

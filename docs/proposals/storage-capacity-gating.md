@@ -17,9 +17,11 @@ sites; the design content now lives in the ADR.
   [`tenshu-publisher.md`](tenshu-publisher.md).
 
 **One-line summary:** every storage-consuming action (upload, folder upload,
-Mode-A link share, Mode-B folder share) is gated on *account-exists AND
-fits-in-quota* — proactively in the Drive UI (Tier 1), authoritatively inside
-the proxy op (Tier 2, typed errors), and pre-flighted once for folder uploads
-(Tier 3). `:storage-service` owns *provision* (limit-from-entitlement,
+Mode-A link share, Mode-B folder share) is gated on *fits-in-quota*, checked
+proactively in the Drive UI (Tier 1), authoritatively inside the proxy op
+(Tier 2, typed errors), and pre-flighted once for folder uploads (Tier 3). Only
+the relay-only actions (the two shares) also require *account-exists*: since
+the ADR's local-first amendment, upload and folder upload on a realm with no
+storage plan proceed locally and sync once a plan binds. `:storage-service` owns *provision* (limit-from-entitlement,
 usage-from-relay) and is decoupled from the Publisher. v1 enforces against a
 mocked entitlement; relay-side quota enforcement is deferred (honour-system).

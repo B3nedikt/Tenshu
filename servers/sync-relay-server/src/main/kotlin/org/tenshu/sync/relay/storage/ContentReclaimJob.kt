@@ -138,7 +138,8 @@ class ContentReclaimJob(
                 throw Refused("the candidate set moved since the plan (${plan.candidateBlobs} now); plan again")
             }
             conn.prepareStatement(
-                "INSERT OR IGNORE INTO content_free_queue(owner_id, ref, enqueued_at, byte_len) VALUES(?, ?, ?, ?)",
+                "INSERT OR IGNORE INTO content_free_queue(owner_id, ref, enqueued_at, byte_len, origin) " +
+                    "VALUES(?, ?, ?, ?, '${FreeQueueOrigin.OPERATOR}')",
             ).use { ps ->
                 for (c in candidates) {
                     ps.setString(1, ownerId)
@@ -167,30 +168,36 @@ class ContentReclaimJob(
         var failed = 0
         while (batches < maxBatches) {
             val progressed = db.withConnection { conn ->
+                // ⚠⚠ A declaration writes its edge and its refs in two lock sections.
+                // Between them the content is edge-only with a stored manifest, and its chunks look exactly
+                // like garbage. So the enqueue's refusal is re-asked on EVERY batch, and while one exists the
+                // drain takes no OPERATOR row (nor a legacy one, whose origin is unknown).
+                // ⚠⚠ Only those. A FREED or ERASED ref is not merely undescribed: it was described, by content
+                // that now has no edge and no description, and an in-flight declaration of other content cannot
+                // name it (refs are per content key; re-declaring the freed content itself is a revive, which
+                // re-PUTs a queued ref). Pausing those too let one edge-only content, made on purpose or left by
+                // a lost describe, stop every deletion of the owner's for good while the quota kept the held
+                // bytes uncharged (threat model T-R-18).
+                val inFlight = edgeOnlyWithManifestIn(conn, ownerId)
+                if (inFlight.isNotEmpty()) pausedOn = inFlight.size
                 val queuedLen = conn.prepareStatement(
-                    "SELECT ref, byte_len FROM content_free_queue WHERE owner_id = ? ORDER BY ref LIMIT ?",
+                    "SELECT ref, byte_len FROM content_free_queue WHERE owner_id = ? " +
+                        "AND (? OR origin IN ('${FreeQueueOrigin.FREE}', '${FreeQueueOrigin.ERASURE}')) ORDER BY ref LIMIT ?",
                 ).use { ps ->
                     ps.setString(1, ownerId)
-                    ps.setInt(2, batchSize)
+                    ps.setBoolean(2, inFlight.isEmpty())
+                    ps.setInt(3, batchSize)
                     ps.executeQuery().use { rs -> buildMap { while (rs.next()) put(rs.getString(1), rs.getLong(2)) } }
                 }
                 val queued = queuedLen.keys.toList()
                 if (queued.isEmpty()) return@withConnection false
-                // ⚠⚠ A declaration writes its edge and its refs in two lock sections.
-                // Between them the content is edge-only with a stored manifest, and its chunks look exactly
-                // like garbage. So the enqueue's refusal is re-asked on EVERY batch, and the drain stops
-                // without deleting anything while one exists; the next drain call retries.
-                val inFlight = edgeOnlyWithManifestIn(conn, ownerId)
-                if (inFlight.isNotEmpty()) {
-                    pausedOn = inFlight.size
-                    return@withConnection false
-                }
                 val protected = protectedManifestsIn(conn, ownerId)
                 val toDelete = mutableListOf<String>()
                 for (ref in queued) {
                     // ⚠ Re-checked here, not trusted from the enqueue: a backfill may have described it
                     // in between, and a describe is exactly the evidence that it is live. (A use after
-                    // the enqueue needs no check here: every PUT and GET takes its ref out of the queue.)
+                    // the enqueue needs no check here: every PUT takes its ref out of the queue, and so does a
+                    // GET of an operator row. A freed or erased ref stays queued when read: `FreeQueueOrigin`.)
                     if (isDescribed(conn, ownerId, ref) || ref in protected) spared++ else toDelete += ref
                 }
                 conn.prepareStatement("DELETE FROM content_blob WHERE owner_id = ? AND ref = ?").use { ps ->
@@ -200,8 +207,10 @@ class ContentReclaimJob(
                         ps.executeUpdate()
                     }
                 }
-                // ⚠⚠ Bytes deleted while the lock is still held: a PUT of the same ref waits for it, so
-                // it can never land between this delete and the index delete above.
+                // ⚠⚠ Bytes deleted while the lock is still held, and the deletion counter bumped first: a
+                // PUT of the same ref writes its bytes outside the lock, so its commit sees the bump and
+                // checks its bytes are still there before it writes an index row (`SqliteContentBlobStore.store`).
+                db.contentByteDeletions.incrementAndGet()
                 blobs.deleteAll(toDelete.map { "$ownerId/$it" })
                 // ⚠⚠ Verified, not assumed: `FileBlobStore.delete` ignores a failed
                 // `File.delete()`. A blob still present keeps its queue row, which is then the ONLY record of
@@ -377,4 +386,22 @@ class ContentReclaimJob(
 
         const val MIN_IDLE_MS = 3_600_000L
     }
+}
+
+/**
+ * Why a `content_free_queue` row exists (threat model T-R-18). ⚠ NULL, from a relay before the column, is
+ * read as [OPERATOR]: the cautious reading, since only an operator row can be a live chunk.
+ */
+object FreeQueueOrigin {
+    /** A logical free: content with no live edge, whose description was moved here. */
+    const val FREE = "free"
+
+    /** The operator's reclamation of undescribed blobs ([ContentReclaimJob.enqueue]): may yet prove live. */
+    const val OPERATOR = "operator"
+
+    /** Account erasure: the owner is gone. */
+    const val ERASURE = "erasure"
+
+    /** Whether the row is a settled deletion that no read or in-flight declaration can take back. */
+    fun isDecided(origin: String?): Boolean = origin == FREE || origin == ERASURE
 }

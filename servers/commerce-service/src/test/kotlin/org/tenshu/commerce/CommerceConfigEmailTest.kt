@@ -70,7 +70,7 @@ class CommerceConfigEmailTest {
         // The log sender prints the OTP — the only factor in this account model. Same treatment as
         // the committed dev signing seed.
         val config = CommerceConfig.fromEnv(
-            env("DEV_MODE" to "false", "ISSUER_SEED" to base64Seed(), "ISSUER_ID" to "tenshu.commerce"),
+            env("DEV_MODE" to "false", "ISSUER_SEED" to base64Seed(), "ISSUER_ID" to "tenshu.commerce", "DATABASE_URL" to "jdbc:postgresql://db.example.test/commerce"),
         )
         val failure = assertFailsWith<InvalidCommerceConfigException> { config.validate() }
         assertTrue(failure.message!!.contains("SMTP_HOST"), "the message must name the fix")
@@ -85,6 +85,7 @@ class CommerceConfigEmailTest {
                 "ISSUER_ID" to "tenshu.commerce",
                 "SMTP_HOST" to "smtp.example.test",
                 "SMTP_FROM" to "no-reply@tenshu.app",
+                "DATABASE_URL" to "jdbc:postgresql://db.example.test/commerce",
             ),
         )
         config.validate()

@@ -214,7 +214,10 @@ Two constraints shaped this and should survive any rewrite — and one exit cond
   delta** — that is the point.
 - **Availability is a runtime property.** The helper is swiftc-built on a Mac host and simply
   absent on Windows/Linux, where `MacImageDecoder.isAvailable()` is false and the routing gate
-  above takes over. Packaged `.app`s embed the signed copy under `Contents/Helpers` (an
+  above takes over. **On Windows the same position is held by WIC** (`WicImageDecoder`,
+  `:windows-helpers`, 2026-12-13), in memory over FFM, whenever the Store's HEIF/HEVC extensions
+  are installed; without them the routing gate holds and the no-viewer surface names the extension
+  (`desktop-windows-port.md` §3.10, including WIC's orientation rule). Linux still has no HEIC codec. Packaged `.app`s embed the signed copy under `Contents/Helpers` (an
   extracted unsigned binary is killed under the hardened runtime); dev runs extract it from
   the `:macos-helpers` jar.
 

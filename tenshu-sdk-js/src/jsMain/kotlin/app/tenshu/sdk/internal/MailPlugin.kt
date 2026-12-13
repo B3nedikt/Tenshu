@@ -58,6 +58,7 @@ internal object MailPlugin : JsRuntimePlugin {
         }
 
     override fun initialize(sessionContext: SessionContext, runtime: RuntimeContext) {
-        sessionContext.initMailService()
+        // No file store for mail on the web (`attachments = null`), so nothing to note or sweep.
+        sessionContext.initMailService(attachmentFiles = null)
     }
 }

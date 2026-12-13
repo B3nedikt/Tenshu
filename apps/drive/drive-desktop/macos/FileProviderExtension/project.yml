@@ -27,6 +27,8 @@ targets:
         excludes:
           # A separate executable (Contents/Helpers/tenshu-domain), compiled by swiftc.
           - DomainRegistrar.swift
+      # The Finder sidebar glyph (Info.plist CFBundleSymbolName): the Tenshu cat as a custom SF Symbol.
+      - path: Assets.xcassets
     settings:
       base:
         PRODUCT_NAME: TenshuFileProvider

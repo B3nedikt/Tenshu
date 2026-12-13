@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import app.tenshu.control.ui.faceClusteringRunsHere
+import app.tenshu.control.ui.petRecognitionRunsHere
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Delete
@@ -33,6 +34,7 @@ import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Pets
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.ImageSearch
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Sync
@@ -127,6 +129,8 @@ fun ModelsScreenContent(
     onBack: () -> Unit,
     /** Whether this process runs the face pipeline: [faceClusteringRunsHere], a parameter so a test can name the platform. */
     runsFaces: Boolean = faceClusteringRunsHere,
+    /** Whether this process runs the pet pipeline: [petRecognitionRunsHere], a parameter for the same reason. */
+    runsPets: Boolean = petRecognitionRunsHere,
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     // ⚠ Keyed on the store's state too: the sentence for a store's refusal is that state's, and
@@ -211,12 +215,12 @@ fun ModelsScreenContent(
 
     // §38.3 — asked once, when a model lands for a feature that is off here. ⚠ Never for a feature
     // this build shows no row for: the answer would have nowhere to be changed.
-    val consents = visibleConsents(state.consents, runsFaces)
+    val consents = visibleConsents(state.consents, runsFaces, runsPets)
     state.featureOffer?.takeIf { offer -> consents.any { it.capability == offer } }?.let { offer ->
         AlertDialog(
             onDismissRequest = onDismissFeatureOffer,
             title = { Text("Turn on \"${consentHeadline(offer)}\" on this device?") },
-            text = { Text(featureDescription(offer, state.capabilities.readsTextInImagesHere)) },
+            text = { Text(featureOfferText(offer, state.featureOfferAlsoTurnsOn, state.capabilities.readsTextInImagesHere)) },
             confirmButton = { TextButton(onClick = onAcceptFeatureOffer) { Text("Turn on") } },
             dismissButton = { TextButton(onClick = onDismissFeatureOffer) { Text("Not now") } },
         )
@@ -463,8 +467,8 @@ internal fun topLevelConsents(consents: List<CapabilityConsent>): List<Capabilit
  * ⚠⚠ A switch that changes nothing is a claim the product cannot keep, so `FACE_CLUSTERING` appears
  * only where [faceClusteringRunsHere] — a build fact, deliberately not inferred from the catalog,
  * which cannot tell "this platform cannot" from "the catalog is unreachable". ⚠ `PET_RECOGNITION`
- * runs exactly where faces do (Android; macOS desktop — `photos-pets.md` §10.9), so the same fact
- * gates it.
+ * has its own fact, [petRecognitionRunsHere]: it needs no OS face detector, so the two facts can
+ * differ (`photos-pets.md` §10.9, `photos-ai-windows.md` A2). Today both are true on every desktop.
  *
  * ⚠ Search is always shown. ⚠⚠ And a switch that is **on** is
  * never hidden, for [showsDeviceRow]'s reason: a live consent must stay visible and withdrawable.
@@ -472,10 +476,15 @@ internal fun topLevelConsents(consents: List<CapabilityConsent>): List<Capabilit
 internal fun visibleConsents(
     consents: List<CapabilityConsent>,
     runsFaces: Boolean = faceClusteringRunsHere,
+    runsPets: Boolean = petRecognitionRunsHere,
 ): List<CapabilityConsent> =
     consents.filter { consent ->
-        (consent.capability != InferenceCapability.FACE_CLUSTERING && consent.capability != InferenceCapability.PET_RECOGNITION) ||
-            runsFaces || consent.realm || consent.device
+        val runs = when (consent.capability) {
+            InferenceCapability.FACE_CLUSTERING -> runsFaces
+            InferenceCapability.PET_RECOGNITION -> runsPets
+            else -> true
+        }
+        runs || consent.realm || consent.device
     }
 
 /**
@@ -542,6 +551,24 @@ internal fun consentIcon(capability: InferenceCapability): ImageVector = when (c
     InferenceCapability.TEXT_IN_DOCUMENTS, InferenceCapability.TEXT_IN_IMAGES -> Icons.Default.Description
     else -> Icons.Default.ImageSearch
 }
+
+/**
+ * The feature question's text (§38.3). ⚠⚠ Says what the yes also turns on ([featurePrerequisite]), and
+ * what THAT costs, in the words its own switch would: consent is given to what the user was told, and
+ * the same press writes both features.
+ */
+internal fun featureOfferText(
+    offer: InferenceCapability,
+    alsoTurnsOn: InferenceCapability?,
+    readsTextInImagesHere: Boolean = true,
+): String {
+    val description = featureDescription(offer, readsTextInImagesHere)
+    return alsoTurnsOn?.let { "$description\n\n${alsoTurnsOnText(it, readsTextInImagesHere)}" } ?: description
+}
+
+/** What a yes also switches on here ([ModelsUiState.alsoTurnsOn]), and what that one costs. */
+internal fun alsoTurnsOnText(alsoTurnsOn: InferenceCapability, readsTextInImagesHere: Boolean = true): String =
+    "This also turns on \"${consentHeadline(alsoTurnsOn)}\" on this device. ${featureDescription(alsoTurnsOn, readsTextInImagesHere)}"
 
 /**
  * What a feature does and what it costs — the feature screen's opening text, and the whole of the
@@ -887,15 +914,15 @@ private fun LazyListScope.modelRows(
     items(rows, key = { it.modelId }) { row ->
         val removing = row.modelId in state.removing
         val starting = row.modelId in state.starting
+        // ⚠ The repository's, like a download: it starts when the running one ends, screen or none.
+        val queued = !removing && !starting && row.modelId in state.queued
         // ⚠ The repository's, never this screen's: a bar is drawn because the row says a download
         // runs, so it is there for a download this screen did not start.
         val download = row.setup.download
         AppListItem(
             headline = row.name,
             supportingText = supportingTextFor(row.setup, removing = removing, starting = starting) +
-                // ⚠ A button that cannot be pressed says why: nothing else on the screen would.
-                // ⚠ Not over a store that cannot be changed: the other download ending frees nothing here.
-                if (waitsForADownload(state, row, removing = removing, starting = starting)) " · $WAITS_FOR_A_DOWNLOAD" else "",
+                if (queued) " · $QUEUED_FOR_A_DOWNLOAD" else "",
             leadingContent = { Icon(Icons.Default.Memory, contentDescription = null) },
             trailingContent = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -918,15 +945,17 @@ private fun LazyListScope.modelRows(
                             Icon(Icons.Default.Close, contentDescription = "Stop downloading ${row.name}")
                         }
                     }
-                    if (row.setup.offersDownload) {
-                        // ⚠ Not offered beside a running download where the repository runs one
-                        // at a time: the press would be refused.
-                        val downloadEnabled = enabled && downloadEnabled(state)
-                        IconButton(onClick = { onDownload(row.modelId) }, enabled = downloadEnabled) {
+                    // ⚠ A queued download is said where its button was: a second press would do nothing.
+                    if (queued) {
+                        Icon(Icons.Default.Schedule, contentDescription = null, modifier = Modifier.padding(12.dp).size(24.dp))
+                    } else if (row.setup.offersDownload) {
+                        // ⚠ Pressed beside a running download where the repository runs one at a
+                        // time, it is queued, and starts when that one ends.
+                        IconButton(onClick = { onDownload(row.modelId) }, enabled = enabled) {
                             Icon(Icons.Default.CloudDownload, contentDescription = "Download ${row.name}")
                         }
                         if (state.capabilities.cellularChoice) {
-                            IconButton(onClick = { onDownloadOverCellular(row.modelId) }, enabled = downloadEnabled) {
+                            IconButton(onClick = { onDownloadOverCellular(row.modelId) }, enabled = enabled) {
                                 Icon(
                                     Icons.Default.SignalCellularAlt,
                                     contentDescription = "Download ${row.name} using mobile data",
@@ -954,16 +983,8 @@ private fun LazyListScope.modelRows(
 internal fun rowActionsEnabled(state: ModelsUiState, modelId: String): Boolean =
     state.storeReadOnly == null && modelId !in state.starting && modelId !in state.removing
 
-/** Why a row's Download cannot be pressed while another model is being downloaded. */
-internal const val WAITS_FOR_A_DOWNLOAD = "Available when the other download has finished."
-
-/** Whether a row says its download waits for another one: only where that other ending would let it start. */
-internal fun waitsForADownload(state: ModelsUiState, row: ModelRow, removing: Boolean, starting: Boolean): Boolean =
-    !removing && !starting && state.storeReadOnly == null && row.setup.offersDownload && !downloadEnabled(state)
-
-/** Whether a download can be started now, for any row: see [ModelsCapabilities.oneDownloadAtATime]. */
-internal fun downloadEnabled(state: ModelsUiState): Boolean =
-    !state.capabilities.oneDownloadAtATime || state.models.none { it.setup.download != null }
+/** What a row says while its download waits for another one to end ([ModelsUiState.queued]). */
+internal const val QUEUED_FOR_A_DOWNLOAD = "Starts when the other download has finished."
 
 /** How full a download's bar is, or `null` while there is no honest bar: no byte yet, or no total. */
 internal fun downloadFraction(download: ModelSetup.Download): Float? {

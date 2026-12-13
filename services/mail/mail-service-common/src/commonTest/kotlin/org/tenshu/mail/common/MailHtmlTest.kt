@@ -20,6 +20,14 @@ class MailHtmlTest {
         assertEquals("One\nTwo\n\nThree", MailHtml.toPlainText("<p>One<br>Two</p><p>Three</p>"))
     }
 
+    /** A preheader of invisible padding leaves no line, so the preview starts at the text. */
+    @Test
+    fun aLineOfInvisibleCharactersIsBlank() {
+        assertEquals("Hello", MailHtml.toPlainText("<div style=\"display:none\">&#847;&nbsp;&zwnj;&nbsp;&#8203;&shy; &#847;&nbsp;&zwnj;&nbsp;&#8203;&shy; &#847;&nbsp;&zwnj;&nbsp;&#8203;&shy; &#847;&nbsp;&zwnj;&nbsp;&#8203;&shy; &#847;&nbsp;&zwnj;&nbsp;&#8203;&shy; &#847;&nbsp;&zwnj;&nbsp;&#8203;&shy; &#847;&nbsp;&zwnj;&nbsp;&#8203;&shy; &#847;&nbsp;&zwnj;&nbsp;&#8203;&shy; &#847;&nbsp;&zwnj;&nbsp;&#8203;&shy; &#847;&nbsp;&zwnj;&nbsp;&#8203;&shy; &#847;&nbsp;&zwnj;&nbsp;&#8203;&shy; &#847;&nbsp;&zwnj;&nbsp;&#8203;&shy; &#847;&nbsp;&zwnj;&nbsp;&#8203;&shy; &#847;&nbsp;&zwnj;&nbsp;&#8203;&shy; &#847;&nbsp;&zwnj;&nbsp;&#8203;&shy; &#847;&nbsp;&zwnj;&nbsp;&#8203;&shy; &#847;&nbsp;&zwnj;&nbsp;&#8203;&shy; &#847;&nbsp;&zwnj;&nbsp;&#8203;&shy; &#847;&nbsp;&zwnj;&nbsp;&#8203;&shy; &#847;&nbsp;&zwnj;&nbsp;&#8203;&shy; &#847;&nbsp;&zwnj;&nbsp;&#8203;&shy; &#847;&nbsp;&zwnj;&nbsp;&#8203;&shy; &#847;&nbsp;&zwnj;&nbsp;&#8203;&shy; &#847;&nbsp;&zwnj;&nbsp;&#8203;&shy; &#847;&nbsp;&zwnj;&nbsp;&#8203;&shy; &#847;&nbsp;&zwnj;&nbsp;&#8203;&shy; &#847;&nbsp;&zwnj;&nbsp;&#8203;&shy; &#847;&nbsp;&zwnj;&nbsp;&#8203;&shy; &#847;&nbsp;&zwnj;&nbsp;&#8203;&shy; &#847;&nbsp;&zwnj;&nbsp;&#8203;&shy; </div><p>Hello</p>"))
+        // A visible letter among them keeps the line, joiners and all.
+        assertEquals("a\u200Db", MailHtml.toPlainText("<p>a\u200Db</p>"))
+    }
+
     @Test
     fun scriptsStylesAndTheHeadLeaveNoText() {
         val html = """

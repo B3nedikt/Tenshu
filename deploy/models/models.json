@@ -47,6 +47,40 @@
       ]
     },
     {
+      "id": "auraface-v1-int8",
+      "name": "People (AuraFace, Windows and Linux)",
+      "version": 1,
+      "capabilities": ["faceClustering"],
+      "runtime": "onnx+yunet",
+      "artifactVersion": 1,
+      "licence": "Apache-2.0",
+      "artifacts": [
+        {
+          "role": "faceEmbedder",
+          "path": "auraface-v1-int8/1/auraface_int8.onnx",
+          "sha256": "1b7b3c18b113b1c2cbc99c537dd9b83d65e2bc35f37e948b84131ae092389a9a",
+          "byteSize": 66033423
+        }
+      ]
+    },
+    {
+      "id": "yunet-2023mar",
+      "name": "Face detector (YuNet, Windows and Linux)",
+      "version": 1,
+      "capabilities": ["faceClustering"],
+      "runtime": "onnx+yunet",
+      "artifactVersion": 1,
+      "licence": "MIT",
+      "artifacts": [
+        {
+          "role": "faceDetector",
+          "path": "yunet-2023mar/1/face_detection_yunet_2023mar.onnx",
+          "sha256": "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4",
+          "byteSize": 232589
+        }
+      ]
+    },
+    {
       "id": "rfdetr-nano-coco-int8",
       "name": "Cat and dog detector (RF-DETR Nano)",
       "version": 1,
@@ -69,6 +103,23 @@
       "version": 1,
       "capabilities": ["petRecognition"],
       "runtime": "onnx+vision",
+      "artifactVersion": 1,
+      "licence": "Apache-2.0",
+      "artifacts": [
+        {
+          "role": "animalDetector",
+          "path": "rfdetr-nano-coco-int8/1/rfdetr_nano_int8.onnx",
+          "sha256": "e3523f7581daa4e20469e853488e04cc70a70856898c04cb57439867363dd167",
+          "byteSize": 28806262
+        }
+      ]
+    },
+    {
+      "id": "rfdetr-nano-coco-int8",
+      "name": "Cat and dog detector (RF-DETR Nano, Windows and Linux)",
+      "version": 1,
+      "capabilities": ["petRecognition"],
+      "runtime": "onnx+pets",
       "artifactVersion": 1,
       "licence": "Apache-2.0",
       "artifacts": [
@@ -111,6 +162,31 @@
       "version": 1,
       "capabilities": ["petRecognition"],
       "runtime": "onnx+vision",
+      "artifactVersion": 1,
+      "licence": "Apache-2.0",
+      "source": {
+        "repo": "facebook/dinov2-small",
+        "revision": "ed25f3a31f01632728cabb09d1542f84ab7b0056",
+        "files": {
+          "config.json": "1809f83e3bdb1609a501a610ad4a742f4fd8ae44d72ca4aa0df52d1f2ac8628d",
+          "model.safetensors": "ae1e99fcefd534ed978cdeb8326f08030c96e28b7a81ffcbc98a857c84d14be1"
+        }
+      },
+      "artifacts": [
+        {
+          "role": "petEmbedder",
+          "path": "dinov2-small-zeroshot/1/dinov2_small_cls_mean.onnx",
+          "sha256": "b44ac8be8472aba15a44552b2b35a1e427e23006c8d48d092e905fe97de96a55",
+          "byteSize": 88441580
+        }
+      ]
+    },
+    {
+      "id": "dinov2-small-zeroshot",
+      "name": "Pets (DINOv2-S, Windows and Linux)",
+      "version": 1,
+      "capabilities": ["petRecognition"],
+      "runtime": "onnx+pets",
       "artifactVersion": 1,
       "licence": "Apache-2.0",
       "source": {
@@ -252,6 +328,35 @@
       "artifacts": [
         { "role": "faceEmbedder", "path": "auraface-v1-int8/1/coreml/auraface_fp16.mlpackage.tar",
           "sha256": "d503f893c01153ae9fbc241973c797578b537d9dd4e6962d3326ec71a5c3b80c", "byteSize": 130631680 }
+      ]
+    },
+    {
+      "id": "ppocr-v5-mobile-latin",
+      "name": "Text in images (PP-OCRv5 mobile, Latin)",
+      "version": 1,
+      "capabilities": ["textInImages"],
+      "runtime": "onnx+ocr",
+      "artifactVersion": 1,
+      "licence": "Apache-2.0",
+      "artifacts": [
+        {
+          "role": "textDetector",
+          "path": "ppocr-v5-mobile-latin/1/ch_PP-OCRv5_det_mobile.onnx",
+          "sha256": "4d97c44a20d30a81aad087d6a396b08f786c4635742afc391f6621f5c6ae78ae",
+          "byteSize": 4819576
+        },
+        {
+          "role": "textRecogniser",
+          "path": "ppocr-v5-mobile-latin/1/latin_PP-OCRv5_rec_mobile.onnx",
+          "sha256": "b20bd37c168a570f583afbc8cd7925603890efbcdc000a59e22c269d160b5f5a",
+          "byteSize": 7904513
+        },
+        {
+          "role": "textDictionary",
+          "path": "ppocr-v5-mobile-latin/1/ppocrv5_latin_dict.txt",
+          "sha256": "3c0a8a79b612653c25f765271714f71281e4e955962c153e272b7b8c1d2b13ff",
+          "byteSize": 1634
+        }
       ]
     }
   ]

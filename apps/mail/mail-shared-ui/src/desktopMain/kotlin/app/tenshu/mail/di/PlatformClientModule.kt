@@ -47,6 +47,7 @@ val platformClientModule: Module = module {
     single<List<ModuleConfiguration>>(named("platformSchemaConfigs")) { emptyList() }
 
     single<app.tenshu.mail.ui.MailFiles> { app.tenshu.mail.ui.DesktopMailFiles() }
+    single<app.tenshu.mail.ui.MailImages> { app.tenshu.mail.ui.DesktopMailImages() }
 
     single<TenshuClient>(named("platformTenshuClient")) {
         DefaultTenshuClient(get()).apply { init() }

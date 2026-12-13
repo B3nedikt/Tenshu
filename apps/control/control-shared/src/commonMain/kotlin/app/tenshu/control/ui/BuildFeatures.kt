@@ -39,10 +39,21 @@ expect val billingRail: BillingRail
  * "this platform cannot" with "the catalog is unreachable", and any fallback between the two gets
  * one of them wrong. Each face pair needs a detector only some platforms have:
  *  - **Android = true**
- *  - **Desktop = macOS only**: Apple Vision detects and ORT embeds (`FaceModel.ONNX_VISION_RUNTIME`,
- *    `ios-face-grouping.md` §10.8); Windows and Linux have no Vision, and stay false until F2d.
+ *  - **Desktop = true** on macOS, Windows and Linux: Apple Vision detects where it runs
+ *    (`FaceModel.ONNX_VISION_RUNTIME`, `ios-face-grouping.md` §10.8), YuNet on ORT everywhere else
+ *    (`FaceModel.ONNX_YUNET_RUNTIME`, `photos-ai-windows.md` §3); ORT embeds on both.
  */
 expect val faceClusteringRunsHere: Boolean
+
+/**
+ * Whether this build can run the pet pipeline, and so whether Settings offers **Recognise your pets**
+ * (`photos-pets.md` §10.9). The same kind of build fact as [faceClusteringRunsHere], and no longer the
+ * same answer: the pet pair needs no OS detector, only ORT and an upright decode.
+ *  - **Android = true**
+ *  - **Desktop = true** on macOS, Windows and Linux (`photos-ai-windows.md` A2): macOS decodes with
+ *    ImageIO, the others with `javax.imageio`.
+ */
+expect val petRecognitionRunsHere: Boolean
 
 /**
  * Whether the pairing wizard's Scan tab tells the user how to pair a browser **on this same

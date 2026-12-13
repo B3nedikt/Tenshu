@@ -19,14 +19,11 @@ import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.server.plugins.cors.routing.CORS
 import io.ktor.server.plugins.PayloadTooLargeException
 import io.ktor.server.plugins.forwardedheaders.XForwardedHeaders
-import io.ktor.server.plugins.origin
-import io.ktor.server.plugins.ratelimit.RateLimit
 import io.ktor.server.plugins.statuspages.StatusPages
 import io.ktor.server.response.respond
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.get
 import io.ktor.server.routing.routing
-import kotlin.time.Duration.Companion.hours
 import org.slf4j.event.Level
 import org.tenshu.core.common.security.BouncyCastleEd25519Backend
 import org.tenshu.core.common.security.Ed25519Backend
@@ -104,8 +101,6 @@ import org.tenshu.sync.relay.routing.configureDeviceAccessRouting
 import org.tenshu.sync.relay.routing.configureInviteRouting
 import org.tenshu.sync.relay.routing.configureMembershipGrantRouting
 import org.tenshu.sync.relay.routing.configureRealmEndRouting
-import org.tenshu.sync.relay.routing.GenesisRateLimitName
-import org.tenshu.sync.relay.routing.PairingRequestRateLimitName
 import org.tenshu.sync.relay.routing.configureRealmRouting
 import org.tenshu.sync.relay.routing.configureRecoveryRouting
 import org.tenshu.sync.relay.routing.configureShareRouting
@@ -118,7 +113,7 @@ fun main() {
     // stores, devMode OFF). Dev mode is an explicit `DEV_MODE=true` opt-in, which
     // `./gradlew :sync-relay-server:run` supplies itself. A deployment supplies
     // PORT / BIND_HOST / DATABASE_URL / BLOB_DIR (and DEV_MODE=false, explicitly) — see
-    // docs/how-to/deploy-relay-fly.md. Persistence stays opt-in via DATABASE_URL
+    // docs/how-to/run-the-relay.md. Persistence stays opt-in via DATABASE_URL
     // (docs/proposals/sync-relay-persistence.md): present (e.g.
     // `jdbc:sqlite:/data/relay.db`) → durable registry + stores, so a restart keeps
     // registrations (in memory, every paired device gets a 401 after a restart).
@@ -135,7 +130,7 @@ fun main() {
             "WARNING: relay starting with DEV_MODE=true (explicitly set) on a non-loopback bind " +
                 "(${config.bindHost}:${config.port}). The X-Dev-Owner auth bypass is ACTIVE — anyone " +
                 "who can reach this port can act as any owner. Unset DEV_MODE (or set it to false) for " +
-                "any shared/public deployment (see docs/how-to/deploy-relay-fly.md)."
+                "any shared/public deployment (see docs/how-to/run-the-relay.md)."
         )
     } else {
         config.validate()
@@ -494,7 +489,7 @@ fun Application.module(
         format(::formatCallLogLine)
     }
     // Per-IP rate limit on the unauthenticated `POST /sync/realm` bootstrap (the first concrete
-    // piece of the layered abuse defence in docs/how-to/deploy-relay-digitalocean.md §"DDoS &
+    // piece of the layered abuse defence in docs/how-to/relay-abuse-resistance.md §"DDoS &
     // abuse"). Installed only when configured (> 0) so the default test/in-memory path is
     // unchanged and `configureRealmRouting` can mount the route unwrapped. We key on the *client*
     // IP, not the socket peer — behind Caddy every request originates from Caddy's address, so
@@ -502,9 +497,15 @@ fun Application.module(
     // everyone. XForwardedHeaders makes `request.origin.remoteAddress` reflect the forwarded
     // client; direct/dev binds (no proxy) fall back to the real socket peer. Trusting XFF is safe
     // here: Caddy is the only ingress and direct :8080 access is firewalled off.
-    val genesisRateLimited = config.genesisRateLimitPerHour > 0
+    // ⚠ All three are size-bounded `ClientRateLimiter`s keyed per /64, never Ktor's `RateLimit`
+    // plugin, whose registry grows without bound under rotating source addresses.
+    val genesisRateLimiter = config.genesisRateLimitPerHour
+        .takeIf { it > 0 }
+        ?.let { ClientRateLimiter(limit = it, periodMs = 3_600_000L) }
     // The other credential-less write (`POST /sync/pairing/request`) — same keying, same reasons.
-    val pairingRequestRateLimited = config.pairingRequestRateLimitPerHour > 0
+    val pairingRequestRateLimiter = config.pairingRequestRateLimitPerHour
+        .takeIf { it > 0 }
+        ?.let { ClientRateLimiter(limit = it, periodMs = 3_600_000L) }
     // And the recovery challenge (T-RC-08 (a)) — same keying, its own size-bounded limiter.
     val recoveryChallengeRateLimiter = config.recoveryChallengeRateLimitPerMinute
         .takeIf { it > 0 }
@@ -512,26 +513,10 @@ fun Application.module(
     // ⚠ Installed for EITHER limiter: both key on the forwarded client IP, and the auth-failure
     // one is enabled by default, so tying this to the genesis flag alone would silently make its
     // key the proxy's address for every request.
-    if (genesisRateLimited || pairingRequestRateLimited || recoveryChallengeRateLimiter != null ||
+    if (genesisRateLimiter != null || pairingRequestRateLimiter != null || recoveryChallengeRateLimiter != null ||
         authFailureLimiter.enabled
     ) {
         install(XForwardedHeaders)
-    }
-    if (genesisRateLimited || pairingRequestRateLimited) {
-        install(RateLimit) {
-            if (genesisRateLimited) {
-                register(GenesisRateLimitName) {
-                    rateLimiter(limit = config.genesisRateLimitPerHour, refillPeriod = 1.hours)
-                    requestKey { call -> call.request.origin.remoteAddress }
-                }
-            }
-            if (pairingRequestRateLimited) {
-                register(PairingRequestRateLimitName) {
-                    rateLimiter(limit = config.pairingRequestRateLimitPerHour, refillPeriod = 1.hours)
-                    requestKey { call -> call.request.origin.remoteAddress }
-                }
-            }
-        }
     }
     // The web SDK calls the relay cross-origin (apex on `tenshu.app` →
     // `relay.tenshu.app`); browsers block that without CORS preflight.
@@ -564,7 +549,7 @@ fun Application.module(
             anyHost()
         } else if (config.corsAllowedOrigins.isNotEmpty()) {
             // Deployment-supplied allowlist (CORS_ALLOWED_ORIGINS): the web app is served
-            // from an origin other than the apex (a `*.fly.dev`, a staging/preview URL, a
+            // from an origin other than the apex (a staging/preview URL, a
             // custom domain). Each entry is a full `scheme://host[:port]` origin; ktor's
             // allowHost takes host + scheme separately, so split them.
             config.corsAllowedOrigins.forEach { origin ->
@@ -670,7 +655,7 @@ fun Application.module(
             knownDevices,
             ed25519,
             membershipStore = membershipStore,
-            genesisRateLimit = if (genesisRateLimited) GenesisRateLimitName else null
+            genesisRateLimiter = genesisRateLimiter
         )
         configureRecoveryRouting(
             realmStore = realmStore,
@@ -698,7 +683,7 @@ fun Application.module(
             contentEdges = contentEdgeStore,
             // G3 and REVIVE inside that transaction.
             contentFreeing = freeing,
-            pairingRequestRateLimit = if (pairingRequestRateLimited) PairingRequestRateLimitName else null,
+            pairingRequestRateLimiter = pairingRequestRateLimiter,
             // The member-device guard on `Device` tombstones: the store `/sync/realm-member/admit` records into.
             membershipStore = membershipStore,
             realmEnds = realmEnds,

@@ -86,7 +86,9 @@ allowed_sensitive_for() {
     calendar) echo "AVFoundation EventKit" ;;
     contacts) echo "AVFoundation" ;;   # no Contacts framework: Contacts keeps its own address book
     home)     echo "AVFoundation" ;;
-    mia)      echo "AVFoundation" ;;
+    # Speech: dictation (AV-1), on-device recognition only, behind the microphone and speech
+    # recognition strings in ios/mia-ios/project.yml.
+    mia)      echo "AVFoundation Speech" ;;
     # ⚠ Maps' executable loads no CoreLocation (MapKit is not on the list), but its embedded
     # MapLibre.framework does, which this check does not read — hence Maps' location strings.
     maps)     echo "AVFoundation" ;;

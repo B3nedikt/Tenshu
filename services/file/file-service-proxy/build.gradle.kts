@@ -116,10 +116,26 @@ kotlin {
                 // a Mac would otherwise get no thumbnail at all. Compose-free
                 // module by design — see drive-content-preview.md §3.1.
                 implementation(project(":macos-helpers"))
+                // The same fallback on Windows: WIC (`WicImageDecoder`), which reads HEIC through the
+                // Store's HEIF/HEVC extensions (drive-content-preview.md §3.1).
+                implementation(project(":windows-helpers"))
+            }
+        }
+        getByName("jvmTest") {
+            dependencies {
+                // `HeicFixtures`: the HEIC test image, shared with `:windows-helpers`' own tests.
+                implementation(project.dependencies.testFixtures(project(":windows-helpers")))
             }
         }
     }
 }
+
+// `JvmWicFallbackTest` reaches `:windows-helpers`' WIC decoder, which is FFM — final only from JDK 22, so
+// on this module's own test JVM it could only skip. It runs in `jvmFfmTest`, on a JDK 25 resolved
+// tolerantly, which every `jvmTest` run finalises (gradle/ffm-tests.gradle.kts).
+extra["tenshu.ffmTest.base"] = "jvmTest"
+extra["tenshu.ffmTest.classes"] = listOf("org.tenshu.file.proxy.jvm.JvmWicFallbackTest")
+apply(from = rootProject.file("gradle/ffm-tests.gradle.kts"))
 
 tasks.withType<Test> {
     testLogging {

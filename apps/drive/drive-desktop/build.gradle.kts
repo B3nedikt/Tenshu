@@ -76,6 +76,9 @@ kotlin {
                 implementation(project(":ui-core"))
                 implementation(project(":core-common"))
                 implementation(project(":windows-helpers"))
+                // Linux: the folder picker asks the XDG Desktop Portal over the session bus (LinuxFolderPicker).
+                implementation(libs.dbus.java.core)
+                runtimeOnly(libs.dbus.java.transport.native.unixsocket)
                 implementation(compose.desktop.currentOs)
                 implementation(libs.koinCore)
                 implementation(libs.koinMultiplatform)
@@ -87,6 +90,11 @@ kotlin {
                 implementation(libs.kotlinx.coroutines.swing)
                 implementation(libs.kotlinx.coroutines.test)
                 implementation("org.slf4j:slf4j-simple:2.0.19")
+            }
+        }
+        getByName("jvmTest") {
+            dependencies {
+                implementation(libs.kotlin.test)
             }
         }
     }
@@ -105,16 +113,18 @@ kotlin {
 // would only reach the Gradle daemon, never the forked app — hence a `-P` the build forwards
 // explicitly.
 val qrImpl: String? = (project.findProperty("tenshu.qr.impl") as String?)?.takeIf { it.isNotBlank() }
-val desktopMarketingVersion = "1.0.6"
+val desktopMarketingVersion = "1.0.7"
 
 // Windows MSIX (desktop-windows-port.md §5.2, D1): `:drive-desktop:packageMsix`; the Store build is
 // docs/how-to/windows-store-submission.md. The identity name is Partner Center's Package/Identity/Name (Store ID
 // 9NMC0PNRG2HH, reserved 2026-11-18), and must equal Drive's ClientBinding.WindowsPackage in BundledAppCatalogue,
-// or Control's peer gate will not admit this package (packageMsix checks the pin).
+// or Control's peer gate will not admit this package, and WINDOWS_STORE_IDS' key in WindowsStoreRoutes, or the
+// update prompt loses its Store page (packageMsix checks both pins).
 extra["tenshu.msix.identityName"] = "62647B3nedikt.TenshuDrive"
 extra["tenshu.msix.identityReserved"] = true
 extra["tenshu.msix.identityPins"] = listOf(
     "apps/control/control-shared-logic/src/commonMain/kotlin/app/tenshu/control/data/BundledAppCatalogue.kt",
+    "ui/ui-core/src/desktopMain/kotlin/app/tenshu/ui/storage/WindowsStoreRoutes.kt",
 )
 extra["tenshu.msix.displayName"] = "Tenshu Drive"
 extra["tenshu.msix.appId"] = "Drive"
@@ -206,6 +216,10 @@ compose.desktop {
             targetFormats(TargetFormat.Dmg, TargetFormat.Pkg)
             packageName = "TenshuDrive"
             packageVersion = desktopMarketingVersion
+            // Linux: dbus-java authenticates to the bus with `com.sun.security.auth.module.UnixSystem`, which
+            // lives in this module (Control's build file has the history). Without it the packaged Drive's
+            // folder picker cannot reach the portal and always falls back to Swing's chooser.
+            modules("jdk.security.auth")
             // Windows: the launcher .exe's icon (ADR 0026 §6b; scripts/windows-app-icons.py).
             windows { iconFile.set(project.file("icons/windows/drive.ico")) }
             // The 1024 px tile. jpackage puts it beside the launcher, and scripts/linux-package.sh cuts the
@@ -230,7 +244,15 @@ compose.desktop {
                     // identity is its *responsible process* — this app — so without
                     // the key macOS kills us on camera access, embedded helper or
                     // not (desktop-qr-scanning.md §8; Control carries the twin key).
+                    // CFBundleDisplayName + LSHasLocalizedDisplayName: half of "Tenshu Drive" in Finder and
+                    // its File Provider sidebar entry; embedLocalizedDisplayName writes the other half.
+                    // ⚠ It must stay the FILE name: macOS shows the localized name only while the
+                    // plain one matches the bundle's name on disk.
                     extraKeysRawXml = """
+                        <key>CFBundleDisplayName</key>
+                        <string>TenshuDrive</string>
+                        <key>LSHasLocalizedDisplayName</key>
+                        <true/>
                         <key>LSApplicationCategoryType</key>
                         <string>public.app-category.productivity</string>
                         <key>NSCameraUsageDescription</key>
@@ -308,7 +330,34 @@ tasks.register("embedQrScanHelper") {
 // Both distributable *packaging* tasks pick the helpers up; each already depends
 // on createDistributable, so ordering is embed-then-package.
 tasks.matching { it.name == "packageDmg" || it.name == "packagePkg" }.configureEach {
-    dependsOn("embedImageDecodeHelper", "embedQrScanHelper", "embedFileProviderExtension")
+    dependsOn(
+        "embedImageDecodeHelper", "embedQrScanHelper", "embedFileProviderExtension", "embedLocalizedDisplayName",
+    )
+}
+
+// ── macOS: "Tenshu Drive" as the bundle's display name ─────────────────────────
+//
+// macOS names an app after its file, `TenshuDrive.app`, wherever it shows the name: Finder, the
+// File Provider sidebar entry, permission prompts. A bare CFBundleDisplayName is ignored; only a
+// LOCALIZED one counts (LSHasLocalizedDisplayName + an lproj's InfoPlist.strings), and only while
+// Info.plist's own CFBundleDisplayName still equals the file name. jpackage writes no lproj, so it is written here, before
+// signDesktopApp seals the bundle.
+tasks.register("embedLocalizedDisplayName") {
+    group = "macos"
+    description = "Writes en.lproj/InfoPlist.strings so macOS shows TenshuDrive.app as \"Tenshu Drive\"."
+    dependsOn("createDistributable")
+    val isMac = System.getProperty("os.name").startsWith("Mac", ignoreCase = true)
+    val binariesDir = layout.buildDirectory.dir("compose/binaries/main/app")
+    onlyIf { isMac }
+    doLast {
+        val app = binariesDir.get().asFile.resolve("TenshuDrive.app").takeIf { it.isDirectory }
+            ?: error("TenshuDrive.app not found under ${binariesDir.get().asFile} — did createDistributable run?")
+        val strings = File(app, "Contents/Resources/en.lproj").apply { mkdirs() }.resolve("InfoPlist.strings")
+        strings.writeText(
+            "\"CFBundleDisplayName\" = \"Tenshu Drive\";\n\"CFBundleName\" = \"TenshuDrive\";\n"
+        )
+        logger.lifecycle("Embedded localized display name → ${strings.absolutePath}")
+    }
 }
 
 // ── macOS File Provider: build + embed into TenshuDrive.app ───────────────────

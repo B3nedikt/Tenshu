@@ -233,6 +233,7 @@ export interface LinuxDownloadPage {
   readonly installIntro: string
   /** Between the key check and the second block. */
   readonly installStep: string
+  /** First under the Install heading, on every app's page but Control's: Control installed means the repository is set up. */
   readonly installAgain: (command: string) => string
   readonly installAfter: (isControl: boolean, name: string) => string
   readonly keyHeading: string
@@ -292,7 +293,7 @@ const en: LinuxDownloadPage = {
   installHeading: 'Install',
   installIntro: 'Open a terminal, paste these lines and press Enter. They add Tenshu\'s repository and its key, and install nothing yet; sudo asks for your password.',
   installStep: 'If the fingerprint matches, install the app:',
-  installAgain: (command) => `Added the repository already, for another Tenshu app? Then ${command} is all you need.`,
+  installAgain: (command) => `Already have Tenshu Control on this PC? Then Tenshu's repository is set up already, and ${command} is all you need. If not, start here.`,
   installAfter: (isControl, name) =>
     isControl
       ? 'Then open Tenshu Control from your applications. It guides you through setting up.'
@@ -344,7 +345,7 @@ const de: LinuxDownloadPage = {
   installHeading: 'Installieren',
   installIntro: 'Öffne ein Terminal, füge diese Zeilen ein und drücke die Eingabetaste. Sie fügen Tenshus Paketquelle und ihren Schlüssel hinzu und installieren noch nichts; sudo fragt nach deinem Passwort.',
   installStep: 'Stimmt der Fingerabdruck, installiere die App:',
-  installAgain: (command) => `Hast du die Paketquelle schon für eine andere Tenshu-App hinzugefügt? Dann genügt ${command}.`,
+  installAgain: (command) => `Ist Tenshu Control schon auf diesem PC? Dann ist Tenshus Paketquelle schon eingerichtet, und ${command} genügt. Wenn nicht, fang hier an.`,
   installAfter: (isControl, name) =>
     isControl
       ? 'Öffne danach Tenshu Control aus deinen Anwendungen. Es führt dich durch die Einrichtung.'
@@ -396,7 +397,7 @@ const fr: LinuxDownloadPage = {
   installHeading: 'Installer',
   installIntro: 'Ouvrez un terminal, collez ces lignes et appuyez sur Entrée. Elles ajoutent le dépôt de Tenshu et sa clé, sans encore rien installer ; sudo demande votre mot de passe.',
   installStep: 'Si l’empreinte correspond, installez l’application :',
-  installAgain: (command) => `Vous avez déjà ajouté le dépôt pour une autre application Tenshu ? Alors ${command} suffit.`,
+  installAgain: (command) => `Tenshu Control est déjà sur ce PC ? Le dépôt de Tenshu est alors déjà configuré, et ${command} suffit. Sinon, commencez ici.`,
   installAfter: (isControl, name) =>
     isControl
       ? 'Ouvrez ensuite Tenshu Control depuis vos applications. Il vous guide pour la configuration.'
@@ -472,6 +473,11 @@ export function linuxDownloadHtml(page: LinuxDownloadPage, app: LinuxApp, lang: 
     // ⚠ Only with a released package: the commands name real URLs and a real package.
     ...(released
       ? [
+          // Control installed means the repository is set up (every app comes with Control, from this
+          // repository only), so that reader skips everything below. ⚠ Not on Control's own page.
+          ...(isControl
+            ? []
+            : [`<p class="rounded-2xl border border-line bg-surface p-4" data-install-again>${page.installAgain(code(`sudo apt install tenshu-${app}`))}</p>`]),
           `<p>${escape(page.installIntro)}</p>`,
           `<pre class="overflow-x-auto" data-repository-commands><code>${escape(linuxRepositoryCommands(release))}</code></pre>`,
           `<p>${page.keyCheck(code(SHOW_KEYS))}</p>`,
@@ -479,7 +485,6 @@ export function linuxDownloadHtml(page: LinuxDownloadPage, app: LinuxApp, lang: 
           `<p>${page.keyWrong(code(REMOVE_SOURCE))}</p>`,
           `<p>${escape(page.installStep)}</p>`,
           `<pre class="overflow-x-auto" data-install-commands><code>${escape(linuxInstallCommands(app))}</code></pre>`,
-          `<p>${page.installAgain(code(`sudo apt install tenshu-${app}`))}</p>`,
           `<p>${escape(page.installAfter(isControl, name))}</p>`,
         ]
       : [`<p data-commands-unavailable>${escape(page.sectionNotYet)}</p>`]),

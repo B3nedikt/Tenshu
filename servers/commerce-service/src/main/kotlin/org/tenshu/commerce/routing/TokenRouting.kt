@@ -44,7 +44,7 @@ fun Route.configureTokenRouting(
                 call.respond(HttpStatusCode.Forbidden, mapOf("error" to "account_closed"))
             is SessionGateResult.Authorized -> {
                 val tier = gate.productId
-                val quotaBytes = ProductCatalog.quotaBytes(tier, fallback = tokenMinter.topTierQuotaBytes)
+                val quotaBytes = ProductCatalog.credentialQuotaBytes(tier, tokenMinter.topTier, tokenMinter.topTierQuotaBytes)
                 val token = tokenMinter.mint(
                     ownerId = gate.ownerId,
                     tier = tier,

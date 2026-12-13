@@ -8,7 +8,7 @@
 # ciphertext + public keys + device JWTs), and Caddy runs on the same host
 # under your control. No third party enters the TLS path here. (Putting a
 # CDN/WAF like Cloudflare in front is a separate, explicit decision - see
-# docs/how-to/deploy-relay-digitalocean.md "DDoS & abuse".)
+# docs/how-to/relay-abuse-resistance.md "DDoS & abuse".)
 
 {
 	email {$ACME_EMAIL}

@@ -1914,7 +1914,7 @@ realm_closure_due;`). The SL-6 image's reservation does not clear due rows and i
 so a share deleted under SL-7, reclaimed during the rollback and deleted again would come back due with the **first**
 deletion's time and be erased although its owner returned in between. The purge fails safe: a share deleted before the
 rollback is kept for ever, as before SL-7, until its owner's next deletion. (`sharedRealmClosures` already drops a due row
-beside a live allowance, §7.5; this is the case it cannot see.) Also in `how-to/deploy-commerce-digitalocean.md`.
+beside a live allowance, §7.5; this is the case it cannot see.) Also in `how-to/deploy-commerce.md`.
 
 ### 13.10 Smaller fixes
 

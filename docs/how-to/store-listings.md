@@ -50,7 +50,7 @@ store/
   <app>/primary_category.txt              App Store category id (UTILITIES, PRODUCTIVITY, HEALTH_AND_FITNESS, PHOTO_AND_VIDEO)
   <app>/secondary_category.txt            optional, as in App Store Connect; never the primary again
   <app>/age_rating.json                   the age rating questionnaire, deliver's app_rating_config_path
-  <app>/review/notes.txt                  App Review notes — how to reach the screens; Drive needs Control
+  <app>/review/notes.txt                  App Review notes — how to reach the screens from a fresh install, no Control
   <app>/claims.md                         the source of every privacy sentence in the description
   <app>/listing.json                      bundle id, store locale → manifest language, the listed screenshots
   <app>/privacy-label.md                  ⚖️ the App Privacy answers, typed into the console by hand (§5)
@@ -101,8 +101,10 @@ Tests: `python3 scripts/test_store_listing.py`.
 
 **Copy voice.** Plain, short sentences, second person, no superlatives. The privacy wording follows
 the reviewed support pages (`web/apex/content/apps/<app>/support/en.md`), so the listing and the page
-make the same promise. Control's description says first that the other apps need it; Drive's says it
-needs Control, and its review notes tell App Review to install Control first.
+make the same promise. ⚠⚠ On iOS no listing and no review note may say an app needs Control: each
+app sets the phone up on its own (`ios-standalone-first-launch.md`), and Apple rejected Drive under
+guideline 4.2.3(i) while it said so. Control is named as the optional way to add sync. (Play is
+different: on Android the apps run through Control, so `play-check` below still wants it named.)
 
 ⚠ **Release notes on 1.0.** App Store Connect has no What's New for an app's first version, and deliver
 drops `release_notes.txt` while only one version exists. The file is ready for the second.
@@ -192,7 +194,7 @@ It never uploads a binary (that is `ios-archive.sh`), never submits for review a
 |---|---|---|
 | **App Privacy** (the privacy label) | no API with an API key (fastlane's action logs in with an Apple ID) | `store/<app>/privacy-label.md` ⚖️ |
 | **Pricing and availability** | deliver's `price_tier` is deprecated by Apple's new pricing; free, set once | — |
-| **App Review contact** (name, phone, email) | **pushed with `--review-info` only, never in this repo**: once per app (and again after a notes edit), `store-push.sh <app> --review-info` reads `ASC_REVIEW_FIRST_NAME`/`_LAST_NAME`/`_EMAIL`/`_PHONE` (phone as `+<country> …`) or the Keychain (account `tenshu`, services `asc-review-first-name`/`-last-name`/`-email`/`-phone`) and refuses without all four — App Store Connect rejected review notes with no contact (observed 2026-10-27, Calendar). Apple-only, never shown on the product page. ⚠ deliver prints them in its option summary, so keep push logs local. ⚠⚠ deliver sets **Sign-in required OFF** whenever it writes these details without a demo account, so a plain push (no `--review-info`) leaves App Review Information untouched, and after any `--review-info` push the **demo account** (username `commerce-review-address-apple`, password `commerce-review-signin-code-apple`, both Keychain) has to be entered by hand again. App Store Connect is expected to carry it over to each new version (not yet observed) | Keychain; [`app-store-release.md`](app-store-release.md) §5 for the notes and the demo account |
+| **App Review contact** (name, phone, email) | **pushed with `--review-info` only, never in this repo**: once per app (and again after a notes edit), `store-push.sh <app> --review-info` reads `ASC_REVIEW_FIRST_NAME`/`_LAST_NAME`/`_EMAIL`/`_PHONE` (phone as `+<country> …`) or the Keychain (account `tenshu`, services `asc-review-first-name`/`-last-name`/`-email`/`-phone`) and refuses without all four — App Store Connect rejected review notes with no contact (observed 2026-10-27, Calendar). Apple-only, never shown on the product page. ⚠ deliver prints them, and the demo **address**, in its option summary (the code is masked), so keep push logs local; `--review-info` refuses without a matching `--dry-run`, because deliver's own preview writes the code to `fastlane/Preview.html`. ⚠⚠ deliver sets **Sign-in required OFF** whenever it writes these details without a demo account, so `--review-info` also pushes the **demo account** (`ASC_REVIEW_DEMO_USER`/`_PASSWORD`, else Keychain services `commerce-review-address-apple` / `commerce-review-signin-code-apple`) and refuses without it; a plain push (no `--review-info`) leaves App Review Information untouched. App Store Connect is expected to carry it over to each new version (not yet observed) | Keychain; [`app-store-release.md`](app-store-release.md) §5 for the notes and the demo account |
 | **Content rights**, **export compliance** | console questions; export compliance is ⚖️ undecided ([`ios-testflight.md`](ios-testflight.md) §6) | — |
 | **The privacy policy page** | built: `https://tenshu.app/legal/privacy` (the stores' URL; a 302 by Accept-Language to `/en`, `/de` — binding — or `/fr`) from `web/apex/support-pages/privacy.ts`, published 2026-10-23 ⚖️ **not yet counsel-reviewed**; live once the apex image carrying it is deployed (design §1.4) | `pre-release-checklist.md` §1 |
 | **Age rating** | file-driven (`age_rating.json`), not manual — but its answers are a judgement; see below | `store/<app>/age_rating.json` |

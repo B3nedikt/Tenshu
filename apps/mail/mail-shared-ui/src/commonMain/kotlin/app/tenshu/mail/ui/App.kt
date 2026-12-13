@@ -17,6 +17,7 @@ import app.tenshu.reachability.ControlReachability
 import app.tenshu.reachability.SuiteSyncProblem
 import app.tenshu.reachability.UnreachableReason
 import app.tenshu.reachability.UpdateTarget
+import app.tenshu.ui.feedback.appControlBlockedLabel
 import app.tenshu.ui.feedback.AppControlCheckingGate
 import app.tenshu.ui.feedback.AppControlUnavailableWall
 import app.tenshu.ui.feedback.ControlBannerAction
@@ -144,6 +145,7 @@ private fun ControlBanner(reason: UnreachableReason) {
             UnreachableReason.Checking -> appControlCheckingLabel()
             UnreachableReason.NotSetUp -> stringResource(Res.string.mail_control_not_set_up)
             UnreachableReason.NotInstalled -> notInstalledText(route)
+            UnreachableReason.Blocked -> appControlBlockedLabel()
             UnreachableReason.Transport -> stringResource(Res.string.mail_control_unreachable)
         },
         icon = controlBannerIcon(reason),

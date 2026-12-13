@@ -12,6 +12,10 @@ struct ManageAccessView: View {
     let folderName: String
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
+    /// Read once: whether Control is installed decides the storage alert's words and button.
+    private let controlInstalled = RealmStorageSurface.shared.canOpenControl()
+    private var storageGateIsFull: Bool { model.state.storageGateBlock is StorageGateDecisionFull }
     @StateObject private var model: ManageAccessModel
 
     init(folderPath: String, folderName: String) {
@@ -191,16 +195,39 @@ struct ManageAccessView: View {
                     Text("Nobody has access yet. Your own files stay as they are. You can undo this for 7 days.")
                 }
             }
+            // ⚠ Worded by whether Control is on this phone, as the Share Link sheet is: on a phone set up
+            // without Tenshu Control there is no plan, and "set up storage in Control" names an app the
+            // user does not have (`ios-standalone-first-launch.md`, guideline 4.2.3(i)).
             .alert(
-                "Storage needed",
+                storageGateIsFull ? "Storage full" : "Sharing needs sync",
                 isPresented: Binding(
                     get: { model.state.storageGateBlock != nil },
                     set: { if !$0 { model.dismissStorageGate() } }
                 )
             ) {
-                Button("OK", role: .cancel) { model.dismissStorageGate() }
+                if controlInstalled {
+                    Button("Open Tenshu Control") {
+                        model.dismissStorageGate()
+                        RealmStorageSurface.shared.openControlServices()
+                    }
+                    Button("Not Now", role: .cancel) { model.dismissStorageGate() }
+                } else if let store = ControlAppStore.url {
+                    Button("Get Tenshu Control") {
+                        model.dismissStorageGate()
+                        openURL(store)
+                    }
+                    Button("Not Now", role: .cancel) { model.dismissStorageGate() }
+                } else {
+                    Button("OK", role: .cancel) { model.dismissStorageGate() }
+                }
             } message: {
-                Text("Sharing folders needs Tenshu storage. Set up storage in Control to start sharing.")
+                if storageGateIsFull {
+                    Text("Your Tenshu storage is full, so this folder can't be shared. Free up space or get more storage in Tenshu Control.")
+                } else if controlInstalled {
+                    Text("Sharing a folder needs sync, because the people you share with get its files from an encrypted copy kept on Tenshu's server. Open Tenshu Control and set up storage, then share from here.")
+                } else {
+                    Text("Sharing a folder needs sync, because the people you share with get its files from an encrypted copy kept on Tenshu's server. Sync comes with Tenshu Control, a free app. Everything else in Drive works without it.")
+                }
             }
         }
     }

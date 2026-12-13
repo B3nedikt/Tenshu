@@ -2972,6 +2972,18 @@ swapped into an ArcFace-aligned pipeline without re-measuring everything.
   **close-up portraits are missed while group shots work** — a miserable thing to chase in a personal
   library.
 
+⭐ **Chosen 2026-12-12 for desktops without Vision** (`photos-ai-windows.md` §3.4–§3.5). Both facts held:
+the decode and NMS are ours (`YuNet`, pinned to OpenCV's `FaceDetectorYN` by `YuNetDecodeGoldenTest`), and
+the close-up miss is real — the 640 pass alone missed frame-filling faces, so a 320 pass runs beside it.
+The file is OpenCV zoo's `face_detection_yunet_2023mar.onnx` (232 589 B, sha256 `8f2383e4…`), served under
+`onnx+yunet` as its own catalog entry, `yunet-2023mar@1` (licence `MIT`), beside AuraFace's embedder-only
+`onnx+yunet` entry (`Apache-2.0`) — two ids, so a Mac's embedder-only record is never read as the detector
+(`photos-ai-windows.md` §3.5, B4).
+⚖️ **Licence notes:** YuNet's per-model `LICENSE` is MIT, naming Shiqi Yu (§5.3). Its training data is
+WIDER FACE (CC BY-NC-ND) with InsightFace's 5-point annotations, whose distributor calls models trained
+on them non-commercial (§5.1). **The maintainer accepted that lineage as settled for shipping on
+2026-12-12** (`photos-ai-windows.md` AW-D5). Keep the MIT notice with the file.
+
 ### 5.9 ⭐⭐ The landmark half has a clean answer — MediaPipe (2026-09-22)
 
 **Found by asking a question the first survey never asked: landmarks need not come from the
@@ -3170,7 +3182,8 @@ exception** and is primary: it was run with real downloads and digests.
 
 ⚠ **Before counsel signs anything, re-pull and hash the four texts that carry the decision**: YuNet's
 and SFace's `LICENSE` files, InsightFace's licence paragraph, and `libfacedetection.train`'s
-`labelv2` line.
+`labelv2` line. ⚖️ For YuNet, the maintainer settled it without counsel on 2026-12-12 (§5.7,
+`photos-ai-windows.md` AW-D5).
 
 Still unverified by anyone: the WebFace260M agreement wording (`face-benchmark.org` no longer
 resolves), CASIA-WebFace's agreement PDF, VGGFace2's original licence text (gone with the downloads),

@@ -97,6 +97,10 @@ interface MailboxStore : OwnerScopedStore {
      * [SyncMailbox.SyncLogResult.hasMore] is answered from the store rather than inferred by
      * the caller from `rows.size >= limit`. The store knows; the caller could only guess, and
      * guessing misreads an exactly-full final page as truncated.
+     *
+     * ⚠ The durable backend also cuts a page at `SYNC_LOG_PAGE_BYTES` of stored envelopes (always
+     * at least one row), so a page may hold fewer than [limit] rows with `hasMore` true. The
+     * in-memory twin cuts by rows only: its blocks are already resident.
      */
     fun getSyncLog(
         ownerId: String,

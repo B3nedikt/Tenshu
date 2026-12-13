@@ -47,6 +47,9 @@ New in B4, all JSON response bodies:
   store's PUT and GET take a ref out of the queue under the DB lock before touching bytes. So a ref that is
   **present in `content_blob` and not in `content_free_queue`** was PUT (or read) after the free, or was
   never part of the freed content (a fresh chunk under a new CEK).
+  ⚠ *Amended 2026-12-09 (threat model T-R-18):* a **read** no longer takes a freed ref out of the queue; only a
+  PUT does. A read of a freed ref is a stale view, and un-queuing it turned held (uncharged) bytes into kept
+  ones. Queue rows carry an `origin` (migration 6); a read still rescues an operator row.
 
 ### 1.2 The logical free (`ContentFreeing.free(owner, contentId)`)
 

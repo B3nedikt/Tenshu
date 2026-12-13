@@ -103,6 +103,11 @@ data class ModelsState(
      * ⚠ Read only at that step: afterwards it says nothing of what is installed.
      */
     val removalEndings: Map<String, ModelDeleteOutcome> = emptyMap(),
+    /**
+     * Downloads that were pressed beside a running one and wait for it to end
+     * ([ModelsCapabilities.oneDownloadAtATime]). ⚠ The repository's: they start with no screen open.
+     */
+    val queued: Set<String> = emptySet(),
 )
 
 /**
@@ -114,7 +119,10 @@ data class ModelsCapabilities(
     val cancel: Boolean,
     /** A download is offered twice: on Wi-Fi only, and with mobile data allowed. */
     val cellularChoice: Boolean,
-    /** While one model is being downloaded no other can be: nothing offers a second one. */
+    /**
+     * While one model is being downloaded no other is: a second press is **queued**
+     * ([ModelsState.queued]) and starts when the running download ends.
+     */
     val oneDownloadAtATime: Boolean,
     val spaceReturns: SpaceReturns,
     /** The capabilities a switch changes something for on this platform, in the order shown. */
@@ -481,7 +489,11 @@ interface ModelsConsents {
  */
 interface ModelsRepository : ModelsConsents {
 
-    /** What this platform's repository can do. Fixed for the process. */
+    /**
+     * What this platform's repository can do. Fixed for the process, but for
+     * [ModelsCapabilities.readsTextInImagesHere]: a downloaded engine turns that on while Control runs
+     * (`drive-content-search.md` CS5-D25), so the screen asks again with each model list.
+     */
     val capabilities: ModelsCapabilities
 
     /**
@@ -630,7 +642,7 @@ class ClientModelsRepository(
     private val consentHalf: ClientModelsConsents = ClientModelsConsents(client, devices, controlModelsCapabilities(documentIndex).features),
 ) : ModelsRepository, ModelsConsents by consentHalf {
 
-    override val capabilities: ModelsCapabilities = controlModelsCapabilities(documentIndex)
+    override val capabilities: ModelsCapabilities get() = controlModelsCapabilities(documentIndex)
 
     override fun lastCoverage(): Flow<IndexCoverage?> = coverage?.coverage ?: flowOf(null)
 

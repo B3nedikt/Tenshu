@@ -56,6 +56,7 @@
     <string name="photos_viewer_add_to">Hinzufügen</string>
     <string name="photos_viewer_bin">Papierkorb</string>
     <string name="photos_viewer_not_downloaded">Dieses Foto wurde noch nicht auf dieses Gerät geladen.</string>
+    <string name="photos_viewer_unsupported_format">Dieses Foto ist auf diesem Gerät, aber sein Format kann hier nicht geöffnet werden.</string>
     <string name="photos_viewer_albums">Alben</string>
     <string name="photos_viewer_place">Ort</string>
     <string name="photos_viewer_details">Details</string>

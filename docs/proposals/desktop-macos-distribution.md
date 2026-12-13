@@ -750,6 +750,9 @@ cask does not open for a normal user (§2.1).
   1.0.5 packages, built from master on 2026-12-03, already carry v8, and a Linux device that joined a
   realm fenced that realm's macOS 1.0.5 Control ("Update Control to keep syncing"). The Mac store
   apps were still not live.
+  ⚠ **Same exception, 1.0.7 (2026-12-11, build 202612112013, master `ce5e224db`):** it carries File
+  service v5, inference v9 and Photo v3, which no published channel had. It is the first channel of
+  a 1.0.7 cut that ships Android (code 16) and Linux from the same commit.
 - **H7. Built 2026-11-06: the download page.** `/apps/<app>/download/macos/<lang>`
   (`web/apex/support-pages/macosDownload.ts`): the `.dmg`, version, size, sha256, macOS 14+, Apple
   silicon, the `brew install` line, how to check the signer, and "keep a Mac App Store Control".

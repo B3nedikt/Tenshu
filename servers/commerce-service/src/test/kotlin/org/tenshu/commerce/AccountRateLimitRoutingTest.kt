@@ -1,6 +1,7 @@
 package org.tenshu.commerce
 
 import io.ktor.client.HttpClient
+import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
@@ -54,7 +55,8 @@ class AccountRateLimitRoutingTest {
         block(client)
     }
 
-    private suspend fun HttpClient.register(email: String) = post("/commerce/account/register") {
+    private suspend fun HttpClient.register(email: String, from: String? = null) = post("/commerce/account/register") {
+        if (from != null) header("X-Forwarded-For", from)
         contentType(ContentType.Application.Json)
         setBody("""{"email":"$email","tosVersion":"v1","privacyVersion":"v1"}""")
     }
@@ -153,15 +155,60 @@ class AccountRateLimitRoutingTest {
 
     @Test
     fun theGlobalDailyBudgetBoundsASourceRotatingAddresses() = appTest(sendGlobalPerDay = 3) { client ->
-        repeat(3) { assertEquals(HttpStatusCode.Accepted, client.register("bot$it@example.com").status) }
+        // Rotating sources as well as addresses: the shape only the global budget bounds.
+        repeat(3) { assertEquals(HttpStatusCode.Accepted, client.register("bot$it@example.com", from = "198.51.100.$it").status) }
 
-        assertEquals(HttpStatusCode.TooManyRequests, client.register("bot3@example.com").status)
+        assertEquals(HttpStatusCode.TooManyRequests, client.register("bot3@example.com", from = "198.51.100.3").status)
         assertNull(sender.lastCode("bot3@example.com"), "a refused register must send no mail")
 
         clock.addAndGet(AccountRateLimits.HOUR_MS)
-        assertEquals(HttpStatusCode.TooManyRequests, client.register("bot4@example.com").status, "a DAILY budget")
+        assertEquals(HttpStatusCode.TooManyRequests, client.register("bot4@example.com", from = "198.51.100.4").status, "a DAILY budget")
         clock.addAndGet(AccountRateLimits.DAY_MS)
-        assertEquals(HttpStatusCode.Accepted, client.register("bot4@example.com").status, "but not a permanent one")
+        assertEquals(HttpStatusCode.Accepted, client.register("bot4@example.com", from = "198.51.100.4").status, "but not a permanent one")
+    }
+
+    @Test
+    fun oneSourceCannotSpendTheWholeDaysBudget() = appTest(sendPerIpPerHour = 50, sendGlobalPerDay = 100) { client ->
+        // ⚠⚠ 20/hour from one address spent the 200/day global budget in ten hours, and then nobody
+        // could sign in or delete an account until the day rolled (threat model T-CB-11).
+        val share = 100 / AccountRateLimits.SOURCES_TO_SPEND_THE_DAY
+        repeat(share) { assertEquals(HttpStatusCode.Accepted, client.register("a$it@example.com", from = "203.0.113.7").status) }
+        assertEquals(HttpStatusCode.TooManyRequests, client.register("over@example.com", from = "203.0.113.7").status)
+
+        clock.addAndGet(AccountRateLimits.HOUR_MS)
+        assertEquals(HttpStatusCode.TooManyRequests, client.register("later@example.com", from = "203.0.113.7").status, "a share of the DAY")
+        assertEquals(HttpStatusCode.Accepted, client.register("someone@example.com", from = "203.0.113.8").status, "everyone else still gets a code")
+    }
+
+    @Test
+    fun aParallelBurstCannotOvershootABudget() {
+        // ⚠⚠ Peek-then-spend unlocked let every request of a burst pass the peeks before any charge.
+        repeat(20) { round ->
+            val limits = AccountRateLimits.hourly(sendPerIpPerHour = 3, sendPerEmailPerHour = 0, verifyPerEmailPerHour = 0)
+            val pool = java.util.concurrent.Executors.newFixedThreadPool(16)
+            val start = java.util.concurrent.CountDownLatch(1)
+            try {
+                val sent = (0 until 16).map { i ->
+                    pool.submit<Boolean> { start.await(); limits.allowSend("198.51.100.9", "r$round-$i@example.com", 0L) }
+                }
+                start.countDown()
+                assertEquals(3, sent.count { it.get(10, java.util.concurrent.TimeUnit.SECONDS) }, "round $round")
+            } finally {
+                pool.shutdownNow()
+            }
+        }
+    }
+
+    @Test
+    fun anIpv6SubscriberSharesOneBudgetAcrossItsSlash64() = appTest(sendPerIpPerHour = 2) { client ->
+        assertEquals(HttpStatusCode.Accepted, client.register("x1@example.com", from = "2001:db8:5:6::1").status)
+        assertEquals(HttpStatusCode.Accepted, client.register("x2@example.com", from = "2001:db8:5:6::2").status)
+        assertEquals(
+            HttpStatusCode.TooManyRequests,
+            client.register("x3@example.com", from = "2001:db8:5:6:ffff::3").status,
+            "a fresh address inside the same /64 is the same source",
+        )
+        assertEquals(HttpStatusCode.Accepted, client.register("x4@example.com", from = "2001:db8:5:7::1").status)
     }
 
     @Test

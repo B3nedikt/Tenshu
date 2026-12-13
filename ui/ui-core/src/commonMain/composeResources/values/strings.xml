@@ -77,6 +77,9 @@
     <string name="error_metered_network_refused">Not downloaded: you are on a metered connection.</string>
     <!-- AppControlCheckingGate (ADR 0025 §8.6): shared by every app root, so it lives here once. -->
     <string name="control_checking_title">Checking Tenshu Control…</string>
+    <!-- UnreachableReason.Blocked: the phone refused to start Control (MIUI/HyperOS autostart, or Control disabled). -->
+    <string name="control_blocked_title">Tenshu Control can't start</string>
+    <string name="control_blocked_body">Your phone stopped Tenshu Control from starting, so this app can't load your data. Open Control. To keep it from happening again, let Control start automatically and remove its battery restrictions in your phone's settings.</string>
     <string name="control_checking_timed_out_title">Can't confirm Tenshu Control is set up</string>
     <string name="control_checking_timed_out_body">Tenshu Control is answering, but hasn't confirmed this device's setup yet. Open Control to check it, then try again.</string>
     <string name="control_checking_retry">Try again</string>
@@ -147,4 +150,8 @@
     <!-- Linux desktop: the app's package was upgraded while it ran (desktop-linux-port.md §13.6). -->
     <string name="app_updated_notice">This app was updated. Restart it to keep working.</string>
     <string name="app_updated_restart">Restart</string>
+    <!-- A picture this PC holds but cannot decode, and the Store extension that would (ImageCodecAdvice; desktop-windows-port.md §3.10). -->
+    <string name="image_codec_heif_missing">This format can't be opened on this PC. Install the free HEIF Image Extension from the Microsoft Store.</string>
+    <string name="image_codec_hevc_missing">This format can't be opened on this PC. Install the HEVC Video Extensions from the Microsoft Store.</string>
+    <string name="image_codec_open_store">Open Microsoft Store</string>
 </resources>

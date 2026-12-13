@@ -235,6 +235,17 @@ internal class FilesContainingImplementation(
     }
 }
 
+/**
+ * `filesContaining` on its own, for a runtime that serves no other inference op: a browser tab
+ * (`drive-content-search.md` §27), whose index is built from the text other devices published.
+ * ⚠ The same implementation as [inferenceServiceProxyImplementationFactory]'s, so the refusal order
+ * and the live-file check cannot drift between the two.
+ */
+fun filesContainingImplementation(
+    components: ContentSearchComponents?,
+    deviceId: String,
+): AsyncOperationImplementation = FilesContainingImplementation(components, deviceId)
+
 /** Characters as the index counts them: a surrogate pair is one. */
 internal fun String.codePointCount(): Int {
     var count = 0

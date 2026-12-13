@@ -87,6 +87,30 @@ object MailThreads {
             .toList()
 
     /**
+     * [row] without the user among its people: a party at one of [own] (the user's own internet
+     * addresses, lower-cased) is the user, never one of "the people" a row names.
+     *
+     * ⚠ A conversation the user is alone in (a note to self) is left with no people; the screen
+     * names it "You" then. The list, the search results and the open conversation's header all
+     * read their people through here.
+     */
+    fun withoutUser(row: MailConversation, own: Set<String>): MailConversation =
+        if (own.isEmpty()) row else row.copy(participants = withoutUser(row.participants, own))
+
+    /** [people] without a party at one of [own], in the same order. */
+    fun withoutUser(people: List<MailPerson>, own: Set<String>): List<MailPerson> =
+        if (own.isEmpty()) people else people.filter { it.address.lowercase() !in own }
+
+    /**
+     * Everyone in [counted] (oldest first), newest first, without repeats. The user's own message
+     * adds whom it was written to, never its sender: the user.
+     */
+    fun people(counted: List<MailMessageSummary>): List<MailPerson> =
+        counted.asReversed()
+            .flatMap { if (it.own) it.recipients else listOfNotNull(it.sender) }
+            .distinctBy { it.fingerprint.ifEmpty { it.address } }
+
+    /**
      * The row [folder] lists for [threadId], or `null` if none of its messages is there. [all] may
      * be every message or only the thread's. ⚠ Not for Drafts, where a row is one draft.
      */
@@ -107,9 +131,7 @@ object MailThreads {
             key = threadId,
             threadId = threadId,
             latest = latest,
-            participants = counted.asReversed()
-                .flatMap { listOfNotNull(it.sender) + if (it.own) it.recipients else emptyList() }
-                .distinctBy { it.fingerprint.ifEmpty { it.address } },
+            participants = people(counted),
             count = counted.size,
             // ⚠ Unread is about what is *in this folder*: a row must not look unread
             // because of a message the user can only reach from another folder.

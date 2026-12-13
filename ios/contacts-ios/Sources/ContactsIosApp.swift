@@ -107,7 +107,11 @@ struct ContactsShippingRoot: View {
             provisioning: provisioning,
             appName: "Contacts",
             purpose: "keep your contacts end-to-end encrypted and synced across your devices",
-            onRecheck: { adopt() }
+            onRecheck: { adopt() },
+            setUpHere: {
+                let outcome = try await ContactsLocalRuntime.shared.setUpStandalone()
+                return SetUpHereResult(route: outcome.route)
+            }
         ) {
             ContactsRootView(onRecheck: { adopt() })
         }

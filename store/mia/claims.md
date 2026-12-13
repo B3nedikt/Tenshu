@@ -4,7 +4,7 @@ Design §4.4: a claim with no source is not published. `scripts/store-listing.py
 sentence under the Play description's `HOW … PRIVATE` heading is not quoted here (`> ` line, verbatim)
 with at least one `- source:` whose path exists. The Google Play listing (store/mia/play/) and the App
 Store listing (store/mia/<locale>/, iOS) share a claim where the sentence is the same; the App Store's
-own sentences say what the iOS app does — no voice input, the questions answered in Mia's own
+own sentences say what the iOS app does — dictation on the device only, the questions answered in Mia's own
 process (route 1, not by Control), and no data-source choice in its Settings yet.
 
 ⚠ Not claimed: "Mia has no internet access". Mia's source manifest strips INTERNET as every other
@@ -33,9 +33,10 @@ should the listing want it.
 - source: ios/tenshu-sdk-ios-mia/src/iosMain/kotlin/org/tenshu/sdk/ios/MiaLocalRuntime.kt — route 1: planner, validator and reads run in Mia's own process
 - source: docs/proposals/mia-query-layer.md — MQ-D2, in-process on iOS route 1
 
-> Mia has no voice input and does not use the microphone.
-- source: ios/mia-ios/project.yml — no NSMicrophoneUsageDescription or NSSpeechRecognitionUsageDescription, so iOS refuses the microphone
-- source: scripts/ios-archive.sh — `allowed_sensitive_for mia`: AVFoundation only, no Speech framework
+> Mia listens only after you tap the microphone, and turns what you say into text on your iPhone or iPad, so your voice never leaves it.
+- source: ios/mia-ios/Sources/OnDeviceSpeechEngine.swift — binds a recogniser only where it runs on the device, every request sets `requiresOnDeviceRecognition`, permission asked on the first mic tap
+- source: ios/mia-ios/project.yml — NSMicrophoneUsageDescription, NSSpeechRecognitionUsageDescription
+- source: scripts/ios-archive.sh — `allowed_sensitive_for mia`: AVFoundation and Speech
 
 ## Deutsch (de-DE)
 
@@ -67,6 +68,7 @@ Whether the German says the same thing is review's job.
 - source: services/mia/mia-service/src/commonMain/kotlin/org/tenshu/mia/plan/QueryPlanner.kt — a deterministic grammar, no model
 - source: ios/tenshu-sdk-ios-mia/src/iosMain/kotlin/org/tenshu/sdk/ios/MiaLocalRuntime.kt — route 1: planner, validator and reads run in Mia's own process
 
-> Mia hat keine Spracheingabe und nutzt das Mikrofon nicht.
-- translates: "Mia has no voice input and does not use the microphone."
-- source: ios/mia-ios/project.yml — no NSMicrophoneUsageDescription or NSSpeechRecognitionUsageDescription
+> Mia hört nur zu, wenn du auf das Mikrofon tippst, und wandelt das Gesagte auf deinem iPhone oder iPad in Text um, sodass deine Stimme das Gerät nicht verlässt.
+- translates: "Mia listens only after you tap the microphone, and turns what you say into text on your iPhone or iPad, so your voice never leaves it."
+- source: ios/mia-ios/Sources/OnDeviceSpeechEngine.swift — binds a recogniser only where it runs on the device, every request sets `requiresOnDeviceRecognition`, permission asked on the first mic tap
+- source: ios/mia-ios/project.yml — NSMicrophoneUsageDescription, NSSpeechRecognitionUsageDescription

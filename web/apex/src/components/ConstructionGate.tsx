@@ -13,7 +13,7 @@ import { isAlwaysPublicPath } from '../lib/alwaysPublicPaths'
 // the code only discourages casual visitors before marketing. It is intentionally a
 // client-side constant (the repo is open source — there is no secret to keep). If you
 // ever need to genuinely keep the site unreachable, gate at the edge (Caddy basicauth)
-// instead — see docs/how-to/deploy-apex-digitalocean.md.
+// instead — see docs/how-to/deploy-apex.md.
 
 const STORAGE_KEY = 'tenshu.preview.unlocked'
 

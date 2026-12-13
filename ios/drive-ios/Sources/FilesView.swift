@@ -588,6 +588,8 @@ struct FilesView: View {
     // navigating into them.
     @ViewBuilder
     private func rowMenu(_ file: FileUiModel) -> some View {
+        // ⚠ Always offered: without sync, Share and Share Link each say what they need
+        // (`SyncAvailability`).
         if file.isFolder {
             Button {
                 rowSheet = .manageAccess(path: file.path, name: file.name)

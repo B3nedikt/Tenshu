@@ -590,6 +590,16 @@ VM, with Drive started by `:drive-desktop:run` on the same `TENSHU_DATA_DIR` and
   ⚠ *Read, not run*: **Folder upload** opens the same `FileDialog` and relies on
   `apple.awt.fileDialogForDirectories` to pick a directory (`apps/drive/drive-desktop/.../Main.kt`), a property
   only macOS honours. It probably cannot select a folder on Linux; L0 has to try it.
+  **Confirmed 2026-12-12, and fixed**: GTK's chooser opened in file mode, where Open on a folder only goes
+  into it. Folder upload now asks the XDG Desktop Portal (`FileChooser.OpenFile`, `directory: true`) over
+  dbus-java (`LinuxFolderPicker`), and falls back to Swing's `JFileChooser` in directory mode where there is
+  no session bus, no portal, or a FileChooser below version 3 (which ignores `directory`). Both routes
+  returned the folder in the VM (portal version 3). ⚠ dbus-java needs `jdk.security.auth`, so Drive's
+  build now lists it, as Control's does: on Linux Drive runs on Control's shared runtime (§14.2), which
+  has it, and Drive's own module set must stay within Control's. ⚠ The portal dialog has no parent
+  window, so it is not modal to Drive's: Drive ignores *Folder upload* while one is open, or a second
+  dialog would upload twice. ⚠ The Swing fallback runs only when nothing was shown. A portal dialog that
+  was shown and then failed (or timed out, and is then closed) reports an error, never a second dialog.
 - **The socket directory is tightened to `700`** at start, as §2 reads. Seen on the plain run, where no
   script had set the mode first: `[ipc] tightened socket directory ~/.tenshu from rwxrwxr-x to rwx------`.
 - **The session offers what §3 needs**: on a default Ubuntu 24.04 desktop the session bus carries

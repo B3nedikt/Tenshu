@@ -53,6 +53,9 @@ class MailSearchViewModelTest {
         override fun messages(): Flow<List<MailMessageSummary>> = error("not read by search")
         override fun thread(threadId: String): Flow<List<MailMessageDetail>> = error("not read by search")
         override fun contacts(): Flow<List<MailContactOption>> = error("not read by search")
+        override fun imagesAlwaysFrom(): Flow<Set<String>> = error("not read by search")
+        override suspend fun publishDraft(messageId: String) = error("search writes nothing")
+        override suspend fun setImagesAlwaysFrom(fingerprint: String, always: Boolean): Boolean = error("search writes nothing")
         override suspend fun message(messageId: String): MailMessageDetail? = error("not read by search")
         override fun newDraftId(): String = error("not used by search")
         override suspend fun saveDraft(messageId: String, recipientFingerprints: List<String>, subject: String, body: String, threadId: String?): MailResult<Unit> = error("search writes nothing")
@@ -62,6 +65,11 @@ class MailSearchViewModelTest {
         override suspend fun delete(messageIds: List<String>): MailResult<Unit> = error("search writes nothing")
         override suspend fun addAttachment(messageId: String, fileName: String, mimeType: String, bytes: ByteArray): MailResult<Unit> = error("search writes nothing")
         override suspend fun removeAttachment(messageId: String, attachmentId: String): MailResult<Unit> = error("search writes nothing")
+        override suspend fun importMessage(bytes: ByteArray, ownAddresses: Set<String>, gmailLabels: Boolean, thunderbirdFlags: Int?): MailResult<Boolean> = error("search writes nothing")
+        val own = MutableStateFlow<Set<String>>(emptySet())
+        override fun ownAddresses(): Flow<Set<String>> = own
+        override suspend fun readOwnAddresses(): Set<String>? = error("search reads no addresses")
+        override suspend fun setOwnAddress(address: String, own: Boolean): Boolean = error("search writes nothing")
         override suspend fun attachmentData(attachmentId: String): MailResult<ByteArray?> = error("not read by search")
         override suspend fun sync(): MailResult<MailSyncSummary> = error("search exchanges nothing")
         override fun labels(): Flow<List<MailLabelInfo>> = error("not read by search")
@@ -201,6 +209,35 @@ class MailSearchViewModelTest {
         runCurrent()
         assertEquals(listOf("m3", "m2"), search.uiState.value.results.map { it.conversation.threadId })
         assertEquals(1, repository.reads, "a change re-read the whole mailbox instead of following it")
+    }
+
+    /** A result names the people, never the user, by the list's rule; a note to self is left with none, for the screen to call "You". */
+    @Test
+    fun a_result_leaves_out_the_users_own_addresses() = vmTest { vms ->
+        val me = MailPerson("", "me@example.org", "Me")
+        val bo = MailPerson("", "bo@example.com", "Bo")
+        fun from(id: String, thread: String, sender: MailPerson, at: Long) = MailSearchEntry(
+            summary = MailMessageSummary(
+                messageId = id, threadId = thread, own = false, sender = sender, recipients = emptyList(),
+                subject = "Picnic", preview = "", atEpochMs = at, folder = MailFolder.INBOX, read = true, draft = false, attachmentCount = 0,
+            ),
+            body = "",
+        )
+        val repository = SearchOnlyRepository(
+            listOf(from("a1", "talk", bo, 1_000), from("a2", "talk", me, 2_000), from("n1", "note", me, 3_000)),
+        )
+        val search = vms.own(search(repository))
+        search.onQueryChanged("picnic")
+        advanceTimeBy(MailSearchViewModel.DEBOUNCE_MS + 1)
+        runCurrent()
+        fun people() = search.uiState.value.results.associate { it.conversation.threadId to it.conversation.participants }
+        assertEquals(mapOf("note" to listOf(me), "talk" to listOf(me, bo)), people(), "no own address is known yet")
+
+        // Marking an address the user's own changes the standing results, without a new query.
+        repository.own.value = setOf("me@example.org")
+        runCurrent()
+        assertEquals(mapOf("note" to emptyList(), "talk" to listOf(bo)), people())
+        assertEquals(1, repository.reads, "an own-address change read the bodies again")
     }
 
     @Test

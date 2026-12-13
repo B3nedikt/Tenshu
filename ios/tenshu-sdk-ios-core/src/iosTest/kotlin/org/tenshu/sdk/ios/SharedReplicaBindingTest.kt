@@ -212,6 +212,9 @@ class SharedReplicaBindingTest {
     private fun runtime(): FirstPartyLocalRuntime =
         FirstPartyLocalRuntime(FirstPartyLocalRuntime.Config(clientId = "app.example.binding", secureStorageService = "test.binding")).also {
             it.stillDeprovisioned = { true }
+            // §4.7 of `ios-standalone-first-launch.md`: no device custody, so a purge is a teardown.
+            it.deviceCustodyState = { DeviceCustody.State.ABSENT }
+            it.standaloneClaimLive = { false }
             // B.14 (190): Control has declared the SQLite store; ControlSharedReplicaTest covers the rest.
             it.sharedReplicaChoice = { ReplicaChoice.SQLITE }
         }
@@ -560,6 +563,324 @@ class SharedReplicaBindingTest {
         queue.drain()
         assertNull(delegate.getString(SyncManagerImpl.Keys.DEVICE_ID), "purged once the worker's wipe finished")
         assertEquals(SharedReplicaJobOutcome.Kind.REPLACEMENT_FINISHED, made.binding.lastOutcome()?.kind)
+    }
+
+    // ── `ios-standalone-first-launch.md` §4.7: a missing bridge over present custody is no teardown ──
+
+    @Test
+    fun aMissingBridgeOverThisDevicesCustodyWipesNothingAndPurgesNothing() {
+        val queue = HeldQueue()
+        val made = binding(queue = queue)
+        made.binding.installAtLaunch()
+        val first = made.binding.open(replicaBuildOfThisBuild())
+        first.databaseLock.withLock { (1L..3L).forEach { first.storeObject(row(it)) } }
+        val runtime = switchedRuntime(made).also { it.deviceCustodyState = { DeviceCustody.State.PRESENT } }
+        val delegate = delegateWithCustody()
+
+        assertFalse(runtime.purgeCustody(delegate), "nothing purged")
+        assertEquals("made-up-device", delegate.getString(SyncManagerImpl.Keys.DEVICE_ID))
+        assertEquals(0, queue.size(), "no wipe handed to the worker")
+        queue.drain()
+        assertEquals("made-up-device", delegate.getString(SyncManagerImpl.Keys.DEVICE_ID))
+        assertEquals(0, queue.size(), "still no wipe owed")
+    }
+
+    @Test
+    fun whileItsCustodianRunsTheAppIsNeitherProvisionedNorPurgeable() = kotlinx.coroutines.runBlocking {
+        val queue = HeldQueue()
+        val made = binding(queue = queue)
+        val runtime = switchedRuntime(made)
+        val run = CustodianRun()
+        var duringPublish: Boolean? = null
+        val custodian = StandaloneCustodian(
+            runtime = runtime, custody = { run.custody }, deviceCustody = { run.state },
+            bridgePresent = { false }, claim = { run.claim }, declareSqlite = { run.declared++ },
+            publish = {
+                // The bridge is published here, before the custodian's graph closes: a host recheck now
+                // must neither assemble the app's graph nor purge.
+                duringPublish = runtime.custodianRunning && !runtime.isProvisioned() &&
+                    !runtime.purgeCustody(InMemorySecureStorageDelegate())
+                true
+            },
+            markInstalled = { run.marked++ },
+            newPhrase = { org.tenshu.core.common.util.Bip39.generateMnemonic() }, deviceName = { "Test iPhone" },
+            relayBaseUrl = devRelay, unlockWaitMs = 30_000L, mainContext = kotlin.coroutines.EmptyCoroutineContext,
+        )
+        assertEquals(StandaloneOutcome.Kind.MINTED, custodian.setUp().kind)
+        assertEquals(true, duringPublish, "unprovisioned and unpurgeable until the custodian's graph is closed")
+        assertFalse(runtime.custodianRunning, "and released after")
+        assertEquals(0, queue.size(), "no wipe handed to the worker")
+    }
+
+    @Test
+    fun aGenesisUnderWayInAnyAppStopsThePurge() {
+        val queue = HeldQueue()
+        val made = binding(queue = queue)
+        made.binding.installAtLaunch()
+        made.binding.open(replicaBuildOfThisBuild()).let { s -> s.databaseLock.withLock { s.storeObject(row(1)) } }
+        // Custody reads ABSENT mid-genesis (before its first write); the claim is what says so.
+        val runtime = switchedRuntime(made).also { it.standaloneClaimLive = { true } }
+        val delegate = delegateWithCustody()
+
+        assertFalse(runtime.purgeCustody(delegate))
+        assertEquals(0, queue.size(), "no wipe handed to the worker")
+        assertNotNull(delegate.getString(SyncManagerImpl.Keys.DEVICE_ID), "nothing purged")
+    }
+
+    @Test
+    fun aForgetUnderWayStillTearsDown() {
+        val queue = HeldQueue()
+        val made = binding(queue = queue)
+        made.binding.installAtLaunch()
+        made.binding.open(replicaBuildOfThisBuild()).let { s -> s.databaseLock.withLock { s.storeObject(row(1)) } }
+        val runtime = switchedRuntime(made).also { it.deviceCustodyState = { DeviceCustody.State.FORGETTING } }
+        val delegate = delegateWithCustody()
+
+        assertFalse(runtime.purgeCustody(delegate), "handed off to the worker, as with no custody at all")
+        queue.drain()
+        assertNull(delegate.getString(SyncManagerImpl.Keys.DEVICE_ID), "purged once the wipe finished")
+        assertEquals(SharedReplicaJobOutcome.Kind.REPLACEMENT_FINISHED, made.binding.lastOutcome()?.kind)
+    }
+
+    @Test
+    fun deviceCustodyStateReadsTheOwnerItemThenTheMarker() {
+        assertEquals(DeviceCustody.State.ABSENT, DeviceCustody.stateOf(ownerItemPresent = false, forgetMarker = null))
+        assertEquals(DeviceCustody.State.ABSENT, DeviceCustody.stateOf(ownerItemPresent = false, forgetMarker = "1"))
+        assertEquals(DeviceCustody.State.PRESENT, DeviceCustody.stateOf(ownerItemPresent = true, forgetMarker = null))
+        assertEquals(DeviceCustody.State.FORGETTING, DeviceCustody.stateOf(ownerItemPresent = true, forgetMarker = "1"))
+        // A Keychain that cannot tell (before first unlock) never reads as no identity.
+        assertEquals(DeviceCustody.State.PRESENT, DeviceCustody.stateOf(ownerItemPresent = null, forgetMarker = null))
+    }
+
+    // ── `ios-standalone-first-launch.md` §9.3: the custodian mints in an app ──
+
+    private class TestClaim(var takes: Boolean = true, var heldFor: Int = Int.MAX_VALUE) : CustodianClaim {
+        /** Set: the claim is lost from now on, whatever [heldFor] says. */
+        var lost = false
+        var taken = 0
+        var checks = 0
+        var released = 0
+        override fun take(): Boolean = takes.also { if (it) taken++ }
+        override fun stillHeld(): Boolean = !lost && ++checks <= heldFor
+        override fun release() { released++ }
+    }
+
+    private class CustodianRun(
+        val custody: InMemorySecureStorageDelegate = InMemorySecureStorageDelegate(),
+        var state: DeviceCustody.State = DeviceCustody.State.ABSENT,
+        val claim: TestClaim = TestClaim(),
+    ) {
+        var declared = 0
+        var publishedWithKeys = 0
+        var publishedWithout = 0
+        var marked = 0
+    }
+
+    private fun custodian(made: Made, run: CustodianRun): StandaloneCustodian =
+        StandaloneCustodian(
+            runtime = switchedRuntime(made),
+            custody = { run.custody },
+            deviceCustody = { run.state },
+            bridgePresent = { false },
+            claim = { run.claim },
+            declareSqlite = { run.declared++ },
+            publish = { syncManager ->
+                if (syncManager.currentRealmContext() != null) run.publishedWithKeys++ else run.publishedWithout++
+                true
+            },
+            markInstalled = { run.marked++ },
+            newPhrase = { org.tenshu.core.common.util.Bip39.generateMnemonic() },
+            deviceName = { "Test iPhone" },
+            relayBaseUrl = devRelay,
+            unlockWaitMs = 30_000L,
+            mainContext = kotlin.coroutines.EmptyCoroutineContext,
+        )
+
+    @Test
+    fun theCustodianMintsOverTheCustodyBucketDeclaresTheStoreAndPublishes() = kotlinx.coroutines.runBlocking {
+        val made = binding()
+        val run = CustodianRun()
+        val outcome = custodian(made, run).mint()
+
+        assertEquals(StandaloneOutcome.Kind.MINTED, outcome.kind, outcome.detail)
+        // §4.4 v0.10: the phrase stays in custody for Control's Turn on sync, and the outcome never carries it.
+        val phrase = assertNotNull(run.custody.getSecret(SyncManagerImpl.Keys.RECOVERY_PHRASE), "the phrase in custody")
+        assertEquals(24, phrase.split(' ').size)
+        assertEquals("ready", outcome.route, "no phrase screen in the app")
+        assertFalse(outcome.toString().contains(phrase), "the outcome never carries the phrase")
+        assertNotNull(run.custody.getSecret(SyncManagerImpl.Keys.OWNER_ID), "custody written to the device's bucket")
+        assertEquals(1, run.declared, "the store declared: with no Control, nobody else would")
+        assertEquals(1, run.publishedWithKeys, "published from an unlocked realm")
+        assertEquals(1, run.marked, "the install sentinel")
+        assertEquals(1, run.claim.released)
+
+        // The app's own graph, assembled next in the same process, gets the SQLite store, not the stand-in.
+        val joiner = switchedRuntime(made).assembleBase(secureStorage = InMemorySecureStorageDelegate(), relayBaseUrl = devRelay)
+        assertTrue(isSharedReplicaStore(joiner.koin.get<ObjectStore>()), "the joiner's graph is over the store the custodian opened")
+    }
+
+    @Test
+    fun theInstallSentinelIsWrittenBeforeAnyCustodyAndTheBridge() = kotlinx.coroutines.runBlocking {
+        // §9.9: a mint killed anywhere after its first custody write must not leave an app-made realm
+        // under no sentinel.
+        val run = CustodianRun()
+        var markedAtPublish = -1
+        var custodyAtMark: String? = "unset"
+        val custodian = StandaloneCustodian(
+            runtime = switchedRuntime(binding()), custody = { run.custody }, deviceCustody = { run.state },
+            bridgePresent = { false }, claim = { run.claim }, declareSqlite = { run.declared++ },
+            publish = { markedAtPublish = run.marked; true },
+            markInstalled = { custodyAtMark = run.custody.getSecret(SyncManagerImpl.Keys.OWNER_ID); run.marked++ },
+            newPhrase = { org.tenshu.core.common.util.Bip39.generateMnemonic() }, deviceName = { "Test iPhone" },
+            relayBaseUrl = devRelay, unlockWaitMs = 30_000L, mainContext = kotlin.coroutines.EmptyCoroutineContext,
+        )
+        assertEquals(StandaloneOutcome.Kind.MINTED, custodian.mint().kind)
+        assertEquals(1, markedAtPublish, "the sentinel was there when the bridge went out")
+        assertNull(custodyAtMark, "and before genesis wrote any custody")
+    }
+
+    // ── §9.9: a provisioned app alone on a phone whose App Group went ──
+
+    private class AloneRun {
+        var choice = ReplicaChoice.UNDECLARED
+        var controlInstalled = false
+        var controlAsked = 0
+        var declared = 0
+        var marked = 0
+    }
+
+    private fun aloneRuntime(made: Made, run: AloneRun): FirstPartyLocalRuntime = switchedRuntime(made).also {
+        it.sharedReplicaChoice = { run.choice }
+        it.controlInstalled = { run.controlAsked++; run.controlInstalled }
+        it.declareSqlite = { run.declared++ }
+        it.markInstallSentinel = { run.marked++; true }
+    }
+
+    @OptIn(kotlin.io.encoding.ExperimentalEncodingApi::class)
+    private fun material(): org.tenshu.core.common.epc.RealmKeyMaterial {
+        val a4Public = Random.nextBytes(32)
+        return org.tenshu.core.common.epc.RealmKeyMaterial(
+            sharedIdentityKey = Random.nextBytes(32),
+            sharedVolumeKey = Random.nextBytes(32),
+            deviceSigningBlob = (kotlin.io.encoding.Base64.encode(a4Public) + "|" + kotlin.io.encoding.Base64.encode(Random.nextBytes(32))).encodeToByteArray(),
+            ownerId = "made-up-owner",
+            deviceId = org.tenshu.sync.common.deviceIdForPublicKey(a4Public),
+            personalRealmOnRelay = false,
+        )
+    }
+
+    @Test
+    fun aProvisionedAppWithNothingDeclaredAndNoControlDeclaresTheStoreItself() {
+        val run = AloneRun()
+        val base = aloneRuntime(binding(), run).assembleBase(
+            secureStorage = InMemorySecureStorageDelegate(), handedOffMaterial = material(), relayBaseUrl = devRelay,
+        )
+        assertTrue(isSharedReplicaStore(base.koin.get<ObjectStore>()), "the SQLite store, never the stand-in it would wait on for good")
+        assertEquals(1, run.declared, "declared, so every other app binds it too")
+        assertEquals(1, run.marked, "the identity it adopted is under the App Group sentinel")
+    }
+
+    @Test
+    fun withControlInstalledOrAResetTheProvisionedAppStillWaitsForControl() {
+        listOf(
+            AloneRun().apply { controlInstalled = true },
+            AloneRun().apply { choice = ReplicaChoice.RESET },
+        ).forEach { run ->
+            val base = aloneRuntime(binding(), run).assembleBase(
+                secureStorage = InMemorySecureStorageDelegate(), handedOffMaterial = material(), relayBaseUrl = devRelay,
+            )
+            assertTrue(isNotReadyStandIn(base.koin.get<ObjectStore>()), "${run.choice}, Control installed ${run.controlInstalled}: the stand-in")
+            assertEquals(0, run.declared, "Control declares, or is mid-way through its forget")
+        }
+    }
+
+    @Test
+    fun anUnprovisionedAppNeitherDeclaresNorAsksForControlNorMarksTheSentinel() {
+        val run = AloneRun()
+        val base = aloneRuntime(binding(), run).assembleBase(secureStorage = InMemorySecureStorageDelegate(), relayBaseUrl = devRelay)
+        assertTrue(isNotReadyStandIn(base.koin.get<ObjectStore>()))
+        assertEquals(0, run.declared + run.controlAsked + run.marked)
+    }
+
+    @Test
+    fun aClaimHeldByAnotherAppMintsNothing() = kotlinx.coroutines.runBlocking {
+        val run = CustodianRun(claim = TestClaim(takes = false))
+        val outcome = custodian(binding(), run).mint()
+        assertEquals(StandaloneOutcome.Kind.ANOTHER_APP_IS_MINTING, outcome.kind)
+        assertNull(run.custody.getSecret(SyncManagerImpl.Keys.OWNER_ID))
+        assertEquals(0, run.declared + run.publishedWithKeys + run.publishedWithout)
+    }
+
+    @Test
+    fun aClaimTakenOverDuringGenesisPublishesNothing() = kotlinx.coroutines.runBlocking {
+        // Held at the check before genesis, lost by the one after it.
+        val run = CustodianRun(claim = TestClaim(heldFor = 1))
+        val outcome = custodian(binding(), run).mint()
+        assertEquals(StandaloneOutcome.Kind.FAILED, outcome.kind)
+        assertEquals(0, run.publishedWithKeys + run.publishedWithout, "never a bridge over another app's claim")
+        assertEquals(1, run.marked, "§9.9: marked before genesis, so a lost claim leaves the sentinel (harmless)")
+    }
+
+    @Test
+    fun aClaimLostBeforeTheFirstCustodyWriteLeavesTheWinnersCustodyAlone() = kotlinx.coroutines.runBlocking {
+        // The winner's custody, as if it minted while this app was suspended mid-genesis.
+        val run = CustodianRun()
+        run.claim.heldFor = 1
+        val outcome = custodian(binding(), run).mint()
+        assertEquals(StandaloneOutcome.Kind.FAILED, outcome.kind)
+        assertNull(run.custody.getSecret(SyncManagerImpl.Keys.OWNER_ID), "no custody written once the claim was lost")
+        assertNull(run.custody.getSecret(SyncManagerImpl.Keys.RECOVERY_PHRASE))
+        assertEquals(0, run.publishedWithKeys + run.publishedWithout)
+    }
+
+    @Test
+    fun aRepublishThatMeetsAForgetPublishesNothing() = kotlinx.coroutines.runBlocking {
+        val made = binding()
+        val minted = CustodianRun()
+        assertEquals(StandaloneOutcome.Kind.MINTED, custodian(made, minted).mint().kind)
+        // PRESENT at the first read; a forget begins during the unlock wait.
+        var reads = 0
+        val run = CustodianRun(custody = minted.custody, state = DeviceCustody.State.PRESENT)
+        val custodian = StandaloneCustodian(
+            runtime = switchedRuntime(made), custody = { run.custody },
+            deviceCustody = { if (reads++ == 0) DeviceCustody.State.PRESENT else DeviceCustody.State.FORGETTING },
+            bridgePresent = { false }, claim = { run.claim }, declareSqlite = { run.declared++ },
+            publish = { run.publishedWithKeys++; true }, markInstalled = { run.marked++ },
+            newPhrase = { error("no genesis in a republish") }, deviceName = { "Test iPhone" },
+            relayBaseUrl = devRelay, unlockWaitMs = 30_000L, mainContext = kotlin.coroutines.EmptyCoroutineContext,
+        )
+        assertEquals(StandaloneOutcome.Kind.BEING_REMOVED, custodian.republish().kind)
+        assertEquals(0, run.publishedWithKeys, "never the bridge of an identity being forgotten")
+        assertEquals(0, run.marked)
+    }
+
+    @Test
+    fun anIdentityAlreadyOnThePhoneIsNeverMintedOver() = kotlinx.coroutines.runBlocking {
+        val run = CustodianRun(state = DeviceCustody.State.PRESENT)
+        assertEquals(StandaloneOutcome.Kind.IDENTITY_PRESENT, custodian(binding(), run).mint().kind)
+        assertEquals(0, run.claim.taken, "no claim, no graph")
+        run.state = DeviceCustody.State.FORGETTING
+        assertEquals(StandaloneOutcome.Kind.BEING_REMOVED, custodian(binding(), run).mint().kind)
+        assertEquals(0, run.claim.taken)
+    }
+
+    @Test
+    fun theCustodianRepublishesFromCustodyAndRefusesALockedRealm() = kotlinx.coroutines.runBlocking {
+        val made = binding()
+        val minted = CustodianRun()
+        assertEquals(StandaloneOutcome.Kind.MINTED, custodian(made, minted).mint().kind)
+
+        // Bridge gone, custody kept: the realm unlocks itself from the phrase in custody.
+        val again = CustodianRun(custody = minted.custody, state = DeviceCustody.State.PRESENT)
+        val outcome = custodian(made, again).republish()
+        assertEquals(StandaloneOutcome.Kind.REPUBLISHED, outcome.kind, outcome.detail)
+        assertEquals(1, again.publishedWithKeys)
+
+        // A passphrase set in Control seals it: only Control can open it.
+        minted.custody.storeSecret(SyncManagerImpl.Keys.UNLOCK_WRAPPER, "wrapped")
+        val locked = CustodianRun(custody = minted.custody, state = DeviceCustody.State.PRESENT)
+        assertEquals(StandaloneOutcome.Kind.LOCKED_IN_CONTROL, custodian(made, locked).republish().kind)
+        assertEquals(0, locked.claim.taken)
     }
 
     @Test

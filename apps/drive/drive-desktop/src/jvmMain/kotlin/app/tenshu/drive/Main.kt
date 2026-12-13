@@ -2,6 +2,7 @@ package app.tenshu.drive
 
 import app.tenshu.ui.feedback.UpgradedAppNotice
 import app.tenshu.ui.window.LinuxWindowClass
+import app.tenshu.ui.image.warmImageCodecProbe
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -28,6 +29,7 @@ import app.tenshu.ui.theme.TenshuTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.swing.Swing
 import kotlinx.coroutines.test.setMain
 import org.koin.core.context.GlobalContext
@@ -52,10 +54,16 @@ private val isLinux = System.getProperty("os.name").orEmpty().startsWith("Linux"
 /** The folder the image picker last returned from, so it reopens there this session. */
 private var lastImageDirectory: String? = null
 
+/** Linux: a folder dialog is open. Read and written on the event thread only. */
+private var linuxFolderPickerOpen = false
+
 @OptIn(ExperimentalCoroutinesApi::class)
 fun main(args: Array<String>) {
     // ⚠⚠ First, and on this thread: it decides the window class on Linux (LinuxWindowClass).
     LinuxWindowClass.claim()
+    // The HEIC preview gate (`isImagePreviewSupported`) blocks on WIC's first probe; start it now, off this thread,
+    // so the first HEIC opened finds the answer cached.
+    warmImageCodecProbe()
     // A local reset's way in (scripts/reset-local-device-state.sh): the domain can only be
     // removed by a process this bundle is responsible for, so the script cannot do it itself.
     if (REMOVE_FINDER_DOMAIN_FLAG in args) {
@@ -156,6 +164,41 @@ fun main(args: Array<String>) {
                                     }
                                     return@onUploadFolder
                                 }
+                                // ⚠ Linux: FileDialog has no folder mode there (see LinuxFolderPicker), so ask the
+                                // portal, and fall back to Swing's directory chooser where there is none.
+                                if (isLinux) {
+                                    // ⚠ The portal's dialog is not modal to this window, so a second click
+                                    // would open a second dialog and upload twice.
+                                    if (linuxFolderPickerOpen) return@onUploadFolder
+                                    linuxFolderPickerOpen = true
+                                    scope.launch {
+                                        try {
+                                            val outcome = runInterruptible(Dispatchers.IO) {
+                                                LinuxFolderPicker.pickFolder(title = "Select Folder to Upload")
+                                            }
+                                            val picked = when (outcome) {
+                                                is LinuxFolderPicker.Outcome.Picked -> outcome.path
+                                                LinuxFolderPicker.Outcome.Cancelled -> null
+                                                // Nothing was shown: Swing's chooser is the only dialog.
+                                                LinuxFolderPicker.Outcome.Unavailable -> pickFolderWithSwing(window)
+                                                // The desktop's dialog was shown and failed: say so, never a second dialog.
+                                                LinuxFolderPicker.Outcome.Failed -> {
+                                                    JOptionPane.showMessageDialog(
+                                                        window,
+                                                        "The folder picker could not be opened.",
+                                                        "Tenshu Drive",
+                                                        JOptionPane.ERROR_MESSAGE,
+                                                    )
+                                                    null
+                                                }
+                                            }
+                                            picked?.let { addFileActionsViewModel.uploadFolder(it, parentPath) }
+                                        } finally {
+                                            linuxFolderPickerOpen = false
+                                        }
+                                    }
+                                    return@onUploadFolder
+                                }
                                 System.setProperty("apple.awt.fileDialogForDirectories", "true")
                                 val dialog =
                                     FileDialog(window, "Select Folder to Upload", FileDialog.LOAD)
@@ -216,5 +259,23 @@ fun main(args: Array<String>) {
                 }
             }
         }
+    }
+}
+
+/**
+ * Swing's directory chooser: Linux's fallback where the portal cannot pick a folder
+ * ([LinuxFolderPicker.Outcome.Unavailable] or [LinuxFolderPicker.Outcome.Failed]). Not the desktop's own
+ * dialog, but it returns a folder, which AWT's FileDialog on Linux never does. On the event thread.
+ */
+private fun pickFolderWithSwing(owner: java.awt.Component): String? {
+    val chooser = javax.swing.JFileChooser(System.getProperty("user.home")).apply {
+        dialogTitle = "Select Folder to Upload"
+        fileSelectionMode = javax.swing.JFileChooser.DIRECTORIES_ONLY
+        isAcceptAllFileFilterUsed = false
+    }
+    return if (chooser.showOpenDialog(owner) == javax.swing.JFileChooser.APPROVE_OPTION) {
+        chooser.selectedFile?.absolutePath
+    } else {
+        null
     }
 }

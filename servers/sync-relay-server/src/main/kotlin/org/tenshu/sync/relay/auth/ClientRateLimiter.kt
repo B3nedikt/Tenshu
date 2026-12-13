@@ -1,5 +1,11 @@
 package org.tenshu.sync.relay.auth
 
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import io.ktor.server.application.ApplicationCall
+import io.ktor.server.plugins.origin
+import io.ktor.server.response.header
+import io.ktor.server.response.respond
 import java.net.Inet6Address
 import java.net.InetAddress
 import kotlin.math.ceil
@@ -8,18 +14,21 @@ import kotlin.math.ceil
  * Per-client token bucket for an unauthenticated route: [limit] requests, refilled continuously over
  * [periodMs]. First used for `GET /sync/recovery-challenge` (threat model T-RC-08 residual (a)).
  *
- * ## Why not Ktor's `RateLimit` plugin, which the genesis and pairing caps use
+ * Also the genesis (`POST /sync/realm`) and pairing (`/sync/pairing/request`, `/hub-offer`) caps.
  *
- * ⚠ Its registry is not bounded by size: an entry lives until its bucket refills, so a caller
+ * ## Why not Ktor's `RateLimit` plugin
+ *
+ * ⚠⚠ Its registry is not bounded by size: an entry lives until its bucket refills, so a caller
  * rotating source addresses grows it at the request rate, and every entry also carries a coroutine
- * waiting for that refill. The recovery challenge was opened to anyone by F8, which is exactly the
- * route a rotating flood aims at. This map is access-ordered and capped at [maxTrackedKeys], the same
+ * waiting for that refill. It also keyed on the full address, so one IPv6 host had 2^64 budgets.
+ * The genesis and pairing caps used it, and so were both a heap-growth vector and no cap at all
+ * against a /64; every unauthenticated cap is on this class now. Don't reintroduce the plugin. This map is access-ordered and capped at [maxTrackedKeys], the same
  * shape as [AuthFailureLimiter], so the limiter cannot itself become the memory problem.
  *
  * ⚠ The eviction fails *open* for the evicted key: a source pushed out of the map comes back with a
  * full bucket. That only happens to a caller holding more than [maxTrackedKeys] sources, who already
  * gets `limit × sources` per period without it. Bounding memory is the point; bounding a distributed
- * flood is the CDN decision in `deploy-relay-digitalocean.md` §"DDoS & abuse resistance".
+ * flood is the CDN decision in `relay-abuse-resistance.md` §"DDoS & abuse resistance".
  *
  * ⚠⚠ The key is an IP (or /64) and **must never be logged**: relay logs carry no client addresses
  * (`docs/how-to/server-logging.md`). Nothing in this class logs, and [Decision.Limited]
@@ -78,6 +87,19 @@ class ClientRateLimiter(
         /** Bounds the tracked-key map; see the eviction note above. */
         const val DEFAULT_MAX_TRACKED_KEYS: Int = 10_000
     }
+}
+
+/**
+ * Spend one token for this call's client network ([clientNetworkKey] of the forwarded address) and,
+ * when over budget, answer `429` + `Retry-After` and return true — the caller then returns. A null
+ * limiter (the cap is configured off) never refuses.
+ */
+suspend fun ClientRateLimiter?.refuseIfLimited(call: ApplicationCall, message: String): Boolean {
+    val limited = this?.tryAcquire(clientNetworkKey(call.request.origin.remoteAddress))
+        as? ClientRateLimiter.Decision.Limited ?: return false
+    call.response.header(HttpHeaders.RetryAfter, limited.retryAfterSeconds.toString())
+    call.respond(HttpStatusCode.TooManyRequests, message)
+    return true
 }
 
 /**

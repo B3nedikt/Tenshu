@@ -82,11 +82,35 @@ tasks.withType<JavaExec> {
 
 // jpackage embeds `javaHome`, defaulting to the Gradle daemon's JVM: point it at the FFM toolchain,
 // resolved tolerantly (control-desktop explains why a missing 25 must not fail configuration).
-val ffmRuntime: String? = runCatching {
-    javaToolchains
-        .launcherFor { languageVersion.set(JavaLanguageVersion.of(FFM_JDK)) }
-        .get().metadata.installationPath.asFile.absolutePath
-}.getOrNull()
+// ⚠ `-Ptenshu.jpackageJavaHome` overrides the pick for a machine whose only JDK 25 is the JBR, which has
+// no `jpackage` — see the same block in control-desktop/build.gradle.kts.
+val ffmRuntime: String? =
+    ((project.findProperty("tenshu.jpackageJavaHome") as String?) ?: System.getenv("TENSHU_JPACKAGE_JAVA_HOME"))
+        ?.takeIf { it.isNotBlank() }
+        ?: runCatching {
+            javaToolchains
+                .launcherFor { languageVersion.set(JavaLanguageVersion.of(FFM_JDK)) }
+                .get().metadata.installationPath.asFile.absolutePath
+        }.getOrNull()
+
+val desktopMarketingVersion = "1.0.7"
+
+// Windows MSIX (desktop-windows-port.md §5.2, W5): `:photos-desktop:packageMsix`; the Store build is
+// docs/how-to/windows-store-submission.md. The identity name is Partner Center's Package/Identity/Name (Store ID
+// 9NFXJLSK76WG, reserved 2026-12-11), and must equal Photos' ClientBinding.WindowsPackage in BundledAppCatalogue,
+// or Control's peer gate will not admit this package, and WINDOWS_STORE_IDS' key in WindowsStoreRoutes, or the
+// update prompt loses its Store page (packageMsix checks both pins).
+extra["tenshu.msix.identityName"] = "62647B3nedikt.TenshuPhotos"
+extra["tenshu.msix.identityReserved"] = true
+extra["tenshu.msix.identityPins"] = listOf(
+    "apps/control/control-shared-logic/src/commonMain/kotlin/app/tenshu/control/data/BundledAppCatalogue.kt",
+    "ui/ui-core/src/desktopMain/kotlin/app/tenshu/ui/storage/WindowsStoreRoutes.kt",
+)
+extra["tenshu.msix.displayName"] = "Tenshu Photos"
+extra["tenshu.msix.appId"] = "Photos"
+extra["tenshu.msix.executable"] = "TenshuPhotos"
+extra["tenshu.msix.version"] = desktopMarketingVersion
+apply(from = rootProject.file("gradle/desktop-msix.gradle.kts"))
 
 compose.desktop {
     application {
@@ -101,7 +125,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Pkg)
             packageName = "TenshuPhotos"
-            packageVersion = "1.0.6"
+            packageVersion = desktopMarketingVersion
             // Windows: the launcher .exe's icon (ADR 0026 §6b; scripts/windows-app-icons.py).
             windows { iconFile.set(project.file("icons/windows/photos.ico")) }
             // The 1024 px tile scripts/linux-package.sh cuts the hicolor set from (see drive-desktop).

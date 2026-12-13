@@ -43,7 +43,8 @@ under the repo root; a bare file name is in `ios/maps-ios/Sources/`.
 
 | Claim | Evidence |
 |---|---|
-| Needs Tenshu Control on the same device | route 1: `ios/maps-ios/Sources/MapsIosApp.swift` (the Set Up Tenshu Control gate); `ios/tenshu-sdk-ios-maps/.../MapsLocalRuntime.kt` |
+| Works on its own; sync needs Tenshu Control | `ios/maps-ios/Sources/MapsIosApp.swift` (`ControlSetUpGate(setUpHere:)`); `ios/ios-onboarding/Sources/ConnectToControlView.swift`, `SetUpHere.swift` (recovery phrase); `docs/proposals/ios-standalone-first-launch.md` §4.5, §9.6, §9.7 |
+| Timeline on the same iPhone fills Maps without sync | one realm and one shared replica per device (`docs/proposals/ios-standalone-first-launch.md` §2, §4.1) |
 | Places come from Timeline | `apps/maps/maps-shared-data/.../PlaceProjectionRepository.kt` (the shared `:place-service` realm); empty-state copy in `ios/maps-ios/Sources/PlacesView.swift` |
 | List of places; open one on the map | `PlacesView.swift` (Yours tab), `MapsPlaceDetailView.swift` |
 | Download a region, delete it; map only where downloaded | `ios/maps-ios/Sources/RegionPickerView.swift` (Get / delete), `MapsPlaceDetailView.swift` (Keep … offline); no streaming on iOS: `MapsMapHero.swift` B-4, parity doc P6 |

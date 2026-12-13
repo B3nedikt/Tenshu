@@ -221,6 +221,8 @@ androidxTestRules = { group = "androidx.test", name = "rules", version.ref = "co
 
 ktorClientCore = { module = "io.ktor:ktor-client-core", version.ref = "ktor" }
 ktorClientOkhttp = { module = "io.ktor:ktor-client-okhttp", version.ref = "ktor" }
+# The version ktor-client-okhttp resolves; Mail's image loader uses it directly for its `Dns` hook.
+okhttp = { module = "com.squareup.okhttp3:okhttp", version = "5.5.1" }
 ktorClientJs = { module = "io.ktor:ktor-client-js", version.ref = "ktor" }
 # iOS HTTP engine. The rendezvous relay client (RelayRendezvousTaskTransport,
 # :sync-service-proxy) uses OkHttp on JVM/Android and Js on web; the Darwin

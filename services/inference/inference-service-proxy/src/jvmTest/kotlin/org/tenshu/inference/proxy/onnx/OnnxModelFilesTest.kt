@@ -317,5 +317,244 @@ class OnnxModelFilesTest {
         write("${OnnxModelFiles.DIRECTORY}/${OnnxModelFiles.animalDetectorFileName(animals)}")
         assertNull(OnnxModelFiles.animalDetectorStoreLocator(storeWithAnIndexItCannotRead(), root, animals)())
     }
+
+    // ---- the YuNet face detector (`photos-ai-windows.md` §3) -----------------------------------
+
+    /** A descriptor whose size is [write]'s three bytes, so the size check can be exercised. */
+    private val yunet = YuNetModel("yunet-test", 1, "yunet-test.onnx", sha256 = "00", byteSize = 3)
+
+    /** The Mac's embedder-only face record (`onnx+vision`): what a Mac that loses Vision already holds. */
+    private val macEmbedder = InstalledModelData(
+        modelId = FaceModel.AuraFaceOnnxYuNet.modelId,
+        modelVersion = FaceModel.AuraFaceOnnxYuNet.modelVersion,
+        artifacts = listOf(InstalledArtifactData(ModelArtifactRole.FACE_EMBEDDER, "inference/models/embedder.model", 3, "00")),
+        labelSetVersion = 0,
+        licence = "Apache-2.0",
+    )
+
+    private fun yunetStore(version: Int, at: String?, size: Long = 3, alsoHeld: List<InstalledModelData> = emptyList()): ModelStore {
+        val record = InstalledModelData(
+            modelId = yunet.modelId,
+            modelVersion = version,
+            artifacts = listOfNotNull(at?.let { InstalledArtifactData(ModelArtifactRole.FACE_DETECTOR, it, size, "00") }),
+            labelSetVersion = 0,
+            licence = "MIT",
+        )
+        val base = storeHolding(null)
+        return object : ModelStore by base {
+            override fun installed(): List<InstalledModelData> = alsoHeld + record
+        }
+    }
+
+    @Test
+    fun theYuNetSideLoadIsNamedAfterItsOwnEntry() {
+        assertEquals("yunet-2023mar.onnx", OnnxModelFiles.yunetDetectorFileName())
+        assertEquals("auraface-v1-int8.detector.task", OnnxModelFiles.faceFileName(FaceModel.AuraFaceOnnxYuNet, ModelArtifactRole.FACE_DETECTOR))
+    }
+
+    @Test
+    fun theInstalledYuNetDetectorIsLocated() {
+        val installed = write("inference/models/${yunet.modelId}.faceDetector.model")
+        val locate = OnnxModelFiles.yunetDetectorStoreLocator(yunetStore(1, "inference/models/${yunet.modelId}.faceDetector.model"), root, yunet)
+        assertEquals(installed.absolutePath, locate())
+        installed.writeBytes(byteArrayOf(1, 2, 3, 4))
+        assertNull(locate(), "an installed file of another size is another detector, never the side-load")
+    }
+
+    /**
+     * ⚠⚠ The detector is its own entry, so the AuraFace record a Mac kept from `onnx+vision` neither hides
+     * it nor stands in for it: with both installed it is found, and with the embedder alone it is not.
+     */
+    @Test
+    fun theMacsEmbedderRecordIsNotTheDetector() {
+        val installed = write("inference/models/${yunet.modelId}.faceDetector.model")
+        val both = yunetStore(1, "inference/models/${yunet.modelId}.faceDetector.model", alsoHeld = listOf(macEmbedder))
+        assertEquals(installed.absolutePath, OnnxModelFiles.yunetDetectorStoreLocator(both, root, yunet)())
+        val embedderOnly = object : ModelStore by storeHolding(null) {
+            override fun installed(): List<InstalledModelData> = listOf(macEmbedder)
+        }
+        assertNull(OnnxModelFiles.yunetDetectorStoreLocator(embedderOnly, root, yunet)())
+    }
+
+    /**
+     * ⚠ The installed file is sized against its record, which the installer verified against the signed
+     * catalog, not against the pin: a re-published file of another size is still the installed detector.
+     */
+    @Test
+    fun theInstalledYuNetDetectorIsSizedAgainstItsRecord() {
+        val at = "inference/models/${yunet.modelId}.faceDetector.model"
+        val installed = write(at)
+        installed.writeBytes(byteArrayOf(1, 2, 3, 4))
+        val locate = OnnxModelFiles.yunetDetectorStoreLocator(yunetStore(1, at, size = 4), root, yunet)
+        assertEquals(installed.absolutePath, locate(), "the record's 4 bytes, not the pin's 3")
+        installed.writeBytes(byteArrayOf(1, 2, 3))
+        assertNull(locate(), "truncated under its record")
+    }
+
+    @Test
+    fun anotherInstalledVersionLocatesNoYuNetEvenWithASideLoad() {
+        write("${OnnxModelFiles.DIRECTORY}/${OnnxModelFiles.yunetDetectorFileName(yunet)}")
+        assertNull(OnnxModelFiles.yunetDetectorStoreLocator(yunetStore(2, "inference/models/x.model"), root, yunet)())
+    }
+
+    @Test
+    fun withNothingInstalledTheYuNetSideLoadAnswersAtItsSizeOnly() {
+        val side = write("${OnnxModelFiles.DIRECTORY}/${OnnxModelFiles.yunetDetectorFileName(yunet)}")
+        val locate = OnnxModelFiles.yunetDetectorStoreLocator(storeHolding(null), root, yunet)
+        assertEquals(side.absolutePath, locate())
+        side.writeBytes(byteArrayOf(1, 2, 3, 4))
+        assertNull(locate(), "a file of another size is another detector")
+    }
+
+    @Test
+    fun anUnreadableIndexLocatesNoYuNetDetector() {
+        write("${OnnxModelFiles.DIRECTORY}/${OnnxModelFiles.yunetDetectorFileName(yunet)}")
+        assertNull(OnnxModelFiles.yunetDetectorStoreLocator(storeWithAnIndexItCannotRead(), root, yunet)())
+    }
+
+    // ---- the text-recognition engine (`drive-content-search.md` CS-5c) --------------------------
+
+    /** Every artifact [write]'s three bytes, so the size check can be exercised. */
+    private fun textArtifact(role: String, name: String) = TextRecognitionModel.Artifact(role, name, sha256 = "00", byteSize = 3)
+
+    private val text = TextRecognitionModel(
+        modelId = "ocr-test",
+        modelVersion = 1,
+        detector = textArtifact(ModelArtifactRole.TEXT_DETECTOR, "ocr-test.detector.onnx"),
+        recogniser = textArtifact(ModelArtifactRole.TEXT_RECOGNISER, "ocr-test.recogniser.onnx"),
+        dictionary = textArtifact(ModelArtifactRole.TEXT_DICTIONARY, "ocr-test.dictionary.txt"),
+    )
+
+    /** §26.11: the next version, the same three files and the line orientation classifier. */
+    private val oriented = TextRecognitionModel(
+        modelId = text.modelId,
+        modelVersion = 2,
+        detector = text.detector,
+        recogniser = text.recogniser,
+        dictionary = text.dictionary,
+        orientation = textArtifact(ModelArtifactRole.TEXT_ORIENTATION, "ocr-test.orientation.onnx"),
+    )
+
+    private val versions = listOf(oriented, text)
+
+    private fun textStore(version: Int, roles: List<String>): ModelStore {
+        val record = InstalledModelData(
+            modelId = text.modelId,
+            modelVersion = version,
+            artifacts = roles.map { InstalledArtifactData(it, "inference/models/${text.modelId}.$it.model", 3, "00") },
+            labelSetVersion = 0,
+            licence = "Apache-2.0",
+        )
+        val base = storeHolding(null)
+        return object : ModelStore by base {
+            override fun installed(): List<InstalledModelData> = listOf(record)
+        }
+    }
+
+    private val allTextRoles = text.artifacts.map { it.role }
+    private val allOrientedRoles = oriented.artifacts.map { it.role }
+
+    private fun installTextFiles(roles: List<String> = allTextRoles) = roles.map { write("inference/models/${text.modelId}.$it.model") }
+
+    private fun sideLoadTextFiles(model: TextRecognitionModel = text) = model.artifacts.map { write("${OnnxModelFiles.DIRECTORY}/${it.sideLoadName}") }
+
+    private fun located(files: List<File>, model: TextRecognitionModel = text) =
+        TextRecognitionFiles(files[0].absolutePath, files[1].absolutePath, files[2].absolutePath, files.getOrNull(3)?.absolutePath, model)
+
+    @Test
+    fun theInstalledTextEngineIsLocated_allThreeFiles() {
+        val files = installTextFiles()
+        sideLoadTextFiles()
+
+        val located = OnnxModelFiles.textRecognitionLocator(textStore(1, allTextRoles), root, listOf(text))()
+
+        assertEquals(located(files), located)
+    }
+
+    /**
+     * ⚠⚠ All three from one source: an install missing its dictionary is answered by the side-load
+     * set whole, never by a verified detector beside a side-loaded dictionary.
+     */
+    @Test
+    fun anInstallMissingAFileIsAnsweredByTheWholeSideLoad_neverAMix() {
+        installTextFiles(allTextRoles.dropLast(1))
+        val side = sideLoadTextFiles()
+
+        val located = OnnxModelFiles.textRecognitionLocator(textStore(1, allTextRoles.dropLast(1)), root, listOf(text))()
+
+        assertEquals(located(side), located)
+    }
+
+    /** ⚠⚠ Another installed version is refused, never answered by the side-load: the stamp names the revision. */
+    @Test
+    fun anotherInstalledTextEngineVersionIsRefusedEvenWithASideLoad() {
+        installTextFiles()
+        sideLoadTextFiles()
+        assertNull(OnnxModelFiles.textRecognitionLocator(textStore(2, allTextRoles), root, listOf(text))())
+        assertNull(OnnxModelFiles.textRecognitionLocator(textStore(3, allOrientedRoles), root, versions)(), "a version this build does not read")
+    }
+
+    @Test
+    fun aSideLoadIsUsedWholeAndOnlyAtTheDescribedSizes() {
+        val locate = OnnxModelFiles.textRecognitionLocator(storeHolding(null), root, listOf(text))
+        assertNull(locate(), "nothing there")
+        val side = sideLoadTextFiles()
+        assertEquals(side[2].absolutePath, locate()?.dictionary)
+        side[2].writeBytes(byteArrayOf(1, 2, 3, 4))
+        assertNull(locate(), "a dictionary of another size is another engine's")
+    }
+
+    @Test
+    fun anUnreadableIndexLocatesNoTextEngine() {
+        sideLoadTextFiles()
+        assertNull(OnnxModelFiles.textRecognitionLocator(storeWithAnIndexItCannotRead(), root, listOf(text))())
+    }
+
+    /** §26.11: version 2 installed is its four files, and names version 2, whose revision the readings carry. */
+    @Test
+    fun theInstalledOrientedVersionIsLocated_withItsClassifier() {
+        val files = installTextFiles(allOrientedRoles)
+
+        val located = OnnxModelFiles.textRecognitionLocator(textStore(2, allOrientedRoles), root, versions)()
+
+        assertEquals(located(files, oriented), located)
+        assertEquals("ocr-test-2", located?.model?.revision)
+    }
+
+    /**
+     * ⚠⚠ Version 1 installed still reads, as before the classifier: a device that has not taken the
+     * update, or a catalog not yet re-signed, loses nothing.
+     */
+    @Test
+    fun theFirstVersionInstalled_stillReads_withNoClassifier() {
+        val files = installTextFiles()
+
+        val located = OnnxModelFiles.textRecognitionLocator(textStore(1, allTextRoles), root, versions)()
+
+        assertEquals(located(files, text), located)
+        assertNull(located?.orientation)
+    }
+
+    /** ⚠⚠ Version 2 installed without its classifier is not version 2: the whole side-load, or nothing. */
+    @Test
+    fun anOrientedInstallMissingItsClassifier_isNeverReadAsVersion2() {
+        installTextFiles(allTextRoles)
+
+        assertNull(OnnxModelFiles.textRecognitionLocator(textStore(2, allTextRoles), root, versions)(), "no side-load")
+        val side = sideLoadTextFiles()
+        assertEquals(located(side, text), OnnxModelFiles.textRecognitionLocator(textStore(2, allTextRoles), root, versions)())
+    }
+
+    /** A side-load is the newest version whose files are all there: three files are 1, four are 2. */
+    @Test
+    fun aSideLoadIsTheNewestCompleteVersion() {
+        val locate = OnnxModelFiles.textRecognitionLocator(storeHolding(null), root, versions)
+        val three = sideLoadTextFiles()
+        assertEquals(located(three, text), locate())
+        val four = sideLoadTextFiles(oriented)
+        assertEquals(located(four, oriented), locate())
+        four[3].writeBytes(byteArrayOf(1, 2, 3, 4))
+        assertEquals(located(three, text), locate(), "a classifier of another size is not version 2's")
+    }
 }
 

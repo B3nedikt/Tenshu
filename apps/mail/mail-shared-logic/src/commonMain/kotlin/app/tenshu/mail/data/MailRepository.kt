@@ -42,6 +42,44 @@ interface MailRepository {
      */
     fun searchable(): Flow<List<MailSearchEntry>>
 
+    /**
+     * The contacts whose remote images load without asking, by fingerprint
+     * (`MailPreferences.ImagesAlwaysFrom`). ⚠⚠ Starts empty, and a failed read is empty: an
+     * unknown answer never loads an image the user did not ask for.
+     */
+    fun imagesAlwaysFrom(): Flow<Set<String>>
+
+    /**
+     * Adds the contact [fingerprint] to the contacts whose remote images load without asking, or
+     * takes them off it. ⚠⚠ Changes the list as stored, read just before, never a copy the caller
+     * holds: a write from a list not yet read would drop every other contact on every device.
+     * `false` when the list could not be read or the write did not land; nothing changed then.
+     */
+    suspend fun setImagesAlwaysFrom(fingerprint: String, always: Boolean): Boolean
+
+    /**
+     * The internet addresses the user has said are theirs (`MailPreferences.OwnAddresses`), for
+     * naming. Starts empty; a failed read is empty.
+     */
+    fun ownAddresses(): Flow<Set<String>>
+
+    /** The addresses as stored now, or `null` when they could not be read. For the import. */
+    suspend fun readOwnAddresses(): Set<String>?
+
+    /**
+     * Adds [address] to the user's own addresses, or takes it off, reading the stored list just
+     * before writing, as [setImagesAlwaysFrom] does. `false` when [address] is not one address, the
+     * list could not be read, or the write did not land.
+     */
+    suspend fun setOwnAddress(address: String, own: Boolean): Boolean
+
+    /**
+     * Make the draft [messageId]'s whole body and attachments reachable from the user's other
+     * devices now, rather than at the next mail sync. Fire and forget: a draft not published here
+     * is published by the next sync.
+     */
+    suspend fun publishDraft(messageId: String)
+
     /** The contacts mail can be addressed to, by name. */
     fun contacts(): Flow<List<MailContactOption>>
 
@@ -105,6 +143,21 @@ interface MailRepository {
     suspend fun delete(messageIds: List<String>): MailResult<Unit>
 
     suspend fun addAttachment(messageId: String, fileName: String, mimeType: String, bytes: ByteArray): MailResult<Unit>
+
+    /**
+     * Import one internet message ([bytes], as a file holds it), filed by what its exporter said of
+     * it. Importing the same bytes again changes nothing. `false` for a message left out because
+     * the exporter marked it deleted. See [MailImporter], which reads a whole file.
+     * [ownAddresses] are the user's: mail from them that the exporter said nothing of is theirs.
+     * With [gmailLabels] (`MailImportScan.gmailLabelsInEnglish`), the labels the user made in Gmail
+     * are put on it.
+     */
+    suspend fun importMessage(
+        bytes: ByteArray,
+        ownAddresses: Set<String> = emptySet(),
+        gmailLabels: Boolean = false,
+        thunderbirdFlags: Int? = null,
+    ): MailResult<Boolean>
 
     suspend fun removeAttachment(messageId: String, attachmentId: String): MailResult<Unit>
 

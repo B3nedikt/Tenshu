@@ -180,14 +180,12 @@ class PdfBoxTextExtractor(
     }
 
     companion object {
-        /** About what a scanner writes, and enough for Vision to read 8-point print. */
-        const val OCR_DPI: Float = 200f
+        /** One copy for every platform's readers: [org.tenshu.file.proxy.OcrImages]. */
+        const val OCR_DPI: Float = org.tenshu.file.proxy.OcrImages.OCR_DPI
         private const val POINTS_PER_INCH: Float = 72f
-
-        /** A4 at [OCR_DPI] is 2339 pixels long. */
-        const val MAX_OCR_EDGE: Float = 3000f
-        const val DEFAULT_MAX_OCR_PAGES: Int = 30
-        const val DEFAULT_OCR_BUDGET_MILLIS: Long = 60_000
+        const val MAX_OCR_EDGE: Float = org.tenshu.file.proxy.OcrImages.MAX_EDGE.toFloat()
+        const val DEFAULT_MAX_OCR_PAGES: Int = org.tenshu.file.proxy.OcrImages.MAX_OCR_PAGES
+        const val DEFAULT_OCR_BUDGET_MILLIS: Long = org.tenshu.file.proxy.OcrImages.OCR_BUDGET_MILLIS
 
         /** A PDF is held whole in memory to be parsed; this bounds that. */
         const val DEFAULT_MAX_BYTES: Int = 32 shl 20

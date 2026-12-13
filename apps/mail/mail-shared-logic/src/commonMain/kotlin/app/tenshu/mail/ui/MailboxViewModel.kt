@@ -2,6 +2,10 @@ package app.tenshu.mail.ui
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.tenshu.mail.data.MailImportScan
+import app.tenshu.mail.data.MailImportSource
+import app.tenshu.mail.data.MailImportSummary
+import app.tenshu.mail.data.MailImporter
 import app.tenshu.mail.data.MailRepository
 import app.tenshu.mail.data.MailSyncSummary
 import app.tenshu.mail.model.MailConversation
@@ -14,7 +18,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.tenshu.mail.MailFolder
 import org.tenshu.mail.MailLabel
 import org.tenshu.mail.MailOrigin
@@ -35,7 +41,24 @@ data class MailboxUiState(
     val syncing: Boolean = false,
     /** The last exchange the user asked for, until dismissed. */
     val lastSync: MailSyncSummary? = null,
+    /** The import running now, so far; `null` when none is. */
+    val importing: MailImportSummary? = null,
+    /** The last import, once it has ended, until dismissed. */
+    val lastImport: MailImportSummary? = null,
+    /**
+     * The address a file about to be imported was most likely exported from, while the user is
+     * asked whether it is theirs (§3.9 *The user's own addresses*); `null` when nothing is asked.
+     */
+    val importQuestion: String? = null,
+    /** The internet addresses the user has said are theirs, lower-cased. */
+    val ownAddresses: Set<String> = emptySet(),
+    /** The last change to [ownAddresses] could not be made. */
+    val ownAddressRefused: Boolean = false,
+    /** Why the last import did not start or was not as asked, or `null`. */
+    val importNote: ImportNote? = null,
     val problem: MailProblem? = null,
+    /** How many messages "Mark all as read" would mark in the view ([MailActions.unreadInView]). */
+    val unreadInView: Int = 0,
 ) {
     /** The view a conversation is opened from. */
     val view: MailView get() = label?.let(MailView::Label) ?: MailView.Folder(folder)
@@ -61,12 +84,24 @@ class MailboxViewModel(private val repository: MailRepository) : ViewModel() {
     private var messages: List<MailMessageSummary> = emptyList()
     private var allLabels: List<MailLabelInfo> = emptyList()
     private var answered = false
+    private var pendingImport: MailImportSource? = null
+    private var pendingOwn: Set<String> = emptySet()
+    /** Whether the file being imported carries Gmail labels in English (`MailImportScan`). */
+    private var pendingLabels = false
+    /** The file carries Gmail labels in another language, which are not imported. */
+    private var pendingLabelsLeftOut = false
 
     init {
         viewModelScope.launch {
             repository.messages().collect {
                 messages = it
                 answered = true
+                render()
+            }
+        }
+        viewModelScope.launch {
+            repository.ownAddresses().collect { own ->
+                _uiState.update { it.copy(ownAddresses = own) }
                 render()
             }
         }
@@ -101,6 +136,95 @@ class MailboxViewModel(private val repository: MailRepository) : ViewModel() {
         }
     }
 
+    /**
+     * Import the mail in [source] (`MailImporter`). One import at a time: a second while one runs
+     * is ignored. It runs in the mailbox's scope, so it goes on while panes open and close.
+     */
+    fun importMail(source: MailImportSource) {
+        if (_uiState.value.importing != null || pendingImport != null) return
+        _uiState.update { it.copy(importing = MailImportSummary(0, 0, 0), lastImport = null, importNote = null) }
+        viewModelScope.launch {
+            // First ask about the mailbox the file came from: once imported, a message's filing
+            // stays (its key is its bytes), so the question must come before.
+            val scan = try {
+                withContext(Dispatchers.Default) { MailImporter.scan(source) }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                MailImportScan(likelyOwnAddress = null, gmailLabelsInEnglish = false)
+            }
+            val likely = scan.likelyOwnAddress
+            pendingLabels = scan.gmailLabelsInEnglish
+            pendingLabelsLeftOut = scan.gmailLabelsSeen && !scan.gmailLabelsInEnglish
+            // ⚠⚠ Never import without the list: a message's filing stays once imported, so a
+            // failed read would file the user's own mail as received for good.
+            val own = repository.readOwnAddresses()
+            when {
+                own == null -> _uiState.update { it.copy(importing = null, importNote = ImportNote.ADDRESSES_UNREADABLE) }
+                likely != null && likely !in own -> {
+                    pendingImport = source
+                    pendingOwn = own
+                    _uiState.update { it.copy(importing = null, importQuestion = likely) }
+                }
+                else -> runImport(source, own)
+            }
+        }
+    }
+
+    /** The answer to [MailboxUiState.importQuestion]: [mine] adds the address first. Then imports. */
+    fun answerImportQuestion(mine: Boolean) {
+        val source = pendingImport ?: return
+        val address = _uiState.value.importQuestion ?: return
+        _uiState.update { it.copy(importQuestion = null, importing = MailImportSummary(0, 0, 0)) }
+        viewModelScope.launch {
+            // ⚠ The answer is used for this import whether or not it could be saved.
+            val own = if (mine) pendingOwn + address else pendingOwn
+            if (mine && !repository.setOwnAddress(address, true)) _uiState.update { it.copy(importNote = ImportNote.ADDRESS_NOT_SAVED) }
+            pendingImport = null
+            runImport(source, own)
+        }
+    }
+
+    /** Leave the question unanswered: nothing is imported. */
+    fun cancelImport() {
+        pendingImport = null
+        _uiState.update { it.copy(importQuestion = null, importing = null) }
+    }
+
+    /** Add [address] to the user's own addresses, or take it off. */
+    fun setOwnAddress(address: String, own: Boolean) {
+        viewModelScope.launch {
+            val ok = repository.setOwnAddress(address, own)
+            _uiState.update { it.copy(ownAddressRefused = !ok) }
+        }
+    }
+
+    private suspend fun runImport(source: MailImportSource, own: Set<String>) {
+        val labels = pendingLabels
+        val summary = try {
+            // Off the main thread: splitting a large export is real work.
+            withContext(Dispatchers.Default) {
+                MailImporter { bytes, flags -> repository.importMessage(bytes, own, labels, flags) }
+                    .import(source) { progress -> _uiState.update { it.copy(importing = progress) } }
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // The file could not be read on: what was imported stays, the rest is counted as failed.
+            val sofar = _uiState.value.importing ?: MailImportSummary(0, 0, 0)
+            sofar.copy(failed = sofar.failed + 1)
+        }
+        val leftOut = pendingLabelsLeftOut
+        _uiState.update {
+            it.copy(importing = null, lastImport = summary, importNote = it.importNote ?: ImportNote.LABELS_NOT_IMPORTED.takeIf { leftOut })
+        }
+    }
+
+    fun dismissImport() = _uiState.update { it.copy(lastImport = null, importNote = null) }
+
+    /** The addresses dialog opens afresh: an old refusal is not this one's. */
+    fun openOwnAddresses() = _uiState.update { it.copy(ownAddressRefused = false) }
+
     fun archive(threadId: String) = moveTo(threadId, MailFolder.ARCHIVE)
 
     fun trash(threadId: String) = moveTo(threadId, MailFolder.TRASH)
@@ -113,6 +237,17 @@ class MailboxViewModel(private val repository: MailRepository) : ViewModel() {
         // the row unread, and marking every one would bury which was new.
         val ids = if (read) viewIds(threadId) else viewIds(threadId).takeLast(1)
         repository.setRead(ids, read)
+    }
+
+    /**
+     * "Mark all as read": every unread message the folder or label being viewed counts, the ones
+     * its unread number is made of ([MailActions.unreadInView]). The UI asks first, naming
+     * [MailboxUiState.unreadInView]. ⚠ Taken from the list as shown: mail that arrives meanwhile
+     * stays unread.
+     */
+    fun markAllRead() {
+        val ids = MailActions.unreadInView(messages, _uiState.value.view).map { it.messageId }
+        if (ids.isNotEmpty()) act(MailAction.MARK) { repository.setRead(ids, true) }
     }
 
     /** ⚠ For good, on every device. The UI asks first. */
@@ -177,6 +312,19 @@ class MailboxViewModel(private val repository: MailRepository) : ViewModel() {
 
     fun dismissProblem() = _uiState.update { it.copy(problem = null) }
 
+    /**
+     * The composer closed with [done]. A close the user did not ask for (the draft is gone, its body
+     * is not here, or it is HTML) is said on the problem line, so the composer never vanishes unexplained.
+     */
+    /**
+     * The composer of the draft [messageId] closed with [done]. A draft kept by closing is made
+     * openable on the user's other devices now, from here because this outlives the composer.
+     */
+    fun composerClosed(done: ComposeDone, messageId: String) {
+        if (done in UNASKED_CLOSES) _uiState.update { it.copy(problem = MailProblem.DraftNotOpened(done)) }
+        if (done == ComposeDone.SAVED) viewModelScope.launch { repository.publishDraft(messageId) }
+    }
+
     fun dismissSync() = _uiState.update { it.copy(lastSync = null) }
 
     private fun viewMessages(threadId: String): List<MailMessageSummary> =
@@ -214,10 +362,27 @@ class MailboxViewModel(private val repository: MailRepository) : ViewModel() {
             folders = MailThreads.folders(messages, userFolders),
             labels = labels,
             userFolders = userFolders,
-            conversations = if (label != null) MailThreads.labelConversations(messages, label) else MailThreads.conversations(messages, folder),
+            conversations = (if (label != null) MailThreads.labelConversations(messages, label) else MailThreads.conversations(messages, folder))
+                .map { MailThreads.withoutUser(it, state.ownAddresses) },
             loading = !answered,
+            unreadInView = MailActions.unreadInView(messages, label?.let(MailView::Label) ?: MailView.Folder(folder)).size,
         )
     }
+}
+
+/** Why an import did not start, or did not use the user's answer as asked. */
+enum class ImportNote {
+    /** The user's own addresses could not be read, so nothing was imported. */
+    ADDRESSES_UNREADABLE,
+
+    /** The address the user said was theirs was used for the import but could not be saved. */
+    ADDRESS_NOT_SAVED,
+
+    /**
+     * The file's Gmail labels are in a language other than English, so the labels the user made
+     * were not imported: Gmail's own pseudo-labels could not be told from them.
+     */
+    LABELS_NOT_IMPORTED,
 }
 
 /** Where a conversation is being looked at from: a folder, or a label (Starred included). */
@@ -247,6 +412,15 @@ object MailActions {
         is MailView.Folder -> all.filter { it.threadId == threadId && it.folder == view.folder }
             .sortedWith(compareBy<MailMessageSummary> { it.atEpochMs }.thenBy { it.messageId })
         is MailView.Label -> MailThreads.countedInLabel(all, threadId, view.labelId)
+    }
+
+    /**
+     * The unread messages [view] counts: in a folder those in it, in a label view the labelled ones
+     * outside Trash. The same messages the folder's unread number and its rows' unread mark count.
+     */
+    fun unreadInView(all: List<MailMessageSummary>, view: MailView): List<MailMessageSummary> = when (view) {
+        is MailView.Folder -> all.filter { !it.read && it.folder == view.folder }
+        is MailView.Label -> all.filter { !it.read && view.labelId in it.labels && it.folder != MailFolder.TRASH }
     }
 
     /** The labels every one of [messages] carries. */
@@ -309,3 +483,6 @@ object MailActions {
         return (system + userFolders.map { it.labelId }).filterNot { here.size == 1 && it in here }
     }
 }
+
+/** How a composer can close without the user asking it to. */
+private val UNASKED_CLOSES = setOf(ComposeDone.MISSING, ComposeDone.BODY_NOT_HERE, ComposeDone.FORMATTED)

@@ -33,6 +33,8 @@ class MailOperationCoverageTest {
                 "tenshu/mail/service/syncMail",
                 "tenshu/mail/service/addMailAttachment",
                 "tenshu/mail/service/removeMailAttachment",
+                "tenshu/mail/service/publishMailDraft",
+                "tenshu/mail/service/importMailMessage",
                 "tenshu/mail/service/getMailAttachmentData",
                 "tenshu/mail/service/createMailLabel",
                 "tenshu/mail/service/updateMailLabel",

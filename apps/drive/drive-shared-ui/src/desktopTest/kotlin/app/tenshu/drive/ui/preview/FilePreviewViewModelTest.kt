@@ -403,6 +403,25 @@ class FilePreviewViewModelTest {
         assertTrue(streams.reads.isEmpty())
     }
 
+    /** The image gate can block on desktop (a first WIC probe), so building the ViewModel never asks it. */
+    @Test
+    fun theImageGateIsNotAskedWhileTheViewModelIsBuilt() = vmTest { vms ->
+        var asked = 0
+        val vm = viewModel(
+            vms,
+            "photo.heic",
+            Streams(bytes(10)),
+            support = FilePreviewSupport(drawImage = { asked++; true }),
+        )
+        assertEquals(0, asked)
+        assertEquals(FilePreviewPhase.LOADING, vm.uiState.value.phase)
+        advanceUntilIdle()
+
+        assertEquals(1, asked)
+        assertEquals(SharedFileKind.IMAGE, vm.uiState.value.kind)
+        assertNotNull(vm.uiState.value.localPath)
+    }
+
     @Test
     fun noStreamMeansUnavailableNeverAnEmptyFile() = vmTest { vms ->
         val vm = viewModel(vms, "beach.jpg", streams = null)

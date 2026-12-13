@@ -11,7 +11,7 @@ lang: fr
 reviewed: false
 title: Assistance Tenshu Photos
 description: Aide pour Tenshu Photos sur {platform} : comment démarrer, comment vos photos restent privées, réponses aux problèmes courants et comment joindre l’assistance.
-platforms: ios, android
+platforms: ios, android, windows
 defaultPlatform: ios
 ---
 
@@ -143,6 +143,60 @@ Sur iPhone et iPad, Photos ne sauvegarde rien lui-même : c’est Tenshu Drive q
     inactif et en charge.
 :::
 
+::: windows
+Sous Windows, Photos affiche les photos de votre photothèque Tenshu. Tenshu Drive ajoute les
+photos de ce PC.
+
+1. **Installez Tenshu Control** depuis le Microsoft Store, puis ouvrez-le. Control se trouve dans
+   la zone de notification, à côté de l’horloge.
+   ![Fenêtre d’accueil de Tenshu Control sous Windows, avec les boutons « Start fresh on this device », « I have Tenshu on another device » et « Recover from a recovery phrase »](shot:control/01-welcome)
+2. **Configurez Control.** Cliquez sur **Start fresh on this device** (Repartir de zéro sur cet
+   appareil). Ouvrez ensuite **Services** et choisissez une offre de stockage, pour que vos photos
+   puissent atteindre vos autres appareils. Sans offre, vos photos restent sur ce PC. Notez votre
+   phrase de récupération quand Control l’affiche, et gardez-la en lieu sûr. Si vous utilisez déjà
+   Tenshu sur un autre appareil, choisissez plutôt **I have Tenshu on another device** (J’ai
+   Tenshu sur un autre appareil), pour que vos photos puissent atteindre ce PC.
+   ![Écran « Services » de Tenshu Control avec les offres Free, Basic et Premium](shot:control/10-services)
+3. **Ajoutez des photos avec Tenshu Drive.** Pour mettre les photos de ce PC dans votre
+   photothèque, installez Tenshu Drive depuis le Microsoft Store et envoyez-les depuis Drive. Si
+   vos photos sont déjà sauvegardées depuis un autre appareil, vous pouvez passer cette étape.
+4. **Installez Tenshu Photos** depuis le Microsoft Store, puis ouvrez-le. Photos se connecte à
+   Control tout seul. S’il affiche **Set up Tenshu Control** (Configurer Tenshu Control), terminez
+   d’abord l’étape 2. Photos s’ouvre sur **Photos**, votre photothèque.
+   ![La photothèque de Tenshu Photos sous Windows : une mosaïque de photos, regroupées par jour](shot:01-library)
+5. **Parcourez votre photothèque.** Le bouton en haut change le regroupement : une mosaïque, ou par
+   jour, mois ou année. Faites glisser la barre de défilement sur le côté pour sauter d’une année à
+   l’autre. Cliquez sur une photo pour la voir en grand, zoomez, et passez à la suivante. Sous
+   **More** (Plus), **About** (À propos) affiche sa date, ses détails et ses albums.
+6. **Créez des albums et des favoris.** Dans une photo, cliquez sur l’étoile pour en faire un
+   favori. Ouvrez **Collections** et cliquez sur **New album** (Nouvel album). Dans une photo,
+   **Add to** (Ajouter à) la met dans un album, et **Bin** (Corbeille) la met à la corbeille.
+7. **Voyez vos photos par lieu.** Si vous utilisez Tenshu Timeline, **Places** (Lieux) dans
+   **Collections** affiche vos photos selon les lieux où vous êtes allé.
+8. **Modifiez une photo.** Dans une photo, cliquez sur **Edit** (Modifier). **Crop** (Recadrer)
+   recadre, fait pivoter et redresse, **Adjust** (Ajuster) change la lumière et les couleurs,
+   **Filters** (Filtres) lui donne un style, et **Markup** (Annotation) dessine dessus, ajoute du
+   texte ou masque en noir ce que vous voulez cacher. **Save** (Enregistrer) garde votre original :
+   **Revert to original** (Revenir à l’original), dans la photo, le rétablit. **Save as copy**
+   (Enregistrer une copie), sous **More options** (Plus d’options), crée plutôt une nouvelle photo.
+9. **Trouvez les doublons et videz la corbeille.** **Collections** contient aussi vos favoris, vos
+   années, **Duplicates** (Doublons) et la **Trash** (Corbeille). **Duplicates** trouve les copies
+   exactes d’une même photo. Chaque série indique **N identical copies. Choose the one to keep.**
+   (N copies identiques. Choisissez celle à garder.) : cliquez sur cette copie, puis confirmez
+   **Move the other copies to the trash?** (Mettre les autres copies à la corbeille ?) avec **Move
+   to Trash**. Dans la **Trash**, restaurez une photo, supprimez-la définitivement ou videz toute
+   la corbeille.
+10. **Recherchez.** Cliquez sur **Search** (Rechercher) en haut de votre photothèque et tapez une
+    partie d’un nom de fichier. Pour chercher selon le contenu de vos photos, par exemple `plage`
+    ou `chien`, ouvrez Tenshu Control, allez dans **Settings** → **Models** (Modèles), téléchargez
+    le modèle et activez **Search photos by description** (Rechercher des photos par
+    description). La recherche se fait alors sur ce PC.
+
+**Pas encore sous Windows :** **People** (Personnes), qui regroupe vos photos selon les visages.
+Les photos HEIC et RAW ajoutées sur ce PC n’ont pas de miniature, et la recherche par contenu ne
+les trouve pas. Les vidéos n’affichent pas d’image d’aperçu et ne se lisent pas dans la grille.
+:::
+
 ## Comment Tenshu Photos protège vos photos {#privacy}
 
 - **Vos photos sont chiffrées sur votre appareil avant d’être envoyées.** Les serveurs de Tenshu
@@ -187,6 +241,14 @@ Sur iPhone et iPad, Photos ne sauvegarde rien lui-même : c’est Tenshu Drive q
   {source: apps/control/control/src/main/AndroidManifest.xml | Manifeste Android de Control : le backend d’envoi de datatransport de Google est retiré}
 :::
 
+::: windows
+- **La recherche par contenu se fait sur votre PC, et seulement une fois que vous l’avez
+  activée.** Le modèle est téléchargé une fois, et Tenshu Control l’exécute sur ce PC. Vos photos
+  ne sont jamais envoyées à un serveur pour être analysées.
+  {source: docs/proposals/inference-service.md | Service d’inférence : modèles sur l’appareil, consentement à deux interrupteurs, l’absence de réponse vaut non}
+  {source: store/photos/windows/en-US/description.txt | Fiche Microsoft Store de Photos : les fonctions d’IA tournent sur l’appareil}
+:::
+
 ## Problèmes courants {#problems}
 
 ### Photos vous demande de configurer Tenshu Control
@@ -213,6 +275,12 @@ revenez dans Photos.
 (« Impossible de joindre Tenshu Control ».) Vos photos apparaîtront dès que Control fonctionnera
 à nouveau. Touchez **Open Control** (Ouvrir Control) et vérifiez que Tenshu Control est installé
 et configuré, puis revenez dans Photos.
+:::
+
+::: windows
+(« Impossible de joindre Tenshu Control ».) Vos photos apparaîtront dès que Control fonctionnera
+à nouveau. Ouvrez Tenshu Control depuis le menu Démarrer et vérifiez qu’il est configuré, puis
+revenez dans Photos.
 :::
 
 ### Ma photothèque est vide
@@ -297,9 +365,46 @@ La ligne sous **People** (Personnes) indique pourquoi :
   en charge. Laissez-le un moment sur le chargeur.
 :::
 
-### Je ne peux pas partager ni modifier une photo
+::: windows
+### Photos affiche « Not syncing. This device has no storage plan »
 
-Photos ne peut pas encore partager, exporter ni modifier des photos.
+(« Pas de synchronisation. Cet appareil n’a pas d’offre de stockage ».) Vos photos sont en
+sécurité sur ce PC, mais ne peuvent pas encore atteindre vos autres appareils. Ouvrez Tenshu
+Control et choisissez une offre de stockage dans **Services**. L’offre gratuite demande une
+adresse e-mail vérifiée. Un code d’activation fonctionne sans.
+
+### La recherche ne trouve pas les photos par leur contenu
+
+La ligne sous la recherche indique pourquoi :
+
+- **Searching photos by what's in them is switched off for this device** (La recherche par
+  contenu est désactivée sur cet appareil) : ouvrez Tenshu Control, **Settings** → **Models**, et
+  activez **Search photos by description** (Rechercher des photos par description).
+- **Searching photos by what's in them needs a model on this device, and there isn't one yet**
+  (Il faut un modèle sur cet appareil, et il n’y en a pas encore) : téléchargez le modèle dans
+  Tenshu Control, sous **Settings** → **Models**.
+- **Your photos haven't been looked through on this device yet** (Vos photos n’ont pas encore été
+  parcourues sur cet appareil) : laissez Tenshu Control tourner un moment, puis cherchez à
+  nouveau.
+
+Les photos HEIC et RAW ajoutées sur ce PC ne sont pas encore trouvées de cette façon.
+
+### Il n’y a pas de People sous Windows
+
+Sous Windows, Photos ne regroupe pas encore les photos par visage.
+
+### Plus rien ne se synchronise après un redémarrage
+
+C’est Tenshu Control qui synchronise, et seulement lorsqu’il est lancé. Ouvrez-le une fois, et il
+rattrape tout. Pour que cela se fasse tout seul, activez **Start at login** (Démarrer à la
+connexion) dans les **Settings** (Paramètres) de Control. Si l’interrupteur vous renvoie vers
+Windows, activez-y Tenshu Control sous **Paramètres** → **Applications** → **Démarrage**.
+:::
+
+### Je ne peux pas partager ni exporter une photo
+
+Photos ne peut pas encore partager ni exporter des photos. Pour modifier une photo, ouvrez-la et
+choisissez **Edit** (Modifier).
 
 ## Configuration requise {#requirements}
 
@@ -313,6 +418,12 @@ Photos ne peut pas encore partager, exporter ni modifier des photos.
 - Android 7.0 ou version ultérieure.
 - Tenshu Control, installé et configuré sur le même appareil.
 - Tenshu Drive, pour sauvegarder les photos de cet appareil.
+:::
+
+::: windows
+- Windows 10 version 1809 ou ultérieure, ou Windows 11, sur un PC 64 bits (x64).
+- Tenshu Control, installé et configuré sur le même PC.
+- Tenshu Drive, pour ajouter des photos depuis ce PC.
 :::
 
 - Pour synchroniser entre appareils : une offre de stockage. L’offre gratuite comprend 5 Go.

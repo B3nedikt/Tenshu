@@ -44,12 +44,16 @@ class RedeemRoutingTest {
     private val store = InMemoryCommerceStore()
     private val config = CommerceConfig.fromEnv { null }
 
-    private fun appTest(block: suspend (HttpClient) -> Unit) = testApplication {
+    private fun appTest(
+        redeemFailedPerIpPerHour: Int = CommerceConfig.DEFAULT_REDEEM_FAILED_PER_IP_PER_HOUR,
+        block: suspend (HttpClient) -> Unit,
+    ) = testApplication {
         application {
             module(
                 minter = EntitlementMinter(config, IssuerKeypair(config.issuerSeed, ed)),
                 store = store,
                 now = { FIXED_NOW },
+                redeemFailedPerIpPerHour = redeemFailedPerIpPerHour,
             )
         }
         block(client)
@@ -90,6 +94,62 @@ class RedeemRoutingTest {
         val response = client.redeem("NOPE", ownerId = "owner-1")
         assertEquals(HttpStatusCode.Forbidden, response.status)
         assertTrue("publisherSignature" !in response.bodyAsText())
+    }
+
+    @Test
+    fun wrongCodesSpendTheClientsBudget_thenEvenARealCodeIsRefusedUntilTheWindowRolls() = appTest(redeemFailedPerIpPerHour = 3) { client ->
+        store.putRedemptionCode(RedemptionCode(OtpCodes.hash("REAL-CODE"), ProductCatalog.PREMIUM, maxUses = 1, usedCount = 0))
+
+        repeat(3) { assertEquals(HttpStatusCode.Forbidden, client.redeem("GUESS-$it", "owner-1").status) }
+
+        assertEquals(HttpStatusCode.TooManyRequests, client.redeem("GUESS-4", "owner-1").status)
+        assertEquals(HttpStatusCode.TooManyRequests, client.redeem("REAL-CODE", "owner-1").status, "no lookup past the budget")
+        assertEquals(0, store.getRedemptionCode(OtpCodes.hash("REAL-CODE"))?.usedCount, "nothing spent while refused")
+    }
+
+    /**
+     * ⚠⚠ The budget is charged atomically before the lookup. Checked first and charged after, every
+     * one of a burst of parallel guesses passed the check before any was charged.
+     */
+    @Test
+    fun parallelGuessesCannotOutrunTheBudget() {
+        val guessers = 6
+        val inner = InMemoryCommerceStore()
+        val lookups = AtomicInteger()
+        val allArrived = java.util.concurrent.CountDownLatch(guessers)
+        // Holds each lookup until every guesser could have reached it (or a second has passed), so a
+        // check-then-charge route lets all of them through before any is charged.
+        val slow = object : CommerceStore by inner {
+            override fun getRedemptionCode(codeHash: String): RedemptionCode? {
+                lookups.incrementAndGet()
+                allArrived.countDown()
+                allArrived.await(1, java.util.concurrent.TimeUnit.SECONDS)
+                return inner.getRedemptionCode(codeHash)
+            }
+        }
+        testApplication {
+            application {
+                module(
+                    minter = EntitlementMinter(config, IssuerKeypair(config.issuerSeed, ed)),
+                    store = slow,
+                    now = { FIXED_NOW },
+                    redeemFailedPerIpPerHour = 2,
+                )
+            }
+            val c = client
+            val statuses = coroutineScope {
+                (0 until guessers).map { i -> async(Dispatchers.IO) { c.redeem("GUESS-$i", "owner-1").status } }.awaitAll()
+            }
+            assertEquals(2, lookups.get(), "only the budget's worth of guesses may reach the code table")
+            assertEquals(guessers - 2, statuses.count { it == HttpStatusCode.TooManyRequests })
+        }
+    }
+
+    @Test
+    fun aRealCodeIsNeverCharged() = appTest(redeemFailedPerIpPerHour = 1) { client ->
+        store.putRedemptionCode(RedemptionCode(OtpCodes.hash("MULTI-USE"), ProductCatalog.PREMIUM, maxUses = 5, usedCount = 0))
+
+        repeat(3) { assertEquals(HttpStatusCode.OK, client.redeem("MULTI-USE", "owner-$it").status) }
     }
 
     @Test

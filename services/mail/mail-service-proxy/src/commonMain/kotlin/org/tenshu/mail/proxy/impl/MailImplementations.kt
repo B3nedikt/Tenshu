@@ -3,6 +3,8 @@ package org.tenshu.mail.proxy.impl
 import org.tenshu.core.Data
 import org.tenshu.core.InvalidParameter
 import org.tenshu.core.TBoolean
+import org.tenshu.core.collection.list.TList
+import org.tenshu.core.collection.list.toList
 import org.tenshu.core.TString
 import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
@@ -50,6 +52,10 @@ import org.tenshu.mail.proxy.MailProxyComponents
  * every attachment row is written again under it, so the body and the attachments are always one
  * version and the merge picks them whole. An unchanged body keeps the `contentId`. A local write
  * only: the bytes reach the content plane at the next `SyncMail` (`publishMailContent`).
+ *
+ * ⚠⚠ **A version is kept only by the device that minted it.** A save on any other device writes a
+ * copy, so this device can collect its own superseded versions while the draft is still open
+ * (`removeOwnSupersededVersions`) and a long draft holds one version, not one per autosave.
  */
 internal class SaveMailDraftImplementation(
     private val components: MailProxyComponents,
@@ -137,11 +143,16 @@ internal class SaveMailDraftImplementation(
                 ),
             )
         )
+        // After the message row names the new version, never before.
+        val store = components.attachments
+        if (content.minted && store != null) {
+            sessionContext.removeOwnSupersededVersions(messageId, content.contentId, store, components.tombstoneEmitter)
+        }
         return null as T
     }
 
     /** The draft's content version after this save, and the size of what is off the row. */
-    private class DraftContent(val contentId: String, val offRowBytes: Long)
+    private class DraftContent(val contentId: String, val offRowBytes: Long, val minted: Boolean = false)
 
     /**
      * Keeps [existing]'s content version when its off-row body is unchanged; otherwise writes a new
@@ -159,13 +170,18 @@ internal class SaveMailDraftImplementation(
     ): DraftContent {
         val offRowNow = existing?.let { (it.sizeBytes.get() - textSizeOf(it)).coerceAtLeast(0L) } ?: 0L
         val currentFormat = existing?.bodyFormat?.get() ?: MailBodyFormat.INLINE
-        if (fullBody == null && currentFormat == MailBodyFormat.INLINE) {
+        val store = this@SaveMailDraftImplementation.components.attachments
+        val currentId = existing?.contentId?.get() ?: ""
+        // A version another device minted is never kept: it may collect it (`removeOwnSupersededVersions`).
+        // ⚠ Without a file store (the web) nothing is minted here and nothing is collected, so an
+        // inline version is kept as before; a version with a body piece needs the store anyway.
+        val keepable = currentId.isEmpty() || store == null || store.isMinted(currentId)
+        if (fullBody == null && currentFormat == MailBodyFormat.INLINE && keepable) {
             // Nothing off the row before or after: the attachments' share of the size is carried
             // across from the row, not recounted from the rows, which may not all be here.
             return DraftContent(existing?.contentId?.get() ?: "", offRowNow)
         }
-        val store = this@SaveMailDraftImplementation.components.attachments
-        if (existing != null && format == currentFormat && fullBody != null && store != null) {
+        if (existing != null && keepable && format == currentFormat && fullBody != null && store != null) {
             val current = bodyPieceOf(existing)?.let { store.fileDatabase.wholeBytesOf(it) }
             if (current != null && current.contentEquals(fullBody)) {
                 return DraftContent(existing.contentId.get(), offRowNow)
@@ -179,6 +195,7 @@ internal class SaveMailDraftImplementation(
         }.orEmpty()
 
         val contentId = if (fullBody == null && attachments.isEmpty()) "" else store.newId()
+        store.markMinted(contentId)
         var offRow = 0L
         if (fullBody != null) {
             val blobId = store.newId()
@@ -202,7 +219,7 @@ internal class SaveMailDraftImplementation(
             saveMailAttachmentRow(row.values().copy(contentId = contentId))
             offRow += row.sizeBytes.get()
         }
-        return DraftContent(contentId, offRow)
+        return DraftContent(contentId, offRow, minted = true)
     }
 }
 
@@ -241,6 +258,13 @@ internal class MoveMailMessageImplementation(
     }
 }
 
+/**
+ * Marks up to [SetMailMessageRead.MAX_MESSAGE_IDS] messages read or unread, as one write batch.
+ *
+ * ⚠ An id with no message is skipped, not refused: "Mark all as read" acts on what the list showed,
+ * and a message deleted on another device since must not fail the rest. A message already as asked
+ * is left alone, so its stamp keeps the time the user last changed it.
+ */
 internal class SetMailMessageReadImplementation(
     private val nowEpochMs: () -> Long,
 ) : SyncOperationImplementation {
@@ -253,15 +277,18 @@ internal class SetMailMessageReadImplementation(
         caller: Any?,
         params: Map<String, Data>?,
     ): T {
-        val messageId = params.read<TString>(SetMailMessageRead.Params.MESSAGE_ID).get()
+        val idsParam = SetMailMessageRead.Params.MESSAGE_IDS
+        val list = params?.get(idsParam) as? TList<*> ?: throw sessionContext.invalid(idsParam, InvalidParameter.Reasons.BAD_FORMAT)
+        val messageIds = list.toList().map { (it as? TString)?.get() ?: throw sessionContext.invalid(idsParam, InvalidParameter.Reasons.BAD_FORMAT) }
+        if (messageIds.size > SetMailMessageRead.MAX_MESSAGE_IDS) throw sessionContext.invalid(idsParam, InvalidParameter.Reasons.OUT_OF_RANGE)
         val read = params.read<TBoolean>(SetMailMessageRead.Params.READ).get()
 
-        val existing = sessionContext.requireMailMessage(messageId, SetMailMessageRead.Params.MESSAGE_ID)
-        // As for a move: opening an already-read message is not a change.
-        if (existing.read.get() != read) {
-            sessionContext.saveData(
-                sessionContext.withRead(existing, read = read, nowEpochMs = nowEpochMs())
-            )
+        val now = nowEpochMs()
+        for (messageId in messageIds.distinct()) {
+            val existing = sessionContext.mailMessageById(messageId) ?: continue
+            if (existing.read.get() != read) {
+                sessionContext.saveData(sessionContext.withRead(existing, read = read, nowEpochMs = now))
+            }
         }
         return null as T
     }

@@ -9,6 +9,15 @@ import org.tenshu.mail.Bytes
 import org.tenshu.mail.ContentRef
 import org.tenshu.mail.MailAttachment
 import org.tenshu.mail.MailBodyFormat
+import org.tenshu.mail.SendMailMessage
+import org.tenshu.mail.AddMailAttachment
+import org.tenshu.mail.MailAttachmentValues
+import org.tenshu.mail.MailMessageValues
+import org.tenshu.mail.MailOrigin
+import org.tenshu.mail.MailSecurity
+import org.tenshu.mail.MailFolder
+import org.tenshu.mail.isUnsentDraft
+import org.tenshu.mail.proxy.impl.saveMailAttachmentRow
 import org.tenshu.mail.MailMessage
 import org.tenshu.mail.MailParty
 import org.tenshu.mail.MailService
@@ -20,8 +29,11 @@ import org.tenshu.mail.common.BODY_PART_ENVELOPE_VERSION
 import org.tenshu.mail.common.receivedMailMessageId
 import org.tenshu.mail.deleteMailMessage
 import org.tenshu.mail.getMailAttachmentData
+import org.tenshu.mail.proxy.impl.mintedMarkerOf
 import org.tenshu.mail.proxy.impl.publishMailContent
+import org.tenshu.mail.proxy.impl.publishedMarkerOf
 import org.tenshu.mail.proxy.impl.toEnvelope
+import org.tenshu.mail.publishMailDraft
 import org.tenshu.mail.removeMailAttachment
 import org.tenshu.mail.saveMailDraft
 import org.tenshu.mail.sendMailMessage
@@ -163,6 +175,278 @@ class MailBodyTest {
         assertContentEquals((longText + "P.S.").encodeToByteArray(), alice.bytesOf(alice.proxy.bodyPieceOf("m1")!!))
     }
 
+    /**
+     * ⚠⚠ Autosaving a long draft keeps one version, not one per save: the device that minted a
+     * version collects it once its message row has moved past it, rows with tombstones and the
+     * body bytes, and keeps the attachment bytes the current version still names.
+     */
+    /**
+     * A new version carries the draft's attachment under a row of its own, naming the same blob.
+     * That row declares its own edge on the content plane: the blob was published already, by the
+     * row the collected version held, and once that row goes only the new one keeps the bytes.
+     */
+    @Test
+    fun anAttachmentCarriedIntoANewVersion_declaresItsEdgeByItsNewRow() = runTest {
+        val (holder, plane) = recordingEmitterHolder()
+        val alice = MailTestWorld(backgroundScope).user("alice", blockEmitterHolder = holder)
+        alice.draft("m1", body = longText)
+        alice.attach("m1", "a.pdf", ByteArray(10) { it.toByte() })
+        ok(alice.service().syncMail(), "syncMail")
+        val first = alice.proxy.attachmentsOf("m1").single()
+        assertTrue(first.attachmentId.get() in plane.holders, "set up: the attachment was never published")
+
+        alice.draft("m1", body = longText + 1)
+        ok(alice.service().syncMail(), "syncMail")
+
+        val carried = alice.proxy.attachmentsOf("m1").single()
+        assertEquals(first.blobId.get(), carried.blobId.get(), "set up: the new version should carry the same blob")
+        assertNotEquals(first.attachmentId.get(), carried.attachmentId.get(), "set up: the new version should have its own row")
+        assertTrue(carried.attachmentId.get() in plane.holders, "the carried attachment's row declared no edge")
+    }
+
+    @Test
+    fun autosavingALongDraftCollectsTheVersionsThisDeviceMinted() = runTest {
+        val tombstones = RecordingTombstoneEmitter()
+        val alice = MailTestWorld(backgroundScope).user("alice", tombstoneEmitter = tombstones)
+        alice.draft("m1", body = longText)
+        // Named no attachment, so not collected below (aVersionWithOtherAttachmentsIsNotCollected).
+        val beforeTheFile = alice.proxy.mailMessage("m1")!!.contentId.get()
+        alice.attach("m1", "a.pdf", ByteArray(10) { it.toByte() })
+        val attachmentBlob = alice.proxy.attachmentsOf("m1").single().blobId.get()
+        alice.draft("m1", body = longText + 0)
+        val firstBodyRow = alice.proxy.bodyPieceOf("m1")!!
+        val firstBody = firstBodyRow.blobId.get()
+        // As if published: this world has no content plane.
+        alice.files.writeRawByteArray(publishedMarkerOf(firstBodyRow.attachmentId.get()), byteArrayOf(1))
+
+        for (n in 1..5) alice.draft("m1", body = longText + n)
+
+        val message = alice.proxy.mailMessage("m1")!!
+        val rows = alice.proxy.attachmentRows().filter { it.messageId.get() == "m1" }
+        assertEquals(setOf(beforeTheFile, message.contentId.get()), rows.map { it.contentId.get() }.toSet(), "superseded versions stayed")
+        assertEquals(3, rows.size)
+        assertNull(alice.files.readBytes(MailAttachment.localPathOf(firstBody)), "a superseded body's bytes stayed")
+        val keptBody = rows.single { it.contentId.get() == beforeTheFile && it.kind.get() == MailAttachment.Kind.BODY }
+        assertNotNull(alice.files.readBytes(MailAttachment.localPathOf(keptBody.blobId.get())), "bytes a kept version names went")
+        assertNotNull(alice.files.readBytes(MailAttachment.localPathOf(attachmentBlob)), "the attachment's bytes went")
+        assertContentEquals((longText + 5).encodeToByteArray(), alice.bytesOf(alice.proxy.bodyPieceOf("m1")!!))
+        assertNull(alice.files.readBytes(publishedMarkerOf(firstBodyRow.attachmentId.get())), "a collected body is still noted as published")
+        // Six versions collected (the attach's and five saves'), each a body and an attachment row.
+        assertEquals(12, tombstones.emitted.count { it.second == MailAttachment.ID }, "collected rows and tombstones differ")
+    }
+
+    /**
+     * ⚠⚠ A version another device minted is never kept, even by a save that changes nothing in
+     * it: that device may collect it. A copy is written instead, and the other device's version is
+     * left for that device to collect.
+     */
+    @Test
+    fun aVersionAnotherDeviceMinted_isCopied_andNeverCollectedHere() = runTest {
+        val alice = MailTestWorld(backgroundScope).user("alice")
+        alice.draft("m1", body = longText)
+        val theirs = alice.proxy.mailMessage("m1")!!.contentId.get()
+        // As if the version had arrived by sync: this device did not mint it.
+        alice.files.deleteFile(mintedMarkerOf(theirs))
+
+        alice.draft("m1", body = longText)
+        val copy = alice.proxy.mailMessage("m1")!!.contentId.get()
+        assertNotEquals(theirs, copy, "kept a version another device minted")
+        assertContentEquals(longText.encodeToByteArray(), alice.bytesOf(alice.proxy.bodyPieceOf("m1")!!))
+
+        alice.draft("m1", body = longText + "!")
+        val versions = alice.proxy.attachmentRows().filter { it.messageId.get() == "m1" }.map { it.contentId.get() }.toSet()
+        assertTrue(theirs in versions, "collected a version another device minted")
+        assertTrue(copy !in versions, "this device's own copy was not collected")
+    }
+
+    /** The same for a short body with attachments: a save keeps only a version this device minted. */
+    @Test
+    fun anInlineDraftsAttachmentsAreCopied_fromAVersionAnotherDeviceMinted() = runTest {
+        val alice = MailTestWorld(backgroundScope).user("alice")
+        alice.draft("m1", body = "Short")
+        alice.attach("m1", "a.pdf", ByteArray(10))
+        val theirs = alice.proxy.mailMessage("m1")!!.contentId.get()
+        alice.draft("m1", body = "Short.")
+        assertEquals(theirs, alice.proxy.mailMessage("m1")!!.contentId.get(), "a version this device minted was not kept")
+
+        alice.files.deleteFile(mintedMarkerOf(theirs))
+        alice.draft("m1", body = "Short!")
+        val message = alice.proxy.mailMessage("m1")!!
+        assertNotEquals(theirs, message.contentId.get())
+        assertEquals(listOf("a.pdf"), alice.proxy.attachmentsOf("m1").map { it.fileName.get() })
+        assertEquals(1L, message.attachmentCount.get())
+    }
+
+    /**
+     * ⚠ A version naming other attachment files is not collected: a device still showing it may
+     * copy it, and must find every file it names.
+     */
+    @Test
+    fun aVersionWithOtherAttachmentsIsNotCollected() = runTest {
+        val alice = MailTestWorld(backgroundScope).user("alice")
+        alice.draft("m1", body = longText)
+        val withoutFile = alice.proxy.mailMessage("m1")!!.contentId.get()
+        alice.attach("m1", "a.pdf", ByteArray(10))
+        val withFile = alice.proxy.mailMessage("m1")!!.contentId.get()
+
+        alice.draft("m1", body = longText + "!")
+        val versions = alice.proxy.attachmentRows().filter { it.messageId.get() == "m1" }.map { it.contentId.get() }.toSet()
+        assertTrue(withoutFile in versions, "collected a version naming other attachment files")
+        assertTrue(withFile !in versions, "a version naming the same files stayed")
+    }
+
+    /**
+     * ⚠ A version with no body piece is not collected: a runtime with no file store (the web)
+     * keeps such a version on a save, since it cannot mint one.
+     */
+    @Test
+    fun aVersionWithNoBodyPieceIsNotCollected() = runTest {
+        val alice = MailTestWorld(backgroundScope).user("alice")
+        alice.draft("m1", body = "Short")
+        alice.attach("m1", "a.pdf", ByteArray(10))
+        val inline = alice.proxy.mailMessage("m1")!!.contentId.get()
+
+        alice.draft("m1", body = longText)
+        alice.draft("m1", body = longText + "!")
+        val versions = alice.proxy.attachmentRows().filter { it.messageId.get() == "m1" }.map { it.contentId.get() }.toSet()
+        assertTrue(inline in versions, "collected a version with no body piece")
+        assertEquals(2, versions.size, "the body versions this device minted stayed")
+    }
+
+    /**
+     * ⚠⚠ Sending a version another device minted sends a copy: that device may collect the version
+     * it minted, and a sent message naming it would lose its body and attachments everywhere.
+     */
+    @Test
+    fun sendingAVersionAnotherDeviceMinted_sendsACopyWithABodyOfItsOwn() = runTest {
+        val world = MailTestWorld(backgroundScope)
+        val alice = world.user("alice")
+        val bob = world.user("bob")
+        world.introduce(alice, bob)
+        alice.draft("m1", to = listOf(bob), body = longText)
+        alice.attach("m1", "a.pdf", ByteArray(30) { 7 })
+        val theirs = alice.proxy.mailMessage("m1")!!.contentId.get()
+        val theirBody = alice.proxy.bodyPieceOf("m1")!!.blobId.get()
+        alice.files.deleteFile(mintedMarkerOf(theirs))
+
+        ok(alice.service().sendMailMessage("m1"), "send")
+        val sent = alice.proxy.mailMessage("m1")!!
+        assertNotEquals(theirs, sent.contentId.get(), "sent a version another device minted")
+        val body = alice.proxy.bodyPieceOf("m1")!!
+        assertNotEquals(theirBody, body.blobId.get(), "the copy names the other device's body bytes")
+        assertContentEquals(longText.encodeToByteArray(), alice.bytesOf(body))
+        assertEquals(listOf("a.pdf"), alice.proxy.attachmentsOf("m1").map { it.fileName.get() })
+        assertNull(alice.files.readBytes(mintedMarkerOf(sent.contentId.get())), "a sent version's note stayed")
+        assertEquals(1L, alice.sync().delivered.get())
+    }
+
+    /**
+     * ⚠⚠ Changing the attachments of a version another device minted gives the body a blob of its
+     * own: that device frees the body bytes of the versions it collects.
+     */
+    @Test
+    fun attachingToAVersionAnotherDeviceMinted_givesTheBodyABlobOfItsOwn() = runTest {
+        val alice = MailTestWorld(backgroundScope).user("alice")
+        alice.draft("m1", body = longText)
+        val theirs = alice.proxy.mailMessage("m1")!!.contentId.get()
+        val theirBody = alice.proxy.bodyPieceOf("m1")!!.blobId.get()
+        alice.files.deleteFile(mintedMarkerOf(theirs))
+
+        alice.attach("m1", "a.pdf", ByteArray(10))
+        val added = alice.proxy.bodyPieceOf("m1")!!
+        assertNotEquals(theirBody, added.blobId.get(), "attaching kept the other device's body bytes")
+        assertContentEquals(longText.encodeToByteArray(), alice.bytesOf(added))
+
+        // Removing, too, once the version is another device's again.
+        alice.files.deleteFile(mintedMarkerOf(alice.proxy.mailMessage("m1")!!.contentId.get()))
+        ok(alice.service().removeMailAttachment("m1", alice.proxy.attachmentsOf("m1").single().attachmentId.get()), "remove")
+        assertNotEquals(added.blobId.get(), alice.proxy.bodyPieceOf("m1")!!.blobId.get(), "removing kept the other device's body bytes")
+        assertContentEquals(longText.encodeToByteArray(), alice.bytesOf(alice.proxy.bodyPieceOf("m1")!!))
+    }
+
+    /**
+     * ⚠⚠ Without a file store (the web) a version with a body piece cannot be copied, so it is not
+     * sent from there: the device that minted it may collect it. A draft with its body on the row
+     * still is.
+     */
+    @Test
+    fun withNoFileStore_aDraftWithABodyPieceIsNotSent() = runTest {
+        val world = MailTestWorld(backgroundScope)
+        val alice = world.user("alice", fileStore = false)
+        val bob = world.user("bob")
+        world.introduce(alice, bob)
+        val ctx = alice.proxy.sessionContext
+        // As another device leaves it: a long body, its piece minted there.
+        ctx.saveMailAttachmentRow(
+            MailAttachmentValues(
+                messageId = "m1", contentId = "c1", position = 0, kind = MailAttachment.Kind.BODY,
+                blobId = "b1", fileName = "body.txt", mimeType = MailBodyFormat.TEXT, sizeBytes = longText.length.toLong(),
+            )
+        )
+        ctx.saveData(
+            MailMessage.create(
+                ctx.context,
+                MailMessageValues(
+                    messageId = "m1", threadId = "m1", origin = MailOrigin.OWN, security = MailSecurity.LOCAL,
+                    folder = MailFolder.DRAFTS, read = true, parties = listOf(MailParty.to(bob.fingerprint)),
+                    subject = "Hello", body = MailBodyFormat.rowStartOf(longText), bodyFormat = MailBodyFormat.TEXT,
+                    contentId = "c1", editedAtEpochMs = 1L,
+                ),
+            )
+        )
+        assertEquals(SendMailMessage.Params.MESSAGE_ID to InvalidParameter.Reasons.NOT_READY, reason(alice.service().sendMailMessage("m1")))
+        assertTrue(alice.proxy.mailMessage("m1")!!.isUnsentDraft, "a refused send changed the draft")
+
+        alice.draft("m2", to = listOf(bob), body = "Short")
+        ok(alice.service().sendMailMessage("m2"), "send a short draft")
+    }
+
+    /** The device that minted a version carries its body bytes as they are: nothing is copied. */
+    @Test
+    fun attachingToAVersionThisDeviceMinted_keepsItsBodyBlob() = runTest {
+        val alice = MailTestWorld(backgroundScope).user("alice")
+        alice.draft("m1", body = longText)
+        val blob = alice.proxy.bodyPieceOf("m1")!!.blobId.get()
+        alice.attach("m1", "a.pdf", ByteArray(10))
+        assertEquals(blob, alice.proxy.bodyPieceOf("m1")!!.blobId.get())
+    }
+
+    /**
+     * Building on a version another device minted needs its body bytes here; without them the
+     * write is refused and the draft is left as it was.
+     */
+    @Test
+    fun withoutTheBodyBytes_aVersionAnotherDeviceMintedIsNeitherSentNorChanged() = runTest {
+        val world = MailTestWorld(backgroundScope)
+        val alice = world.user("alice")
+        val bob = world.user("bob")
+        world.introduce(alice, bob)
+        alice.draft("m1", to = listOf(bob), body = longText)
+        val theirs = alice.proxy.mailMessage("m1")!!.contentId.get()
+        alice.files.deleteFile(mintedMarkerOf(theirs))
+        alice.files.deleteFile(MailAttachment.localPathOf(alice.proxy.bodyPieceOf("m1")!!.blobId.get()))
+
+        assertEquals(SendMailMessage.Params.MESSAGE_ID to InvalidParameter.Reasons.NOT_READY, reason(alice.service().sendMailMessage("m1")))
+        val result = alice.service().addMailAttachment("m1", "a.pdf", "application/pdf", ByteArray(10).toTByteArray(alice.proxy.tContext))
+        assertEquals(AddMailAttachment.Params.MESSAGE_ID to InvalidParameter.Reasons.NOT_READY, reason(result))
+        val draft = alice.proxy.mailMessage("m1")!!
+        assertTrue(draft.isUnsentDraft)
+        assertEquals(theirs, draft.contentId.get(), "a refused write changed the version")
+        assertEquals(1, alice.proxy.attachmentRows().size)
+    }
+
+    /** Deleting a draft takes this device's notes of the versions it minted with it. */
+    @Test
+    fun deletingADraftForgetsTheVersionsItMinted() = runTest {
+        val alice = MailTestWorld(backgroundScope).user("alice")
+        alice.draft("m1", body = longText)
+        val version = alice.proxy.mailMessage("m1")!!.contentId.get()
+        assertNotNull(alice.files.readBytes(mintedMarkerOf(version)))
+
+        ok(alice.service().deleteMailMessage("m1"), "delete")
+        assertNull(alice.files.readBytes(mintedMarkerOf(version)))
+    }
+
     @Test
     fun aBodyThatBecomesShortComesBackOntoTheRow() = runTest {
         val alice = MailTestWorld(backgroundScope).user("alice")
@@ -263,7 +547,7 @@ class MailBodyTest {
     // ---- the content plane ------------------------------------------------------------------------
 
     @Test
-    fun attachingPublishesTheFileToTheContentPlane_once() = runTest {
+    fun attachingPublishesTheFile_andEveryRowNamingItDeclaresItsEdge() = runTest {
         val (holder, plane) = recordingEmitterHolder()
         val alice = MailTestWorld(backgroundScope).user("alice", blockEmitterHolder = holder)
         alice.draft("m1")
@@ -271,10 +555,14 @@ class MailBodyTest {
         val blob = alice.proxy.attachmentsOf("m1").single().blobId.get()
         assertEquals(listOf(Triple(MailAttachment.Bytes.id, MailAttachment.localPathOf(blob), blob)), plane.published)
 
-        // A second file publishes the second one only; the first is not sent again.
+        // A second file is a new version: its rows, the first file's carried one among them, each
+        // declare their edge. ⚠ The first file's bytes are not uploaded again: the content plane
+        // finds them there and only records the new row (`ensureContentOnRelay`).
+        plane.holders.clear()
         alice.attach("m1", "b.pdf", ByteArray(20))
-        assertEquals(2, plane.published.size)
-        assertEquals(alice.proxy.attachmentsOf("m1")[1].blobId.get(), plane.published.last().third)
+        val rows = alice.proxy.attachmentsOf("m1")
+        assertEquals(rows.map { it.attachmentId.get() }.toSet(), plane.holders.toSet())
+        assertEquals(blob, rows[0].blobId.get(), "set up: the first file should be carried, not copied")
     }
 
     /** ⚠ A draft's body reaches the user's other devices with or without a mail server. */
@@ -289,6 +577,22 @@ class MailBodyTest {
         alice.proxy.sessionContext.publishMailContent(alicesComponents(holder, alice))
         val body = alice.proxy.bodyPieceOf("m1")!!
         assertEquals(listOf(body.blobId.get()), plane.published.map { it.third })
+    }
+
+    /** Closing the composer publishes that draft's body now, and no other draft's. */
+    @Test
+    fun publishingADraftPublishesItsBodyOnly_once() = runTest {
+        val (holder, plane) = recordingEmitterHolder()
+        val alice = MailTestWorld(backgroundScope).user("alice", blockEmitterHolder = holder)
+        alice.draft("m1", body = longText)
+        alice.draft("m2", body = longText)
+        assertEquals(emptyList(), plane.published, "an autosave published")
+
+        ok(alice.service().publishMailDraft("m1"), "publishMailDraft")
+        assertEquals(listOf(alice.proxy.bodyPieceOf("m1")!!.blobId.get()), plane.published.map { it.third })
+
+        ok(alice.service().publishMailDraft("m1"), "again")
+        assertEquals(1, plane.published.size, "published twice")
     }
 
     private fun alicesComponents(holder: org.tenshu.sync.common.SyncBlockEmitterHolder, user: MailTestUser) = MailProxyComponents(

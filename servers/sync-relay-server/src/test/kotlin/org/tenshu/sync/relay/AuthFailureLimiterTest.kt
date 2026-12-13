@@ -20,8 +20,9 @@ import kotlin.test.assertTrue
  * The server-side half of storm resistance.
  *
  * ⚠⚠ The client-side backoff is **not** a control — an attacker does not run our client. That was
- * the point of this limiter: a peer that cannot authenticate should stop costing the relay an
- * Ed25519 verification per request. See [AuthFailureLimiter] for the shape and its NAT caveat.
+ * the point of this limiter. It no longer skips verification (a token naming a registered device is
+ * always verified; `JwtAuthFailureAccountingTest`): past the budget it adds `Retry-After`. See
+ * [AuthFailureLimiter] for the shape and its NAT caveat.
  */
 class AuthFailureLimiterTest {
 

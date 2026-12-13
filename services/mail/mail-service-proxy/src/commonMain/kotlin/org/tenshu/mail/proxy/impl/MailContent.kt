@@ -28,8 +28,9 @@ import org.tenshu.sync.common.awaitEmitIdleResult
  * A message's content pieces and their bytes on the realm's content plane
  * (`docs/proposals/mail-private-email-service.md` §3.8).
  *
- *  - A **piece** is a `MailAttachment` row: an attachment, or the full body of a message whose
- *    body is off the row (`MailAttachment.Kind.BODY`).
+ *  - A **piece** is a `MailAttachment` row: an attachment, the full body of a message whose
+ *    body is off the row (`MailAttachment.Kind.BODY`), or the bytes an imported message was read
+ *    from (`MailAttachment.Kind.SOURCE`).
  *  - Its bytes are `MailAttachment.Bytes`, content-plane content addressed by the row's `blobId`.
  *    A device that holds them publishes them ([publishMailContent]); a device that does not pulls
  *    them on demand ([pieceBytes]).
@@ -81,8 +82,18 @@ internal fun FileDatabase.wholeBytesOf(row: MailAttachment): ByteArray? {
     return readBytes(path)?.get()?.takeIf { it.size.toLong() == row.sizeBytes.get() }
 }
 
-/** Where this device notes that it has published the bytes named [blobId]. */
-internal fun publishedMarkerOf(blobId: String): String = "/.mail/published/$blobId"
+/**
+ * Where this device notes that the piece row [attachmentId] holds its edge on the content plane.
+ *
+ * ⚠⚠ Per row, never per blob: the relay keeps content while **some row** declares it, and each row
+ * declares its own edge. Rows of two content versions can name one blob (a draft's attachment
+ * carried into its next version, an imported message's source under each reading); a marker per
+ * blob let the second row skip its declaration, and removing the first row then freed bytes the
+ * second still names.
+ */
+internal fun publishedMarkerOf(attachmentId: String): String = "/.mail/declared/${attachmentId.replace('|', '~')}"
+
+internal val MailAttachment.publishedMarker: String get() = publishedMarkerOf(attachmentId.get())
 
 /**
  * The bytes of [row]: this device's copy, else pulled from the realm's content plane and kept
@@ -105,7 +116,7 @@ internal suspend fun SessionContext.pieceBytes(row: MailAttachment, files: FileD
     files.awaitWrites()
     val bytes = files.wholeBytesOf(row) ?: return null
     // Pulled from the content plane: it is there already.
-    files.writeRawByteArray(publishedMarkerOf(row.blobId.get()), PUBLISHED)
+    files.writeRawByteArray(row.publishedMarker, PUBLISHED)
     return bytes
 }
 
@@ -120,22 +131,25 @@ internal suspend fun SessionContext.pieceBytes(row: MailAttachment, files: FileD
  * drained before the upload, so a receiver never gets bytes it has no row for.
  *
  * @param onlyMessageId publish only this message's pieces, or every message's when `null`.
+ * @param candidates the rows to consider instead of every piece row in the store: a caller that
+ *   has just written its rows passes them, so that publishing one message never reads them all.
  * @return how many pieces were handed to the content plane.
  */
 internal suspend fun SessionContext.publishMailContent(
     components: MailProxyComponents,
     onlyMessageId: String? = null,
+    candidates: List<MailAttachment>? = null,
 ): Int {
     val files = components.attachments?.fileDatabase ?: return 0
     val holder = components.blockEmitterHolder ?: return 0
     if (holder.fileContentEmitter == null) return 0
 
     val messages = HashMap<String, MailMessage?>()
-    val owed = attachmentRows().filter { row ->
+    val owed = (candidates ?: attachmentRows()).filter { row ->
         if (onlyMessageId != null && row.messageId.get() != onlyMessageId) return@filter false
         val message = messages.getOrPut(row.messageId.get()) { mailMessageById(row.messageId.get()) }
         message != null && row.contentId.get() == message.contentId.get() &&
-            files.fileSize(publishedMarkerOf(row.blobId.get())) == null &&
+            files.fileSize(row.publishedMarker) == null &&
             files.fileSize(MailAttachment.localPathOf(row.blobId.get())) == row.sizeBytes.get()
     }
     if (owed.isEmpty()) return 0
@@ -145,7 +159,8 @@ internal suspend fun SessionContext.publishMailContent(
     }
     val emitter = holder.fileContentEmitter ?: return 0
     var published = 0
-    for (row in owed.distinctBy { it.blobId.get() }) {
+    // ⚠ Every row, even of a blob another row has published: each row declares its own edge.
+    for (row in owed) {
         val blobId = row.blobId.get()
         try {
             emitter.ensureContentOnRelay(
@@ -161,7 +176,7 @@ internal suspend fun SessionContext.publishMailContent(
             println("MailContent -> publishing a piece failed: ${e.message}")
             continue
         }
-        files.writeRawByteArray(publishedMarkerOf(blobId), PUBLISHED)
+        files.writeRawByteArray(row.publishedMarker, PUBLISHED)
         published++
     }
     return published
