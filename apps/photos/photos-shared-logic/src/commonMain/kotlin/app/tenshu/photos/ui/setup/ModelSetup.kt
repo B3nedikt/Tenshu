@@ -22,8 +22,17 @@ import org.tenshu.inference.InferenceCapability
  */
 object ModelSetup {
 
-    /** The page that turns on face grouping, or `null` when the People line has no remedy. */
-    fun forPeople(status: PeopleStatus, groupingRunsHere: Boolean, modelsSwitch: ModelsSwitchHome): SettingsTopic? {
+    /**
+     * The page that turns on face grouping, or `null` when the People line has no remedy.
+     * [faceModelOffered] as `peopleStatusLine`'s: where Control lists no face model, `NO_BACKEND` has no
+     * page to open — a Control without a face backend has no download on it.
+     */
+    fun forPeople(
+        status: PeopleStatus,
+        groupingRunsHere: Boolean,
+        modelsSwitch: ModelsSwitchHome,
+        faceModelOffered: Boolean? = null,
+    ): SettingsTopic? {
         if (!groupingRunsHere) return null
         val reason = (status as? PeopleStatus.Unavailable)?.reason ?: return null
         return when (reason) {
@@ -33,10 +42,10 @@ object ModelSetup {
             // not, so there the button opens the Models list, which does. A feature page with no
             // download, opened as a sheet's root, was a dead end.
             FaceGroupsUnavailable.Reasons.NO_BACKEND ->
-                if (modelsSwitch == ModelsSwitchHome.THIS_APP) {
-                    SettingsTopic.Models
-                } else {
-                    SettingsTopic.ModelCapability(InferenceCapability.FACE_CLUSTERING.id)
+                when {
+                    modelsSwitch == ModelsSwitchHome.THIS_APP -> SettingsTopic.Models
+                    faceModelOffered == false -> null
+                    else -> SettingsTopic.ModelCapability(InferenceCapability.FACE_CLUSTERING.id)
                 }
             // ⚠ Only where this app owns Models: its line says "Tap Index now, under Settings →
             // Models", and that button is on the Models list. Android indexes on its own schedule.

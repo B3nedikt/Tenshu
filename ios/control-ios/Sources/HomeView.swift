@@ -50,6 +50,9 @@ struct HomeView: View {
     var body: some View {
         NavigationStack {
             List {
+                // `ios-standalone-first-launch.md` §4.6: a phone a Tenshu app set up before Control
+                // was installed. Nothing on any other phone.
+                StandalonePromptsSection()
                 // Unresolved requests sit *above* the ambient feed, so a user lands on them
                 // without navigating — the Compose `PinnedRequests` slot. Renders nothing
                 // when there is nothing to act on.
@@ -62,6 +65,7 @@ struct HomeView: View {
                 }
             }
             .listStyle(.plain)
+            .standalonePromptDestinations()
             .overlay {
                 // Empty is ambiguous on its own: `settled` is what separates "nothing has
                 // happened yet" from "the first page has not landed".

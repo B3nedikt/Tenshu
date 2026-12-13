@@ -2,9 +2,12 @@ package org.tenshu.mail.client.impl
 
 import org.tenshu.core.Data
 import org.tenshu.core.TByteArray
+import org.tenshu.core.TString
 import org.tenshu.core.common.impl.OperationDto
 import org.tenshu.core.common.impl.OperationRo
 import org.tenshu.core.core.TContext
+import org.tenshu.core.core.dataFactory
+import org.tenshu.core.number.toTInteger
 import org.tenshu.core.request.RequestChain
 import org.tenshu.core.request.RequestObject
 import org.tenshu.core.request.roProvider
@@ -16,6 +19,8 @@ import org.tenshu.mail.DeleteMailMessage
 import org.tenshu.mail.GetMailAttachmentData
 import org.tenshu.mail.MailSyncResult
 import org.tenshu.mail.MoveMailMessage
+import org.tenshu.mail.ImportMailMessage
+import org.tenshu.mail.PublishMailDraft
 import org.tenshu.mail.RemoveMailAttachment
 import org.tenshu.mail.SaveMailDraft
 import org.tenshu.mail.SendMailMessage
@@ -72,9 +77,9 @@ internal class SetMailMessageReadRo(
     context: TContext,
 ) : OperationRo(requestChain, context), SetMailMessageRead {
 
-    override fun setMailMessageRead(messageId: String, read: Boolean): RequestObject = send(
+    override fun setMailMessageRead(messageIds: List<String>, read: Boolean): RequestObject = send(
         buildMap {
-            put(SetMailMessageRead.Params.MESSAGE_ID, messageId.toTString(context))
+            put(SetMailMessageRead.Params.MESSAGE_IDS, context.dataFactory().createList<Data>(messageIds.map { it.toTString(context) }))
             put(SetMailMessageRead.Params.READ, read.toTBoolean(context))
         }
     )
@@ -154,6 +159,18 @@ internal class RemoveMailAttachmentRo(
     )
 }
 
+internal class PublishMailDraftRo(
+    requestChain: RequestChain,
+    context: TContext,
+) : OperationRo(requestChain, context), PublishMailDraft {
+
+    override fun publishMailDraft(messageId: String): RequestObject = send(
+        buildMap {
+            put(PublishMailDraft.Params.MESSAGE_ID, messageId.toTString(context))
+        }
+    )
+}
+
 internal class GetMailAttachmentDataRo(
     requestChain: RequestChain,
     context: TContext,
@@ -177,5 +194,20 @@ internal fun OperationRo.send(params: Map<String, Data>): RequestObject {
         type = Data.Schema.toType(),
         requestChain = nextChain,
         context = context,
+    )
+}
+
+internal class ImportMailMessageRo(
+    requestChain: RequestChain,
+    context: TContext,
+) : OperationRo(requestChain, context), ImportMailMessage {
+
+    override fun importMailMessage(data: TByteArray, ownAddresses: TString?, gmailLabels: Boolean, thunderbirdFlags: Int?): RequestObject = send(
+        buildMap {
+            put(ImportMailMessage.Params.DATA, data)
+            if (ownAddresses != null) put(ImportMailMessage.Params.OWN_ADDRESSES, ownAddresses)
+            if (gmailLabels) put(ImportMailMessage.Params.GMAIL_LABELS, true.toTBoolean(context))
+            if (thunderbirdFlags != null) put(ImportMailMessage.Params.THUNDERBIRD_FLAGS, (thunderbirdFlags.toLong() and 0xFFFFFFFFL).toTInteger(context))
+        }
     )
 }

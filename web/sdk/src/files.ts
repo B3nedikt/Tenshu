@@ -114,3 +114,10 @@ export const Folders = bundle.Folders.getInstance()
 // Kotlin side; JS sees a vanilla `Promise<T>` that's safe to use as a
 // TanStack Query `queryFn`.
 export const FileSystem = bundle.FileSystem.getInstance()
+
+// Searching inside documents in this browser (drive-content-search.md §27, CS-6a): the consent pair,
+// the search over the text other devices published, and how far the in-memory index has loaded.
+// ⚠ Here, not its own entry point: it is Drive's surface, and every gateway test mocks this module.
+export type DocumentSearchFeature = 'documents' | 'scans'
+export type DocumentSearchUnavailable = 'noConsent' | 'notIndexed' | 'indexOutOfStep' | 'noIndex' | 'queryTooShort'
+export const DocumentSearch = bundle.DocumentSearch.getInstance()

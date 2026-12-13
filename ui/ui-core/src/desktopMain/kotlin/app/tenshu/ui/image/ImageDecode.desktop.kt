@@ -3,8 +3,14 @@ package app.tenshu.ui.image
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import app.tenshu.macos.MacImageDecoder
+import app.tenshu.windows.WicImageDecoder
+import androidx.compose.ui.graphics.asComposeImageBitmap
 import androidx.compose.ui.graphics.asSkiaBitmap
+import org.jetbrains.skia.Bitmap
+import org.jetbrains.skia.ColorAlphaType
+import org.jetbrains.skia.ColorType
 import org.jetbrains.skia.Image
+import org.jetbrains.skia.ImageInfo
 import org.jetbrains.skia.Rect
 import org.jetbrains.skia.SamplingMode
 import org.jetbrains.skia.Surface
@@ -19,6 +25,12 @@ import kotlin.math.roundToInt
  * (exotic TIFFs, camera raw, AVIF on recent macOS), and this way each of them is covered without
  * anyone having to enumerate it. The common case costs nothing — JPEG and PNG succeed on the
  * first line and never spawn anything.
+ *
+ * On Windows the same position is held by WIC ([WicImageDecoder]), which reads HEIC through the
+ * Store's HEIF/HEVC extensions (`drive-content-preview.md` §3.1); off Windows it answers no at once.
+ *
+ * Every failure is `null`, running out of memory included — a full-size decode of a large photograph
+ * is the one allocation here that can.
  */
 actual fun decodeToImageBitmap(data: ByteArray, maxEdge: Int): ImageBitmap? {
     if (data.isEmpty()) return null
@@ -29,11 +41,34 @@ actual fun decodeToImageBitmap(data: ByteArray, maxEdge: Int): ImageBitmap? {
         skiaDecode(data)?.let { return it.downscaledTo(maxEdge) }
         // Skia said no. On a Mac, ask ImageIO — it re-encodes to PNG/JPEG, which Skia then reads
         // happily.
-        val transcoded = MacImageDecoder.decode(data) ?: return null
-        skiaDecode(transcoded)?.downscaledTo(maxEdge)
+        MacImageDecoder.decode(data)?.let { transcoded -> return skiaDecode(transcoded)?.downscaledTo(maxEdge) }
+        wicDecode(data, maxEdge)
     } catch (e: Exception) {
         null
+    } catch (e: OutOfMemoryError) {
+        null
     }
+}
+
+/**
+ * WIC's decode, at most [maxEdge] (else [MAX_DECODE_EDGE]) on its long side, already upright and in
+ * Skia's `BGRA_8888` layout ([WicImageDecoder.decodeUprightBgra]), so the only copy after WIC's is
+ * Skia's own.
+ *
+ * ⚠⚠ Turned by the orientation WIC reports, never the EXIF in the bytes: for a HEIC WIC has already
+ * applied the container's `irot` and answers 1 ([WicImageDecoder.Image.orientation]).
+ */
+private fun wicDecode(data: ByteArray, maxEdge: Int): ImageBitmap? {
+    val bound = if (maxEdge > 0) maxEdge else MAX_DECODE_EDGE
+    val image = WicImageDecoder.decodeUprightBgra(data, bound) ?: return null
+    val bitmap = Bitmap()
+    val info = ImageInfo(image.width, image.height, ColorType.BGRA_8888, ColorAlphaType.OPAQUE)
+    if (!bitmap.installPixels(info, image.bgra, image.width * 4)) {
+        bitmap.close()
+        return null
+    }
+    bitmap.setImmutable()
+    return bitmap.asComposeImageBitmap()
 }
 
 private fun skiaDecode(data: ByteArray): ImageBitmap? = try {

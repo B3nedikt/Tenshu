@@ -74,6 +74,8 @@ abstract class PhotosRepositoryDecorator(protected val inner: PhotosRepository) 
     override fun viewerPreview(path: String, requestPx: Int, mayMint: Flow<Unit>): Flow<PhotoPreview> =
         stream("viewerPreview", inner.viewerPreview(path, requestPx, mayMint))
 
+    override suspend fun holdsOriginal(path: String): Boolean = call("holdsOriginal") { inner.holdsOriginal(path) }
+
     override suspend fun ensureViewerRung(path: String, userRequested: Boolean): ByteArray? =
         call("ensureViewerRung") { inner.ensureViewerRung(path, userRequested) }
 

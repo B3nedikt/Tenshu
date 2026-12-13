@@ -132,13 +132,18 @@ sealed interface CollectionsLayout {
         /**
          * What a section's own page says when its read failed (§36), or `null` — the same sentence the
          * tab's row says, so a page never passes kept cards off as current. Shared so
-         * the iOS section page says it too.
+         * the iOS section page says it too. [petGroupingRunsHere] as [of]'s.
          */
-        fun sectionFailure(section: CollectionSection, state: CollectionsUiState, groupingRunsHere: Boolean): String? {
+        fun sectionFailure(
+            section: CollectionSection,
+            state: CollectionsUiState,
+            groupingRunsHere: Boolean,
+            petGroupingRunsHere: Boolean = groupingRunsHere,
+        ): String? {
             val libraryFailed = state.libraryLoad == SectionLoad.FAILED
             val (load, empty, noun) = when (section) {
                 CollectionSection.PEOPLE -> {
-                    if (!groupingRunsHere) return null
+                    if (!groupingRunsHere && !petGroupingRunsHere) return null
                     Triple(state.peopleLoad, state.people.isEmpty(), "people")
                 }
                 CollectionSection.ALBUMS -> Triple(state.albumsLoad, state.albums.isEmpty(), "your albums")
@@ -157,12 +162,21 @@ sealed interface CollectionsLayout {
          * silences People's line where the remedy cannot be taken (see [peopleStatusLine]).
          * [modelsSwitch] is where that line sends the user: Control (Android) or this app (iOS);
          * [faceModelPending] says the face model is installed and not ready yet (iOS only).
+         * [petGroupingRunsHere] is "can this device group pets?" — ⚠⚠ the section exists where
+         * either runs, so its loading placeholder, its failure and "Nothing here yet" follow faces OR
+         * pets (a platform that runs pets without faces), while every line about faces stays on
+         * [groupingRunsHere]. Defaults to [groupingRunsHere] for a shell that has no pet fact of its own.
+         * [faceModelOffered] is whether Control lists a face model for this device, `null` while unknown:
+         * `false` turns People's "download" line into [NO_FACE_MODEL_OFFERED], with no button (an older
+         * Control beside this build, `peopleStatusLine`).
          */
         fun of(
             state: CollectionsUiState,
             groupingRunsHere: Boolean,
             modelsSwitch: ModelsSwitchHome = ModelsSwitchHome.CONTROL,
             faceModelPending: Boolean = false,
+            petGroupingRunsHere: Boolean = groupingRunsHere,
+            faceModelOffered: Boolean? = null,
         ): CollectionsLayout = when {
             // ⚠⚠ No full-screen spinner any more (§36): the tab draws its tiles and a placeholder row
             // per loading section at once, and each fills in when its own read lands. [Loading] stays
@@ -176,7 +190,7 @@ sealed interface CollectionsLayout {
                     else -> "Something went wrong loading your collections."
                 },
             )
-            else -> content(state, groupingRunsHere, modelsSwitch, faceModelPending)
+            else -> content(state, groupingRunsHere, modelsSwitch, faceModelPending, petGroupingRunsHere, faceModelOffered)
         }
 
         private fun content(
@@ -184,7 +198,11 @@ sealed interface CollectionsLayout {
             groupingRunsHere: Boolean,
             modelsSwitch: ModelsSwitchHome,
             faceModelPending: Boolean,
+            petGroupingRunsHere: Boolean,
+            faceModelOffered: Boolean?,
         ): Content {
+            // Whether the People & pets section can exist here at all: faces or pets.
+            val sectionRunsHere = groupingRunsHere || petGroupingRunsHere
             // ⚠ `years`, not `isEmpty`: an empty album keeps the tab from being empty, and a user with
             // no photographs must not be asked to index them. A year row exists exactly
             // when a photograph does.
@@ -195,7 +213,7 @@ sealed interface CollectionsLayout {
             val peopleLine = if (state.years.isEmpty() || peopleLoading) {
                 null
             } else {
-                peopleStatusLine(state.peopleStatus, hasPeople = state.people.isNotEmpty(), groupingRunsHere, modelsSwitch, faceModelPending)
+                peopleStatusLine(state.peopleStatus, hasPeople = state.people.isNotEmpty(), groupingRunsHere, modelsSwitch, faceModelPending, faceModelOffered)
                     // ⚠ Pets PT-3d: a row already showing pet cards does not ask for the FACE switch — a
                     // user who chose pets and not faces made that choice; the line stays where the row
                     // would otherwise be empty.
@@ -204,14 +222,14 @@ sealed interface CollectionsLayout {
                             (state.peopleStatus as? PeopleStatus.Unavailable)?.reason == FaceGroupsUnavailable.Reasons.NO_CONSENT
                     }
             }
-            // ⚠ Gated like everything else People says: a platform that cannot group faces
-            // never grows a People section to report a failure in.
-            val peopleFailure = if (state.peopleLoad == SectionLoad.FAILED && groupingRunsHere) {
+            // ⚠ A platform that groups neither faces nor pets never grows a People section to report a
+            // failure in; one that groups pets alone (Windows, Linux) does.
+            val peopleFailure = if (state.peopleLoad == SectionLoad.FAILED && sectionRunsHere) {
                 if (state.people.isEmpty()) "Couldn't load people." else "Couldn't refresh people."
             } else {
                 null
             }
-            val peoplePending = peopleLoading && state.people.isEmpty() && groupingRunsHere
+            val peoplePending = peopleLoading && state.people.isEmpty() && sectionRunsHere
             // ⚠ A failed read is said in its section — beside cards kept from before, since stale rows
             // shown as current are the silent kind of wrong — and on its own when it has none. Places and
             // Things fail only when the walk itself succeeded: a walk failure is one failure, said once,
@@ -259,7 +277,7 @@ sealed interface CollectionsLayout {
                         ) {
                             null
                         } else {
-                            app.tenshu.photos.ui.setup.ModelSetup.forPeople(state.peopleStatus, groupingRunsHere, modelsSwitch)
+                            app.tenshu.photos.ui.setup.ModelSetup.forPeople(state.peopleStatus, groupingRunsHere, modelsSwitch, faceModelOffered)
                         },
                         people = state.people.take(ROW_LIMIT),
                         viewAll = state.people.isNotEmpty(),
@@ -288,7 +306,7 @@ sealed interface CollectionsLayout {
                         "Deleted photos wait here until you empty it",
                     ),
                 ),
-                emptyText = if (state.isEmpty(ignorePeople = !groupingRunsHere)) {
+                emptyText = if (state.isEmpty(ignorePeople = !sectionRunsHere)) {
                     "Nothing here yet.\nCollections group your library by place, date and " +
                         "what's in a photo — and an album is a list you choose yourself."
                 } else {

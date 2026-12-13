@@ -14,6 +14,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -79,6 +80,9 @@ internal interface ModelCalls {
  *   process), so a call under way is a download under way. It is removed in a `finally`: it
  *   cannot outlive the call. ⚠ The converse does not hold: a call cancelled by somebody else
  *   ends here while the proxy's job may go on (`tech-debt.md`). The bar is the proxy's stream.
+ * - *Queued* is a download pressed while another call ran, in the order pressed. ⚠ Started by
+ *   the ledger when the running call ends, in [scope]: with no screen open, and with nobody
+ *   waiting for its answer, so how it ends is its row's to say (*last*).
  * - *Last* is how such a call ended **after it was answered**, with the model id and the catalog
  *   version it asked for. A call that ended before it was answered told its caller, and is
  *   recorded nowhere.
@@ -126,6 +130,11 @@ internal class ModelsLedger(
         val catalog: Catalog = Catalog.NotRead,
         /** This ledger's `DownloadModel` calls that have not ended, each with its answer. */
         val calling: Map<String, CompletableDeferred<ModelActionResult>> = emptyMap(),
+        /**
+         * Downloads pressed while another call ran, in the order pressed: the next one starts when
+         * the running call ends. ⚠ Never one in [calling] or in [removing].
+         */
+        val queued: List<String> = emptyList(),
         /** The collector of each running call's progress stream. */
         val watched: Map<String, Job> = emptyMap(),
         val bytes: Map<String, ModelBytes> = emptyMap(),
@@ -227,17 +236,22 @@ internal class ModelsLedger(
      * staged before the first tick, which is seconds to tens of seconds; the row is fetching for
      * all of it. ⚠ The call itself goes on in [scope]; what happens after the answer is the
      * row's ([state]), never a second answer.
+     *
+     * ⚠⚠ Beside another model's download it is **queued** and answered `Accepted` at once: the
+     * progress stream cannot tell two downloads apart ([ModelBytes]), and two would only share
+     * the bandwidth. It starts when the running call ends, and how it ends is its row's.
      */
     suspend fun download(modelId: String): ModelActionResult {
         val answer = CompletableDeferred<ModelActionResult>()
         var running: CompletableDeferred<ModelActionResult>? = null
         var busy = false
+        var queued = false
         known.update { was ->
             running = was.calling[modelId]
-            // ⚠⚠ One operation at a time: not on a model that is being removed (the download
-            // would install again what the user removed), and not beside another download (the
-            // progress stream cannot tell two apart, see [ModelBytes]).
-            busy = running == null && (modelId in was.removing || was.calling.isNotEmpty())
+            // ⚠⚠ Not on a model that is being removed: the download would install again what the
+            // user removed.
+            busy = running == null && modelId in was.removing
+            queued = running == null && !busy && (modelId in was.queued || was.calling.isNotEmpty())
             // ⚠⚠ Whoever presses is counted as waiting **in the step that claims or joins the
             // call**, never after it: the call can end before its caller has got as far as
             // waiting, and an answer with nobody counted is recorded under the row as well.
@@ -245,13 +259,22 @@ internal class ModelsLedger(
             when {
                 busy -> was
                 running != null -> was.copy(waiting = waiting)
+                // ⚠ Nobody is counted as waiting for a queued call: its answer is its row's.
+                queued -> if (modelId in was.queued) was else was.copy(queued = was.queued + modelId, last = was.last - modelId)
                 else -> was.copy(calling = was.calling + (modelId to answer), last = was.last - modelId, waiting = waiting)
             }
         }
         if (busy) return ModelActionResult.Refused(ModelActionResult.Why.Busy)
+        if (queued) return ModelActionResult.Accepted
         // ⚠ One call per model: a second press is answered with the first one's answer.
         running?.let { return awaiting(modelId, it) }
-        // ⚠ The version asked for is the catalog's as it stood at the press: what `last` is keyed by.
+        call(modelId, answer)
+        return awaiting(modelId, answer)
+    }
+
+    /** Runs the call [modelId] has claimed in [Known.calling] with [answer], in [scope]. */
+    private fun call(modelId: String, answer: CompletableDeferred<ModelActionResult>) {
+        // ⚠ The version asked for is the catalog's as it stood at the start: what `last` is keyed by.
         val version = (known.value.catalog as? Catalog.Read)?.models?.firstOrNull { it.modelId == modelId }?.modelVersion
         scope.launch {
             // ⚠ A watcher of this call's own, started with it and cancelled with it: never one
@@ -261,6 +284,8 @@ internal class ModelsLedger(
             watcher.start()
             var ended = ModelDownloadOutcome.TransportFailed
             var answeredNow = true
+            // A call cancelled by somebody else: the session went, and the proxy's job may go on.
+            var interrupted = false
             try {
                 ended = try {
                     calls.download(modelId)
@@ -268,6 +293,7 @@ internal class ModelsLedger(
                     // ⚠ Not the ledger's own: a call cancelled under a live ledger (a session
                     // torn down, a realm locked) is a download that did not finish.
                     ensureActive()
+                    interrupted = true
                     ModelDownloadOutcome.TransportFailed
                 } catch (_: Exception) {
                     ModelDownloadOutcome.TransportFailed
@@ -291,19 +317,34 @@ internal class ModelsLedger(
                 // is counted as waiting for is theirs and is recorded nowhere; one nobody waits
                 // for told nobody and is the row's. Nobody can join after this step, so nobody
                 // is handed an answer that was also recorded.
+                // ⚠⚠ The next queued download is claimed in the same step, so no press can slip a
+                // call in between. ⚠ Dropped over a store that refused (it would refuse them all)
+                // and after a call cancelled by somebody else (each would fail in turn, beside a
+                // proxy job that may still run); a ledger that is ending starts nothing.
+                val next = CompletableDeferred<ModelActionResult>()
+                var nextId: String? = null
+                val live = scope.isActive
                 known.update { was ->
                     val told = answeredNow && (was.waiting[modelId] ?: 0) > 0
-                    was.copy(
+                    val after = was.copy(
                         calling = was.calling - modelId,
                         watched = was.watched - modelId,
                         bytes = was.bytes - modelId,
                         waiting = was.waiting - modelId,
                         last = ended.asLast(version).takeUnless { told }?.let { was.last + (modelId to it) } ?: was.last,
                     )
+                    val drop = after.refused != null || interrupted
+                    val first = after.queued.firstOrNull()?.takeIf { live && !drop && after.calling.isEmpty() }
+                    nextId = first
+                    when {
+                        drop -> after.copy(queued = emptyList())
+                        first != null -> after.copy(queued = after.queued - first, calling = after.calling + (first to next), last = after.last - first)
+                        else -> after
+                    }
                 }
+                nextId?.let { call(it, next) }
             }
         }
-        return awaiting(modelId, answer)
     }
 
     /**
@@ -336,7 +377,8 @@ internal class ModelsLedger(
             running = was.removing[modelId]
             // ⚠ Not under a download of the same model: nothing here can end one first.
             busy = running == null && modelId in was.calling
-            if (running != null || busy) was else was.copy(removing = was.removing + (modelId to mine))
+            // ⚠ A queued download of the model is withdrawn: it would install again what is removed.
+            if (running != null || busy) was else was.copy(removing = was.removing + (modelId to mine), queued = was.queued - modelId)
         }
         if (busy) return ModelDeleteOutcome.Busy
         running?.let { return waitingForRemoval(it) }
@@ -429,6 +471,7 @@ internal class ModelsLedger(
             ),
             serves = offered.orEmpty().associate { it.modelId to it.capabilityIds },
             storeReadOnly = storeReadOnly,
+            queued = queued.toSet(),
             removing = removing.keys,
             removalEndings = removalEndings,
         )

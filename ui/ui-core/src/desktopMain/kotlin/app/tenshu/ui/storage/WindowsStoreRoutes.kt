@@ -15,6 +15,7 @@ import app.tenshu.windows.WindowsPackageOrigin
 internal val WINDOWS_STORE_IDS: Map<String, String> = mapOf(
     "62647B3nedikt.TenshuControl" to "9N7HTCGVX8PV",
     "62647B3nedikt.TenshuDrive" to "9NMC0PNRG2HH",
+    "62647B3nedikt.TenshuPhotos" to "9NFXJLSK76WG",
 )
 
 /** A reserved package's Store page, or `null` for a package with no Store ID. */

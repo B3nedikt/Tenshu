@@ -5,6 +5,8 @@ import kotlinx.coroutines.Dispatchers
 import org.koin.core.qualifier.named
 import org.koin.dsl.module
 import app.tenshu.photos.ui.setup.ClientFeatureOfferSource
+import app.tenshu.photos.ui.setup.ClientModelOfferSource
+import app.tenshu.photos.ui.setup.ControlModelOffer
 import app.tenshu.photos.ui.setup.FeatureOfferSource
 import app.tenshu.photos.ui.setup.FeatureOfferState
 import org.tenshu.core.common.TenshuClient
@@ -120,6 +122,9 @@ val photosClientModule = module {
     // ST-3: the first-run feature offer's reads and its answer (control-settings-topics.md §7).
     single<FeatureOfferSource> { ClientFeatureOfferSource(get()) }
     single { FeatureOfferState(get()) }
+    // ⚠ What the Control beside this build can offer, so People never asks an older one for a download
+    // it has not got (`ControlModelOffer`).
+    single { ControlModelOffer(ClientModelOfferSource(get())) }
     single<TenshuClient> {
         get<TenshuClient>(named("platformTenshuClient")).also { client ->
             // Schema announce (core-schema-evolution.md §6.4): the executor's session preflight, so

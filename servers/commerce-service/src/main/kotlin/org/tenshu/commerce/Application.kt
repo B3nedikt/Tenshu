@@ -217,7 +217,8 @@ fun main() {
         "Commerce OTP budgets: ${config.otpSendPerIpPerHour}/ip/h send, " +
             "${config.otpSendPerEmailPerHour}/email/h send, ${config.otpSendGlobalPerDay}/day send overall, " +
             "${config.otpVerifyPerEmailPerHour}/email/h verify, " +
-            "${config.otpFailedPerEmailPerDay} failed codes/email/24h"
+            "${config.otpFailedPerEmailPerDay} failed codes/email/24h, " +
+            "${config.redeemFailedPerIpPerHour} failed redeems/ip/h"
     )
     // ⚠ Counts only — never an address, a digest or the key (T-CB-12).
     val reviewSignIn = config.reviewSignIn(store)
@@ -398,6 +399,7 @@ fun main() {
                 realmReleasePost = realmReleasePost,
                 turnstile = turnstile,
                 otpFailedPerEmailPerDay = config.otpFailedPerEmailPerDay,
+                redeemFailedPerIpPerHour = config.redeemFailedPerIpPerHour,
                 signupCap = SignupCap(perDay = config.signupLimitPerDay, total = config.signupLimitTotal).also {
                     SignupCap.logConfigured(it, config.signupLimitPerDay, config.signupLimitTotal)
                 },
@@ -473,6 +475,8 @@ fun Application.module(
      * the test host runs what the box runs; `<= 0` disables.
      */
     otpFailedPerEmailPerDay: Int = CommerceConfig.DEFAULT_OTP_FAILED_PER_EMAIL_PER_DAY,
+    /** Per-client budget on failed redemptions (T-CB-18); production's default here too. `<= 0` disables. */
+    redeemFailedPerIpPerHour: Int = CommerceConfig.DEFAULT_REDEEM_FAILED_PER_IP_PER_HOUR,
     /** The operator's cap on new accounts; off by default so the test host is unchanged. */
     signupCap: SignupCap = SignupCap.off(),
     /**
@@ -546,7 +550,12 @@ fun Application.module(
         configureRealmReleaseRouting(store, RealmRelease(store, realmReleasePost ?: { null }, now), now)
         configureAccountRouting(store, emailSender, otpTtlMs, otpMaxAttempts, sessionTtlMs, now, limits, reviewSignIn, otpFailures, signupCap, turnstile = turnstile)
         configureAccountDeletionRouting(store, emailSender, otpTtlMs, otpMaxAttempts, subscriptionCanceller, now, limits, reviewSignIn, otpFailures, noAccountPad, turnstile = turnstile)
-        configureRedeemRouting(store, minter, now)
+        configureRedeemRouting(
+            store,
+            minter,
+            now,
+            failuresPerClient = RateLimiter(redeemFailedPerIpPerHour, AccountRateLimits.HOUR_MS),
+        )
         configureCheckoutRouting(stripe, store, now)
         configureBillingRouting(
             store = store,

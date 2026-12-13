@@ -836,6 +836,18 @@ build folded in), so a macOS update re-indexes People once through `MediaIndexer
 ⚠ The platform-neutral Vision half (`FaceImage`, `VisionFaceDetector`, `facesOf`, …) moved from
 iosMain to `org.tenshu.inference.proxy.vision` in commonMain, shared by both backends.
 
+**The desktop's second detector (2026-12-12, `photos-ai-windows.md` §3.4–§3.5).** Every desktop where Vision
+does not run now detects with **YuNet on ORT**, under its own runtime (`onnx+yunet`) and pipeline
+(**300**, range 300–399, no OS build). `VisionOnnxFaceBackend` became a factory over the shared
+`OnnxFaceBackend` with this section's id and stamp unchanged (pinned by `theMacBackendKeepsItsIdAndStamp`).
+The YuNet pipeline was calibrated against this section's bar on the backend's own pixels: public set
+88 of 88 faces, purity 1.000, and with each face's points averaged with the mirrored photograph's, the right
+8-identity partition holds at 0.20–0.40 (without averaging: 0.24–0.40); at 0.44 one identity splits either
+way (`photos-ai-windows.md` §3.5, re-measured after a mirror-pass fix). ⚠ YuNet's points are
+noisier than Vision's (a median 0.09 inter-ocular distances between a photograph and its mirror), which is
+why the averaging ships. ⚠ The F2m library bar (33 of 33, recall ≥ 58 of 61) was not run on it: that
+library is on the phone. The shared 0.44 is unchanged.
+
 ---
 
 ## 11. ⭐ As built: the F1b phone spike (2026-11-09) — **GO**

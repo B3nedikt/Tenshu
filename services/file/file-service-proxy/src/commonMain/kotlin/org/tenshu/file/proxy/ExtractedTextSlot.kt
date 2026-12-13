@@ -90,6 +90,9 @@ class ExtractedTextSlot(
         val emitter = syncBlockEmitterHolder?.fileContentEmitter ?: return false
         val path = FileBytesPropertyWriter.textPath(contentId, kind)
         fileDatabase.writeRawByteArray(path, ExtractedTextCodec.encode(text, deflate))
+        // ⚠ A store may decline the write (the browser's sealed store has no key yet): no blob, no
+        // mark, or the realm is told of text that was never handed over.
+        if (fileDatabase.fileSize(path) == null) return false
         emitter.replaceFileContent(
             targetEntityId = dataId,
             propertyId = propertyId,

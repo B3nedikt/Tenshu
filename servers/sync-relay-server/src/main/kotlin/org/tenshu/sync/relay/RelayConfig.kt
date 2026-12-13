@@ -3,8 +3,8 @@ package org.tenshu.sync.relay
 import org.tenshu.sync.relay.auth.AuthFailureLimiter
 
 /**
- * Server-side config gate. [fromEnv] parses it from the process environment (Fly.io
- * secrets / `[env]`). See `docs/how-to/deploy-relay-fly.md`.
+ * Server-side config gate. [fromEnv] parses it from the process environment (the box's
+ * `/opt/tenshu/deploy.env` via compose). See `docs/how-to/run-the-relay.md`.
  *
  * ⚠⚠ **Dev mode is an explicit opt-in.** An unset (or unparseable) `DEV_MODE` means
  * `devMode = false` — the relay fails *closed*, so a deployment that forgets the variable
@@ -72,7 +72,7 @@ data class RelayConfig(
      * built-in default** (`https://tenshu.app` + the `drive`/`control` subdomains). Parsed
      * from the comma-separated `CORS_ALLOWED_ORIGINS` in [fromEnv]; ignored in [devMode]
      * (dev opens CORS to any host for local apex iteration). Set this when the web app is
-     * served from a different origin than the apex (a `*.fly.dev`, a staging/preview URL,
+     * served from a different origin than the apex (a staging/preview URL
      * or a custom domain) — otherwise the browser blocks the share-viewer fetch.
      */
     val corsAllowedOrigins: List<String> = emptyList(),
@@ -193,7 +193,7 @@ data class RelayConfig(
      * `POST /sync/realm` with a freshly generated master keypair and mint a new owner; without a
      * cap that's unbounded anonymous registry/storage creation. This is the first concrete piece
      * of the layered abuse defence sketched in
-     * `docs/how-to/deploy-relay-digitalocean.md` §"DDoS & abuse" (the `POST /realm` per-IP cap).
+     * `docs/how-to/relay-abuse-resistance.md` §"DDoS & abuse" (the `POST /realm` per-IP cap).
      *
      * `<= 0` disables the limiter entirely (no `RateLimit` plugin installed, route mounted
      * unwrapped). The IP is read from `X-Forwarded-For` via [io.ktor.server.plugins.forwardedheaders.XForwardedHeaders]
@@ -279,7 +279,7 @@ data class RelayConfig(
      * non-loopback bind — i.e. a deployment footgun. `main()` keeps such a relay
      * *starting* (local dev binds `0.0.0.0` for emulator / LAN device reach, and
      * [validate] would otherwise refuse it) but logs a loud warning. A real
-     * deployment must set `DEV_MODE=false`; see `docs/how-to/deploy-relay-fly.md`.
+     * deployment must set `DEV_MODE=false`; see `docs/how-to/run-the-relay.md`.
      */
     fun isDevModePubliclyExposed(): Boolean = devMode && !isLoopback(bindHost)
 
@@ -307,8 +307,8 @@ data class RelayConfig(
          * Parse the runtime config from the process environment, falling back to defaults
          * (in-memory stores, `devMode=false`, bind `0.0.0.0:8080`). ⚠ Dev mode is never a
          * default: `./gradlew :sync-relay-server:run` opts in by exporting `DEV_MODE=true`
-         * (overridable from the caller's shell). A deployment (e.g. Fly.io) supplies these as
-         * secrets/`[env]`:
+         * (overridable from the caller's shell). A deployment supplies these through
+         * compose and `/opt/tenshu/deploy.env`:
          *
          * | Var            | Default        | Notes                                            |
          * |----------------|----------------|--------------------------------------------------|
@@ -501,7 +501,7 @@ data class RelayConfig(
          * Default [genesisRateLimitPerHour] — per-IP hourly budget for `POST /sync/realm`.
          * 20 comfortably covers legitimate onboarding (one call per new device's first launch,
          * even a household setting up several devices) while bounding bulk anonymous owner
-         * creation from a single source. See `docs/how-to/deploy-relay-digitalocean.md`
+         * creation from a single source. See `docs/how-to/relay-abuse-resistance.md`
          * §"DDoS & abuse".
          */
         const val DEFAULT_GENESIS_RATE_LIMIT_PER_HOUR: Int = 20

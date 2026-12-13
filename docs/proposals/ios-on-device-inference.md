@@ -7793,9 +7793,9 @@ after the merge:
 |---|---|---|
 | 1 | Open Models with nothing installed | The catalog's rows with their size and a Download button each; no *Couldn't read…* and no *Can't reach…* (either would mean the typed-failure mapping is wrong) |
 | 2 | Press Download on one model | *Downloading… · N* with a spinner at once; within tens of seconds *X of Y* with a bar that moves; no Download or Remove on that row |
-| 3 | While it runs, look at another model's row | Its Download is disabled and the row ends *Available when the other download has finished.* Its bytes do **not** move with the first model's |
+| 3 | While it runs, press another model's Download | That row is queued: a clock where its button was, and *Starts when the other download has finished.* Its bytes do **not** move with the first model's. (Refused and disabled until 2026-12-13; now `ModelsState.queued`, run by the ledger) |
 | 4 | Still while it runs: Back, then open Models again | The same row, with the bar where it had got to. Never a Download button on it |
-| 5 | Let it land | *Installed · N*, a Remove button, and once the question *Turn on "Search photos by description"…?*; the other row's Download is enabled again |
+| 5 | Let it land | *Installed · N*, a Remove button, and once the question *Turn on "Search photos by description"…?*; the queued row starts by itself, with the screen open or closed |
 | 6 | Press Remove, confirm, and at once Back, then open Models again | Either *Removing…* with no buttons on that row, or the row already not installed. Never *Installed* with a live button |
 | 7 | When it has gone | A snackbar *Removed. Its space is released the next time Control starts.* if the screen was open; the row offers Download |
 | 8 | Network off, Back, open Models, *Try again* | The rows stay, with *Couldn't refresh the model list. Showing it as it was last read.* |

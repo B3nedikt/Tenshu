@@ -39,7 +39,11 @@ struct HomeShippingRoot: View {
             provisioning: provisioning,
             appName: HomeCopy.appName,
             purpose: HomeCopy.purpose,
-            onRecheck: { adopt() }
+            onRecheck: { adopt() },
+            setUpHere: {
+                let outcome = try await HomeLocalRuntime.shared.setUpStandalone()
+                return SetUpHereResult(route: outcome.route)
+            }
         ) {
             HomeRootView(onRecheck: { adopt() })
         }

@@ -37,6 +37,8 @@
     <string name="error_no_storage">Dieses Realm hat noch keinen Speicher.</string>
     <string name="error_metered_network_refused">Nicht heruntergeladen: Du nutzt eine getaktete Verbindung.</string>
     <string name="control_checking_title">Tenshu Control wird geprüft…</string>
+    <string name="control_blocked_title">Tenshu Control kann nicht starten</string>
+    <string name="control_blocked_body">Dein Telefon hat Tenshu Control am Starten gehindert, deshalb kann diese App deine Daten nicht laden. Öffne Control. Damit das nicht wieder passiert, erlaube Control in den Einstellungen deines Telefons den Autostart und hebe seine Akku-Beschränkungen auf.</string>
     <string name="control_checking_timed_out_title">Einrichtung von Tenshu Control lässt sich nicht bestätigen</string>
     <string name="control_checking_timed_out_body">Tenshu Control antwortet, hat die Einrichtung dieses Geräts aber noch nicht bestätigt. Öffne Control, um sie zu prüfen, und versuche es dann erneut.</string>
     <string name="control_checking_retry">Erneut versuchen</string>
@@ -94,4 +96,7 @@
     <string name="settings_topic_open_offline_maps">Offline-Karten in Control öffnen</string>
     <string name="app_updated_notice">Diese App wurde aktualisiert. Starte sie neu, um weiterzuarbeiten.</string>
     <string name="app_updated_restart">Neu starten</string>
+    <string name="image_codec_heif_missing">Dieses Format kann auf diesem PC nicht geöffnet werden. Installiere die kostenlose HEIF-Bilderweiterung aus dem Microsoft Store.</string>
+    <string name="image_codec_hevc_missing">Dieses Format kann auf diesem PC nicht geöffnet werden. Installiere die HEVC-Videoerweiterungen aus dem Microsoft Store.</string>
+    <string name="image_codec_open_store">Microsoft Store öffnen</string>
 </resources>

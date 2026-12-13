@@ -250,6 +250,15 @@ object DriveLocalRuntime {
     }
 
     /**
+     * `ios-standalone-first-launch.md` §9.3: set this phone's realm up in Drive, with no Control —
+     * republish the bridge from this phone's custody when there is one, create the realm when there
+     * is none. Before [install]; the caller adopts the bridge after (`RootView.recheck`). A
+     * [StandaloneOutcome.Kind.MINTED] outcome carries the recovery phrase to show once.
+     */
+    suspend fun setUpStandalone(): StandaloneOutcome =
+        StandaloneCustodian.production(runtime, relayBaseUrl = devRelayOverride()).setUp()
+
+    /**
      * Production path: read the durable realm-key hand-off ([RealmKeyMaterialBridge]) and
      * assemble over the shared replica — **live** (adopted realm device: emission + relay
      * cycle active) when Control has provisioned the material, read-only-sealed otherwise —
@@ -466,6 +475,12 @@ object DriveLocalRuntime {
     }
 
     internal fun purgeCustody(delegate: SecureStorageDelegate) = runtime.purgeCustody(delegate)
+
+    /** Tests only: [FirstPartyLocalRuntime.pinCustodyProbesForTests] on Drive's runtime. */
+    internal fun pinCustodyProbesForTests(custody: DeviceCustody.State, claimLive: Boolean) =
+        runtime.pinCustodyProbesForTests(custody, claimLive)
+
+    internal fun unpinCustodyProbesForTests() = runtime.unpinCustodyProbesForTests()
 
     /**
      * DEV-harness probe (P1c): report the adoption state — whether the runtime rides Control's

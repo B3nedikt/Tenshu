@@ -331,6 +331,9 @@ class InMemoryCommerceStore(
 
     override fun getSession(tokenHash: String): Session? = sessions[tokenHash]
 
+    override fun extendSession(tokenHash: String, expiresAt: Long): Boolean =
+        sessions.computeIfPresent(tokenHash) { _, s -> s.copy(expiresAt = expiresAt) } != null
+
     override fun deleteSessionsForAccount(accountId: String): Int {
         val doomed = sessions.values.filter { it.accountId == accountId }.map { it.tokenHash }
         doomed.forEach { sessions.remove(it) }
@@ -400,7 +403,9 @@ class InMemoryCommerceStore(
         marketingConsents[consent.accountId] = consent
     }
 
-    override fun appendInvoice(draft: InvoiceDraft): Invoice {
+    override fun appendInvoice(draft: InvoiceDraft): Invoice = synchronized(invoices) {
+        // One invoice per Stripe invoice, as the Postgres store does under its advisory lock.
+        draft.stripeInvoiceId?.let { stripeId -> invoices.firstOrNull { it.stripeInvoiceId == stripeId }?.let { return it } }
         val invoice = Invoice(
             number = invoiceCounter.incrementAndGet(),
             accountId = draft.accountId,

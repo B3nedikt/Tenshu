@@ -105,7 +105,16 @@
     "placeholder": "Search your files",
     "prompt": "Type to search across your drive.",
     "searching": "Searching…",
-    "noMatches": "Nothing matches “{query}”."
+    "noMatches": "Nothing matches “{query}”.",
+    "documentsHeader": "Documents that mention this",
+    "documentsLoading": "{count, plural, one {# document is} other {# documents are}} still loading, so more may appear.",
+    "documentsOff": "Searching inside documents is switched off for this browser. Turn on “Search inside documents” under Settings.",
+    "documentsNotIndexed": "No document text has reached this browser yet. Your other devices read your documents and share the text, encrypted, with your realm.",
+    "documentsUnavailable": "Searching inside documents isn't available in this browser right now.",
+    "documentsFailed": "Searching inside documents didn't work this time.",
+    "documentsLoadFailed": "Not every document loaded into this browser, so a match may be missing. Search again to retry.",
+    "documentsAwaiting": "The text of {count, plural, one {# document} other {# documents}} couldn't be fetched right now, so a match may be missing.",
+    "documentsIncomplete": "Not every document has been read into this browser yet, so a match may be missing."
   },
   "settings": {
     "about": "About",
@@ -116,7 +125,22 @@
     "usage": "{used} of {limit} used",
     "account": "Account",
     "accountBody": "Your account, devices, and recovery phrase are managed in Tenshu.",
-    "manageAccount": "Manage account in Tenshu"
+    "manageAccount": "Manage account in Tenshu",
+    "documents": "Search inside documents",
+    "documentsBody": "Find files by the words inside them. This browser reads the text files and Office documents you upload here and shares their text, encrypted, with your realm. For other documents, such as PDFs, it uses the text your other devices read. It keeps that text encrypted here and holds the search index only while Drive is open.",
+    "documentsRealm": "For your realm",
+    "documentsRealmHint": "Your devices read documents and share their text, encrypted, with each other.",
+    "documentsDevice": "In this browser",
+    "documentsDeviceHint": "Search here, and read the text files and Office documents you upload here.",
+    "scans": "Include scans",
+    "scansHint": "Text read out of scanned pages and photos of documents.",
+    "documentsSearchable": "{count, plural, one {# document} other {# documents}} can be searched in this browser.",
+    "documentsLoadingCount": "Loading {done} of {total} documents.",
+    "documentsReadFailed": "Couldn't read these settings.",
+    "documentsWriteFailed": "The setting didn't change. Try again.",
+    "documentsOffTitle": "Turn off for your realm?",
+    "documentsOffBody": "Every device stops reading documents, and the text they shared is withdrawn from all of them.",
+    "documentsOffConfirm": "Turn off"
   },
   "browser": {
     "selection": "Selection",

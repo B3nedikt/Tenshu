@@ -51,6 +51,8 @@ kotlin {
                 // exported by any framework: Swift drives it through the surfaces, never naming the
                 // proxy graph's types.
                 api(project(":control-shared-proxy"))
+                // `EntitlementStorageProvider.rederive` at each foreground: already in the graph above.
+                implementation(project(":storage-service-proxy"))
             }
         }
         getByName("iosTest") {

@@ -22,6 +22,28 @@ class RateLimiterTest {
     }
 
     @Test
+    fun aReleasedUnitCanBeTakenAgain_butOnlyInsideItsWindow() {
+        val limiter = RateLimiter(limit = 1, windowMs = windowMs)
+        assertTrue(limiter.tryAcquire("k", 1_000L))
+        limiter.release("k", 1_000L)
+        assertTrue(limiter.tryAcquire("k", 1_000L), "the refunded unit is available again")
+        limiter.release("k", 1_000L)
+        limiter.release("k", 1_000L) // never below zero
+        assertTrue(limiter.tryAcquire("k", 1_000L))
+        assertFalse(limiter.tryAcquire("k", 1_000L))
+    }
+
+    @Test
+    fun aWindowRefundedToNothingFreesItsSlotInTheTable() {
+        val limiter = RateLimiter(limit = 5, windowMs = windowMs, maxTrackedKeys = 2)
+        repeat(10) { i ->
+            assertTrue(limiter.tryAcquire("client-$i", 1_000L), "client $i must not be refused for capacity")
+            limiter.release("client-$i", 1_000L)
+        }
+        assertEquals(0, limiter.trackedKeys)
+    }
+
+    @Test
     fun keysAreIndependent() {
         val limiter = RateLimiter(limit = 1, windowMs = windowMs)
         assertTrue(limiter.tryAcquire("a", 1_000L))
@@ -110,5 +132,15 @@ class RateLimiterTest {
         limiter.tryAcquire("new", 1_000L + windowMs)
         limiter.pruneExpired(1_000L + windowMs)
         assertEquals(1, limiter.trackedKeys)
+    }
+}
+
+class ClientNetworkKeyTest {
+    @Test
+    fun ipv6SharesOneKeyPerSlash64_ipv4IsKeptAsIs() {
+        assertEquals(clientNetworkKey("2001:db8:1:2:aaaa::1"), clientNetworkKey("2001:db8:1:2:bbbb::9"))
+        kotlin.test.assertNotEquals(clientNetworkKey("2001:db8:1:2::1"), clientNetworkKey("2001:db8:1:3::1"))
+        assertEquals("203.0.113.7", clientNetworkKey("203.0.113.7"))
+        assertEquals("not-an-address:x", clientNetworkKey("not-an-address:x"))
     }
 }

@@ -1,11 +1,15 @@
 package org.tenshu.file.proxy.jvm
 
 import app.tenshu.macos.MacImageDecoder
+import app.tenshu.windows.WicImageDecoder
 import org.tenshu.core.file.readMediaMetadata
 import org.tenshu.file.proxy.ExifUpright
 import java.awt.RenderingHints
 import java.awt.geom.AffineTransform
 import java.awt.image.BufferedImage
+import java.awt.image.DataBufferInt
+import java.awt.image.DirectColorModel
+import java.awt.image.Raster
 import java.io.ByteArrayInputStream
 import javax.imageio.ImageIO
 
@@ -43,15 +47,49 @@ internal interface JvmImageDecoder {
          * camera raw and (on recent macOS) AVIF come along for free; JPEG and PNG
          * succeed on the first line and never spawn a process. Off macOS the fallback
          * is a no-op and the answer stays `null`, exactly as before.
+         *
+         * On Windows the same position is held by [WicImageDecoder] — the Windows Imaging Component,
+         * which reads HEIC through the Store's HEIF/HEVC extensions, plus camera raw and WebP
+         * (`drive-content-preview.md` §3.1). Without the extensions a HEIC still answers `null`.
          */
         override fun decode(bytes: ByteArray): BufferedImage? {
             // ⚠⚠ Upright (`ExifUpright`): `ImageIO` ignores EXIF, so a portrait JPEG decoded here
             // lay on its side in every rung minted from it. The ImageIO-bridge answer is NOT turned:
             // macOS applies the orientation itself, and turning it again is the double rotation.
             readImageIo(bytes)?.let { return it.upright(readMediaMetadata(bytes).orientation) }
-            val transcoded = MacImageDecoder.decode(bytes) ?: return null
-            return readImageIo(transcoded)
+            MacImageDecoder.decode(bytes)?.let { transcoded -> return readImageIo(transcoded) }
+            return readWic(bytes)
         }
+
+        /**
+         * ⚠⚠ Turned by the orientation WIC reports, never by [readMediaMetadata]'s: for a HEIC, WIC has
+         * already applied the container's `irot` and answers 1, while the EXIF inside an iPhone HEIC
+         * still says 6 — turning by that is the double rotation ([WicImageDecoder.Image.orientation]).
+         */
+        private fun readWic(bytes: ByteArray): BufferedImage? {
+            val decoded = WicImageDecoder.decode(bytes, maxLongEdge = WIC_DECODE_CEILING)
+            val image = (decoded as? WicImageDecoder.Outcome.Decoded)?.image ?: return null
+            return try {
+                rgbImage(image.width, image.height, image.argb).upright(image.orientation)
+            } catch (e: OutOfMemoryError) {
+                null
+            }
+        }
+
+        /** Opaque packed pixels as a `TYPE_INT_RGB` image over the same array — no second copy. */
+        private fun rgbImage(width: Int, height: Int, argb: IntArray): BufferedImage {
+            val model = DirectColorModel(24, 0xFF0000, 0x00FF00, 0x0000FF)
+            val raster = Raster.createPackedRaster(
+                DataBufferInt(argb, argb.size), width, height, width, model.masks, null,
+            )
+            return BufferedImage(model, raster, false, null)
+        }
+
+        /**
+         * The longest edge the WIC fallback decodes at. ⚠ A memory bound, not a quality target:
+         * every rung and viewer render is well under it, and a 100 MP raw read whole would be 400 MB.
+         */
+        private const val WIC_DECODE_CEILING = 8192
 
         /**
          * Turned by one `drawImage` through an [AffineTransform] — native loops, one allocation,

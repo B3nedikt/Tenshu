@@ -102,6 +102,21 @@ class SharedPlacementActionsTest {
     }
 
     @Test
+    fun aFileAtADeletedFoldersPath_isNoParent_soTheOrphanStaysAtTheTopLevel() = vmTest { vms ->
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val orphan = SharedFolderModel("r3", "Old", "/Work")
+        val repo = FakeFilesRepository().apply {
+            memberPlacementsResult = listOf(orphan)
+            filesByFolder = mapOf("/" to listOf(FileModel.File("/Work", "Work", "", FileIcon.Image)))
+        }
+        val vm = filesVm(vms, repo)
+        vm.refreshSharedPlacements()
+        advanceUntilIdle()
+
+        assertEquals(listOf("r3"), vm.sharedPlacements.value.map { it.sharedRealmId })
+    }
+
+    @Test
     fun remove_takesItOutOfThisFolder() = vmTest { vms ->
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val repo = FakeFilesRepository().apply { memberPlacementsResult = listOf(trip) }

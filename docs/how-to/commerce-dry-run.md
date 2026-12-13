@@ -290,7 +290,7 @@ curl -H "Authorization: Bearer $ADMIN_TOKEN" -H "X-Admin-Totp: $(oathtool --totp
 placement and is **not deployed**: the droplet serves one Caddy vhost, the issuer API, and the
 console is published to no host port at all. On the deployed box that `127.0.0.1` is the
 **container's** loopback, so you reach it by SSHing in and joining the container's network
-namespace — not with an `ssh -L` tunnel. Recipe: `deploy-commerce-digitalocean.md`, "The admin
+namespace — not with an `ssh -L` tunnel. Recipe: `deploy-commerce.md`, "The admin
 console needs two factors". Locally the stack is a bare `java -jar`, so the command above works
 as written.
 

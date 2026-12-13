@@ -14,7 +14,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { APEX_DIR, buildSupportSite } from './generate.ts'
 import { loadSupportChrome } from './loadChrome.ts'
-import { ANDROID_APPS, ANDROID_DOWNLOAD, ANDROID_RELEASE_FILE, apksignerDigest, loadAndroidRelease } from './androidDownload.ts'
+import { ANDROID_APPS, ANDROID_DOWNLOAD, ANDROID_RELEASE_FILE, FDROID_REPO_FILE, apksignerDigest, loadAndroidRelease } from './androidDownload.ts'
 
 const chrome = await loadSupportChrome('test')
 
@@ -119,6 +119,36 @@ describe('Android download pages', () => {
     }
     expect(article(fileOf(site.files, 'apps/drive/download/android/en/index.html'))).toContain('download the latest APK and install it over the app you have')
     expect(Object.fromEntries(Object.entries(ANDROID_DOWNLOAD).map(([l, p]) => [l, p.reviewed]))).toEqual({ en: true, de: false, fr: false })
+  })
+
+  // D6: our own F-Droid repository, offered only once store/fdroid-repo.json is committed.
+  it('with an F-Droid record: the update section offers the repository with its pinned fingerprint', async () => {
+    const FPR = 'ab'.repeat(32)
+    const record = { about: 'x', schema: 1, address: 'https://releases.tenshu.app/fdroid/repo', fingerprint: FPR, versionCodes: { control: 6 } }
+    const build = (content: unknown, withRelease_ = true) =>
+      withRelease(withRelease_ ? release({ control: entry('control') }) : undefined, (dir) => {
+        writeFileSync(join(dir, FDROID_REPO_FILE), typeof content === 'string' ? content : JSON.stringify(content))
+        return buildSupportSite({ chrome, storeDir: dir })
+      })
+    const site = await build(record)
+    for (const lang of ['en', 'de', 'fr']) {
+      const body = article(fileOf(site.files, `apps/control/download/android/${lang}/index.html`))
+      const update = body.slice(body.indexOf('<h2 id="update">'), body.indexOf('<h2 id="google-play">'))
+      expect(update, lang).toContain(`href="fdroidrepos://releases.tenshu.app/fdroid/repo?fingerprint=${FPR}"`)
+      expect(update, lang).toContain(`data-fdroid-fingerprint>${FPR}</code>`)
+      expect(update, lang).toContain('<code class="break-all">https://releases.tenshu.app/fdroid/repo</code>')
+      expect(update, lang).toContain(ANDROID_DOWNLOAD[lang]!.fdroidIntro)
+      expect(body, lang).not.toContain('—')
+    }
+    // An app the release does not carry: the repository lists nothing for it.
+    expect(article(fileOf(site.files, 'apps/drive/download/android/en/index.html'))).not.toMatch(/F-Droid/i)
+    // No release to list: no repository to offer either.
+    const empty = await build(record, false)
+    expect(article(fileOf(empty.files, 'apps/control/download/android/en/index.html'))).not.toMatch(/F-Droid/i)
+    // A malformed record fails the build rather than teaching users a wrong fingerprint.
+    for (const bad of ['{', { ...record, schema: 2 }, { ...record, fingerprint: FPR.toUpperCase() }, { ...record, address: 'http://releases.tenshu.app/fdroid/repo' }]) {
+      await expect(build(bad), JSON.stringify(bad)).rejects.toThrow(/fdroid-repo\.json/)
+    }
   })
 
   // The publish step's app list is what can appear in the file; an app it may publish that this list

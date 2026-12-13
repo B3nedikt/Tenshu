@@ -1,6 +1,8 @@
 package org.tenshu.mail.test
 
+import org.tenshu.mail.isAttachment
 import org.tenshu.mail.isBody
+import org.tenshu.mail.isSource
 import org.tenshu.sync.common.FileContentSyncEmitter
 import org.tenshu.sync.common.SyncBlockEmitterHolder
 import kotlinx.coroutines.CoroutineScope
@@ -33,8 +35,11 @@ import org.tenshu.mail.proxy.MailProxyComponents
 import org.tenshu.mail.proxy.MailSyncGate
 import org.tenshu.mail.proxy.MailTransport
 import org.tenshu.mail.proxy.initMailService
+import org.tenshu.mail.mime.MailMime
 import org.tenshu.mail.proxy.mailServiceProxyImplementationFactory
+import org.tenshu.sync.common.SubtreeReapOrdering
 import org.tenshu.sync.common.TombstoneEmitter
+import org.tenshu.core.time.HybridLogicalClock
 
 fun createMailTestRegistry(): SchemaRegistry = createCoreTestRegistry().apply {
     registerConfig(mailServiceCommonModule)
@@ -56,8 +61,10 @@ fun createMailProxy(
     attachments: MailAttachmentStore? = MailAttachmentStore(fileDatabase = InMemoryFileDatabase()),
     syncGate: MailSyncGate? = null,
     blockEmitterHolder: SyncBlockEmitterHolder? = null,
+    readerVersion: Int = MailMime.READER_VERSION,
 ): TestProxy {
     val components = MailProxyComponents(
+        readerVersion = readerVersion,
         nowEpochMs = { clock.nowEpochMs },
         tombstoneEmitter = tombstoneEmitter,
         transport = transport,
@@ -69,7 +76,7 @@ fun createMailProxy(
         schemaRegistry = createMailTestRegistry(),
         coroutineScope = coroutineScope,
         implementationFactoryOverride = { id, _ -> mailServiceProxyImplementationFactory(id, components) },
-    ).also { it.sessionContext.initMailService() }
+    ).also { it.sessionContext.initMailService { attachments?.fileDatabase } }
 }
 
 /**
@@ -120,6 +127,10 @@ class MailTestWorld(
         keyPair: SyncCryptoManager.KeyPair = crypto.generateKeyPair(),
         syncGate: MailSyncGate? = null,
         blockEmitterHolder: SyncBlockEmitterHolder? = null,
+        /** `false` for a runtime with no file store for mail, as the web's. */
+        fileStore: Boolean = true,
+        /** The version of `MailMime` this device stands for: a later one than the build's reads imported mail again. */
+        readerVersion: Int = MailMime.READER_VERSION,
     ): MailTestUser {
         val clock = TestClock()
         val files = InMemoryFileDatabase()
@@ -136,9 +147,10 @@ class MailTestWorld(
             attachments = MailAttachmentStore(
                 fileDatabase = files,
                 transit = MailAttachmentTransit(relay = shareRelay, reader = shareRelay),
-            ),
+            ).takeIf { fileStore },
             syncGate = syncGate,
             blockEmitterHolder = blockEmitterHolder,
+            readerVersion = readerVersion,
         )
         user = MailTestUser(name, proxy, keyPair, clock, files)
         return user
@@ -156,17 +168,55 @@ class MailTestWorld(
     }
 }
 
-/** Records what was tombstoned, as `(row key, row type)`. ⚠ No realm: it names rows locally, not as the wire does. */
-class RecordingTombstoneEmitter : TombstoneEmitter {
+/**
+ * Records what was tombstoned, as `(row key, row type)`. ⚠ No realm: it names rows locally, not as the wire does.
+ *
+ * @param reapOrdering what sync would answer about deletion points and row versions; `null` for none.
+ */
+class RecordingTombstoneEmitter(
+    override val reapOrdering: SubtreeReapOrdering? = null,
+) : TombstoneEmitter {
     val emitted = ArrayList<Pair<String, String>>()
 
     override fun emit(targetEntityIdHash: String, targetEntityType: String, revokedDeviceId: String?): String? =
         error("the mail service must tombstone by id, never by a hash it computed itself")
 
+    /** The stamp each row's tombstone was emitted at, by row key, where one was given. */
+    val stampedAt = HashMap<String, HybridLogicalClock>()
+
     override fun emit(targetEntityId: DataId, targetEntityType: String, revokedDeviceId: String?): String? {
         emitted += (targetEntityId as DataId.StringDataId).keyValue.get() to targetEntityType
         return "block-${emitted.size}"
     }
+
+    override fun emitAt(
+        targetEntityId: DataId,
+        targetEntityType: String,
+        revokedDeviceId: String?,
+        authoredAt: HybridLogicalClock,
+    ): String? {
+        stampedAt[(targetEntityId as DataId.StringDataId).keyValue.get()] = authoredAt
+        return emit(targetEntityId, targetEntityType, revokedDeviceId)
+    }
+}
+
+/**
+ * A [SubtreeReapOrdering] a test sets by hand: which rows are tombstoned, and at what point, and
+ * each row's version, keyed by `(row type, row key)`. A row the test did not set has neither.
+ */
+class FakeReapOrdering {
+    val deletionPoints = HashMap<Pair<String, String>, HybridLogicalClock>()
+    val versions = HashMap<Pair<String, String>, HybridLogicalClock>()
+    val ordering: SubtreeReapOrdering = object : SubtreeReapOrdering {
+        override fun deletionPointOf(dataId: DataId): HybridLogicalClock? = deletionPoints[keyOf(dataId)]
+        override fun versionOf(dataId: DataId): HybridLogicalClock? = versions[keyOf(dataId)]
+        override fun recordReap(dataId: DataId, point: HybridLogicalClock) {
+            deletionPoints[keyOf(dataId)] = point
+        }
+    }
+
+    private fun keyOf(dataId: DataId): Pair<String, String> =
+        dataId.type.get() to (dataId as DataId.StringDataId).keyValue.get()
 }
 
 /** Write a contact key into this proxy's keyring. An empty [sharedSecret] makes it un-mailable. */
@@ -235,14 +285,15 @@ fun TestProxy.attachmentRows(): List<MailAttachment> =
     )?.toList() ?: emptyList()).filterIsInstance<MailAttachment>()
 
 /**
- * The attachments of the message [messageId] as it stands: the rows of its current content,
- * without its body piece ([bodyPieceOf]).
+ * The attachments of the message [messageId] as it stands: the rows of its current content of
+ * kind `MailAttachment.Kind.ATTACHMENT`, without its body piece ([bodyPieceOf]) or its source piece
+ * ([sourcePieceOf]).
  */
 fun TestProxy.attachmentsOf(messageId: String): List<MailAttachment> {
     val contentId = mailMessage(messageId)?.contentId?.get().orEmpty()
     if (contentId.isEmpty()) return emptyList()
     return attachmentRows()
-        .filter { it.messageId.get() == messageId && it.contentId.get() == contentId && !it.isBody }
+        .filter { it.messageId.get() == messageId && it.contentId.get() == contentId && it.isAttachment }
         .sortedBy { it.position.get() }
 }
 
@@ -253,12 +304,26 @@ fun TestProxy.bodyPieceOf(messageId: String): MailAttachment? {
     return attachmentRows().singleOrNull { it.messageId.get() == messageId && it.contentId.get() == contentId && it.isBody }
 }
 
+/** The source piece of the imported message [messageId] as it stands, or `null`. */
+fun TestProxy.sourcePieceOf(messageId: String): MailAttachment? {
+    val contentId = mailMessage(messageId)?.contentId?.get().orEmpty()
+    if (contentId.isEmpty()) return null
+    return attachmentRows().singleOrNull { it.messageId.get() == messageId && it.contentId.get() == contentId && it.isSource }
+}
+
 /**
  * A content-plane emitter that records what it was asked to publish, and publishes nothing.
- * [published] is `(propertyId, filePath, contentId)` per call.
+ * [published] is `(propertyId, filePath, contentId)` per call; [holders] the key of each row that
+ * declared its edge. While [failing], every call throws, as a relay out of reach does. [queued] are
+ * the file paths an upload is still owed from.
  */
 class RecordingContentEmitter : FileContentSyncEmitter {
     val published = mutableListOf<Triple<String, String, String>>()
+    val holders = mutableListOf<String>()
+    var failing = false
+    val queued = mutableSetOf<String>()
+
+    override suspend fun hasQueuedContentAt(filePath: String): Boolean = filePath in queued
 
     override suspend fun emitFileContent(targetEntityId: DataId, propertyId: String, filePath: String): Boolean = true
 
@@ -268,7 +333,9 @@ class RecordingContentEmitter : FileContentSyncEmitter {
         filePath: String,
         contentId: String,
     ): Boolean {
+        if (failing) error("the relay is out of reach")
         published += Triple(propertyId, filePath, contentId)
+        holders += (targetEntityId as DataId.StringDataId).keyValue.get()
         return false
     }
 

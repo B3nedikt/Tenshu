@@ -40,7 +40,8 @@ After the device-management refactor, the relay does exactly four things:
     - **`LazyBlock`** — ⚠⚠ **DESIGNED, NEVER BUILT.** No `LazyBlock` type exists in the
       codebase and there is no `GET /sync/block/{id}` route; the relay's only entity-block
       retrieval is `POST /sync/fetch-entity-blocks` (body: the entity's EI-1 wire id as text,
-      since 2026-10-04 — `content-plane-cr2-b3-wire-spec.md` §11.3). Deferred loading of large properties is
+      since 2026-10-04 — `content-plane-cr2-b3-wire-spec.md` §11.3). ⚠ It answers every block of
+      the entity or `413` past 128 MiB of stored envelopes (threat model T-R-16), never a subset. Deferred loading of large properties is
       served by the content plane's `OnDemand` path instead (ADR 0017). Kept here because
       later sections still reference it. As designed: deferred, excluded from
       `/sync/changes`; only retrieved by id

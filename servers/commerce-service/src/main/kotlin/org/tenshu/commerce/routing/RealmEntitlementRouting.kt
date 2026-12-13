@@ -100,7 +100,7 @@ fun Route.configureRealmEntitlementRouting(
             return@post
         }
         val limitBytes = StorageTiers.sharedLimitBytes(
-            ProductCatalog.quotaBytes(gate.productId, fallback = topTierQuotaBytes),
+            ProductCatalog.credentialQuotaBytes(gate.productId, minter.topTierProductId, topTierQuotaBytes),
         )
         when (
             val reserved = store.reserveRealmAllowance(

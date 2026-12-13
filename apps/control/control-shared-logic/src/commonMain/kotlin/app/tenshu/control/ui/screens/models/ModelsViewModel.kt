@@ -123,6 +123,8 @@ data class ModelsUiState(
      * joined with this screen's own press for the moment before the repository reports it.
      */
     val removing: Set<String> = emptySet(),
+    /** @see ModelsState.queued */
+    val queued: Set<String> = emptySet(),
     /** *Try again* was pressed and the list is being read again. */
     val checkingAgain: Boolean = false,
     /** @see ModelsState.storeReadOnly */
@@ -226,6 +228,30 @@ data class ModelsUiState(
             // *none* would be said of a model readiness has not answered for yet.
             return if (models.all { it.setup.knownNotUsable }) false else null
         }
+
+    /**
+     * What a yes to [featureOffer] turns on besides it: its [featurePrerequisite], when that is not on
+     * for this device. ⚠⚠ Said in the question before the user answers, because the yes writes it.
+     */
+    val featureOfferAlsoTurnsOn: InferenceCapability?
+        get() = featureOffer?.let(::alsoTurnsOn)
+
+    /**
+     * What switching [capability] on here turns on besides it: its [featurePrerequisite], when that is
+     * not on for this device. ⚠⚠ Said before the user agrees, by the question and by the switch.
+     */
+    fun alsoTurnsOn(capability: InferenceCapability): InferenceCapability? = featurePrerequisite(capability)
+        ?.takeIf { needed -> consents.any { it.capability == needed && !(it.realm && it.device) } }
+}
+
+/**
+ * The feature [capability] works only inside, or `null`. Scans and images are read into the document
+ * index and found from it, so *Read text in scans and images* with *Search inside documents* off here
+ * reads nothing (`drive-content-search.md` §26.6).
+ */
+fun featurePrerequisite(capability: InferenceCapability): InferenceCapability? = when (capability) {
+    InferenceCapability.TEXT_IN_IMAGES -> InferenceCapability.TEXT_IN_DOCUMENTS
+    else -> null
 }
 
 /**
@@ -492,10 +518,16 @@ class ModelsViewModel(
                     val said = news.message ?: closing
                     val shownOffer = _uiState.value.featureOffer ?: offer
                     if (offer != null && offer != shownOffer && offer !in waitingOffers) waitingOffers = waitingOffers + offer
+                    // ⚠ Asked again with each list: an OCR model just installed is what makes this
+                    // device read scans, and the switch's words say so (CS5-D25). Once, outside the
+                    // update: it may touch the disk, and an update may run its lambda again.
+                    val capabilities = repository.capabilities
                     _uiState.update {
                         it.copy(
                             availability = now.availability,
+                            capabilities = capabilities,
                             removing = reportedRemovals + pressedRemovals,
+                            queued = now.queued,
                             storeReadOnly = now.storeReadOnly,
                             // ⚠ Not said twice: a store's refusal is also its press's answer.
                             message = said?.takeUnless { new -> new == it.message } ?: it.message,
@@ -509,7 +541,7 @@ class ModelsViewModel(
             // more, and a mark kept here would swallow the ending of a removal the next flow shows.
             reportedRemovals = emptySet()
             endAnswered = emptySet()
-            _uiState.update { it.copy(availability = ModelsAvailability.NotConnected, removing = pressedRemovals) }
+            _uiState.update { it.copy(availability = ModelsAvailability.NotConnected, removing = pressedRemovals, queued = emptySet()) }
         }
     }
 
@@ -613,10 +645,17 @@ class ModelsViewModel(
      *
      * ⚠ Optimistic, like the pause: the switch moves before the write and moves back if it fails.
      */
-    fun setRealmConsent(capability: InferenceCapability, allowed: Boolean) {
+    fun setRealmConsent(capability: InferenceCapability, allowed: Boolean) = writeRealmConsent(capability, allowed)
+
+    /** [setRealmConsent], then [then] with whether both its writes were saved. */
+    private fun writeRealmConsent(
+        capability: InferenceCapability,
+        allowed: Boolean,
+        then: (suspend (saved: Boolean) -> Unit)? = null,
+    ) {
         val before = consentFor(capability) ?: return
         updateConsent(capability) { it.copy(realm = allowed, device = allowed) }
-        persistConsent(capability, before, allowed, realmTouched = true) {
+        persistConsent(capability, before, allowed, realmTouched = true, then = then) {
             if (allowed) {
                 val realmSaved = attempt { repository.setRealmConsent(capability, true) }
                 realmSaved to (realmSaved && attempt { repository.setDeviceConsent(capability, true) })
@@ -679,12 +718,40 @@ class ModelsViewModel(
         }
     }
 
-    /** Yes to [ModelsUiState.featureOffer]: the same two writes as switching it on by hand. */
+    /**
+     * Switches [capability] on here after what [ModelsUiState.alsoTurnsOn] names: the same two writes
+     * as [setRealmConsent], after the same two for the prerequisite. ⚠⚠ The prerequisite FIRST, and
+     * [capability] only once both of its writes were saved: either way round, a feature switched on
+     * over a prerequisite that is off here reads nothing, and the screen would say *On* over it. A
+     * failed prerequisite write is said like any other ([ModelsMessage.ConsentNotSaved]).
+     */
+    fun turnOn(capability: InferenceCapability) {
+        // ⚠⚠ A second press while the prerequisite is written does nothing: the screen already shows
+        // the prerequisite on, so it would find nothing to turn on first and write [capability]
+        // ahead of the prerequisite's answer.
+        if (capability in turningOn) return
+        val prerequisite = _uiState.value.alsoTurnsOn(capability)
+        if (prerequisite == null) {
+            writeRealmConsent(capability, true)
+        } else {
+            turningOn += capability
+            writeRealmConsent(prerequisite, true) { saved ->
+                turningOn -= capability
+                // ⚠ And not if the prerequisite was switched off here while its on was written.
+                if (saved && _uiState.value.alsoTurnsOn(capability) == null) writeRealmConsent(capability, true)
+            }
+        }
+    }
+
+    /** The features [turnOn] is switching on after their prerequisite. */
+    private val turningOn = mutableSetOf<InferenceCapability>()
+
+    /** Yes to [ModelsUiState.featureOffer]: [turnOn], which also turns on [ModelsUiState.featureOfferAlsoTurnsOn]. */
     fun acceptFeatureOffer() {
         val capability = _uiState.value.featureOffer ?: return
         val next = nextWaitingOffer()
         _uiState.update { it.copy(featureOffer = next) }
-        setRealmConsent(capability, true)
+        turnOn(capability)
     }
 
     fun dismissFeatureOffer() {
@@ -721,6 +788,7 @@ class ModelsViewModel(
         before: CapabilityConsent,
         allowed: Boolean,
         realmTouched: Boolean,
+        then: (suspend (saved: Boolean) -> Unit)? = null,
         writes: suspend () -> Pair<Boolean, Boolean>,
     ) {
         val press = (consentPresses[capability] ?: 0) + 1
@@ -745,6 +813,7 @@ class ModelsViewModel(
             // and the re-read seeds from a one-shot snapshot of the store. A late device id needs
             // no re-read: `consents()` follows the id itself.
             observeConsents()
+            then?.invoke(realmSaved && deviceSaved)
         }
     }
 
@@ -833,8 +902,8 @@ class ModelsViewModel(
         if (state.storeReadOnly != null) return
         val row = state.models.firstOrNull { it.modelId == modelId } ?: return
         if (!row.setup.offersDownload || modelId in state.starting || modelId in state.removing) return
-        // ⚠ The repository would refuse it: no second download beside a running one.
-        if (state.capabilities.oneDownloadAtATime && state.models.any { it.setup.download != null }) return
+        // ⚠ Beside a running download the repository queues it ([ModelsCapabilities.oneDownloadAtATime]).
+        if (modelId in state.queued) return
 
         _uiState.update { it.copy(starting = it.starting + modelId) }
         viewModelScope.launch {

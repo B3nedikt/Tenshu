@@ -205,6 +205,8 @@ object BundledAppCatalogue {
             clients = listOf(
                 ClientBinding.AndroidPackage("app.tenshu.photos.android"),
                 ClientBinding.MacCodeSignature("app.tenshu.photos.ios"),
+                // Partner Center's reserved Package/Identity/Name; must equal photos-desktop's tenshu.msix.identityName.
+                ClientBinding.WindowsPackage("62647B3nedikt.TenshuPhotos"),
                 ClientBinding.LinuxInstallDir("photos"),
             ),
         ),

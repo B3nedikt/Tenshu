@@ -141,6 +141,42 @@ export function loadAndroidRelease(storeDir: string): AndroidRelease | null {
   return { schema: 1, base, abi: ANDROID_ABI, signingCertSha256: cert, apps }
 }
 
+/** Tenshu's own F-Droid repository (android-direct-apk-distribution.md D6), from `store/fdroid-repo.json`. */
+export const FDROID_REPO_FILE = 'fdroid-repo.json'
+
+export interface FdroidRepo {
+  /** `https://releases.tenshu.app/fdroid/repo`: what a client fetches from. */
+  readonly address: string
+  /** The index-signing certificate's SHA-256, lowercase hex: what a client pins. */
+  readonly fingerprint: string
+}
+
+/**
+ * The repository, or null when no record is committed yet (the pages then say nothing about F-Droid).
+ * ⚠ Throws on anything malformed: a wrong fingerprint on the page would teach users to pin it.
+ */
+export function loadFdroidRepo(storeDir: string): FdroidRepo | null {
+  const path = join(storeDir, FDROID_REPO_FILE)
+  if (!existsSync(path)) return null
+  const where = `store/${FDROID_REPO_FILE}`
+  let raw: Record<string, unknown>
+  try {
+    raw = JSON.parse(readFileSync(path, 'utf8'))
+  } catch {
+    throw new Error(`${where}: not JSON`)
+  }
+  if (typeof raw !== 'object' || raw === null) throw new Error(`${where}: not an object`)
+  if (raw.schema !== 1) throw new Error(`${where}: schema must be 1, got ${JSON.stringify(raw.schema)}`)
+  if (typeof raw.address !== 'string' || !/^https:\/\/[a-z0-9.-]+(\/[A-Za-z0-9._-]+)*\/repo$/.test(raw.address)) throw new Error(`${where}: address must be an https URL ending in /repo`)
+  if (typeof raw.fingerprint !== 'string' || !/^[0-9a-f]{64}$/.test(raw.fingerprint)) throw new Error(`${where}: fingerprint must be 64 lowercase hex`)
+  return { address: raw.address, fingerprint: raw.fingerprint }
+}
+
+/** The link an F-Droid client opens to add the repository with its fingerprint already pinned. */
+export function fdroidAddLink(repo: FdroidRepo): string {
+  return `${repo.address.replace(/^https:/, 'fdroidrepos:')}?fingerprint=${repo.fingerprint}`
+}
+
 export function androidDownloadUrl(app: string, lang: string): string {
   return `/apps/${app}/download/android/${lang}`
 }
@@ -173,6 +209,12 @@ export interface AndroidDownloadPage {
   readonly install: (isControl: boolean, controlHref: string) => readonly string[]
   readonly updateHeading: string
   readonly update: readonly string[]
+  /** Shown only once store/fdroid-repo.json exists (D6). */
+  readonly fdroidIntro: string
+  readonly fdroidAdd: string
+  readonly fdroidManual: string
+  readonly fdroidAddress: string
+  readonly fdroidFingerprint: string
   readonly mixHeading: string
   readonly mix: readonly string[]
   readonly verifyHeading: string
@@ -221,6 +263,11 @@ const en: AndroidDownloadPage = {
     'Apps from this page do not update themselves and do not check for updates. To update, come back here, download the latest APK and install it over the app you have. Your data stays.',
     'Update all your Tenshu apps together. An app much older than Control may stop syncing until you update it, and it tells you so.',
   ],
+  fdroidIntro: 'To be told when an update is out, add our F-Droid repository to an F-Droid client such as F-Droid or Droid-ify. It lists the same APKs as this page, signed with the same key, so it updates the apps you installed from here. Your client may ask you to confirm each update.',
+  fdroidAdd: 'Add to F-Droid',
+  fdroidManual: 'Or add it by hand in your client’s repository settings:',
+  fdroidAddress: 'Address',
+  fdroidFingerprint: 'Fingerprint',
   mixHeading: 'Google Play or this page, not both',
   mix: [
     'Install all Tenshu apps on a phone from the same place: all from Google Play, or all from this page. Android will not install a downloaded copy over one from Google Play, or the other way round.',
@@ -268,6 +315,11 @@ const de: AndroidDownloadPage = {
     'Apps von dieser Seite aktualisieren sich nicht selbst und suchen nicht nach Updates. Zum Aktualisieren kommst du hierher zurück, lädst die neueste APK herunter und installierst sie über die vorhandene App. Deine Daten bleiben erhalten.',
     'Aktualisiere alle deine Tenshu-Apps gemeinsam. Eine App, die viel älter als Control ist, synchronisiert unter Umständen nicht mehr, bis du sie aktualisierst, und sagt dir das.',
   ],
+  fdroidIntro: 'Wenn du erfahren willst, sobald ein Update da ist, füge unser F-Droid-Repository in einem F-Droid-Client wie F-Droid oder Droid-ify hinzu. Es enthält dieselben APKs wie diese Seite, mit demselben Schlüssel signiert, und aktualisiert daher die Apps, die du hier installiert hast. Dein Client fragt eventuell bei jedem Update nach einer Bestätigung.',
+  fdroidAdd: 'Zu F-Droid hinzufügen',
+  fdroidManual: 'Oder füge es in den Repository-Einstellungen deines Clients von Hand hinzu:',
+  fdroidAddress: 'Adresse',
+  fdroidFingerprint: 'Fingerabdruck',
   mixHeading: 'Google Play oder diese Seite, nicht beides',
   mix: [
     'Installiere alle Tenshu-Apps auf einem Gerät aus derselben Quelle: alle aus Google Play oder alle von dieser Seite. Android installiert eine heruntergeladene Kopie nicht über eine aus Google Play, und umgekehrt.',
@@ -315,6 +367,11 @@ const fr: AndroidDownloadPage = {
     'Les applications de cette page ne se mettent pas à jour toutes seules et ne recherchent pas de mises à jour. Pour mettre à jour, revenez ici, téléchargez la dernière APK et installez-la par-dessus l’application existante. Vos données sont conservées.',
     'Mettez à jour toutes vos applications Tenshu ensemble. Une application bien plus ancienne que Control peut cesser de se synchroniser jusqu’à sa mise à jour, et elle vous le signale.',
   ],
+  fdroidIntro: 'Pour être averti dès qu’une mise à jour est disponible, ajoutez notre dépôt F-Droid à un client F-Droid comme F-Droid ou Droid-ify. Il contient les mêmes APK que cette page, signées avec la même clé, et met donc à jour les applications installées depuis ici. Votre client peut vous demander de confirmer chaque mise à jour.',
+  fdroidAdd: 'Ajouter à F-Droid',
+  fdroidManual: 'Ou ajoutez-le à la main dans les paramètres des dépôts de votre client :',
+  fdroidAddress: 'Adresse',
+  fdroidFingerprint: 'Empreinte',
   mixHeading: 'Google Play ou cette page, pas les deux',
   mix: [
     'Installez toutes les applications Tenshu d’un appareil depuis la même source : toutes depuis Google Play, ou toutes depuis cette page. Android n’installe pas une copie téléchargée par-dessus une copie de Google Play, ni l’inverse.',
@@ -355,7 +412,7 @@ const BUTTON_PRIMARY = 'inline-flex min-h-11 items-center justify-center gap-2 r
  * by [loadAndroidRelease] and are escaped anyway. Every `<h2 id>` is bare, so generate.ts lists
  * them in the page's table of contents.
  */
-export function androidDownloadHtml(page: AndroidDownloadPage, app: AndroidApp, lang: string, release: AndroidRelease | null): string {
+export function androidDownloadHtml(page: AndroidDownloadPage, app: AndroidApp, lang: string, release: AndroidRelease | null, fdroid: FdroidRepo | null = null): string {
   const entry = release?.apps[app] ?? null
   const isControl = app === 'control'
   const controlHref = androidDownloadUrl('control', lang)
@@ -379,6 +436,18 @@ export function androidDownloadHtml(page: AndroidDownloadPage, app: AndroidApp, 
         `<p>${page.verifyFile}</p>`,
       ].join('\n')
     : `<p>${escape(page.verifyNotYet)}</p>`
+  // Only for an app the release carries: the repository lists exactly the release's APKs.
+  const fdroidSection = fdroid && entry
+    ? [
+        `<p>${escape(page.fdroidIntro)}</p>`,
+        `<p><a href="${escape(fdroidAddLink(fdroid))}" class="${BUTTON_PRIMARY}" data-fdroid-add>${escape(page.fdroidAdd)}</a></p>`,
+        `<p>${escape(page.fdroidManual)}</p>`,
+        '<ul>',
+        `<li>${escape(page.fdroidAddress)}: <code class="break-all">${escape(fdroid.address)}</code></li>`,
+        `<li>${escape(page.fdroidFingerprint)}: <code class="break-all" data-fdroid-fingerprint>${fdroid.fingerprint}</code></li>`,
+        '</ul>',
+      ].join('\n')
+    : ''
   const allApps = ANDROID_APPS.map((a) => {
     const e = release?.apps[a]
     const link = a === app ? `<strong>Tenshu ${NAMES[a]}</strong>` : `<a href="${androidDownloadUrl(a, lang)}">Tenshu ${NAMES[a]}</a>`
@@ -394,6 +463,7 @@ export function androidDownloadHtml(page: AndroidDownloadPage, app: AndroidApp, 
     '</ol>',
     `<h2 id="update">${escape(page.updateHeading)}</h2>`,
     ...page.update.map((p) => `<p>${escape(p)}</p>`),
+    fdroidSection,
     `<h2 id="google-play">${escape(page.mixHeading)}</h2>`,
     ...page.mix.map((p) => `<p>${pricing(p)}</p>`),
     `<h2 id="verify">${escape(page.verifyHeading)}</h2>`,

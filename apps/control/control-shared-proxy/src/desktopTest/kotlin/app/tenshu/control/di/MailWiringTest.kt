@@ -31,7 +31,8 @@ class MailWiringTest {
                 "register(MailMessageMerger())".takeIf { it !in text }?.let { "$platform: MailMessageMerger is not registered." },
                 "register(MailLabelEntryMerger())".takeIf { it !in text }?.let { "$platform: MailLabelEntryMerger is not registered." },
                 "register(MailLabelMerger())".takeIf { it !in text }?.let { "$platform: MailLabelMerger is not registered." },
-                "initMailService()".takeIf { it !in text }?.let { "$platform: initMailService() is not called." },
+                "initMailService { get<FileDatabase>() }".takeIf { it !in text }
+                    ?.let { "$platform: initMailService is not called with the file store." },
                 "mailServiceProxyImplementationFactory(operationType)".takeIf { it !in text }
                     ?.let { "$platform: no mailServiceProxyImplementationFactory arm in the factory chain." },
             )

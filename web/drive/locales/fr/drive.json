@@ -105,7 +105,16 @@
     "placeholder": "Rechercher dans vos fichiers",
     "prompt": "Saisissez du texte pour rechercher dans tout votre Drive.",
     "searching": "Recherche…",
-    "noMatches": "Aucun résultat pour « {query} »."
+    "noMatches": "Aucun résultat pour « {query} ».",
+    "documentsHeader": "Documents qui en parlent",
+    "documentsLoading": "{count, plural, one {# document est} other {# documents sont}} encore en cours de chargement, d'autres résultats peuvent apparaître.",
+    "documentsOff": "La recherche dans les documents est désactivée dans ce navigateur. Activez « Rechercher dans les documents » dans les Paramètres.",
+    "documentsNotIndexed": "Aucun texte de document n'est encore arrivé dans ce navigateur. Vos autres appareils lisent vos documents et partagent le texte, chiffré, avec votre realm.",
+    "documentsUnavailable": "La recherche dans les documents n'est pas disponible dans ce navigateur pour le moment.",
+    "documentsFailed": "La recherche dans les documents n'a pas fonctionné cette fois.",
+    "documentsLoadFailed": "Tous les documents n'ont pas été chargés dans ce navigateur, un résultat peut donc manquer. Relancez la recherche pour réessayer.",
+    "documentsAwaiting": "Le texte de {count, plural, one {# document} other {# documents}} n'a pas pu être récupéré pour le moment, un résultat peut donc manquer.",
+    "documentsIncomplete": "Tous les documents n'ont pas encore été lus dans ce navigateur, un résultat peut donc manquer."
   },
   "settings": {
     "about": "À propos",
@@ -116,7 +125,22 @@
     "usage": "{used} utilisés sur {limit}",
     "account": "Compte",
     "accountBody": "Votre compte, vos appareils et votre phrase de récupération se gèrent dans Tenshu.",
-    "manageAccount": "Gérer le compte dans Tenshu"
+    "manageAccount": "Gérer le compte dans Tenshu",
+    "documents": "Rechercher dans les documents",
+    "documentsBody": "Trouvez des fichiers grâce aux mots qu'ils contiennent. Ce navigateur lit les fichiers texte et les documents Office que vous importez ici et partage leur texte, chiffré, avec votre realm. Pour les autres documents, comme les PDF, il utilise le texte que vos autres appareils lisent. Il conserve ce texte chiffré ici et ne garde l'index de recherche que tant que Drive est ouvert.",
+    "documentsRealm": "Pour votre realm",
+    "documentsRealmHint": "Vos appareils lisent les documents et partagent leur texte, chiffré, entre eux.",
+    "documentsDevice": "Dans ce navigateur",
+    "documentsDeviceHint": "Rechercher ici, et lire les fichiers texte et les documents Office que vous importez ici.",
+    "scans": "Inclure les scans",
+    "scansHint": "Texte lu dans des pages scannées et des photos de documents.",
+    "documentsSearchable": "{count, plural, one {# document peut} other {# documents peuvent}} être recherchés dans ce navigateur.",
+    "documentsLoadingCount": "{done} documents chargés sur {total}.",
+    "documentsReadFailed": "Impossible de lire ces paramètres.",
+    "documentsWriteFailed": "Le paramètre n'a pas changé. Réessayez.",
+    "documentsOffTitle": "Désactiver pour votre realm ?",
+    "documentsOffBody": "Tous les appareils cessent de lire les documents, et le texte partagé est retiré de chacun d'eux.",
+    "documentsOffConfirm": "Désactiver"
   },
   "browser": {
     "selection": "Sélection",

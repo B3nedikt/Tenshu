@@ -1,5 +1,6 @@
 package org.tenshu.mail.proxy
 
+import org.tenshu.mail.mime.MailMime
 import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.common.util.generateId
 import org.tenshu.core.common.util.nextSecureRandomBytes
@@ -31,6 +32,8 @@ import org.tenshu.sync.common.TombstoneEmitter
  *   bytes of bodies and attachments to the realm's content plane, so every device of the user can
  *   pull them. `null` (or a holder with no content emitter) = they stay on the devices that have
  *   them, and reach another device only through the transit share.
+ * @param readerVersion the version of this build's `MailMime` ([MailMime.READER_VERSION]). Only a
+ *   test passes another, to stand for a later reader.
  */
 class MailProxyComponents(
     val nowEpochMs: () -> Long,
@@ -39,6 +42,7 @@ class MailProxyComponents(
     val attachments: MailAttachmentStore? = null,
     val syncGate: MailSyncGate? = null,
     val blockEmitterHolder: SyncBlockEmitterHolder? = null,
+    val readerVersion: Int = MailMime.READER_VERSION,
 )
 
 /**

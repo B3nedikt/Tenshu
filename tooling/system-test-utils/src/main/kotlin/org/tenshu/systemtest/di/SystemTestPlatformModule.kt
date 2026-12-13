@@ -413,7 +413,7 @@ fun systemTestPlatformModule(
             initHomeDeviceService()
             initRoutineService()
             initContactService { get<org.tenshu.core.common.proxy.FileDatabase>() }
-            initMailService()
+            initMailService { get<FileDatabase>() }
             // Mirrors the reader half of production's `initEntitlementStorage` (the writer half is
             // commerce-side minting, which the harness has no analogue of — tests seed the signed
             // `Entitlement` row directly). The `recordSink` lambda is the same one-liner production

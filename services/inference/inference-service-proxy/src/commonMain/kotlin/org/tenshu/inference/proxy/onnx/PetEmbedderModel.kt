@@ -29,6 +29,15 @@ class PetEmbedderModel(
     val byteSize: Long,
 ) {
     companion object {
+        /**
+         * The catalog runtime of the pet pair alone — the detector and this embedder on ORT over the
+         * `javax.imageio` decode, claimed by a Windows or Linux desktop (`photos-ai-windows.md` A2).
+         * ⚠⚠ Its own, never plain `onnx`: a device declaring `onnx` but no pet backend would be offered
+         * two downloads (117 MB) nothing there runs. Android and macOS reach the same two artifacts
+         * through their face runtimes.
+         */
+        const val RUNTIME: String = "onnx+pets"
+
         const val SIDE: Int = 224
         const val WIDTH: Int = 768
 

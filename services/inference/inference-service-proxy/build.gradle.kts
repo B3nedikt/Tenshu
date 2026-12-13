@@ -52,6 +52,15 @@ private val harnessProperties = listOf(
     "tenshu.inference.petEmbedder",
     "tenshu.inference.petReferences",
     "tenshu.inference.petPhotos",
+    // CS-5c: `OnnxTextRecogniserRealTest` — a directory holding the text engine's three side-load files.
+    "tenshu.inference.textRecognition",
+    // People B0 (`photos-ai-windows.md` §3.3): `YuNetFaceSpikeRealTest` — YuNet, the AuraFace int8
+    // embedder, Vec2Face's public grid, a private photo directory, and where to write the cross-check files.
+    "tenshu.inference.yunet",
+    "tenshu.inference.faceEmbedder",
+    "tenshu.inference.facePublicSet",
+    "tenshu.inference.facePhotos",
+    "tenshu.inference.faceSpikeOut",
 )
 
 tasks.withType<Test>().configureEach {

@@ -20,6 +20,16 @@
     <string>en</string>
     <key>CFBundleDisplayName</key>
     <string>Tenshu Drive</string>
+    <!-- The Finder sidebar draws CFBundleSymbolName beside the entry, and a plain folder when
+         there is none. `tenshu.cat` is a custom SF Symbol in Assets.xcassets (README.md). -->
+    <key>CFBundleIcons</key>
+    <dict>
+        <key>CFBundlePrimaryIcon</key>
+        <dict>
+            <key>CFBundleSymbolName</key>
+            <string>tenshu.cat</string>
+        </dict>
+    </dict>
     <key>CFBundleExecutable</key>
     <string>$(EXECUTABLE_NAME)</string>
     <key>CFBundleIdentifier</key>

@@ -374,6 +374,10 @@ class ControlSharedReplicaTest {
             it.stillDeprovisioned = { true }
             it.sharedReplicaSqliteBinding = { made.binding }
             it.sharedReplicaChoice = choice
+            // A deprovisioned app: this device's identity is gone. The real probe cannot read the shared
+            // Keychain from a test process and reads PRESENT, which purges nothing.
+            it.deviceCustodyState = { DeviceCustody.State.ABSENT }
+            it.standaloneClaimLive = { false }
         }
 
     @Test

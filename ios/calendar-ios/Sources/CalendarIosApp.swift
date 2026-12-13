@@ -48,7 +48,11 @@ struct CalendarShippingRoot: View {
             provisioning: provisioning,
             appName: "Calendar",
             purpose: "keep your calendar end-to-end encrypted and synced across your devices",
-            onRecheck: { adopt() }
+            onRecheck: { adopt() },
+            setUpHere: {
+                let outcome = try await CalendarLocalRuntime.shared.setUpStandalone()
+                return SetUpHereResult(route: outcome.route)
+            }
         ) {
             CalendarRootView(onRecheck: { adopt() })
         }

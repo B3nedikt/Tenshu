@@ -1,13 +1,18 @@
 Tenshu Maps shows your places on a map that is drawn on your device, from map regions you download and keep. Maps never uses your location.
 
-TENSHU MAPS NEEDS TENSHU CONTROL
-Tenshu Control holds your keys and connects your devices. Install Tenshu Control from the App Store and set it up first, then open Maps. Maps finds Control on its own.
-Your places come from Tenshu Timeline: the places it records appear in Maps, on this device and your others.
+WORKS ON ITS OWN
+Open Maps and start using it. Maps sets up your encryption keys on this iPhone in a few seconds, and everything stays end-to-end encrypted here.
+Your places come from Tenshu Timeline: install Timeline on this iPhone too, and the places it records appear in Maps. The two apps share the same keys, whichever you open first.
 
 WHAT YOU CAN DO
 - See your places in a list, and open one to see it on the map.
 - Download the map of a region to keep it on your device, and delete it when you no longer need it. Maps shows the map only where you have downloaded a region.
 - Use Apple Maps instead, if you prefer. It is off until you turn it on.
+
+ADD SYNC WITH TENSHU CONTROL
+Tenshu Control is a free, optional app that connects your devices. Install it whenever you like: it picks up what Maps set up, and nothing has to be moved or set up again. With sync turned on in Control, you can also:
+- See the places Timeline recorded on your other devices.
+- Open Maps on your other devices and find your places there.
 
 HOW MAPS KEEPS YOUR PLACES PRIVATE
 - Maps never uses your location.
@@ -18,8 +23,7 @@ HOW MAPS KEEPS YOUR PLACES PRIVATE
 
 REQUIREMENTS
 - iOS 16 or later, on iPhone or iPad.
-- Tenshu Control, set up on the same device.
 - Tenshu Timeline, to record the places Maps shows.
-- To sync between devices: a storage plan. The free plan has 5 GB.
+- To sync between devices: Tenshu Control on this device, and a storage plan. The free plan has 5 GB.
 
 Help and common problems: tenshu.app/apps/maps/support/ios/en

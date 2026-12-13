@@ -66,6 +66,7 @@
     <string name="photos_viewer_add_to">Add to</string>
     <string name="photos_viewer_bin">Bin</string>
     <string name="photos_viewer_not_downloaded">This photo hasn't been downloaded to this device yet.</string>
+    <string name="photos_viewer_unsupported_format">This photo is on this device, but its format can't be opened here.</string>
     <string name="photos_viewer_albums">Albums</string>
     <string name="photos_viewer_place">Place</string>
     <string name="photos_viewer_details">Details</string>

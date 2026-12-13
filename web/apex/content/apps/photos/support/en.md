@@ -2,19 +2,25 @@
 # Tenshu Photos support — store-presence-and-support-pages.md §4 (S6). First-draft copy.
 # Body format: support-pages/generate.ts (platform blocks, shot: slots, {source: …}).
 # Every feature claim follows store/photos/claims.md (iOS) and the code it names: photos-ios for
-# iPhone and iPad, photos-shared-ui and photos-shared-logic for Android. Photos is not distributed
-# on macOS or the web yet, so it has no page there. iOS slots resolve to the published iPhone
+# iPhone and iPad, photos-shared-ui and photos-shared-logic for Android and Windows (photos-desktop,
+# and store/photos/windows/ for the Microsoft Store listing it matches). Photos is not distributed
+# on macOS or the web yet, so it has no page there. Windows slots are placeholders (no Windows
+# capture pipeline); each names a screen screens.test.ts accepts. iOS slots resolve to the published iPhone
 # captures (ios/iphone69, light, en); Photos has no published Android phone captures
 # (android/phone), so the Android block shows Control's only.
 # ⚠ iOS has no share action; search by description is on since 2026-11-27 and face grouping since
 # 2026-11-29 (both iOS 26+, set up in Photos' own Settings → Models, not Control's): keep the two
-# platform blocks apart rather than describing Android's People on the iPhone page. Neither platform can share, export or edit a photo (PH-G11).
+# platform blocks apart rather than describing Android's People on the iPhone page. No platform can
+# share or export a photo yet (PH-G11). Every one edits: crop, adjust, filters and markup, saved
+# beside the original or as a copy (photos-editing.md ED-1…ED-4; PhotoEditorScreen.kt, EditEngine.*.kt,
+# ios/photos-ios/Sources/PhotoEditorScreen.swift). Windows has no People, no HEIC/RAW thumbnails and
+# no video posters yet (store/photos/windows/en-US/description.txt claims none of them).
 app: photos
 name: Tenshu Photos
 lang: en
 title: Tenshu Photos support
 description: Help for Tenshu Photos on {platform}: how to get started, how your photos stay private, answers to common problems, and how to reach support.
-platforms: ios, android
+platforms: ios, android, windows
 defaultPlatform: ios
 ---
 
@@ -119,6 +125,54 @@ On iPhone and iPad, Photos does not back anything up itself: Tenshu Drive does.
     does while it is idle and charging.
 :::
 
+::: windows
+On Windows, Photos shows the photos in your Tenshu library. Tenshu Drive adds photos from this PC.
+
+1. **Install Tenshu Control** from the Microsoft Store, and open it. Control lives in the
+   notification area, next to the clock.
+   ![Tenshu Control's welcome window on Windows, with the buttons "Start fresh on this device", "I have Tenshu on another device" and "Recover from a recovery phrase"](shot:control/01-welcome)
+2. **Set up Control.** Click **Start fresh on this device**. Then open **Services** and pick a
+   storage plan, so your photos can reach your other devices. Without one, your photos stay on
+   this PC. Write down your recovery phrase when Control shows it, and keep it somewhere safe. If
+   you already use Tenshu on another device, choose **I have Tenshu on another device** instead,
+   so your photos can reach this PC.
+   ![Tenshu Control's Services screen with the Free, Basic and Premium plans](shot:control/10-services)
+3. **Add photos with Tenshu Drive.** To put photos from this PC in your library, install Tenshu
+   Drive from the Microsoft Store and upload them there. If your photos are backed up from another
+   device already, you can skip this step.
+4. **Install Tenshu Photos** from the Microsoft Store, and open it. Photos connects to Control on
+   its own. If it says **Set up Tenshu Control**, finish step 2 first. Photos opens on **Photos**,
+   your library.
+   ![Tenshu Photos' library on Windows: a mosaic of photos, grouped by day](shot:01-library)
+5. **Browse your library.** The button at the top changes how it is grouped: a mosaic, or by day,
+   month or year. Drag the scrubber at the side to jump through the years. Click a photo to see it
+   full size, zoom in, and move to the next one. Under **More**, **About** shows its date, details
+   and albums.
+6. **Make albums and favourites.** In a photo, click the star to make it a favourite. Open
+   **Collections** and click **New album**. In a photo, **Add to** puts it in an album and **Bin**
+   moves it to the trash.
+7. **See your photos by place.** If you use Tenshu Timeline, **Places** in **Collections** shows
+   your photos by the places you visited.
+8. **Edit a photo.** In a photo, click **Edit**. **Crop** crops, turns and straightens it,
+   **Adjust** changes its light and colour, **Filters** gives it a look, and **Markup** draws on
+   it, adds text or blacks out what you want to hide. **Save** keeps your original: **Revert to
+   original**, in the photo, brings it back. **Save as copy**, under **More options**, makes a new
+   photo instead.
+9. **Find duplicates and empty the trash.** **Collections** also has your favourites, your years,
+   **Duplicates** and the **Trash**. **Duplicates** finds exact copies of the same photo. Each set
+   says **N identical copies. Choose the one to keep.**: click that copy, and confirm **Move the
+   other copies to the trash?** with **Move to Trash**. In the **Trash**, restore a photo, delete it
+   for good, or empty the whole trash.
+10. **Search.** Click **Search** at the top of your library and type part of a file name. To
+    search by what is in your photos, such as `beach` or `dog`, open Tenshu Control, go to
+    **Settings** → **Models**, download the model and turn on **Search photos by description**.
+    The search then runs on this PC.
+
+**Not on Windows yet:** **People**, which groups your photos by the faces in them. HEIC and RAW
+photos added on this PC show no thumbnail, and searching by what is in them doesn't find them.
+Videos show no preview frame and don't play in the grid.
+:::
+
 ## How Tenshu Photos keeps your photos private {#privacy}
 
 - **Your photos are encrypted on your device before they are uploaded.** Tenshu's servers store
@@ -161,6 +215,14 @@ On iPhone and iPad, Photos does not back anything up itself: Tenshu Drive does.
   {source: apps/control/control/src/main/AndroidManifest.xml | Control's Android manifest removes the Google datatransport upload backend}
 :::
 
+::: windows
+- **Searching by what is in your photos happens on your PC, and only once you turn it on.** The
+  model is downloaded once, and Tenshu Control runs it on this PC. Your photos are never sent to
+  a server to be analysed.
+  {source: docs/proposals/inference-service.md | Inference service: on-device models, two-switch consent where absence means no}
+  {source: store/photos/windows/en-US/description.txt | Photos' Microsoft Store listing: the AI features run on the device}
+:::
+
 ## Common problems {#problems}
 
 ### Photos asks you to set up Tenshu Control
@@ -183,6 +245,11 @@ steps in Tenshu Control, then return to Photos.
 ::: android
 Your photos appear once Control is running again. Tap **Open Control** and check that Tenshu
 Control is installed and set up, then return to Photos.
+:::
+
+::: windows
+Your photos appear once Control is running again. Open Tenshu Control from the Start menu and
+check that it is set up, then return to Photos.
 :::
 
 ### My library is empty
@@ -256,9 +323,40 @@ The line under **People** says why:
   while it is idle and charging. Leave it on the charger for a while.
 :::
 
-### I can't share or edit a photo
+::: windows
+### Photos says "Not syncing. This device has no storage plan"
 
-Photos cannot share, export or edit photos yet.
+Your photos are safe on this PC, but they cannot reach your other devices yet. Open Tenshu
+Control and pick a storage plan under **Services**. The free plan needs a verified email address.
+A redemption code works without one.
+
+### Search doesn't find photos by what is in them
+
+The line under the search says why:
+
+- **Searching photos by what's in them is switched off for this device**: open Tenshu Control,
+  **Settings** → **Models**, and turn on **Search photos by description**.
+- **Searching photos by what's in them needs a model on this device, and there isn't one yet**:
+  download the model in Tenshu Control, under **Settings** → **Models**.
+- **Your photos haven't been looked through on this device yet**: leave Tenshu Control running
+  for a while, then search again.
+
+HEIC and RAW photos added on this PC are not found this way yet.
+
+### There is no People on Windows
+
+Photos on Windows does not group photos by faces yet.
+
+### Nothing syncs after I restart my PC
+
+Tenshu Control does the syncing, and only while it's running. Open it once and it catches up. To
+have that happen on its own, turn on **Start at login** in Control's **Settings**. If the switch
+sends you to Windows, turn Tenshu Control on there, under **Settings** → **Apps** → **Startup**.
+:::
+
+### I can't share or export a photo
+
+Photos cannot share or export photos yet. To edit a photo, open it and choose **Edit**.
 
 ## Requirements {#requirements}
 
@@ -272,6 +370,12 @@ Photos cannot share, export or edit photos yet.
 - Android 7.0 or later.
 - Tenshu Control, installed and set up on the same device.
 - Tenshu Drive, to back up photos from this device.
+:::
+
+::: windows
+- Windows 10 version 1809 or later, or Windows 11, on a 64-bit (x64) PC.
+- Tenshu Control, installed and set up on the same PC.
+- Tenshu Drive, to add photos from this PC.
 :::
 
 - To sync between devices: a storage plan. The free plan has 5 GB.

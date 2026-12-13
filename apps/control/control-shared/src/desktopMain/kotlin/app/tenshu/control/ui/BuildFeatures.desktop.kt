@@ -7,14 +7,20 @@ actual val inAppCheckoutEnabled: Boolean = true
 actual val billingRail: app.tenshu.control.data.BillingRail = app.tenshu.control.data.BillingRail.STRIPE
 
 /**
- * ⚠⚠ True on **macOS only** (`ios-face-grouping.md` §10.8): its face pair is Apple Vision + the ONNX
- * embedder, and this one desktop build also ships to Windows and Linux, which have no Vision. Decided
- * at run time, and the same test the proxy asks before it binds the backend and declares
- * `FaceModel.ONNX_VISION_RUNTIME` (`MacFaces.runsHere`) — keep the two in step.
+ * True on every desktop (`photos-ai-windows.md` §3): the proxy binds a face pair by capability, not by
+ * OS (`DesktopFaces`) — Apple Vision + the ONNX embedder where `MacFaces.runsHere`, YuNet + the ONNX
+ * embedder everywhere else, a Mac without Vision included — and declares that pair's runtime on each
+ * (`desktopSupportedModelRuntimes`). Keep the two in step.
  */
-actual val faceClusteringRunsHere: Boolean =
-    System.getProperty("os.name").orEmpty().startsWith("Mac", ignoreCase = true) &&
-        runCatching { app.tenshu.macos.MacFaceVision.isAvailable }.getOrDefault(false)
+actual val faceClusteringRunsHere: Boolean = true
+
+/**
+ * True on every desktop (`photos-ai-windows.md` A2): the pet pair is ORT plus an upright decode, and the
+ * proxy binds one by capability, not by OS (`DesktopPets`) — the Vision path's ImageIO where
+ * `MacFaces.runsHere`, `javax.imageio` everywhere else, a Mac without Vision included — and declares
+ * the pet runtime on each (`desktopSupportedModelRuntimes`). Keep the two in step.
+ */
+actual val petRecognitionRunsHere: Boolean = true
 
 actual val pairingScanHintsSameComputer: Boolean = true
 

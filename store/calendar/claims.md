@@ -29,9 +29,12 @@ is a public promise.
 - source: docs/sync/threat-model.md — "The subscription row syncs; the fetch does not": one IP per device
 
 > Calendar does not read the other calendars on your device.
-- source: ios/calendar-ios/project.yml — no EventKit, no calendar usage description
-- source: store/calendar/privacy-label.md — "Calendar does not read the system calendar (no EventKit)"
+- Play only (the iOS app copies one in on request, below).
 - source: apps/calendar/calendar-android/src/main/AndroidManifest.xml — Android: no READ_CALENDAR / WRITE_CALENDAR, no calendar provider
+
+> Calendar reads the other calendars on your iPhone only when you pick one to copy in, and the copy stays end-to-end encrypted.
+- source: ios/calendar-ios/Sources/ExternalCopySheet.swift — `requestAccess()` runs only from *Copy from this iPhone*; the copy is written to the realm like any event
+- source: ios/calendar-ios/project.yml — `NSCalendarsFullAccessUsageDescription`: "Nothing is read until you pick a calendar."
 
 > Without a storage plan, your events stay on this device.
 - source: docs/adr/0019-storage-capacity-gating.md — no subscription ⇒ zero relay traffic
@@ -43,7 +46,7 @@ under the repo root; a bare file name is in `ios/calendar-ios/Sources/`.
 
 | Claim | Evidence |
 |---|---|
-| Needs Tenshu Control on the same device | `ios/calendar-ios/Sources/CalendarIosApp.swift` (the Set Up Tenshu Control gate) |
+| Works on its own; sync needs Tenshu Control | `ios/calendar-ios/Sources/CalendarIosApp.swift` (`ControlSetUpGate(setUpHere:)`); `ios/ios-onboarding/Sources/ConnectToControlView.swift`, `SetUpHere.swift` (recovery phrase); `docs/proposals/ios-standalone-first-launch.md` §4.5, §9.6, §9.7 |
 | Month and agenda | `CalendarMonthScreen.swift`, `CalendarAgendaView.swift` |
 | Add, change, delete; all-day, location, notes, repeat; one or all occurrences | `EventEditorScreen.swift` |
 | Reminders when closed; hide title on lock screen | `libs/app-notify/src/iosMain/.../IosNotificationPresenter.kt` (scheduled local notifications); `CalendarsScreen.swift` (Hide details on the lock screen); `RemindersPermissionSection.swift` |
@@ -53,7 +56,7 @@ under the repo root; a bare file name is in `ios/calendar-ios/Sources/`.
 | iOS 16, iPhone and iPad | `ios/calendar-ios/project.yml` (`deploymentTarget` 16.0; XcodeGen's default device family 1,2) |
 
 **Left out on purpose — the iOS app does not do it today:** week and day views (deliberately not built on iOS — `CalendarIosApp.swift`); a task / to-do list (reminders
-are event alerts); reading or writing the system calendar (no EventKit); Snooze/Dismiss actions on a reminder;
+are event alerts); writing to the system calendar (reading is only *Copy from this iPhone*); Snooze/Dismiss actions on a reminder;
 opening an event from another app or from a notification (the `tenshu-calendar` scheme has no handler).
 
 ## Deutsch (de-DE)
@@ -92,9 +95,13 @@ Whether the German says the same thing is review's job. The wording follows the 
 
 > Calendar liest die anderen Kalender auf deinem Gerät nicht.
 - translates: "Calendar does not read the other calendars on your device."
-- source: ios/calendar-ios/project.yml — no EventKit, no calendar usage description
-- source: store/calendar/privacy-label.md — "Calendar does not read the system calendar (no EventKit)"
+- Play only.
 - source: apps/calendar/calendar-android/src/main/AndroidManifest.xml — Android: no READ_CALENDAR / WRITE_CALENDAR, no calendar provider
+
+> Calendar liest die anderen Kalender auf deinem iPhone nur, wenn du einen davon übernimmst, und die Kopie bleibt Ende-zu-Ende-verschlüsselt.
+- translates: "Calendar reads the other calendars on your iPhone only when you pick one to copy in, and the copy stays end-to-end encrypted."
+- source: ios/calendar-ios/Sources/ExternalCopySheet.swift — `requestAccess()` runs only from *Copy from this iPhone*; the copy is written to the realm like any event
+- source: ios/calendar-ios/project.yml — `NSCalendarsFullAccessUsageDescription`: "Nothing is read until you pick a calendar."
 
 > Ohne Speicherplan bleiben deine Termine auf diesem Gerät.
 - translates: "Without a storage plan, your events stay on this device."

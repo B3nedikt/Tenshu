@@ -1,9 +1,10 @@
 # Sync relay on Scaleway
 
-**This is the production relay** (`relay.tenshu.app`). [`deploy/digitalocean/`](../digitalocean/) is
-the box it replaced and is being retired. ⚠⚠ **Never `terraform apply` that module:** its state still
-owns the `relay` A record at the old reserved IP, so an apply "corrects" production DNS back to the dead
-box. Tear it down with `terraform state rm` on the record and zone first (see its runbook), then destroy.
+⚠ **Not production since 2026-11-16, and its Terraform state is empty.** Production `relay.tenshu.app` is an
+OVHcloud copy of the box this module built (`deploy/ovh-*`, [`move-to-ovh.md`](../../docs/how-to/move-to-ovh.md)).
+This module stays as the reference for building the box from scratch, and its backup script and systemd
+units are the ones installed on the OVH relay. Operating the relay on any host:
+[`run-the-relay.md`](../../docs/how-to/run-the-relay.md).
 
 ## ⚠⚠ It was built beside the old relay, not converted in place — keep it that way next time
 

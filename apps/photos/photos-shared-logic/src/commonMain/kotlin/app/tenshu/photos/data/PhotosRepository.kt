@@ -144,6 +144,13 @@ interface PhotosRepository {
     suspend fun preview(path: String, width: Int, height: Int): PhotoPreview?
 
     /**
+     * Whether this device holds the bytes of [path] itself — O(1), no payload read; a failed probe is
+     * `false`. The viewer asks it only after [viewerPreview] drew nothing, to tell "not downloaded here"
+     * from "here, but in a format this device cannot open" (a HEIC on a PC without the codec).
+     */
+    suspend fun holdsOriginal(path: String): Boolean = false
+
+    /**
      * The **viewer's** read of one photograph, as a stream: the best local answer first, then the
      * named rung once it lands (`drive-xxlarge-thumbnail-rung.md` §4.5).
      *

@@ -39,6 +39,8 @@ import app.tenshu.photos.ui.components.PreviewLoader
 import app.tenshu.photos.ui.components.WidthScaledGridCells
 import app.tenshu.photos.ui.components.toAlbumSummary
 import app.tenshu.photos.ui.faceGroupingRunsHere
+import app.tenshu.photos.ui.petGroupingRunsHere
+import app.tenshu.photos.ui.setup.rememberFaceModelOffered
 
 /**
  * One Collections section in full — the page behind its row's *View all* (`photos-app.md` §35).
@@ -63,6 +65,10 @@ fun CollectionSectionScreen(
     onRetry: () -> Unit = {},
     /** See [CollectionsScreen]'s parameter of the same name. */
     groupingRunsHere: Boolean = faceGroupingRunsHere,
+    /** See [CollectionsScreen]'s parameter of the same name. */
+    petsRunHere: Boolean = petGroupingRunsHere,
+    /** See [CollectionsScreen]'s parameter of the same name. */
+    faceModelOffered: Boolean? = rememberFaceModelOffered(),
 ) {
     Scaffold(
         modifier = modifier,
@@ -87,7 +93,7 @@ fun CollectionSectionScreen(
     ) { padding ->
         // ⚠ Every section page says a failed read (§36) — the same sentence its row on
         // the tab says, from the shared layout — beside whatever it kept, with *Try again*.
-        val failure = CollectionsLayout.sectionFailure(section, state, groupingRunsHere)
+        val failure = CollectionsLayout.sectionFailure(section, state, groupingRunsHere, petGroupingRunsHere = petsRunHere)
         Column(Modifier.fillMaxSize().padding(padding)) {
             if (failure != null) {
                 Row(
@@ -105,7 +111,7 @@ fun CollectionSectionScreen(
             }
             val content = Modifier.fillMaxWidth().weight(1f)
             when (section) {
-                CollectionSection.PEOPLE -> PeopleGrid(state, loadPreview, onOpenSmartAlbum, onRetry, groupingRunsHere, content)
+                CollectionSection.PEOPLE -> PeopleGrid(state, loadPreview, onOpenSmartAlbum, onRetry, groupingRunsHere, faceModelOffered, content)
                 CollectionSection.ALBUMS -> CardGrid(state.albums, { it.albumId }, content) { album ->
                     AlbumCard(album, loadPreview, onClick = { onOpenAlbum(album.albumId, album.name) })
                 }
@@ -130,6 +136,7 @@ private fun PeopleGrid(
     onOpen: (SmartAlbum) -> Unit,
     onRetry: () -> Unit,
     groupingRunsHere: Boolean,
+    faceModelOffered: Boolean?,
     modifier: Modifier,
 ) {
     val people = state.peopleNamedFirst
@@ -137,7 +144,12 @@ private fun PeopleGrid(
     val line = when (state.peopleLoad) {
         SectionLoad.LOADING -> null
         SectionLoad.FAILED -> null
-        SectionLoad.LOADED -> peopleStatusLine(state.peopleStatus, hasPeople = people.isNotEmpty(), groupingRunsHere = groupingRunsHere)
+        SectionLoad.LOADED -> peopleStatusLine(
+            state.peopleStatus,
+            hasPeople = people.isNotEmpty(),
+            groupingRunsHere = groupingRunsHere,
+            faceModelOffered = faceModelOffered,
+        )
     }
     LazyVerticalGrid(
         columns = WidthScaledGridCells(3),

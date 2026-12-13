@@ -34,9 +34,22 @@ class RelayDatabase(
             st.execute("PRAGMA journal_mode=WAL")
             st.execute("PRAGMA busy_timeout=5000")
             st.execute("PRAGMA foreign_keys=ON")
+            // ⚠⚠ Freed pages are zeroed, not left in the file: a body drop or an erasure that only
+            // unlinked its rows would keep the ciphertext readable in the file and its backups (T-R-17).
+            st.execute("PRAGMA secure_delete=ON")
         }
         migrate()
     }
+
+    /**
+     * Bumped by every path that deletes content bytes while holding this lock, BEFORE it deletes them
+     * (the drain and erasure batches, the closure purge). The paths that delete after releasing it
+     * (`gcSweep`, `dropRefs`) take the ref's own lock instead and spare a re-indexed ref. A content PUT notes it before its unlocked byte write and compares at commit:
+     * unchanged means no deletion can have touched its bytes, so the commit skips an existence check
+     * that on S3 is a network round trip under this lock (`SqliteContentBlobStore.store`). In memory:
+     * a restart also ends every PUT in flight.
+     */
+    val contentByteDeletions: java.util.concurrent.atomic.AtomicLong = java.util.concurrent.atomic.AtomicLong()
 
     /** Run [block] against the connection under the single-writer lock. */
     fun <T> withConnection(block: (Connection) -> T): T = lock.withLock { block(connection) }
@@ -565,6 +578,24 @@ class RelayDatabase(
                         latest_issued_at INTEGER NOT NULL
                     )
                     """.trimIndent(),
+                ),
+            ),
+            // The rows a pre-2026-12 body drop only flagged, ciphertext still inside (T-R-17). Empties as
+            // `SqliteSyncMailbox.scrubLegacyDroppedBodies` rewrites them; it makes finding none a lookup.
+            // ⚠ An index only, so the previous relay image still starts on this database.
+            Migration(
+                version = 5,
+                statements = listOf(
+                    "CREATE INDEX idx_sync_block_unscrubbed ON sync_block(seq) WHERE body_dropped = 1",
+                ),
+            ),
+            // Why a ref is queued for deletion (`FreeQueueOrigin`, threat model T-R-18): a free's rows drain
+            // past the operator's edge-only pause, and a read does not take them back out. ⚠ Nullable and
+            // added, so the previous relay image still inserts without it; NULL is read as an operator row.
+            Migration(
+                version = 6,
+                statements = listOf(
+                    "ALTER TABLE content_free_queue ADD COLUMN origin TEXT",
                 ),
             ),
         )

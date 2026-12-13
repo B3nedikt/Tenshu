@@ -5,7 +5,7 @@
 #
 #   docker build -f servers/commerce-service/Dockerfile -t tenshu-commerce .
 #
-# See docs/how-to/deploy-commerce-digitalocean.md. This is a SEPARATE trust boundary from the relay
+# See docs/how-to/deploy-commerce.md. This is a SEPARATE trust boundary from the relay
 # (commerce-billing-plane.md D1): it owns the issuer's private Ed25519 seed (A29) + the email
 # whitelist (A28); neither ever reaches the relay. Deploy it independently of the relay.
 

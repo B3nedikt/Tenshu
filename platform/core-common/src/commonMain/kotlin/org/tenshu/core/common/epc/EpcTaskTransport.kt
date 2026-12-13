@@ -56,6 +56,8 @@ class EpcTaskTransport(
 
     override fun bindPending(): Boolean = inner.bindPending()
 
+    override fun bindRefused(): Boolean = inner.bindRefused()
+
     override fun sendFile(uri: String) = inner.sendFile(uri)
 
     override var onCallback: ((ByteArray) -> Unit)? = null

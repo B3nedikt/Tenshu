@@ -564,7 +564,6 @@ amd64 image from COPY steps alone.
 ## Appendix — commerce issuer and entitlement-enforcement test
 
 The as-run issuer procedure is [move-commerce-to-scaleway.md](move-commerce-to-scaleway.md).
-⚠⚠ Never `apply` `deploy/digitalocean-commerce`: it is retired.
 
 For a closed test, use `dev_mode = "true"` and a `redemption_codes` seed.
 

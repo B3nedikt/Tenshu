@@ -23,4 +23,21 @@ object ProductCatalog {
     /** Quota for [productId]; [fallback] for an unknown id (e.g. a redeem-only or future tier). */
     fun quotaBytes(productId: String, fallback: Long): Long =
         StorageTiers.quotaBytes(productId, fallback)
+
+    /**
+     * The quota a credential for [productId] carries: the catalogue's figure for a catalogue tier, the
+     * configured top tier's for a [topTierProductId] outside the catalogue, and **Free's** for anything else.
+     *
+     * ⚠⚠ Fail closed. An unknown id used to fall back to the top tier, so a mistyped redemption-code
+     * product or price mapping minted 2 TiB credentials (threat model T-CB-21). Free is the floor the
+     * relay itself applies to a tier it has never heard of: neither a bypass nor a wall for someone
+     * who paid. [validate][CommerceConfig.validate] refuses such an id at startup; this is the backstop
+     * for one already stored.
+     */
+    fun credentialQuotaBytes(productId: String, topTierProductId: String, topTierQuotaBytes: Long): Long =
+        quotaBytes(productId, fallback = if (productId == topTierProductId) topTierQuotaBytes else StorageTiers.FREE_BYTES)
+
+    /** Whether [productId] is a tier this deployment sells: the catalogue's three or the configured top tier. */
+    fun isSold(productId: String, topTierProductId: String): Boolean =
+        productId == FREE || productId == BASIC || productId == PREMIUM || productId == topTierProductId
 }

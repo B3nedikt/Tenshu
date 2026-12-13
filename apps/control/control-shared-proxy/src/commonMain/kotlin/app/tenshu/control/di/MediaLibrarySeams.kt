@@ -14,7 +14,7 @@ import org.tenshu.file.proxy.liveContentIdsAt
 import org.tenshu.file.proxy.livePathsAmong
 import org.tenshu.file.proxy.previewForIndex
 import org.tenshu.file.proxy.largePreviewBackfillDone
-import org.tenshu.file.proxy.readAndExtract
+import org.tenshu.file.proxy.readConfirmedText
 import org.tenshu.file.proxy.walkDocumentLibrary
 import org.tenshu.file.proxy.walkImageLibrary
 import org.tenshu.inference.FileTextMatch
@@ -186,14 +186,16 @@ val fileLiveDocuments: LiveDocuments =
  * ⚠⚠ **OCR is chosen per walk** (`drive-content-search.md` CS5-D5): [ocrExtractors] read the walk's
  * documents only while [ocrAllowed] answers yes, and their ids differ from [extractors]', so every
  * stamp says which set read it. ⚠ Asked again before each OCR read (CS5-D7): a switch-off mid-walk
- * leaves the document unread, never read from pixels without consent.
+ * leaves the document unread, never read from pixels without consent. ⚠ [ocrExtractors] itself is
+ * asked per walk too: where the engine is a downloaded model, it is there from the first walk after
+ * the download (CS5-D25).
  */
 fun controlDocumentSource(
     files: FileDatabase,
     extractors: TextExtractors,
     liveDocuments: LiveDocuments,
-    /** The extractors with OCR, or `null` where this build cannot read scans. */
-    ocrExtractors: TextExtractors? = null,
+    /** The extractors with OCR, or `null` while this device cannot read scans. Asked once per walk. */
+    ocrExtractors: () -> TextExtractors? = { null },
     /** Whether `TEXT_IN_IMAGES` is on for this realm and this device, asked per walk and per read. */
     ocrAllowed: suspend (SessionContext) -> Boolean = { false },
     /**
@@ -206,8 +208,9 @@ fun controlDocumentSource(
     confirm: suspend (SessionContext, FileDatabase, String, String) -> Boolean =
         { context, store, path, contentId -> context.confirmsContent(store, path, contentId) },
 ): DocumentSource = DocumentSource { sessionContext ->
-    val readsPixels = ocrExtractors != null && ocrAllowed(sessionContext)
-    val set = if (readsPixels) ocrExtractors!! else extractors
+    val ocr = ocrExtractors()
+    val readsPixels = ocr != null && ocrAllowed(sessionContext)
+    val set = if (readsPixels) ocr!! else extractors
     val marked = markedContents(sessionContext)
     val library = sessionContext.walkDocumentLibrary { name, contentId ->
         set.forName(name) != null || (contentId != null && contentId in marked)
@@ -232,35 +235,10 @@ fun controlDocumentSource(
                 if (readsPixels && extractors.all.none { it.id == extractor.id } && !ocrAllowed(sessionContext)) {
                     return@text DocumentText.ReadFailed("text in images was switched off during the walk")
                 }
-                // ⚠ The file as it stood when it was read: an A-B-A — bytes that change and change
-                // back between the read and the hash — would otherwise pass the hash with text
-                // from the bytes in between. Asked again after the hash, below.
-                val before = files.fileSize(file.path) to files.lastModifiedMs(file.path)
-                val read = extractor.readAndExtract(files, file.path)
-                // ⚠⚠ The bytes are read by PATH, the outcome is stored by the CONTENT ID the walk
-                // saw. A file overwritten between the two would have its new text — or its new
-                // failure to parse — filed under its old content, and every other file sharing
-                // that content (a copy) would then be searchable by words it does not contain, or
-                // never indexed at all, for good, because the stamp says it is current. So the
-                // path is asked again after the read, and a document that moved on waits for the
-                // next pass. ⚠ A liveness read that cannot answer is the same "wait", never a
-                // verdict on the document.
-                //
-                // ⚠⚠ The row AND the bytes: an upload writes the bytes before it saves the row, so
-                // the row alone cannot see an overwrite in flight (`confirmsContent`).
-                val stamps = read is IndexText.Extracted || read is IndexText.Failed
-                val moved = stamps && try {
-                    !confirm(sessionContext, files, file.path, file.contentId ?: "") ||
-                        (files.fileSize(file.path) to files.lastModifiedMs(file.path)) != before
-                } catch (cancellation: kotlinx.coroutines.CancellationException) {
-                    throw cancellation
-                } catch (_: Throwable) {
-                    // ⚠ Anything at all: thrown out of here it would reach the pass as an extractor
-                    // failure and be STAMPED under the walk's content — the wrong direction.
-                    true
-                }
+                // ⚠⚠ The read every platform makes, held to the walk's content (`readConfirmedText`):
+                // a file that moved on while it was read is ReadFailed, never stamped.
+                val read = sessionContext.readConfirmedText(files, file.path, file.contentId, extractor, confirm)
                 when {
-                    moved -> DocumentText.ReadFailed("the file changed, or could not be confirmed, while it was being read")
                     read is IndexText.Extracted -> DocumentText.Extracted(
                         text = read.text,
                         source = read.kind.asSource(),
@@ -293,7 +271,11 @@ const val PLATFORM_TEXT_EXTRACTORS: String = "platformTextExtractors"
 
 /**
  * The Koin name a platform module binds its extractors that can also read scans under (CS5-D4):
- * each replaces the one of [PLATFORM_TEXT_EXTRACTORS] for the same format. ⚠ Bound only where the
- * engine runs (macOS); absent everywhere else.
+ * each replaces the one of [PLATFORM_TEXT_EXTRACTORS] for the same format. ⚠ Asked per walk: where
+ * the engine is a downloaded model (CS-5c) the list is empty until it lands (CS5-D25). Absent where
+ * no engine can run at all.
  */
 const val PLATFORM_OCR_TEXT_EXTRACTORS: String = "platformOcrTextExtractors"
+
+/** The Koin name of the downloaded text-recognition engine (`drive-content-search.md` §26), where one runs. */
+const val TEXT_RECOGNISER: String = "textRecogniser"

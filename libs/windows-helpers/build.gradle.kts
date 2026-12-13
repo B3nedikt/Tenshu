@@ -1,5 +1,8 @@
 plugins {
     id("org.jetbrains.kotlin.jvm")
+    // `HeicFixtures`: the one copy of the HEIC test image and its edits, for every module that tests a
+    // WIC decode (`testFixtures(project(":windows-helpers"))`).
+    `java-test-fixtures`
 }
 
 /**

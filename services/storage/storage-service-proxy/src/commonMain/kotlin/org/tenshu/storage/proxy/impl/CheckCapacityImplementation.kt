@@ -16,8 +16,14 @@ import org.tenshu.storage.proxy.availableAfterQueue
  * Tier-3 pre-flight impl (`docs/proposals/storage-capacity-gating.md` §2):
  * answers "do N bytes fit" from the [StorageCapacityHolder] figures, without
  * mutating anything. Unknown figures (unwired / pre-derivation) ⇒ optimistic
- * `fits = true` (matches the Tier-1/Tier-2 unknown-is-allow stance); no storage
- * ⇒ `fits = false`.
+ * `fits = true` (matches the Tier-1/Tier-2 unknown-is-allow stance).
+ *
+ * ⚠⚠ No storage plan ⇒ `fits = true` too. This is the **upload**-scale question, and upload is
+ * local-first (ADR 0019 amendment, [org.tenshu.storage.proxy.ensureWithinQuota]): a realm without a
+ * plan stores the bytes on the device and syncs them once a plan binds, so there is no ceiling to
+ * measure against. Answering `fits = false` here refused every folder upload on a planless device
+ * while the same files uploaded one at a time went through. Relay-only actions (sharing) refuse a
+ * planless realm through [org.tenshu.storage.proxy.ensureCapacity], never through this op.
  *
  * Hard limit: `required <= limit - used - queued` (ST-7) — the bytes already journalled for upload
  * are not in `used`, because the relay does not hold them yet, so leaving them out measured a whole
@@ -43,15 +49,11 @@ internal class CheckCapacityImplementation(
 
         val figures = storageCapacityHolder?.figures
         val result = when {
-            figures == null -> CapacityResult.create(
+            // Unknown figures are optimistic, and nothing caps a planless realm's uploads (class doc).
+            figures == null || !figures.hasStorage -> CapacityResult.create(
                 context = sessionContext.context,
                 fits = true,
                 availableBytes = Long.MAX_VALUE,
-            )
-            !figures.hasStorage -> CapacityResult.create(
-                context = sessionContext.context,
-                fits = false,
-                availableBytes = 0L,
             )
             else -> {
                 // ⚠⚠ Net of the upload queue, via the same helper `ensureWithinQuota` uses. This is

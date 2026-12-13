@@ -882,7 +882,7 @@ class TenshuPhotosRepository(
             ?.get()
 
     /** O(1), no payload read. ⚠ A failed probe reads as *not held*, which only costs a pull. */
-    private suspend fun holdsOriginal(path: String): Boolean =
+    override suspend fun holdsOriginal(path: String): Boolean =
         client.fileService.defaultFileSystem.hasLocalData(path).getOrNull()?.get() == true
 
     /**

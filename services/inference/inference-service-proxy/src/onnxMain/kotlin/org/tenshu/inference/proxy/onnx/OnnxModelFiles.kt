@@ -108,6 +108,59 @@ object OnnxModelFiles {
         }
     }
 
+    /**
+     * The YuNet detector's side-load name (`photos-ai-windows.md` §3): `<modelId>.onnx`, as the animal
+     * detector's ([animalDetectorFileName]), beside AuraFace's `auraface-v1-int8.embedder.onnx` ([faceFileName]).
+     */
+    fun yunetDetectorFileName(detector: YuNetModel = YuNetModel.Yunet2023Mar): String = "${detector.modelId}.onnx"
+
+    /**
+     * [animalDetectorStoreLocator]'s twin for the YuNet detector: **installed first** (its own catalog
+     * entry, role [ModelArtifactRole.FACE_DETECTOR]), the side-load [yunetDetectorFileName] second,
+     * resolved per call.
+     *
+     * ⚠⚠ Another installed version is **null**, never the side-load: the backend's stamp names this
+     * detector, and another must not run under it. ⚠ An installed file is sized against **its record**
+     * (as [faceStoreLocator] does), whose digest the installer checked against the signed catalog; a
+     * side-load, which has no record, against [detector]'s pin. A refusal is logged once per file.
+     */
+    fun yunetDetectorStoreLocator(
+        store: ModelStore,
+        root: File,
+        detector: YuNetModel = YuNetModel.Yunet2023Mar,
+    ): () -> String? {
+        val sideLoadFile = locatorFor(root) { yunetDetectorFileName(detector) }
+        var lastRefused: String? = null
+        fun refuse(file: File, expected: Long): String? {
+            val key = "${file.absolutePath}:${file.length()}"
+            if (key != lastRefused) {
+                lastRefused = key
+                println("OnnxModelFiles -> refused the YuNet detector ${file.name}: ${file.length()} bytes, expected $expected")
+            }
+            return null
+        }
+        val sideLoad: () -> String? = {
+            sideLoadFile()?.let { path -> File(path).let { if (it.length() == detector.byteSize) path else refuse(it, detector.byteSize) } }
+        }
+        return locate@{
+            val index: List<InstalledModelData> = try {
+                store.installed()
+            } catch (unreadable: ModelIndexUnreadableException) {
+                return@locate null
+            }
+            val installed = index.firstOrNull { it.modelId == detector.modelId } ?: return@locate sideLoad()
+            if (installed.modelVersion != detector.modelVersion) return@locate null
+            val artifact = installed.artifacts.firstOrNull { it.role == ModelArtifactRole.FACE_DETECTOR }
+                ?: return@locate sideLoad()
+            val file = File(root, artifact.localPath)
+            when {
+                !file.isFile -> sideLoad()
+                file.length() != artifact.byteSize -> refuse(file, artifact.byteSize)
+                else -> file.absolutePath
+            }
+        }
+    }
+
     /** The animal detector's side-load name (`photos-pets.md` §10.1): `<modelId>.onnx`, beside the others. */
     fun animalDetectorFileName(model: AnimalDetectorModel = AnimalDetectorModel.RfDetrNanoInt8): String = "${model.modelId}.onnx"
 
@@ -192,6 +245,61 @@ object OnnxModelFiles {
                 file.length() != model.byteSize -> null
                 else -> file.absolutePath
             }
+        }
+    }
+
+    /**
+     * The text-recognition engine's files (`drive-content-search.md` CS5-D24): **installed first**
+     * (the entry's own, digest-checked at download), the side-load names second, resolved per call
+     * so a download or a removal takes effect on the next walk (CS5-D25).
+     *
+     * [models] are the versions this build reads with, newest first (§26.11: version 2 adds the line
+     * orientation classifier, version 1 reads as before it). The answer names the version it found,
+     * whose revision the readings are stamped with.
+     *
+     * ⚠⚠ All of a version's files from one source or none: a detector from the store beside a
+     * side-loaded dictionary is a pair nothing verified together. ⚠⚠ An installed version not in
+     * [models], or a file whose size is not the descriptor's, is **null**, never the side-load: the
+     * stamp names the revision, and another engine must not read under it. ⚠ A side-load is the
+     * newest version whose files are all there, so a fourth file side-loaded beside the three is read.
+     */
+    fun textRecognitionLocator(
+        store: ModelStore,
+        root: File,
+        models: List<TextRecognitionModel> = TextRecognitionModel.PpOcrV5MobileLatinVersions,
+    ): () -> TextRecognitionFiles? {
+        require(models.isNotEmpty() && models.all { it.modelId == models.first().modelId }) { "one entry's versions" }
+        val modelId = models.first().modelId
+        fun sized(file: File, artifact: TextRecognitionModel.Artifact): String? =
+            file.takeIf { it.isFile && it.length() == artifact.byteSize }?.absolutePath
+        fun files(model: TextRecognitionModel, paths: List<String?>): TextRecognitionFiles? {
+            if (paths.any { it == null }) return null
+            val byRole = model.artifacts.zip(paths).associate { (artifact, path) -> artifact.role to path!! }
+            return TextRecognitionFiles(
+                detector = byRole.getValue(model.detector.role),
+                recogniser = byRole.getValue(model.recogniser.role),
+                dictionary = byRole.getValue(model.dictionary.role),
+                orientation = model.orientation?.let { byRole.getValue(it.role) },
+                model = model,
+            )
+        }
+        val sideLoad: () -> TextRecognitionFiles? = {
+            val directory = File(root, DIRECTORY)
+            models.firstNotNullOfOrNull { model -> files(model, model.artifacts.map { sized(File(directory, it.sideLoadName), it) }) }
+        }
+        return locate@{
+            val index: List<InstalledModelData> = try {
+                store.installed()
+            } catch (unreadable: ModelIndexUnreadableException) {
+                return@locate null
+            }
+            val installed = index.firstOrNull { it.modelId == modelId } ?: return@locate sideLoad()
+            val model = models.firstOrNull { it.modelVersion == installed.modelVersion } ?: return@locate null
+            val found = model.artifacts.map { artifact ->
+                installed.artifacts.firstOrNull { it.role == artifact.role }?.let { File(root, it.localPath) }
+            }
+            if (found.any { it == null || !it.isFile }) return@locate sideLoad()
+            files(model, model.artifacts.zip(found).map { (artifact, file) -> sized(file!!, artifact) })
         }
     }
 

@@ -215,7 +215,8 @@ fun Route.configureContentRouting(
             // how a correct upload repairs a corrupt blob, and cost one hash and no read. Any other body
             // asks what is stored: a real chunk stays; anything else is a manifest or slice being
             // re-sealed. ⚠⚠ See [isChunkAt] for why a matching hash alone does not make a chunk.
-            // ⚠⚠ The stored-bytes question runs inside the store's write lock (see `mayReplace`).
+            // ⚠⚠ The stored-bytes question runs under the store's per-ref lock, never the database lock
+            // (`SqliteContentBlobStore.store`).
             val mayReplace: ((ByteArray) -> Boolean)? =
                 if (ciphertext.isChunkAt(ref)) null else { stored -> !stored.isChunkAt(ref) }
             val putResult = if (quotaBytes == null) {
