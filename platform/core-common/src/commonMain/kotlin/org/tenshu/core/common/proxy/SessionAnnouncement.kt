@@ -21,7 +21,7 @@ import org.tenshu.core.common.schema.VersionVector
 class SessionAnnouncement {
 
     /**
-     * The client's *current* vector from the last admitted announce on this session, or `null` if
+     * The client's *current* **API** vector from the last admitted announce on this session, or `null` if
      * none yet — what the response half of O6 down-levels against
      * (`core-version-compatibility.md` §4.5).
      */

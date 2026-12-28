@@ -403,6 +403,9 @@ Two consequences, both now built:
 case. A rename would churn four apps that shipped it days earlier for no behavioural gain;
 the KDoc carries the truth instead.
 
+`Held` is a second reachable case, reported after `Fenced`: one or more of the app's services
+wait for an update while everything else syncs ([`core-schema-fence-relaxation.md`](core-schema-fence-relaxation.md) §4.14).
+
 ### 8.3.2 What is NOT wired, and the decision it needs
 
 **Timeline, Maps and Contacts have no fence surface**, and this is not simply "more of

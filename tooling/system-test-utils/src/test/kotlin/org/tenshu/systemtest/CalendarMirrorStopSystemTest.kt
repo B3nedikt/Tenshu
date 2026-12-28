@@ -193,6 +193,7 @@ class CalendarMirrorStopSystemTest {
         client = client.tenshuClient,
         deviceIdentity = CalendarDeviceIdentity { client.syncManager.currentDeviceId },
         reachability = null /* test: no reachability engine */,
+        held = { false } /* test: nothing is held */,
     )
 
     private fun blockCount(system: TestSystem, ownerId: String): Int =

@@ -1,5 +1,7 @@
 package app.tenshu.mia.ui
 
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.displayCutout
 import app.tenshu.ui.feedback.appControlBlockedLabel
 import app.tenshu.ui.feedback.appControlBlockedTitle
 import app.tenshu.ui.feedback.SyncActivityCapsule
@@ -36,7 +38,6 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -46,6 +47,10 @@ import app.tenshu.mia.shared.resources.mia_fenced_update_control
 import app.tenshu.mia.shared.resources.mia_fenced_update_this_app
 import app.tenshu.mia.shared.resources.mia_fenced_update_both
 import app.tenshu.mia.shared.resources.mia_fenced_update_unknown
+import app.tenshu.mia.shared.resources.mia_held_update_both
+import app.tenshu.mia.shared.resources.mia_held_update_control
+import app.tenshu.mia.shared.resources.mia_held_update_this_app
+import app.tenshu.mia.shared.resources.mia_held_update_unknown
 import app.tenshu.mia.shared.resources.mia_control_get_action
 import app.tenshu.mia.shared.resources.mia_control_not_installed
 import app.tenshu.mia.shared.resources.mia_control_not_installed_other_channel
@@ -57,6 +62,7 @@ import app.tenshu.mia.shared.resources.mia_nav_chat
 import app.tenshu.mia.shared.resources.mia_nav_history
 import app.tenshu.mia.shared.resources.mia_nav_settings
 import app.tenshu.mia.ui.navigation.Destination
+import app.tenshu.mia.ui.navigation.rememberMiaNavState
 import app.tenshu.mia.ui.screens.chat.ChatScreen
 import app.tenshu.mia.ui.screens.chat.ChatViewModel
 import app.tenshu.mia.ui.screens.history.ConversationDetailScreen
@@ -155,14 +161,15 @@ fun App(
     when (onboarded) {
         null -> Unit
         false -> OnboardingScreen(koinViewModel<OnboardingViewModel>())
-        true -> MainShell(fenced = reason as? UnreachableReason.Fenced)
+        true -> MainShell(behind = reason.takeIf { it is UnreachableReason.Fenced || it is UnreachableReason.Held })
     }
 }
 
-/** [fenced]: this device's fence verdict, the one Control reason the strip shows (§29). */
+/** [behind]: this device's fence or hold verdict, the Control reasons the strip shows (§29). */
 @Composable
-private fun MainShell(fenced: UnreachableReason.Fenced?) {
-    val backStack = remember { mutableStateListOf<Destination>(Destination.Chat) }
+private fun MainShell(behind: UnreachableReason?) {
+    val navState = rememberMiaNavState()
+    val backStack = navState.backStack
     fun pop() { if (backStack.size > 1) backStack.removeLastOrNull() }
     fun selectTop(destination: Destination.TopLevel) {
         if (backStack.lastOrNull() != destination) {
@@ -188,7 +195,8 @@ private fun MainShell(fenced: UnreachableReason.Fenced?) {
     AdaptiveNavScaffold(
         navItems = navItems,
         showNav = current is Destination.TopLevel,
-        contentWindowInsets = WindowInsets.systemBars,
+        // The system bars and the camera cutout, which a phone on its side puts beside the content.
+        contentWindowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout),
     ) {
         // ⚠ Inside the scaffold's content, which is where the status-bar inset has already been
         // applied (`contentWindowInsets = systemBars` above) — so the banner is inset for free.
@@ -200,7 +208,7 @@ private fun MainShell(fenced: UnreachableReason.Fenced?) {
         val tenshuClient: TenshuClient = koinInject()
         val connectivity = remember(tenshuClient) { tenshuClient.syncService.syncConnectivity() }
         val syncProblem = rememberSuiteSyncProblem(
-            reason = fenced,
+            reason = behind,
             storage = rememberRealmStorageState(),
             connectivity = connectivity,
         )
@@ -282,22 +290,30 @@ private fun navLabel(destination: Destination.TopLevel): String = when (destinat
  * The fence strip (§29): this device stopped receiving changes. ⚠⚠ The app to name follows who
  * hosts the runtime: Control on Android and desktop, so "update Mia" there would leave the user
  * stuck after doing it; `null` names nothing rather than guess (`core-schema-skew-surface.md`).
- * Only `Fenced` reaches this slot; anything else draws nothing.
+ * Only `Fenced` and `Held` reach this slot; anything else draws nothing. A hold has its own
+ * words: only some of what Mia reads is waiting, and the rest is current.
  */
 @Composable
 internal fun FencedBanner(reason: UnreachableReason) {
-    val fenced = reason as? UnreachableReason.Fenced ?: return
+    val update = when (reason) {
+        is UnreachableReason.Fenced -> reason.update
+        is UnreachableReason.Held -> reason.update
+        else -> return
+    }
+    val held = reason is UnreachableReason.Held
     // ⚠ The siblings' icon and button (review): an update glyph, not the outage cloud, and an
     // Update action wherever this copy has a page to open (a direct install, desktop).
-    val action = rememberControlBannerAction(fenced, rememberControlInstallRoute())
+    val action = rememberControlBannerAction(reason, rememberControlInstallRoute())
     ErrorBanner(
-        text = when (fenced.update) {
-            UpdateTarget.CONTROL -> stringResource(Res.string.mia_fenced_update_control)
-            UpdateTarget.THIS_APP -> stringResource(Res.string.mia_fenced_update_this_app)
-            UpdateTarget.BOTH -> stringResource(Res.string.mia_fenced_update_both)
-            null -> stringResource(Res.string.mia_fenced_update_unknown)
-        },
-        icon = controlBannerIcon(fenced),
+        text = stringResource(
+            when (update) {
+                UpdateTarget.CONTROL -> if (held) Res.string.mia_held_update_control else Res.string.mia_fenced_update_control
+                UpdateTarget.THIS_APP -> if (held) Res.string.mia_held_update_this_app else Res.string.mia_fenced_update_this_app
+                UpdateTarget.BOTH -> if (held) Res.string.mia_held_update_both else Res.string.mia_fenced_update_both
+                null -> if (held) Res.string.mia_held_update_unknown else Res.string.mia_fenced_update_unknown
+            }
+        ),
+        icon = controlBannerIcon(reason),
         actionLabel = action?.let {
             when (it.kind) {
                 ControlBannerAction.Kind.UPDATE -> stringResource(Res.string.mia_update_action)

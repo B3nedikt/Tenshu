@@ -287,6 +287,10 @@
     <string name="fit_fenced_update_both">This device is older than your other devices, so new health data has stopped arriving. Everything already here is safe.</string>
     <!-- No host published a RuntimeIdentity row: say what is true, name nothing. -->
     <string name="fit_fenced_update_unknown">This device is older than your other devices, so new health data has stopped arriving. Updating Tenshu on this device fixes it. Everything already here is safe.</string>
+    <string name="fit_held_update_both">Update Fit and Tenshu Control to get new health data. New health data from your other devices will appear after the update, and health data can't be changed on this device until then. Everything already here is safe.</string>
+    <string name="fit_held_update_control">Update Tenshu Control to get new health data. New health data from your other devices will appear after the update, and health data can't be changed on this device until then. Everything already here is safe.</string>
+    <string name="fit_held_update_this_app">Update Fit to get new health data. New health data from your other devices will appear after the update, and health data can't be changed on this device until then. Everything already here is safe.</string>
+    <string name="fit_held_update_unknown">Update Tenshu on this device to get new health data. New health data from your other devices will appear after the update, and health data can't be changed on this device until then. Everything already here is safe.</string>
     <string name="fit_record_saved_locally_title">Saved on this device</string>
     <string name="fit_record_saved_locally_body">Tenshu Control isn't reachable right now. Your workout is safe here and will finish saving automatically once Control is back.</string>
     <string name="fit_record_saved_locally_ok">OK</string>

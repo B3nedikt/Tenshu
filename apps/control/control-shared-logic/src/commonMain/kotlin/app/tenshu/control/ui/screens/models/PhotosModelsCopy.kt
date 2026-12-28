@@ -221,7 +221,7 @@ object PhotosModelsCopy {
     /** The Library's toolbar button, the list behind it, and its one row: the path [ModelsSwitchHome] names. */
     const val SETTINGS = "Settings"
     const val MODELS = "Models"
-    const val MODELS_ROW_DETAIL = "Search photos by description, on this device"
+    const val MODELS_ROW_DETAIL = "Download, check or remove the AI models"
     const val DONE = "Done"
     const val OK = "OK"
     const val CHECKING_AGAIN = "Checking again…"

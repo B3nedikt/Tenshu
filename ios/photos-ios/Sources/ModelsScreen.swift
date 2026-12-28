@@ -243,12 +243,13 @@ struct ModelsScreen: View {
         Section {
             VStack(alignment: .leading, spacing: 4) {
                 Text(PhotosWords.say(text))
-                if let detail { Text(PhotosWords.say(detail)).font(.subheadline).foregroundStyle(.secondary) }
+                if let detail { Text(PhotosWords.say(detail)).font(.subheadline).foregroundStyle(PhotosListColors.detail) }
             }
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("models-notice")
             if let tryAgain {
                 Button(PhotosWords.say(tryAgain)) { model.send { $0.retry() } }
+                    .foregroundStyle(PhotosListColors.action)
                     .accessibilityIdentifier("models-try-again")
             }
         }
@@ -268,6 +269,7 @@ private struct ModelsMessageSection: View {
                 Text(PhotosWords.say(message))
                     .accessibilityIdentifier("models-message")
                 Button(PhotosWords.say(PhotosModelsCopy.shared.OK), action: consume)
+                    .foregroundStyle(PhotosListColors.action)
                     .accessibilityIdentifier("models-message-dismiss")
             }
             // VoiceOver hears it when it arrives, wherever its cursor is, and hears the one that
@@ -287,9 +289,9 @@ private struct ModelRowSection: View {
         Section {
             VStack(alignment: .leading, spacing: 4) {
                 Text(row.title).font(.headline)
-                Text(PhotosWords.say(row.facts)).font(.footnote).foregroundStyle(.secondary)
+                Text(PhotosWords.say(row.facts)).font(.footnote).foregroundStyle(PhotosListColors.detail)
                 if let status = row.status { Text(PhotosWords.say(status)).padding(.top, 2) }
-                if let detail = row.detail { Text(PhotosWords.say(detail)).font(.subheadline).foregroundStyle(.secondary) }
+                if let detail = row.detail { Text(PhotosWords.say(detail)).font(.subheadline).foregroundStyle(PhotosListColors.detail) }
                 if let progress = row.progress {
                     switch onEnum(of: progress) {
                     case .bar(let bar): ProgressView(value: bar.fraction).padding(.top, 4)
@@ -303,6 +305,7 @@ private struct ModelRowSection: View {
                 Button(PhotosWords.say(action.label), role: role(action.kind)) {
                     model.send { PhotosModelsCopyKt.photosModelsPress(viewModel: $0, modelId: row.modelId, action: action) }
                 }
+                .foregroundStyle(action.kind == .remove ? PhotosListColors.destructive : PhotosListColors.action)
                 .accessibilityIdentifier("models-action-\(action.kind.name)-\(row.modelId)")
             }
         }
@@ -324,10 +327,10 @@ private struct IndexingSection: View {
     @ObservedObject var model: ModelsModel
 
     var body: some View {
-        Section(PhotosWords.say(indexing.title)) {
+        Section {
             VStack(alignment: .leading, spacing: 4) {
                 Text(PhotosWords.say(indexing.status))
-                if let detail = indexing.detail { Text(PhotosWords.say(detail)).font(.subheadline).foregroundStyle(.secondary) }
+                if let detail = indexing.detail { Text(PhotosWords.say(detail)).font(.subheadline).foregroundStyle(PhotosListColors.detail) }
                 if let progress = indexing.progress {
                     switch onEnum(of: progress) {
                     case .bar(let bar): ProgressView(value: bar.fraction).padding(.top, 4)
@@ -335,7 +338,10 @@ private struct IndexingSection: View {
                     }
                 }
                 if let coverage = indexing.coverage {
-                    Text(PhotosWords.say(coverage)).font(.footnote).foregroundStyle(.secondary).padding(.top, 2)
+                    Text(PhotosWords.say(coverage)).font(.footnote).foregroundStyle(PhotosListColors.detail)
+                        // ⚠ The list measured this wrapped line a fraction short, and the audit found it clipped.
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 2)
                 }
             }
             .accessibilityElement(children: .combine)
@@ -344,8 +350,11 @@ private struct IndexingSection: View {
                 Button(PhotosWords.say(action.label)) {
                     model.send { PhotosModelsCopyKt.photosIndexingPress(viewModel: $0, action: action) }
                 }
+                .foregroundStyle(PhotosListColors.action)
                 .accessibilityIdentifier("models-index-\(action.kind.name)")
             }
+        } header: {
+            Text(PhotosWords.say(indexing.title)).foregroundStyle(PhotosListColors.detail)
         }
     }
 }
@@ -424,21 +433,23 @@ struct ModelFeatureScreen: View {
         Section {
             Text(PhotosWords.say(screen.about))
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(PhotosListColors.detail)
                 .accessibilityIdentifier("feature-description")
         }
     }
 
     private func devices(_ screen: PhotosFeatureScreen) -> some View {
-        Section(PhotosWords.say(screen.devicesHeader)) {
+        Section {
             device(screen.thisDevice)
             ForEach(screen.others, id: \.key) { other in device(other) }
             if let notice = screen.othersNotice {
                 Text(PhotosWords.say(notice))
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(PhotosListColors.detail)
                     .accessibilityIdentifier("feature-others-notice")
             }
+        } header: {
+            Text(PhotosWords.say(screen.devicesHeader)).foregroundStyle(PhotosListColors.detail)
         }
     }
 
@@ -447,6 +458,7 @@ struct ModelFeatureScreen: View {
         if let everywhere = screen.everywhere {
             Section {
                 Button(PhotosWords.say(everywhere.label), role: .destructive) { asking = true }
+                    .foregroundStyle(PhotosListColors.destructive)
                     .accessibilityIdentifier("feature-everywhere")
             }
         }
@@ -462,7 +474,7 @@ struct ModelFeatureScreen: View {
         })) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(deviceName(device))
-                Text(PhotosWords.say(device.status)).font(.subheadline).foregroundStyle(.secondary)
+                Text(PhotosWords.say(device.status)).font(.subheadline).foregroundStyle(PhotosListColors.detail)
             }
         }
         .disabled(device.press == nil)

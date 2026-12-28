@@ -107,7 +107,8 @@ empty, because no mail server is deployed
 ([`mail-private-email-service.md`](../proposals/mail-private-email-service.md) §3.6). The local
 mail server runs **without** `DEV_MODE`, so it takes only a real entitlement token for sending,
 as a deployed one would; collecting needs no credential. An Android emulator build needs
-`-Ptenshu.mailUrl=http://10.0.2.2:8083` beside the relay and commerce origins.
+`-Ptenshu.mailUrl=http://localhost:8083` beside the relay and commerce origins, each with
+`adb reverse tcp:<port> tcp:<port>` (`10.0.2.2` times out on an Android 17 image).
 
 Onboard as a new user. This bootstraps a genesis realm against your local relay.
 

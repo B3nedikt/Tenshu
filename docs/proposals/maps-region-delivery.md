@@ -524,7 +524,7 @@ constraints and the how-to should stop presenting them as one procedure:
   ordinary connection with no planet on disk. Outputs are tens of MB to a few GB. This needs no VM, ever.
 - **The `global` planet publish — in-region VM, sized by RAM.** `tiles-build.sh` links the planet in
   as-is (D10 streamed coverage), so the whole artifact must be materialised *and* pushed to the bucket:
-  15–25 GB zoom-capped, ~100 GB full. On a fra1 droplet the fetch is fast and the upload to Spaces is
+  ~70 GB zoom-capped at z14, ~140 GB full (measured, §6.3). On a fra1 droplet the fetch is fast and the upload to Spaces is
   in-region; on a home uplink it is a multi-day job that you do not want to have to restart.
   ⚠ **The binding constraint is memory, not disk** — `pmtiles extract` holds the output archive's tile
   directory resident, and a z14 planet has tens of millions of entries. Measured 2026-07-21: a 1 GB
@@ -582,7 +582,8 @@ whether the run is triggered from CI or by hand on a droplet.
    manifest, and lands the bundle in the canonical region store.
 5. The app pulls the bundle over the IPC **pull range-source** into its own `filesDir`
    (D5/D6) and points MapLibre at `pmtiles://file://…`. One network download; at most one
-   cheap local copy per consuming app.
+   cheap local copy per consuming app. ⚠ **The desktop makes no copy:** it reads the installed
+   region in place, a range at a time ([§7.2](#72-the-desktop-reads-an-installed-region-in-place-never-a-copy-2026-12-24)).
 6. Update = same flow when the catalog shows a newer build for an installed region; the old
    bundle is replaced atomically (download-then-rename), never patched in place (v1).
 
@@ -642,7 +643,7 @@ cache-of-what-you-viewed to complete-on-disk.
 
 ## 6. Costs (why "included in the subscription" is safe)
 
-Sized 2026-07: planet PMTiles ≈ 100–120 GB; keeping two dated builds ≈ 2.5× planet ≈
+⚠ Re-measured 2026-12-22 in §6.3, which supersedes the sizes here. Sized 2026-07: planet PMTiles ≈ 100–120 GB; keeping two dated builds ≈ 2.5× planet ≈
 300 GB with all region extracts. DO Spaces: $5/mo covers the first 250 GB + 1 TB egress
 (overage ~$0.02/GB storage, ~$0.01/GB egress). R2: ~$4.5/mo at 300 GB with **zero** egress.
 The build job: a few hours on a rented 64 GB+ instance per cycle, single-digit dollars
@@ -657,7 +658,150 @@ which is exactly how the UX should present it. (The v0.4 streaming default holds
 zero-egress host with edge rate limits + a spend cap; on a per-egress origin, a public streaming
 endpoint is exposed to denial-of-wallet — D1 / §7 phase 4.)
 
+### 6.1 The whole-world region (`global`): streamed by every device, downloaded by none
+
+Decided 2026-12-19: publish `global`, the Protomaps planet capped at z14 (~70 GB, §6.3), built by
+[`tiles-pipeline.md`](../how-to/tiles-pipeline.md) procedure B. It is what makes a streamed map draw
+outside the downloadable regions. It is **never a download**: 70 GB on a phone is not "keep this area
+offline", and nobody streams more than the tiles on screen.
+
+- **How it is recognised: its coverage box, not its id.** A catalog row whose `coverage` is
+  `-180,-90,180,90` (or wider) is the world (`WholeWorldRegion.isWholeWorld`, `:map-region-service`).
+  It is the rule `scripts/tiles-build.sh` already uses to link the planet in as `global`, so the build
+  and the apps agree under any id, and the id stays free to change. A row with no coverage (the install
+  index) is not the world.
+- **Every surface that offers a download leaves it out:** `RegionTerminus.offerFor` /
+  `offersForRoute` / `missingForRoute` (Maps' place offer, Timeline's trip offer, Fit's route check,
+  Photos' setup sheet and blank-map offer), Maps' region picker (`ClientRegionRepository.regions`,
+  which the iOS picker reads too) and Control's Offline maps (`offlineMapsSnapshot`, the last-known
+  catalog included). A copy that is somehow resident still lists in the pickers, so it can be deleted.
+  The proxy refuses it as well (`DefaultRegionDownloader`, before a byte is fetched).
+- **Streaming reads it wherever no downloaded region holds the point** (§6.2).
+- **Photos' places map anchors on it when no one downloaded region holds the library**
+  (`libraryAnchor`): a downloaded region whose box holds every located photo is streamed (the tightest
+  one); otherwise the anchor point stays in the region with the most photos (installed first,
+  so an installed region still opens the map without the network) and the region to stream is
+  `global`, passed as `renderableStream`'s `prefer`. One stream per opening (`PhotoStreamGate`), so
+  streaming Bavaria for a library mostly in Bavaria left the rest blank.
+  - ⚠⚠ *Amended 2026-12-26 (`photos-places-map.md` §6.7):* the gate held **one** stream per opening, and
+    a first move that attached a **regional** stream (a second downloaded region, step 2 below, or a
+    catalog without `global`) left everything past it black until the map reopened (found on Windows the
+    day `global` was published). A map still draws one archive at a time, but a move off the attached
+    stream now asks again (at most three streams per opening), and the answer there is `global`. Both
+    tile seams read a stream's coverage from its header instead of answering "covers" everywhere.
+  - *Amended 2026-12-28 (`photos-places-map.md` §6.8):* the three count only streams read from the tile
+    host. `RegionStreamHandle.onDevice` says a stream's region is downloaded, so a swap to it is free.
+- **Threat model:** T-MR-03's viewport pattern now reaches anywhere in the world at up to z14
+  (`threat-model.md` §8.18, *Whole-world region*).
+- ⚠ The proxy's transit-stop tier (`TileTransitStopSource`) resolves the smallest catalog box too, so
+  outside the regions it now range-reads `global`'s z14 tiles for stops before falling back to the
+  geocoder; z14 carries few stop features, so expect it to answer rarely there.
+
 ---
+
+### 6.2 Which archive a map reads, and what the catalog may hold
+
+Decided 2026-12-22. Every archive is a standalone PMTiles file with its own low-zoom pyramid, cut by
+**bounding box**. Nothing is shared between two of them, so every overlap is stored twice by whoever
+holds both, and the boxes overlap already: Bayern's and Österreich's share 47 % of Bayern's box
+(everything south of 49.02°N, Munich and Salzburg included).
+
+**The stream rule** (`streamRegionFor`, `:map-region-app`), in order:
+
+1. the region the caller chose (`prefer`), where its box holds the point;
+2. the tightest **downloaded** region whose box holds the point (the proxy serves it from disk, no
+   request);
+3. `global`;
+4. with no `global` in the catalog, the tightest catalog box.
+
+- ⚠⚠ **A region that is not downloaded is never streamed once `global` is published.** "The tightest
+  box" was the rule before, and it failed twice. Salzburg is inside Bayern's box, which is smaller than
+  Österreich's, so a device holding Österreich went to the network for Bayern. And each streamed region
+  is its own tile cache (keyed by region, in each app's sandbox, 128 MiB), so the same ground was cached
+  once per archive that had ever drawn it. One streamed archive is one cache identity per app.
+- ⚠ **The cost is one zoom level while streaming.** Regional archives carry the planet's full band
+  (z15); `global` stops at z14 and MapLibre overzooms from there. Snippet cameras sit at 14.5, and the
+  bundled demo archive, which also stops at z14, is what they have always drawn on a fresh install.
+  A downloaded region keeps z15. Revisit when a surface needs turn-level detail (navigation).
+- ⚠ **The proxy's transit-stop tier is not under this rule.** `TileTransitStopSource` still range-reads
+  the smallest covering box, so inside a region it reads the regional archive's deepest zoom, where the
+  stop features are. Outside the regions it reads `global`'s z14 and will answer rarely.
+
+**What the catalog may hold:**
+
+- ⚠⚠ **No parent archives.** "Deutschland" beside "Bayern" would store Bayern twice on every device
+  holding both. A country or continent row in a picker is a **group that downloads its leaf regions**:
+  derived client-side like the continent headings (D7), or carried as real catalog fields, which is a
+  wire reshape of `RegionEntry` (House Rule 9). `global` is the one archive that contains others, and
+  it is never a download (§6.1).
+- **Leaf regions are added where there are users**, one `pmtiles extract` against the published planet
+  each (procedure A, no VM). They exist for offline use and for the z15 band; a streamed map no longer
+  needs one, so there is no coverage reason to pre-build a continent.
+- **Later, not built: cut by polygon.** Cutting a leaf by its border polygon (`pmtiles extract
+  --region`, the vendored `.poly` set of D7) removes the box overlap. ⚠⚠ Resolution must move to the
+  same polygons in the same change: a box-resolved point in a polygon-cut archive is a border town
+  whose archive does not hold it. Until then, overlap is the accepted price of box cuts.
+
+### 6.3 Sizes and storage cost, measured 2026-12-22
+
+`pmtiles extract --dry-run` against the Protomaps build of 2026-12-21 (140.5 GB at its full z0–15).
+The method gives 1.8 GB for Bayern's box, which is what the live Bayern archive weighs, so the figures
+are what a build would produce. Boxes, not polygons.
+
+| Area | z≤15 (full) | z≤14 | z≤13 |
+|---|---|---|---|
+| World | 140 GB | 70 GB | 36 GB (z≤12: 18 GB) |
+| Europe (`-25,34,45,72`) | 50 GB | 25 GB | 14 GB |
+| USA, contiguous | 19 GB | 9.0 GB | 4.3 GB |
+| India | 5.3 GB | 2.5 GB | 1.4 GB |
+| Japan | 3.7 GB | 1.7 GB | 0.86 GB |
+| Thailand | 0.89 GB | 0.46 GB | 0.25 GB |
+| South Korea | 0.75 GB | 0.39 GB | 0.21 GB |
+| Taiwan | 0.25 GB | 0.10 GB | 0.05 GB |
+| Singapore | 27 MB | 13 MB | 6 MB |
+| Bayern (for scale) | 1.8 GB | 0.92 GB | 0.49 GB |
+
+Each zoom level dropped halves the archive. ⚠ The 15–25 GB this document and the runbook gave for the
+z14 planet was a z12 figure: z14 is **70 GB**.
+
+**Cost on R2** at its list price of $0.015 per GB-month (first 10 GB free, no egress charge; check the
+price before budgeting):
+
+| What is stored | Size | Per month |
+|---|---|---|
+| World at z14 | 70 GB | ~$1.05 |
+| World at z13 | 36 GB | ~$0.55 |
+| World at full z15 | 140 GB | ~$2.10 |
+| Europe + USA + the six Asian rows, z15 | 80 GB | ~$1.20 |
+| The same, z14 | 39 GB | ~$0.60 |
+| Today's four DACH leaves, z15 | 5.4 GB | ~$0.08 |
+
+Reads are the other meter: $0.36 per million beyond 10 million free a month. A streamed view is a few
+dozen 256 KiB chunk reads, kept on the device afterwards, so the free tier covers on the order of
+100,000 map views a month.
+
+**What follows:**
+
+- ⚠ **Storage does not decide anything.** Every option is between fifty cents and two dollars a month,
+  so leaving out parts of the world to save space saves nothing worth a hole in the map. What an
+  archive's size costs is build memory (the z14 planet needs 8 GB or more, runbook procedure B), upload
+  time (70 GB is about four hours at 40 Mbit/s) and, for a download, room on a phone.
+- **Streaming: the whole world, one archive, z14.** ~$1 a month. No coverage list to curate, and a
+  place hero or a trip draws wherever the user went.
+- **Downloads: leaves on demand, full z15.** DACH today; the next leaf when a user is there or asks.
+  All of Europe as leaves would be ~50 GB plus box overlap, under a dollar a month, so the limit is
+  curation and the length of the picker, not storage.
+- **Steady state is one dated build.** A new build is published beside the old one, the catalog is
+  re-signed to point at it, and the old objects are deleted after a grace period for devices mid-stream.
+  Storage doubles only for that window: ~$2 in a month that rebuilds `global`.
+- **Total as recommended: ~76 GB, about $1.15 a month**, against ~$0.08 today.
+
+**As published, 2026-12-26.** The catalog names `global` (69,648,424,444 bytes, z0 to z14, cut from
+the Protomaps build of 2026-12-23) beside the four DACH regions, which are the 2026-08 objects
+unchanged. `test-firenze` and `test-toscana` left the catalog and the bucket in the same publish:
+they were listed to every user as downloads. The bucket holds 69.9 GiB. ⚠ `global` is four months
+newer than the regions, so a streamed map and a downloaded region can disagree until the regions
+are rebuilt.
 
 ## 7. Phasing (each independently shippable)
 
@@ -1430,6 +1574,109 @@ Control's *Offline maps* surface (whole-region download/delete) shipped. Sizes b
 2b–2d → Track 3 (user-facing polish; 3a is nearly free now) → **5a before any real-world exposure** →
 4b / 5b as scoped follow-on tracks → Track 6 as roadmap.
 
+### 7.2 The desktop reads an installed region in place, never a copy (2026-12-24)
+
+**Why.** Found on the maintainer's Windows PC: Control had downloaded Bavaria (`de-bayern.pmtiles`, 1.7 GB, in
+Control's `content\map-regions`), and the first time Photos opened its places map it drained the whole region over
+`readRegionRange` into `~\.tenshu\photos\map-regions\de-bayern.pmtiles`, 256 KiB a read: a second 1.7 GB, and a
+slow first open. Every desktop map app had the same path (§7 render slice: `RegionBundleStager` +
+`stageRegionBundle`, "a second local copy … in the app sandbox"), so a region could sit on disk up to five times.
+The copy existed because MapLibre needed a real `pmtiles://file://` path and an app may reach Control only over IPC
+(Q5). The desktop engine no longer needs the path: since PM-3 it reads any archive through the private
+`tenshu-region://` scheme a range at a time (`RegionStreamResources`), which is how a streamed region already pans.
+
+#### 7.2.1 What each platform did (as found)
+
+| Surface | Desktop (Windows, macOS, Linux) | Android | iOS |
+|---|---|---|---|
+| Photos' places map, installed region | **copied** (`installedRegionFor` → `stageRegionBundle` into `photos/map-regions`) then `pmtiles://file://` | **copied** into `filesDir/map-regions`, then a file | no map (`PhotoPlacesBasemap.ios` is the no-map surface) |
+| Photos' places map, after a gesture | stream: `streamRegionRange` over `tenshu-region://` (`RegionStreamResources`) | stream: the same scheme (`PhotoMapStreams`) | — |
+| Maps place hero, Timeline trip/place/moment, Fit workout | stream first (`renderableStream` → `streamRegionRange`, which Control serves **installed-first** from its store); a **copy** only when the catalog could not be read | stream first into the sparse range cache (`RegionRangeCache`, §7.1 track 1); a **copy** when the catalog could not be read | `IosRegionBundleStager` copy (Application Support), §7.1 4c |
+
+The Android `/proc/self/fd/N` route was never in use: the Ph3 spike found maplibre-native opens the path itself and
+cannot read a proxy fd (§7 Ph3). So before this change only the stream avoided a copy, and only the desktop's
+live engine could read an installed region that way.
+
+#### 7.2.2 Decisions
+
+- **IP-D1. The desktop binds no `RegionBundleStager`.** An installed region reaches the renderer a range at a time
+  through Control, under the same `tenshu-region://` scheme as a stream; nothing is written into the app. The rule
+  lives in one place, `RegionTerminus.readsInstalledInPlace` (no stager ⇒ in place), and the four desktop
+  `PlatformClientModule`s simply bind none. The app↔Control boundary is unchanged: an app never opens Control's
+  file; Control reads it and answers over the existing socket.
+- **IP-D2. ⚠⚠ An installed region is read over `readRegionRange`, never `streamRegionRange`**
+  (`RegionTerminus.installedStream`). Both serve an installed region from Control's store, but `streamRegionRange`
+  falls back to the tile host for a region that is not there, so a region deleted under an open map would turn the
+  installed read into a CDN fetch. That matters for Photos: its opening view may be drawn only from installed data
+  (`photos-places-map.md` §5), and `readRegionRange` fails instead. Photos asks `installedStreamFor` where
+  `installedRegionFor` had nothing, and the desktop `PhotoPlacesBasemap` opens on it
+  (`installedRegion`, `DesktopPhotoMapTiles.opening`), reading only its 127-byte header to see what it covers.
+  An unreadable header fails the opening, exactly as a failed copy did: "Map not available", and never a reason to
+  stream the opening, even with the map turned online.
+- **IP-D3. Maps, Timeline and Fit change only where the catalog cannot be read.** With a catalog they already
+  streamed, installed-first, and still do. Without one (offline, nothing fetched yet) `renderableStream` now answers
+  the installed region read in place where it used to stage a copy. ⚠ Without a catalog there is no coverage to
+  choose by, so that is the first installed region, as the staged fallback was. Photos' after-gesture stream opts
+  out (`installedWithoutCatalog = false`): there "no catalog" must stay "no stream", which the map says. And the
+  installed source carries its own id (`installed:<region>`), so its URL can never be taken over by a stream of the
+  same region, whose reads may reach the tile host (both found in review).
+- **IP-D4. No app-side cache (measured, §7.2.3).** A read is about half a millisecond over the local socket and the
+  engine keeps its own directories and tiles: a 64 KiB-block, 32 MiB in-memory cache cut reads by a quarter, read
+  more bytes, and saved no frame time, even with 5 ms added to every read. It is not built.
+- **IP-D5. Availability: Control must be running.** It already must for the apps to have a library, a place or a
+  trip to show. ⚠ What the map shows if Control goes away (measured with the engine, §7.2.3): an opening says "Map
+  not available"; an open map keeps every tile it drew, and an area it has not drawn stays **blank**. ⚠⚠ MapLibre
+  does not ask again for a range that failed while its tile stays in the engine's cache, not when Control returns,
+  not after a move, not with a `retryAfter` on the failure: the blank area stays until the map reopens (*Show all*,
+  or the screen opened again). A streamed tile that fails behaves the same today. Follow-up, not built: restyle an
+  open map when its reads start succeeding again.
+- **IP-D6. Migration: the old copies are left in place and no longer read.** ⚠⚠ **This change deletes nothing.**
+  The copies are a re-derivable cache of public map data, so deleting them is safe in principle, but the maintainer
+  has reserved the decision for the copy on his PC, and an automatic purge would make it on the first install of
+  this build. The recommendation is to delete them: `<data root>/photos/map-regions/`, `maps/map-regions/`,
+  `timeline/map-regions/` and `fit/map-regions/` (`~\.tenshu\` on Windows and Linux; the App Group container on a
+  packaged Mac). If a purge is wanted for other users, it is a one-shot at app start scoped to exactly
+  `*.pmtiles` and `*.pmtiles.part` in that app's own one of those four folders, like Android's `filesDir` purge
+  (§7.1 track 1).
+- **IP-D7. Android and iOS are unchanged.** Both bind a stager, so `readsInstalledInPlace` is false there and every
+  new path answers `null`. Only one shared signature moved: `PhotoPlacesBasemap` gained an `installedRegion`
+  parameter that the Android and iOS actuals ignore. ⚠ Android's Photos map still copies an installed region into
+  `filesDir`; its engine already reads `tenshu-region://` (`PhotoMapStreams`), so the same in-place read is
+  available there and is the obvious next step. Maps, Timeline and Fit on Android need a file for their sparse
+  range cache and are a different question.
+- **Threat model.** No new egress, asset or wire shape: the bytes are the same public, sha-verified region, over the
+  same op, to the same app. `threat-model.md` §8.18 is amended (the Photos desktop paragraph) because a
+  `tenshu-region://` URL may now open the map: it is backed by `readRegionRange`, which cannot reach the tile host,
+  so "opening the map tells the tile host nothing" still holds. A35 is unchanged.
+
+#### 7.2.3 Measurements (Windows 11, AMD GPU, Vulkan, 2026-12-24)
+
+A throwaway harness, not committed: the real `RegionStreamResources` and MapLibre 0.22 in a 1200×800 window, and
+every read a real `readRegionRange` round trip over a Unix domain socket (`UnixSocketServer` → the map-region proxy →
+a read-only copy of the maintainer's Bavaria file). Not Control itself: its store is the same positional file read.
+
+**One read through the socket:** 127 B 0.71 ms (p90 1.2), 16 KiB 0.51 ms (0.72), 64 KiB 0.53 ms (0.75), 256 KiB
+1.16 ms (1.39); 400 reads of 64 KiB, eight at a time, 94 ms in all.
+
+**The map** opens over München at z12, then 15 moves (eight half-view pans, z13/14/15, z10/8/6, back), then a
+180-frame drag at z14. "Complete" is the first frame with every tile in view (`RenderStats.Mode.Full`). Two runs where
+two numbers are given.
+
+| | Local file | Read in place | In place + 64 KiB block cache | In place, +5 ms a read | +5 ms, with the cache |
+|---|---:|---:|---:|---:|---:|
+| First complete frame (from mount) | 1298 / 1459 ms | 1346 / 1345 ms | 1345 / 1315 ms | 1392 ms | 1338 ms |
+| Reads before it | — | 22 (0.9 MB) | 9–11 (1.2–1.4 MB) | 22 | 11 |
+| A move to complete, median (max) | 16 (67) / 17 (70) ms | 16 (85) / 18 (69) ms | 18 (85) / 22 (72) ms | 32 (69) ms | 32 (68) ms |
+| Drag: frames missing a tile, of ~183 | 7 / 7 | 7 / 7 | 7 / 7 | 8 | 7 |
+| Reads, bytes over the session | — | 178, 9.8 MB | 136, 16.4 MB | 178, 9.8 MB | 140, 16.8 MB |
+
+Read in place costs nothing a user can see: the first frame is the engine's start (style, glyphs, device), and a
+move completes within a frame or two either way. Even at ten times the measured round trip a move completes in two
+frames. **Control gone** (reads failing after the first frame): a move completed in 62 ms with its 17 missing tiles
+blank; with Control back, no read in 15 s and none after another move (also with `retryAfter` set) — IP-D5.
+⚠ Not measured: a cold PC, macOS and Linux (their sockets are faster than Windows'), and the installed MSIX
+against the maintainer's own Control.
+
 ---
 
 ## Web scope
@@ -1613,7 +1860,9 @@ other status throws. T-MR-03 carries the web paragraph. Verified with curl: the 
   paid tiers unlimited; the cap is enforced **proxy-side** (the store owner, D5), keeping the
   gateway ownerless/region-blind (R2). Soft limit by design — consistent with §6 (fairness,
   not cost recovery).
-- **Q5 — Cross-app copies (downgraded in v0.2).** D6 makes the network download happen
+- **Q5 — Cross-app copies (downgraded in v0.2; RESOLVED on the desktop by §7.2, 2026-12-24:** the
+  desktop reads an installed region in place through Control and keeps no copy; Android and iOS still
+  copy).** D6 makes the network download happen
   once, proxy-side; what remains is at most one *local* copy per consuming app's sandbox
   (MapLibre needs a real file path). Acceptable for v1 (Timeline map surfaces are still
   deferred); revisit in-place sharing (fd/content-URI tricks per platform) only if the disk
@@ -1693,6 +1942,13 @@ on-device pass (download DACH on hardware, airplane mode, pan) closes each relea
 ---
 
 ## 10. Version
+
+**Desktop in-place regions · 2026-12-24 — adds [§7.2](#72-the-desktop-reads-an-installed-region-in-place-never-a-copy-2026-12-24).**
+The desktop stops copying an installed region into each map app: it reads it through Control's
+`readRegionRange` a range at a time (IP-D1/D2), measured as invisible next to a local file (§7.2.3), with no
+app-side cache (IP-D4). Old copies are left and no longer read; nothing is deleted (IP-D6). Android and iOS
+unchanged. Threat model §8.18 amended (a `tenshu-region://` URL may open Photos' desktop map; it cannot reach
+the tile host).
 
 **Web scope (question) · 2026-10-28 — adds [§Web scope](#web-scope).** The W-MAP slice's question PR
 (`web-app-suite.md` §8.1): how a browser reaches tiles, catalog verification in JS, caching, gating, and the

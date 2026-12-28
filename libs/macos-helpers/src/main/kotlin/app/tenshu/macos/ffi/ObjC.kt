@@ -496,6 +496,14 @@ internal object ObjC {
         )
     }
 
+    /**
+     * An ObjC method body taking two object arguments and answering a `BOOL`: the shape of
+     * `resourceLoader:shouldWaitForLoadingOfRequestedResource:`.
+     */
+    fun interface BoolMethod2 {
+        fun invoke(self: MemorySegment, cmd: MemorySegment, a1: MemorySegment, a2: MemorySegment): Byte
+    }
+
     private val registered = ConcurrentHashMap<String, MemorySegment>()
 
     /**
@@ -516,6 +524,7 @@ internal object ObjC {
         superclassName: String,
         methods0: Map<String, Pair<String, Method0>> = emptyMap(),
         methods3: Map<String, Pair<String, Method3>> = emptyMap(),
+        boolMethods2: Map<String, Pair<String, BoolMethod2>> = emptyMap(),
     ): MemorySegment {
         registered[name]?.let { return it }
         if (!isAvailable) return MemorySegment.NULL
@@ -536,6 +545,9 @@ internal object ObjC {
             addMethod(created, selector, spec.first, upcall(spec.second))
         }
         methods3.forEach { (selector, spec) ->
+            addMethod(created, selector, spec.first, upcall(spec.second))
+        }
+        boolMethods2.forEach { (selector, spec) ->
             addMethod(created, selector, spec.first, upcall(spec.second))
         }
 
@@ -575,6 +587,20 @@ internal object ObjC {
             )
             .bindTo(body)
         return linker!!.upcallStub(handle, FunctionDescriptor.ofVoid(ptr, ptr), global)
+    }
+
+    private fun upcall(body: BoolMethod2): MemorySegment {
+        val handle = MethodHandles.lookup()
+            .findVirtual(
+                BoolMethod2::class.java, "invoke",
+                MethodType.methodType(
+                    java.lang.Byte.TYPE,
+                    MemorySegment::class.java, MemorySegment::class.java,
+                    MemorySegment::class.java, MemorySegment::class.java,
+                ),
+            )
+            .bindTo(body)
+        return linker!!.upcallStub(handle, FunctionDescriptor.of(i8, ptr, ptr, ptr, ptr), global)
     }
 
     private fun upcall(body: Method3): MemorySegment {

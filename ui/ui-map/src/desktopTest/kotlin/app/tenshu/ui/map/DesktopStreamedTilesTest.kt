@@ -54,6 +54,7 @@ class DesktopStreamedTilesTest {
             window: Window,
             modifier: Modifier,
             onFailed: () -> Unit,
+            onFirstFrame: () -> Unit,
             content: @Composable BoxScope.() -> Unit,
         ) = Unit
     }

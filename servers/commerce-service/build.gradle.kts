@@ -53,7 +53,7 @@ dependencies {
     // Durable account store (commerce-accounts-and-sessions.md §4). Postgres (multi-connection,
     // backups, statutory retention) behind DATABASE_URL; in-memory is the default. Pooled via
     // HikariCP (unlike the relay's single-connection SQLite).
-    implementation("org.postgresql:postgresql:42.7.13")
+    implementation("org.postgresql:postgresql:42.7.15")
     implementation("com.zaxxer:HikariCP:7.1.0")
 
     // Real OTP delivery (commerce-end-to-end-dry-run.md CE-2 / D3). Jakarta Mail over SMTP —

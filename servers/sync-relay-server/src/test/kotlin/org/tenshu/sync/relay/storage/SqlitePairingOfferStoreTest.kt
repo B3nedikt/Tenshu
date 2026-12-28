@@ -218,4 +218,32 @@ class SqlitePairingOfferStoreTest {
             "single-use must survive a relay restart",
         )
     }
+
+    /** ⚠ Any registered device can post for a hash it makes up, and each row stays for a day. */
+    @Test
+    fun oneRealm_storesOnlySoManyOffers_andAnotherIsNotAffected() {
+        val most = PairingOfferRegistry.MAX_ROWS_PER_OWNER
+        for ((name, store) in backends()) {
+            repeat(most) { i ->
+                assertEquals(PairingOfferRegistry.PostResult.STORED, store.post("$name-r$i", response(), 2_000L, 1_000L))
+                assertEquals(PairingOfferRegistry.AnnounceResult.STORED, store.postAnnounce("$name-a$i", response(null), 2_000L, 1_000L))
+            }
+            assertEquals(PairingOfferRegistry.PostResult.TOO_MANY, store.post("$name-more", response(), 2_000L, 1_000L), name)
+            assertEquals(PairingOfferRegistry.AnnounceResult.TOO_MANY, store.postAnnounce("$name-more", response(null), 2_000L, 1_000L), name)
+            // ⚠ The answers for a hash already there do not change.
+            assertEquals(PairingOfferRegistry.PostResult.CONSUMED, store.post("$name-r0", response(), 2_000L, 1_000L), name)
+            assertEquals(PairingOfferRegistry.AnnounceResult.ALREADY_ANNOUNCED, store.postAnnounce("$name-a0", response(null), 2_000L, 1_000L), name)
+            val other = PairingOfferRegistry.OfferResponse("owner-2", "denied", ByteArray(32), null)
+            assertEquals(PairingOfferRegistry.PostResult.STORED, store.post("$name-more", other, 2_000L, 1_000L), name)
+
+            // ⚠ Once they are no longer served they make room one by one: a device that filled the table blocks pairing
+            // for that long, and not for the day the rows stay.
+            assertEquals(PairingOfferRegistry.PostResult.STORED, store.post("$name-next", response(), 4_000L, 2_000L), name)
+            assertEquals(PairingOfferRegistry.AnnounceResult.STORED, store.postAnnounce("$name-next-a", response(null), 4_000L, 2_000L), name)
+            assertEquals(most - 1, (0 until most).count { store.post("$name-r$it", other, 2_000L, 1_000L) == PairingOfferRegistry.PostResult.CONSUMED }, name)
+
+            store.gcSweep(nowMs = 2_000L, retentionMs = 0L)
+            assertEquals(PairingOfferRegistry.PostResult.STORED, store.post("$name-later", response(), 4_000L, 3_000L), name)
+        }
+    }
 }

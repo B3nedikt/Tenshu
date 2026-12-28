@@ -64,6 +64,26 @@ class ActivityFileParserTest {
         </TrainingCenterDatabase>
     """.trimIndent().encodeToByteArray()
 
+    /**
+     * The file the App Store review notes link (`store/fit/review/notes.txt`): it has to import as
+     * one run with a route and heart rate, because it is how a reviewer at a desk reaches the
+     * workout screen the listing shows.
+     */
+    @Test
+    fun theHostedSampleRunImportsWithItsRouteAndHeartRate() {
+        val file = java.io.File("../../../web/apex/public/samples/tenshu-fit-sample-run.gpx")
+        assertTrue(file.exists(), "missing ${file.absolutePath}")
+        val w = parser.parse(ActivityFile(file.name, file.readBytes())).workouts.single()
+        assertEquals("Running", w.activityType)
+        assertEquals(30 * 60L, w.durationSec)
+        assertEquals(361, w.route.size)
+        assertEquals(361, w.heartRate.size)
+        // ⚠ Inside the bundled basemap (central Florence, `store/fixtures/fit/manifest.json`): a
+        // route outside it draws as a sketch, not the street map the listed screenshot shows.
+        assertTrue(w.route.all { it.latE7 in 437_590_000..437_860_000 && it.lngE7 in 112_240_000..112_800_000 })
+        assertTrue(w.distanceM in 4_500..6_000, "distance ${w.distanceM}")
+    }
+
     @Test
     fun parsesGpxTrackIntoAWorkout() {
         val w = parser.parse(ActivityFile("run.gpx", gpx)).workouts.single()

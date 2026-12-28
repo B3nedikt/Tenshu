@@ -51,7 +51,7 @@ export const MICROSOFT_STORE: Record<PlatformApp, { readonly storeId: string | n
   control: { storeId: '9N7HTCGVX8PV', published: true },
   drive: { storeId: '9NMC0PNRG2HH', published: true },
   photos: { storeId: '9NFXJLSK76WG', published: false },
-  calendar: { storeId: null, published: false },
+  calendar: { storeId: '9NPQ42J9X7DS', published: false },
   contacts: { storeId: null, published: false },
   fit: { storeId: null, published: false },
 }
@@ -141,7 +141,7 @@ export const PLATFORM_COPY: Record<string, PlatformCopy> = {
     controlName: 'Tenshu Control',
     getHeading: 'Get {app} for:',
     webNotes: {
-      control: 'Manage your apps, data and devices in the browser. Approving a new device needs one of the native apps.',
+      control: 'Manage your apps, data and devices in the browser. Automatic backup and synced folders need the native apps.',
       drive: 'Upload, preview and share in the browser. Automatic backup, synced folders and offline files need a native app.',
       photos: 'Browse, search by name or date, and use albums in the browser. Uploading, face grouping and search by content need a native app.',
       calendar: 'Plan in the browser. Reminders only ring in a native app, and subscribed calendars update through your other devices.',
@@ -175,7 +175,7 @@ export const PLATFORM_COPY: Record<string, PlatformCopy> = {
     controlName: 'Tenshu Control',
     getHeading: '{app} für:',
     webNotes: {
-      control: 'Verwalte Apps, Daten und Geräte im Browser. Um ein neues Gerät zu bestätigen, brauchst du eine der nativen Apps.',
+      control: 'Verwalte Apps, Daten und Geräte im Browser. Für automatische Sicherung und synchronisierte Ordner brauchst du die nativen Apps.',
       drive: 'Hochladen, ansehen und teilen im Browser. Automatische Sicherung, synchronisierte Ordner und Offline-Dateien brauchen eine native App.',
       photos: 'Stöbern, nach Name oder Datum suchen und Alben nutzen im Browser. Hochladen, Gesichter gruppieren und die Suche nach Bildinhalten brauchen eine native App.',
       calendar: 'Plane im Browser. Erinnerungen klingeln nur in einer nativen App, und abonnierte Kalender aktualisieren sich über deine anderen Geräte.',
@@ -209,7 +209,7 @@ export const PLATFORM_COPY: Record<string, PlatformCopy> = {
     controlName: 'Tenshu Control',
     getHeading: '{app} pour :',
     webNotes: {
-      control: 'Gérez vos apps, données et appareils dans le navigateur. Pour approuver un nouvel appareil, il faut une app native.',
+      control: 'Gérez vos apps, données et appareils dans le navigateur. La sauvegarde automatique et les dossiers synchronisés nécessitent les apps natives.',
       drive: 'Importez, prévisualisez et partagez dans le navigateur. La sauvegarde automatique, les dossiers synchronisés et les fichiers hors ligne demandent une app native.',
       photos: 'Parcourez, cherchez par nom ou date et utilisez vos albums dans le navigateur. L’import, le regroupement des visages et la recherche par contenu demandent une app native.',
       calendar: 'Planifiez dans le navigateur. Les rappels ne sonnent que dans une app native, et les calendriers abonnés se mettent à jour via vos autres appareils.',

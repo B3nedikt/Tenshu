@@ -35,7 +35,9 @@ video, D2a stays the offline fallback. ⚠ Under route-1 iOS Drive holds bytes i
 the §3.5 "first-party uses the App-Group file, no streaming" framing (route-2 era) — Drive IS the
 streaming consumer, the Android-S4 twin (delegate ⇄ fd/provider). `IosContentStreamSessionTest`
 (4, range/EOF/close/gate-null) + both Drive schemes build; playback framework-level → on-device
-(P7). **Next: S5** (PDF reuse) — optional. Fleshes out the deferred
+(P7). **S9 (macOS built, 2026-12-25, §9):** the desktop Mac player reads the same handle through
+an `AVAssetResourceLoaderDelegate` defined from Kotlin; run in Drive against a live Control
+and in Photos (2026-12-26). Windows still plays from the D2a file. **Next: S5** (PDF reuse) — optional. Fleshes out the deferred
 **D2b** from
 [`drive-content-preview.md`](drive-content-preview.md) §5: replace the whole-file
 decrypt-to-temp-file (D2a, shipped for video + open-externally) with a **seekable source that
@@ -483,7 +485,7 @@ S1 is the portable core and is transport-independent. The §3.5 push-vs-pull que
 | **S6b** ✅ | **Web SW consumer**: a Service-Worker `Range` shim on `drive.tenshu.app` intercepting `<video src>` requests → `readContentRange` (via the S6a bridge) → `206`; add a `'video'` preview kind + `<video>` element | **Built (this PR).** ⚠ resolved SW-vs-window-context: the SW (`public/tenshu-stream-sw.js`) is **logic-free** — it forwards each `Range` request over a per-read `MessageChannel` to its window client (`event.clientId`), which owns the apex bridge + the token→handle map and returns a `206` plan; the SW just builds the `Response`. So all parse/plan/read logic is window-side + unit-tested (`streamProtocol` range parsing, `videoStream.buildStreamResponse`), and the SW stays keyless (House Rule #1). `openVideoStream(path)` opens the session, registers the SW (skipWaiting + `clients.claim`), and returns the virtual URL + a `close`; `useFileOpener` branches video → stream (skipping the whole-file `getData`), other kinds unchanged; shared videos stay on the download fallback (Mode-B streaming later). SW registration + `<video>` playback = browser paths → E2E verify |
 | **S7** (opt) | **iOS third-party**: `AVAssetResourceLoaderDelegate` → pull contract | §3.5; first-party uses the App-Group shared file (no streaming). *Built 2026-07-17 for first-party Drive after all (`StreamingVideoLoader.swift`, `ios-drive-parity.md` §17).* Shares the consumer with a macOS-native shell (SQ6c) |
 | **S8** (opt) | Relay HTTP `Range` on `GET /sync/content/{ref}` for sub-chunk seeks | Only if 2 MiB fetch granularity proves too coarse in practice |
-| **S9** (opt) | Desktop video | Blocked on a *player* (§7 SQ6), not transport — UDS already carries the contract |
+| **S9** | Desktop video | ⭐ **macOS built (2026-12-25, §9)**: AVFoundation's resource loader answered from `ReadContentRange`, nothing written to disk. Windows still plays from the D2a file; its engine could take an `IMFByteStream` over the same ranged reads (`photos-video-support.md` §19.5). Linux has no player |
 
 ---
 
@@ -616,7 +618,8 @@ Canonical handoff — insertion points (paths current as of this draft).
   `StreamInteractorImpl`). The list path stays on `StreamInteractorImpl` untouched.
   `apps/drive/drive-shared-logic/.../TenshuFilesRepository.kt` gets `openStreamingContent(path)` + a ring
   buffer feeding the fd.
-- **Android proxy-fd:** new `androidMain` helper in `:drive-shared-ui` (sibling to
+- **Android proxy-fd:** ⚠ now in `:ui-core` `androidMain` with the rest of the player seam, and
+  `StreamingContentHandle` in `:sync-service` (`photos-video-support.md` §18.1). As built: new `androidMain` helper in `:drive-shared-ui` (sibling to
   `PreviewTempFile`/`VideoPlayback`) wrapping `StorageManager.openProxyFileDescriptor` +
   `ProxyFileDescriptorCallback` → ring-buffer read (issues demand/seek).
   `isStreamingPreviewSupported()` expect/actual (`true` on Android API 26+, else → D2a fallback).
@@ -631,3 +634,81 @@ The mirror of this status block lives in this doc's header; update both when pha
 amended `drive-content-preview.md` §5/Phase 6 (D2b is now built through S4; D2a is the fallback) +
 its header. The remaining phases (S5 PDF, S6 web, S7 iOS, S9 desktop) each bind a platform's native
 pull hook to the same `OpenContentStream`/`ReadContentRange`/`CloseContentStream` contract.
+
+---
+
+## 9. S9 as-built on macOS (2026-12-25) — AVFoundation reads the stream
+
+**What landed.** On a Mac, Drive's preview and Photos' viewer play a video from the open
+`StreamingContentHandle`. `isStreamingPreviewSupported()` is true where the desktop player is
+AVFoundation, so the two view models hand over a `VideoSource.Stream` exactly as on Android, and
+the D2a temp file is written only when a stream cannot be opened (Drive's personal fallback).
+
+**The pieces.**
+
+- `MacVideoStreamLoader` (`:macos-helpers`) is the `AVAssetResourceLoaderDelegate`: an Objective-C
+  class defined from Kotlin through `ObjC.registerClass`, which gained a two-argument,
+  `BOOL`-returning method shape (`BoolMethod2`). One class serves every open video; an instance
+  finds its loader by its own address.
+- `MacVideoPlayer.openStream(source, fileName)` builds an `AVURLAsset` on a made-up scheme
+  (`tenshustream`), so AVFoundation asks the delegate instead of fetching, and returns the same
+  `MacVideoSession` a file gives.
+- `VideoPlayback.desktop.kt` adapts the handle to the loader's `MacVideoByteSource` and opens a
+  stream on its own thread.
+
+**Decisions.**
+
+| # | Decision | Why |
+|---|---|---|
+| **S9-D1** | The delegate callback only hands the request to a worker thread, and each request gets its own | The callback must return at once, a read is a round trip to Control, and AVFoundation keeps more than one request open (a file's index and its samples) |
+| **S9-D2** | A request is answered in 256 KiB pieces, with a cancellation check before and after each read | AVFoundation asks for "from here to the end" and cancels on a seek; one piece per request would read the rest of the file first. 256 KiB is the iPhone loader's size |
+| **S9-D3** | An autorelease pool per piece, not per request | One request can last the whole video, and a pool around it keeps every piece alive until the end |
+| **S9-D4** | A read that returns nothing, or returns empty short of the end, fails the request | The item then reports failed and the screen says so, instead of a spinner that never ends |
+| **S9-D5** | A stream opens off the UI thread; a session that arrives after the screen is gone is closed (`DesktopSessionSlot`) | Opening reads the file's index (the orientation step asks for the tracks), several round trips. A leaked `AVPlayer` keeps making sound |
+| **S9-D6** | The file name is not put in the asset's URL; only its extension is used, as the content type | The name is the user's and can hold anything; AVFoundation picks its parser by type. An extension the system does not know is served as `public.movie` |
+| **S9-D7** | `MacVideoPlayer.isAvailable` loads AVFoundation itself | The class lookup finds `AVPlayer` only once the framework is in the process; a test JVM that had loaded nothing else read as "no player" |
+| **S9-D8** | Closing the session does not close the handle | The view model owns it, as on Android |
+| **S9-D9** | `StreamingContentSession` takes one read at a time (a `Mutex`) | The loader's requests read one handle from several threads, and a read suspends while a chunk is fetched. The session's cache, its in-order hash and its kept copy had no guard: the Android fd reads from one thread. This covers the iPhone loader too, which answers each request in its own task |
+| **S9-D10** | `isStreamingPreviewSupported()` asks the Mac player alone | Screens read it for every previewed file; the general backend probe would load Media Foundation on Windows for a picture |
+| **S9-D11** | Photos sweeps leftover video files when a viewer is built | A Mac no longer makes such a file, which was the only moment the sweep ran, so a killed earlier build's plaintext would have stayed |
+
+**Tests.** `MacVideoStreamTest` plays, through the real AVFoundation: the 1.6 KB fixture; the
+same clip with 4 MiB between its samples and its index, so it is read in many pieces and from far
+past the start; a source that answers 1,000 bytes a read; two videos at once; a source whose reads
+fail; and a close while a read waits. `StreamingContentSessionTest.twoReadersAtOnce_neverFetchInsideEachOther`
+fails without S9-D9's lock. `DesktopSessionSlotTest` covers a session that arrives late. ⚠ The
+composable itself is untested: `:ui-core`'s test JVM is 17 and cannot reach the bridge.
+
+**Measured (2026-12-25, this Mac, unsigned test JVM).** A generated 430 MiB, 60 s H.264 file
+served from disk through the loader: opened in about 10 ms after 4 reads, first frame at about
+60 ms with 32 MiB read, then about 7 MiB read per second of playback (the file's own bitrate), so
+AVFoundation paces its requests and does not pull the file. A seek to 45 s read 25 MiB in the
+first second. Process memory rose to about 375 MiB and stayed there.
+
+**⚠ Not verified, and not done.**
+
+- ⭐ **Run in Drive against a live Control (2026-12-26).** A development-signed Drive from master
+  against a Control from the same commit, both packaged: a 54 MiB portrait iPhone `.MOV` that was
+  not on this Mac, and a 144 MiB `.mp4`. Each opened in 1 to 1.6 s after four reads (the first two
+  bytes, the first 512 KiB, the last 128 KiB), showed its first frame after under 1 MiB, played
+  upright, and no read failed. On the 144 MiB file AVFoundation read ahead to about 62 MiB by
+  0:26 and then stopped asking; the app's memory stayed near 800 MiB. Reads stopped when the
+  preview closed, and nothing over 5 MiB appeared under the temp or cache folders meanwhile.
+- ⭐ **And in Photos, the same day:** the installed Photos from the same commit played the 54 MiB
+  video in its viewer after Play, upright, and no `photos-video-…` directory was made.
+- ⚠ **Still owed:** a seek in the running app (the automation could not confirm one), a
+  multi-gigabyte file, and a sandboxed App Store build.
+- ⚠ **Whether AVFoundation writes what it is handed to a cache file was not instrumented.** None
+  was configured and none was seen; the threat-model entry says the same.
+- ⚠ **A read that never returns leaves the spinner up.** Neither the open nor a worker's read has
+  a timeout: a read that fails ends in "can't play", one that hangs waits until the screen closes
+  the stream. The iPhone and Android readers wait the same way.
+- ⚠ **A request cancelled between the check and the answer is still answered.** The check is
+  repeated right before each answer, which narrows the window and cannot close it; the iPhone
+  loader has the same one. An Objective-C exception there would end the process, and none was seen.
+- ⚠ **A file with no known extension is served as `public.movie`,** which is asserted as a string
+  and has not been played.
+- ⚠ **A streamed personal video in Drive offers no "open in another app"** on a Mac now, as on
+  Android: the hand-off would read the whole file into memory (`FilePreviewViewModel.loadPersonal`).
+  A bounded copy from the open stream would give it back.
+- Windows: not built (the S9 row above).

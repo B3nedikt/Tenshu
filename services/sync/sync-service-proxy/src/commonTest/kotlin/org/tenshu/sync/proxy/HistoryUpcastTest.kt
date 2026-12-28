@@ -1,5 +1,10 @@
 package org.tenshu.sync.proxy
 
+import org.tenshu.sync.common.RecordedVersionCap
+import org.tenshu.sync.common.SyncGate
+import org.tenshu.core.security.SyncCryptoManager
+import org.tenshu.sync.common.RetiredRealmKeys
+import org.tenshu.sync.common.RealmContext
 import kotlinx.coroutines.test.runTest
 import org.tenshu.core.Composite
 import org.tenshu.core.Data
@@ -47,11 +52,15 @@ import org.tenshu.sync.DataBlockPayload
 import org.tenshu.sync.DeltaBatchPayload
 import org.tenshu.sync.SyncBlock
 import org.tenshu.sync.SyncDelta
+import org.tenshu.sync.ScheduleService
 import org.tenshu.sync.SyncService
+import org.tenshu.sync.TaskService
 import org.tenshu.sync.common.BlockPayloadEnvelope
 import org.tenshu.sync.common.EnvelopeAuth
 import org.tenshu.sync.common.syncServiceCommonModule
 import kotlin.test.BeforeTest
+import org.tenshu.core.common.schema.currentVersionVector
+import org.tenshu.core.common.schema.toMap
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -108,6 +117,20 @@ private val NOTE_LIVE: CompositeSchema = composite(
     }
 )
 
+/** A type no step of the service touches: its bytes are the same at every version. */
+private const val PLAIN_ID = "test/upcast/plain"
+private const val PLAIN_NAME = "$PLAIN_ID/name"
+private val PLAIN_DATA_ID_TRAIT = stringDataId("$PLAIN_ID/dataIdProvider", PLAIN_NAME)
+private val PLAIN: CompositeSchema = composite(
+    id = PLAIN_ID,
+    traits = listOf(Syncable(), PLAIN_DATA_ID_TRAIT),
+    fields = { string(PLAIN_NAME) },
+)
+
+private class PlainDto(fields: List<Data?>) : CompositeDto(fields) {
+    override val schema: CompositeSchema get() = PLAIN
+}
+
 private val RETIRED_AT_V1: CompositeSchema = composite(
     id = RETIRED_ID,
     fields = { string("$RETIRED_ID/x") }
@@ -125,13 +148,16 @@ private class LegacyShaped(
     override val schema: CompositeSchema get() = boundSchema
 }
 
+private const val WHO_RAN_THIS = "who-ran-this"
+
 private fun noteStep1(): SchemaMigration =
     schemaMigration(UPCAST_SERVICE_ID, fromVersion = 1) {
         migration(typeId = NOTE_ID, from = NOTE_AT_V1, to = NOTE_AT_V2) {
             drop(NoteFields.LEGACY)
             derive(NoteFields.KIND) { old, ctx ->
-                ("kind:" + (old as Composite).getField<TString>(NoteFields.TITLE).get())
-                    .toTString(ctx.context)
+                val title = (old as Composite).getField<TString>(NoteFields.TITLE).get()
+                // One title asks the step which device it runs as, for the tests that need to know.
+                (if (title == WHO_RAN_THIS) "kind:${ctx.deviceId}" else "kind:$title").toTString(ctx.context)
             }
         }
         dropType(typeId = RETIRED_ID, from = RETIRED_AT_V1)
@@ -160,6 +186,15 @@ private val upcastTestModule = tModule {
     trait(
         dataSchema = NOTE_LIVE,
         traitSchema = NOTE_DATA_ID_TRAIT,
+        traitFactory = { context, schema ->
+            StringDataIdProviderImpl(context, schema as StringDataIdProviderSchema)
+        }
+    )
+    composite(interfaceClass = PlainDto::class, dataSchema = PLAIN, dtoFactory = ::PlainDto)
+    registerReference(reference(PLAIN_NAME))
+    trait(
+        dataSchema = PLAIN,
+        traitSchema = PLAIN_DATA_ID_TRAIT,
         traitFactory = { context, schema ->
             StringDataIdProviderImpl(context, schema as StringDataIdProviderSchema)
         }
@@ -270,6 +305,23 @@ class HistoryUpcastTest {
         assertEquals("kind:alpha", stored.getField<TString>(NoteFields.KIND).get(), "v1→v2 derive")
         assertEquals(5L, stored.getField<TInteger>(NoteFields.SCORE).get(), "v2→v3 derive")
         assertEquals("alpha", stored.getField<TString>(NoteFields.TITLE).get(), "auto-copy by id")
+    }
+
+    /**
+     * What a runtime with a version cap sends (`RecordedVersionCap`): bytes in today's shape under
+     * a stamp at the cap, because no step since the cap touches the type. The steps between run
+     * over the block and leave it as it is.
+     */
+    @Test
+    fun aCurrentShapedBlockStampedAtACapIsAppliedUnchanged() {
+        val plain = PlainDto(listOf("gamma".toTString(testProxy.tContext)))
+        val sealed = BlockPayloadEnvelope.seal(entityPayloadBytes(plain), stampBytes(UPCAST_SERVICE_ID to 1))
+
+        processor.processSyncBlock(blockCarrying(sealed, blockId = "capped"))
+
+        val stored = testProxy.database.getData(DataId.StringDataId.create(testProxy.tContext, PLAIN_ID, "gamma"))
+        assertIs<PlainDto>(stored)
+        assertEquals("gamma", stored.getField<TString>(PLAIN_NAME).get())
     }
 
     @Test
@@ -536,11 +588,15 @@ class PendingBlockRestamperTest {
         )
     }
 
-    private fun restamper(manager: SyncManagerImpl = syncManager) = PendingBlockRestamper(
+    private fun restamper(
+        manager: SyncManagerImpl = syncManager,
+        versionCaps: List<RecordedVersionCap> = emptyList(),
+    ) = PendingBlockRestamper(
         sessionContext = testProxy.sessionContext,
         syncManager = manager,
         cryptoManager = crypto,
         queues = listOf(queueRef),
+        versionCaps = versionCaps,
     )
 
     private fun serialize(data: Data): ByteArray = BinarySerializer(testProxy.schemaRegistry).serialize(data)
@@ -598,6 +654,70 @@ class PendingBlockRestamperTest {
     private fun payloadBytes(value: Data): ByteArray =
         serialize(DataBlockPayload.create(testProxy.tContext, propertyId = null, value = value))
 
+    /** A block this runtime sealed is recognised by its entries: scoped stamps share no bytes. */
+    @Test
+    fun aBlockAtAScopedCurrentStampIsLeftAlone() = runTest {
+        val current = testProxy.schemaRegistry.currentVersionVector(testProxy.tContext).toMap()
+        enqueue(
+            BlockPayloadEnvelope.seal(
+                payloadBytes(v1Note(title = "alpha", legacy = "junk")),
+                stampBytes(UPCAST_SERVICE_ID to current.getValue(UPCAST_SERVICE_ID)),
+            ),
+            blockId = "queued-current",
+        )
+
+        val restamper = restamper()
+        restamper.restampOnce()
+
+        assertEquals(0, restamper.restampedCount)
+        assertEquals(0, restamper.droppedCount)
+    }
+
+    /**
+     * A runtime that stamps a service at a cap sealed this block itself: resealing it on every
+     * start would write the same stamp again. The control is the next test, with no cap.
+     */
+    @Test
+    fun aBlockAtTheStampThisRuntimeCapsItsServiceToIsLeftAlone() = runTest {
+        enqueue(
+            BlockPayloadEnvelope.seal(
+                payloadBytes(v1Note(title = "alpha", legacy = "junk")),
+                stampBytes(UPCAST_SERVICE_ID to 1),
+            ),
+            blockId = "queued-at-cap",
+        )
+
+        val restamper = restamper(
+            versionCaps = listOf(RecordedVersionCap(UPCAST_SERVICE_ID, version = 1, typesSince = emptySet())),
+        )
+        restamper.restampOnce()
+
+        assertEquals(0, restamper.restampedCount)
+        assertEquals(0, restamper.droppedCount)
+    }
+
+    /** The reseal stamps as the first seal would: a restamp at the declared version undoes the cap. */
+    @Test
+    fun aBlockUnderTheCapIsResealedAtTheCap() = runTest {
+        enqueue(
+            BlockPayloadEnvelope.seal(
+                payloadBytes(v1Note(title = "alpha", legacy = "junk")),
+                stampBytes(UPCAST_SERVICE_ID to 1),
+            ),
+            blockId = "queued-under-cap",
+        )
+
+        val restamper = restamper(
+            versionCaps = listOf(RecordedVersionCap(UPCAST_SERVICE_ID, version = 2, typesSince = emptySet())),
+        )
+        restamper.restampOnce()
+
+        assertEquals(1, restamper.restampedCount)
+        val stamped = BinaryParser(testProxy.schemaRegistry, testProxy.schemaRegistry)
+            .parse<VersionVector>(openQueued(queued().single()).stampBytes).toMap()
+        assertEquals(2, stamped.getValue(UPCAST_SERVICE_ID))
+    }
+
     @Test
     fun staleStampedQueuedBlockIsResealedAtTheCurrentStamp() = runTest {
         val original = enqueue(
@@ -626,10 +746,15 @@ class PendingBlockRestamperTest {
         )
 
         val opened = openQueued(repaired)
-        assertTrue(
-            opened.stampBytes.contentEquals(currentStamp()),
-            "the queued block must now carry THIS runtime's stamp, not the one it was sealed at",
+        val current = testProxy.schemaRegistry.currentVersionVector(testProxy.tContext).toMap()
+        val stamped = BinaryParser(testProxy.schemaRegistry, testProxy.schemaRegistry)
+            .parse<VersionVector>(opened.stampBytes).toMap()
+        assertEquals(
+            setOf(UPCAST_SERVICE_ID, SyncService.ID, ScheduleService.ID, TaskService.ID),
+            stamped.keys,
+            "the reseal names the services the payload holds, as a fresh emit would",
         )
+        assertEquals(stamped.keys.associateWith { current.getValue(it) }, stamped, "each at THIS runtime's version")
         // ...and the payload under it really is the live shape, not old bytes relabelled.
         val payload = BinaryParser(testProxy.schemaRegistry, testProxy.schemaRegistry)
             .parse<DataBlockPayload>(opened.payloadBytes)
@@ -873,6 +998,7 @@ class PendingBlockRestamperTest {
             syncManager = syncManager,
             cryptoManager = crypto,
             queues = listOf(ref),
+            versionCaps = emptyList(),
         )
         restamper.restampOnce()
 
@@ -884,5 +1010,226 @@ class PendingBlockRestamperTest {
             stored!!.encryptedPayload.get().contentEquals(block.encryptedPayload.get()),
             "with no chains registered nothing may be touched",
         )
+    }
+
+    // ---- A shared realm's queue (`core-schema-fence-relaxation.md` §4.5) ----
+
+    private val sharedKey = ByteArray(32) { 0x33 }
+    private val retiredSharedKey = ByteArray(32) { 0x55 }
+
+    private fun sharedRealm(retired: Boolean = false) = RealmContext(
+        ownerId = "shared-1",
+        deviceId = "device-in-the-share",
+        derivedKeys = SyncCryptoManager.DerivedKeys(sharedIdentityKey = sharedKey, sharedVolumeKey = ByteArray(32) { 0x44 }),
+        deviceSigningKeyPair = crypto.generateDeviceSigningKeyPair(),
+        masterKeyPair = null,
+        retiredKeys = if (retired) {
+            listOf(RetiredRealmKeys(SyncCryptoManager.DerivedKeys(retiredSharedKey, ByteArray(32) { 0x66 }), retiredAtMs = 1L))
+        } else {
+            emptyList()
+        },
+    )
+
+    private val sharedQueueRef: ArrayDatabaseReference by lazy {
+        ArrayDatabaseReference(
+            arrayId = DataId.RelationDataId.create(
+                context = testProxy.tContext,
+                type = SyncBlock.ID,
+                relationId = RealmRegistry.pendingBlocksRelationId(SyncService.Collections.PENDING_BLOCKS, "shared-1"),
+            ),
+            isEntity = false,
+            elementSchemaId = SyncBlock.ID,
+        )
+    }
+
+    private fun enqueueShared(title: String, blockId: String, key: ByteArray): SyncBlock {
+        val block = EnvelopeAuth.sealSyncBlock(
+            crypto = crypto,
+            context = testProxy.tContext,
+            blockId = blockId,
+            ownerId = "shared-1",
+            hlc = HybridLogicalClock.create(testProxy.tContext, physicalTime = 2000L, logicalCounter = 0L, deviceId = "device-in-the-share"),
+            targetEntityIdHash = "hash-$blockId",
+            plaintext = BlockPayloadEnvelope.seal(
+                payloadBytes(v1Note(title = title, legacy = "junk")),
+                stampBytes(UPCAST_SERVICE_ID to 1),
+            ),
+            identityKey = key,
+        )
+        testProxy.sessionContext.database.addToArray(sharedQueueRef, block)
+        return block
+    }
+
+    private fun sharedQueued(): List<SyncBlock> =
+        testProxy.sessionContext.database.getArrayData(sharedQueueRef)?.toList()?.map { it as SyncBlock }.orEmpty()
+
+    private fun noteIn(block: SyncBlock, key: ByteArray): NoteDto {
+        val opened = BlockPayloadEnvelope.open(EnvelopeAuth.openSyncBlock(crypto, block, key)!!)!!
+        return assertIs<NoteDto>(
+            BinaryParser(testProxy.schemaRegistry, testProxy.schemaRegistry).parse<DataBlockPayload>(opened.payloadBytes).value,
+        )
+    }
+
+    /** The personal pass does not reach this queue; the shared pass reseals what was queued under an older schema. */
+    @Test
+    fun aSharedRealmsStaleBlockIsResealedUnderThatRealmsKey() = runTest {
+        enqueueShared("alpha", "shared-v1", sharedKey)
+        val restamper = restamper()
+
+        restamper.restampOnce()
+        assertEquals(0, restamper.restampedCount, "the personal pass does not reach a shared realm's queue")
+
+        restamper.restampShared("shared-1", sharedQueueRef, sharedRealm())
+        assertEquals(1, restamper.restampedCount)
+        val repaired = sharedQueued().single()
+        assertEquals("shared-v1", repaired.blockId.get())
+        assertEquals("shared-1", repaired.ownerId.get())
+        assertEquals("hash-shared-v1", repaired.targetEntityIdHash?.get())
+        assertEquals(2000L, repaired.hlc.physicalTime.get())
+        assertEquals("kind:alpha", noteIn(repaired, sharedKey).getField<TString>(NoteFields.KIND).get())
+        assertEquals(
+            null,
+            EnvelopeAuth.openSyncBlock(crypto, repaired, syncManager.getDerivedKeys()!!.sharedIdentityKey),
+            "never under the personal key",
+        )
+    }
+
+    /** Once per realm and process: what is queued afterwards is sealed current by construction. */
+    @Test
+    fun aSharedRealmIsRepairedOncePerProcess() = runTest {
+        val restamper = restamper()
+        restamper.restampShared("shared-1", sharedQueueRef, sharedRealm())
+        enqueueShared("late", "shared-late", sharedKey)
+
+        restamper.restampShared("shared-1", sharedQueueRef, sharedRealm())
+
+        assertEquals(0, restamper.restampedCount)
+    }
+
+    /** A block no key here opens stays queued as it is: the drain deals with it on its own terms. */
+    @Test
+    fun aSharedBlockNoKeyOpensIsLeftQueued() = runTest {
+        val foreign = enqueueShared("alpha", "shared-foreign", ByteArray(32) { 0x77 })
+        val restamper = restamper()
+
+        restamper.restampShared("shared-1", sharedQueueRef, sharedRealm())
+
+        assertEquals(0, restamper.restampedCount + restamper.droppedCount)
+        assertTrue(sharedQueued().single().encryptedPayload.get().contentEquals(foreign.encryptedPayload.get()))
+    }
+
+    /** A migration step that writes the device id writes the share's, never the personal one (T-GR-05). */
+    @Test
+    fun aSharedRealmsBlockIsUpcastAsThatRealmsDevice() = runTest {
+        enqueueShared(WHO_RAN_THIS, "shared-who", sharedKey)
+
+        restamper().restampShared("shared-1", sharedQueueRef, sharedRealm())
+
+        assertEquals(
+            "kind:device-in-the-share",
+            noteIn(sharedQueued().single(), sharedKey).getField<TString>(NoteFields.KIND).get(),
+        )
+    }
+
+    /** A block queued across a rotation keeps the key it was sealed under: moving it is the re-seal pass's work. */
+    @Test
+    fun aBlockUnderARetiredKeyIsResealedUnderThatSameKey() = runTest {
+        enqueueShared("old", "shared-retired", retiredSharedKey)
+        val restamper = restamper()
+
+        restamper.restampShared("shared-1", sharedQueueRef, sharedRealm(retired = true))
+
+        assertEquals(1, restamper.restampedCount)
+        val repaired = sharedQueued().single()
+        assertEquals("kind:old", noteIn(repaired, retiredSharedKey).getField<TString>(NoteFields.KIND).get())
+        assertEquals(null, EnvelopeAuth.openSyncBlock(crypto, repaired, sharedKey), "not moved to the current key")
+    }
+}
+
+/**
+ * The scheduler repairs a shared realm's queue before that realm's first drain
+ * (`core-schema-fence-relaxation.md` §4.5): what reaches the relay is the resealed block.
+ */
+class SharedQueueRestampWiringTest {
+
+    @Test
+    fun aSharedRealmsStaleBlockIsResealedBeforeItIsPushed() = runTest {
+        val proxy = TestProxy(schemaRegistry = createSyntheticTestRegistry(), coroutineScope = this)
+        proxy.schemaRegistry.registerConfig(syncServiceCommonModule)
+        proxy.schemaRegistry.registerConfig(upcastTestModule)
+        val crypto = proxy.tContext.syncCryptoManager()
+        val syncManager = SyncManagerImpl(
+            context = proxy.tContext,
+            cryptoManager = crypto,
+            storageDelegate = InMemorySecureStorageDelegate(),
+        ).apply { initialize("mock phrase") }
+        val components = proxy.sessionContext.initSyncService(
+            syncManager,
+            crypto,
+            syncGate = SyncGate { true },
+            storageGate = SyncGate { true },
+            startBackgroundLoops = false,
+            platformScheduler = NoOpPlatformScheduler,
+        )
+        val realmId = "a".repeat(64)
+        val sharedKey = ByteArray(32) { 0x33 }
+        val relay = MockSyncRelay(proxy.tContext)
+        components.realmRegistry.register(
+            RealmContext(
+                ownerId = realmId,
+                deviceId = "device-in-the-share",
+                derivedKeys = SyncCryptoManager.DerivedKeys(sharedIdentityKey = sharedKey, sharedVolumeKey = ByteArray(32) { 0x44 }),
+                deviceSigningKeyPair = crypto.generateDeviceSigningKeyPair(),
+                masterKeyPair = null,
+            ),
+            relay,
+        )
+        val serializer = BinarySerializer(proxy.schemaRegistry)
+        val stale = EnvelopeAuth.sealSyncBlock(
+            crypto = crypto,
+            context = proxy.tContext,
+            blockId = "shared-v1",
+            ownerId = realmId,
+            hlc = HybridLogicalClock.create(proxy.tContext, physicalTime = 2000L, logicalCounter = 0L, deviceId = "device-in-the-share"),
+            targetEntityIdHash = "hash-shared-v1",
+            plaintext = BlockPayloadEnvelope.seal(
+                serializer.serialize(
+                    DataBlockPayload.create(
+                        proxy.tContext,
+                        propertyId = null,
+                        value = LegacyShaped(NOTE_AT_V1, listOf("alpha".toTString(proxy.tContext), "junk".toTString(proxy.tContext))),
+                    )
+                ),
+                serializer.serialize(
+                    VersionVector.create(
+                        context = proxy.tContext,
+                        coreVersion = TENSHU_STORAGE_FORMAT_VERSION,
+                        services = listOf(ServiceVersion.create(proxy.tContext, UPCAST_SERVICE_ID, 1)),
+                    )
+                ),
+            ),
+            identityKey = sharedKey,
+        )
+        proxy.sessionContext.database.addToArray(
+            ArrayDatabaseReference(
+                arrayId = DataId.RelationDataId.create(
+                    context = proxy.tContext,
+                    type = SyncBlock.ID,
+                    relationId = RealmRegistry.pendingBlocksRelationId(SyncService.Collections.PENDING_BLOCKS, realmId),
+                ),
+                isEntity = false,
+                elementSchemaId = SyncBlock.ID,
+            ),
+            stale,
+        )
+
+        components.scheduler.drainSharedRealms()
+
+        val pushed = relay.pushedBlocks().single()
+        assertEquals("shared-v1", pushed.blockId.get())
+        val opened = BlockPayloadEnvelope.open(EnvelopeAuth.openSyncBlock(crypto, pushed, sharedKey)!!)!!
+        val note = BinaryParser(proxy.schemaRegistry, proxy.schemaRegistry).parse<DataBlockPayload>(opened.payloadBytes).value
+        assertIs<NoteDto>(note, "pushed in the live shape, not as it was queued")
+        assertEquals("kind:alpha", note.getField<TString>(NoteFields.KIND).get())
     }
 }

@@ -30,6 +30,7 @@ class IosFileDatabaseTest {
     @AfterTest
     fun cleanUp() {
         NSFileManager.defaultManager.removeItemAtPath(root, error = null)
+        NSFileManager.defaultManager.removeItemAtPath("$root.incoming", error = null)
     }
 
     @Test
@@ -210,5 +211,81 @@ class IosFileDatabaseTest {
 
         assertContentEquals(byteArrayOf(1, 2, 3), db.readBytes("/fine/a.bin")?.get())
         assertContentEquals(byteArrayOf(4, 5), db.readBytes("/fine/b.bin")?.get())
+    }
+
+    // --- Incoming files (file-streaming-upload.md D2) ---
+
+    @Test
+    fun anIncomingFileIsBesideTheRootAndNoStorePathReachesIt() {
+        val db = db()
+        val incoming = db.incomingFiles()
+
+        incoming.writeRange("upload-1", 0L, byteArrayOf(1, 2, 3))
+        incoming.writeRange("upload-1", 3L, byteArrayOf(4, 5))
+
+        assertEquals(5L, incoming.size("upload-1"))
+        assertTrue(NSFileManager.defaultManager.fileExistsAtPath("$root.incoming/upload-1"))
+        assertNull(db.readBytes("/upload-1"))
+        assertNull(db.readBytes("/../${root.substringAfterLast('/')}.incoming/upload-1"), "a path cannot climb out to it")
+    }
+
+    @Test
+    fun anIncomingFileIsReadByRangeShortOnlyAtItsEnd() {
+        val incoming = db().incomingFiles()
+        incoming.writeRange("upload-r", 0L, byteArrayOf(1, 2, 3, 4, 5))
+
+        assertTrue(byteArrayOf(2, 3).contentEquals(incoming.readRange("upload-r", 1L, 2)))
+        assertTrue(byteArrayOf(4, 5).contentEquals(incoming.readRange("upload-r", 3L, 10)))
+        assertNull(incoming.readRange("never-written", 0L, 4))
+    }
+
+    @Test
+    fun aStoredFilesLocalPathIsWhereItsBytesAre_andOnlyForAFileThatIsThere() {
+        val db = db()
+        db.writeRawByteArray("/films/clip.mp4", byteArrayOf(7, 7))
+
+        assertEquals("$root/films/clip.mp4", db.localPath("/films/clip.mp4"))
+        assertNull(db.localPath("/films/none.mp4"))
+        assertNull(db.localPath("/films"), "a directory is no file")
+        assertNull(db.localPath("/../outside.mp4"), "a path cannot climb out")
+    }
+
+    @Test
+    fun movingAnIncomingFileInReplacesTheStoredFile() {
+        val db = db()
+        val incoming = db.incomingFiles()
+        db.writeRawByteArray("/docs/report.pdf", byteArrayOf(9, 9, 9, 9))
+        incoming.writeRange("upload-2", 0L, byteArrayOf(1, 2))
+
+        assertTrue(incoming.moveInto("upload-2", "/docs/report.pdf"))
+
+        assertContentEquals(byteArrayOf(1, 2), db.readBytes("/docs/report.pdf")?.get())
+        assertNull(incoming.size("upload-2"))
+        assertEquals(false, incoming.moveInto("upload-2", "/docs/other.pdf"), "nothing to move twice")
+        assertNull(db.readBytes("/docs/other.pdf"))
+    }
+
+    @Test
+    fun anEmptyIncomingFileIsAFile() {
+        val db = db()
+        val incoming = db.incomingFiles()
+
+        incoming.writeRange("empty", 0L, ByteArray(0))
+
+        assertEquals(0L, incoming.size("empty"))
+        assertTrue(incoming.moveInto("empty", "/empty.txt"))
+        assertEquals(0L, db.fileSize("/empty.txt"))
+    }
+
+    @Test
+    fun onlyIncomingFilesNotWrittenSinceAreCleared() {
+        val incoming = db().incomingFiles()
+        incoming.writeRange("written-now", 0L, byteArrayOf(1))
+
+        incoming.deleteWrittenBefore(1_000L)
+        assertEquals(1L, incoming.size("written-now"), "written after that moment: another upload's, still in progress")
+
+        incoming.deleteWrittenBefore(Long.MAX_VALUE)
+        assertNull(incoming.size("written-now"))
     }
 }

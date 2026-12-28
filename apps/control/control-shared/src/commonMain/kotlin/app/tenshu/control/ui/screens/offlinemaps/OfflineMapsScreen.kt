@@ -1,5 +1,8 @@
 package app.tenshu.control.ui.screens.offlinemaps
 
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.consumeWindowInsets
+import app.tenshu.ui.chrome.AppDialog
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,7 +19,6 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -102,10 +104,10 @@ fun OfflineMapsScreenContent(
     // ⚠ A dialog rather than a snackbar or an inline row: this spends the user's money, the answer is a
     // real choice, and it must be made before anything is downloaded — not reported after.
     state.meteredConsentRegion?.let { region ->
-        AlertDialog(
+        AppDialog(
             onDismissRequest = onDismissMetered,
-            title = { Text("Use mobile data?") },
-            text = {
+            title = "Use mobile data?",
+            content = {
                 // Names the region AND the size, because the size is the whole reason to hesitate.
                 Text(
                     "You're not on Wi-Fi. Downloading ${region.name} will use about " +
@@ -122,7 +124,7 @@ fun OfflineMapsScreenContent(
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
         Box(
-            modifier = Modifier.fillMaxSize().padding(padding),
+            modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding(),
             contentAlignment = Alignment.TopCenter,
         ) {
             // ⚠ Grouping is suppressed when the rows come from the install index alone: it carries no

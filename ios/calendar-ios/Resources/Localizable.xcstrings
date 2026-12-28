@@ -232,6 +232,17 @@
         }
       }
     },
+    "Dismiss" : {
+      "comment" : "Sync strip: closes the 'Saved on this iPhone only' notice (accessibility label)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schließen"
+          }
+        }
+      }
+    },
     "Do something else" : {
       "comment" : "Button",
       "localizations" : {
@@ -287,13 +298,12 @@
         }
       }
     },
-    "Events from the next few weeks appear here." : {
-      "comment" : "Empty state",
+    "Events from the next few weeks appear here. Tap + to add one." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Termine der nächsten Wochen erscheinen hier."
+            "value" : "Termine der nächsten Wochen erscheinen hier. Tippe auf +, um einen hinzuzufügen."
           }
         }
       }
@@ -734,6 +744,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Erinnerungen"
+          }
+        }
+      }
+    },
+    "Reminders are on" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erinnerungen sind eingeschaltet"
           }
         }
       }
@@ -1328,6 +1348,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nur auf diesem iPhone gespeichert. Wenn du die Tenshu-Apps löschst, sind die Daten weg. Mit Tenshu Control kannst du sie synchronisieren und sichern."
+          }
+        }
+      }
+    },
+    "Update this app to get everything. Some new changes from your other devices will appear after the update, and that data can't be changed on this device until then. Everything already here is safe." : {
+      "comment" : "Sync strip (ios-storage RealmStorageBanner)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktualisiere diese App, um alles zu erhalten. Einige neue Änderungen von deinen anderen Geräten erscheinen nach dem Update, und bis dahin lassen sich diese Daten auf diesem Gerät nicht ändern. Alles, was bereits hier ist, ist sicher."
+          }
+        }
+      }
+    },
+    "Update this app to keep syncing. Your other devices use a newer version of Tenshu, so their latest changes aren't arriving on this device. Everything already here is safe." : {
+      "comment" : "Sync strip (ios-storage RealmStorageBanner)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktualisiere diese App, um weiter zu synchronisieren. Deine anderen Geräte nutzen eine neuere Version von Tenshu, daher kommen ihre neuesten Änderungen auf diesem Gerät nicht an. Alles, was bereits hier ist, ist sicher."
           }
         }
       }

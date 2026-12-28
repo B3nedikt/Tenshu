@@ -40,7 +40,7 @@ struct MapsIosApp: App {
 }
 
 #if DEV_HARNESS
-/// The `-mapsScreen <places|detail|regions> [placeId]` launch argument (DEV_HARNESS only): which
+/// The `-mapsScreen <places|detail|regions|add> [placeId]` launch argument (DEV_HARNESS only): which
 /// screen to mount head-less over the *shipping* views and view models.
 ///
 /// It exists because `simctl` has no tap verb and the detail is two taps deep — the established
@@ -58,6 +58,7 @@ enum MapsScreenProbe {
     case places
     case detail(String)
     case regions
+    case add
 
     static var requested: MapsScreenProbe? {
         let args = ProcessInfo.processInfo.arguments
@@ -67,6 +68,7 @@ enum MapsScreenProbe {
         case "places": return .places
         case "detail": return .detail(explicitId ?? MapsScreenProbe.defaultPlaceId)
         case "regions": return .regions
+        case "add": return .add
         default: return nil
         }
     }
@@ -79,6 +81,7 @@ enum MapsScreenProbe {
         case .places: PlacesView(onOpenPlace: { _ in }, onOpenRegions: {})
         case .detail(let id): MapsPlaceDetailView(placeId: id)
         case .regions: RegionPickerView()
+        case .add: AddPlaceView(onSaved: { _ in })
         }
     }
 }
@@ -103,7 +106,7 @@ struct MapsShippingRoot: View {
         ControlSetUpGate(
             provisioning: provisioning,
             appName: "Maps",
-            purpose: "keep the places you save end-to-end encrypted and synced across your devices",
+            purpose: "keep your places end-to-end encrypted and synced across your devices",
             onRecheck: { connect() },
             setUpHere: {
                 let outcome = try await MapsLocalRuntime.shared.setUpStandalone()
@@ -141,9 +144,9 @@ struct MapsShippingRoot: View {
     }
 }
 
-/// Push-navigation routes. Places is the single top-level surface (its four tabs live *inside* it —
-/// `maps-app.md` D1); a tapped place pushes the detail, the gear pushes the region picker. Exactly
-/// the `:maps-shared-ui` `App.kt` back stack.
+/// Push-navigation routes. Places is the single top-level surface (`maps-app.md` D1); a tapped place
+/// pushes the detail, the gear pushes the region picker. Exactly the `:maps-shared-ui` `App.kt`
+/// back stack.
 enum MapsRoute: Hashable {
     case place(id: String)
     case regions
@@ -168,16 +171,20 @@ struct MapsRootView: View {
             if !MapsSurface.shared.controlReachable() {
                 ControlNotConnectedBanner(
                     appName: "Maps",
-                    purpose: "keep the places you save end-to-end encrypted and synced across your devices",
+                    purpose: "keep your places end-to-end encrypted and synced across your devices",
                     onRecheck: onRecheck
                 )
             }
             // ⚠ Below the not-connected banner, not instead of it: "Control is gone" and "the realm
             // cannot sync" are different facts, and a user can be owed both.
             RealmStorageBanner()
-            NavigationStack {
-                PlacesRoot()
-            }
+            // ⚠ Keeps the stack off the status bar whether or not a strip is up. The storage strip
+            // arrives after the first layout; a stack that touched the top edge until then keeps its
+            // old inset on some launches and leaves 52 pt empty above the list.
+            Color.clear
+                .frame(height: 1)
+                .background(Color(.systemGroupedBackground), ignoresSafeAreaEdges: .top)
+            PlacesRoot()
             // The sync-activity capsule (`ios-sync-activity-indicator.md` §6a.2). One stack, so
             // one mount. `hostProblem` is the expression that decides the banner above.
             .syncActivityCapsule(
@@ -186,23 +193,27 @@ struct MapsRootView: View {
                 hidden: false
             )
         }
-        .tint(.primary)
     }
 }
 
-/// Places plus its two push destinations. Split out so the `NavigationStack` owns exactly one root.
+/// The stack, Places at its root, and its two push destinations.
+///
+/// ⚠ The stack is bound to `path` here, in the view that appends to it: a `NavigationStack` built
+/// without the binding ignores every append, so neither a place nor the region picker opens.
 private struct PlacesRoot: View {
     @State private var path: [MapsRoute] = []
 
     var body: some View {
-        PlacesView(
-            onOpenPlace: { path.append(.place(id: $0)) },
-            onOpenRegions: { path.append(.regions) }
-        )
-        .navigationDestination(for: MapsRoute.self) { route in
-            switch route {
-            case .place(let id): MapsPlaceDetailView(placeId: id)
-            case .regions: RegionPickerView()
+        NavigationStack(path: $path) {
+            PlacesView(
+                onOpenPlace: { path.append(.place(id: $0)) },
+                onOpenRegions: { path.append(.regions) }
+            )
+            .navigationDestination(for: MapsRoute.self) { route in
+                switch route {
+                case .place(let id): MapsPlaceDetailView(placeId: id)
+                case .regions: RegionPickerView()
+                }
             }
         }
     }

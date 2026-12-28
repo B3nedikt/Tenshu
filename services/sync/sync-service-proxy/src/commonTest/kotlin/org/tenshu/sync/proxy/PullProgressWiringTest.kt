@@ -1,5 +1,6 @@
 package org.tenshu.sync.proxy
 
+import org.tenshu.sync.common.HeldBlock
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
@@ -61,6 +62,25 @@ class PullProgressWiringTest {
 
         f.tick(this) // the rest: an empty page
         assertTrue(runtime.pulls.completeSince(seen))
+    }
+
+    /** Rows the ledger keeps from behind a fence were served and not applied: the pull is not complete. */
+    @Test
+    fun aSharedRealmPull_isNotCompleteWhileItsLedgerKeepsRowsFromBehindAFence() = runTest {
+        val f = CatchUpFixture.create(this)
+        f.syncManager.realmRelayRegistered = true
+        f.registerSharedRealm(ArrayDeque(listOf(emptyList(), emptyList())))
+        val runtime = f.components.realmRegistry.sharedRuntimesWithRelay().single()
+        val hold = requireNotNull(runtime.processor?.schemaHold) { "the shared runtime has no hold" }
+        val seen = runtime.pulls.observe()
+
+        f.tick(this)
+        assertTrue(runtime.pulls.completeSince(seen), "precondition: an empty page with an empty ledger is complete")
+
+        hold.setAside(runtime.context.ownerId, f.junkBlocks(1).single(), setOf(HeldBlock.BEHIND_A_FENCE))
+        val after = runtime.pulls.observe()
+        f.tick(this)
+        assertFalse(runtime.pulls.completeSince(after))
     }
 
     @Test

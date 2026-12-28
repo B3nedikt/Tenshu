@@ -3,6 +3,7 @@ package org.tenshu.mapregion.test
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.tenshu.core.common.TestProxy
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.mapregion.proxy.ProxyReverseGeocoderEgress
 import org.tenshu.mapregion.proxy.MeteredNetworkSignal
 import org.tenshu.mapregion.proxy.RegionCatalogSource
@@ -40,6 +41,8 @@ fun createMapRegionProxy(
     transitStopTiles: TransitStopTiles? = null,
     /** The metered-network gate (D5 / §7.1 3g); defaults to "not metered", so downloads are allowed. */
     meteredNetwork: MeteredNetworkSignal = MeteredNetworkSignal.Unknown,
+    /** The `forwardGeocode` gate; `null` (the default) refuses every caller, as on an unwired platform. */
+    placeSearchAllowed: (suspend (SessionContext) -> Boolean)? = null,
 ) = TestProxy(
     schemaRegistry = createMapRegionTestRegistry(),
     coroutineScope = coroutineScope,
@@ -47,6 +50,7 @@ fun createMapRegionProxy(
         mapRegionServiceProxyImplementationFactory(
             id, catalogSource, regionStore, downloader, streamingSource, progressHolder,
             reverseGeocoder, tileDecompressor, transitStopTiles, meteredNetwork,
+            placeSearchAllowed = placeSearchAllowed,
         )
     }
 )

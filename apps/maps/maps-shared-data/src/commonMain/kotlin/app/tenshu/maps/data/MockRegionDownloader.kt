@@ -1,5 +1,6 @@
 package app.tenshu.maps.data
 
+import org.tenshu.core.mapregion.WholeWorldRegion
 import org.tenshu.mapregion.proxy.InstalledRegionData
 import org.tenshu.mapregion.proxy.RegionCatalogSource
 import org.tenshu.mapregion.proxy.RegionDownloader
@@ -27,6 +28,8 @@ class MockRegionDownloader(
         val catalog = catalogSource.load()
         val entry = catalog.regions.firstOrNull { it.regionId == regionId }
             ?: error("No region '$regionId' in the catalog.")
+        // As `DefaultRegionDownloader`: the whole-world region streams and is never downloaded.
+        check(!WholeWorldRegion.isWholeWorld(entry.coverage)) { "Region '$regionId' is the whole world." }
 
         return store.install(
             InstalledRegionData(

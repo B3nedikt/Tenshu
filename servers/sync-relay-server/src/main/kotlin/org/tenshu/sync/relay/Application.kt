@@ -17,9 +17,12 @@ import io.ktor.http.HttpMethod
 import io.ktor.server.plugins.calllogging.CallLogging
 import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.server.plugins.cors.routing.CORS
+import io.ktor.server.plugins.BadRequestException
+import io.ktor.server.plugins.ContentTransformationException
 import io.ktor.server.plugins.PayloadTooLargeException
 import io.ktor.server.plugins.forwardedheaders.XForwardedHeaders
 import io.ktor.server.plugins.statuspages.StatusPages
+import io.ktor.utils.io.ClosedByteChannelException
 import io.ktor.server.response.respond
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.get
@@ -34,9 +37,11 @@ import org.tenshu.sync.relay.auth.JwtAuthenticator
 import org.tenshu.sync.relay.auth.RelayAccountClosureVerifier
 import org.tenshu.sync.relay.auth.KnownDevicesStore
 import org.tenshu.sync.relay.auth.AccountWitnessRecorder
+import org.tenshu.sync.relay.auth.OwnDevices
 import org.tenshu.sync.relay.auth.RelayEntitlementVerifier
 import org.tenshu.sync.relay.mailbox.AccountWitnessRegistry
 import org.tenshu.sync.relay.mailbox.AccountWitnessStore
+import org.tenshu.sync.relay.storage.BlobIo
 import org.tenshu.sync.relay.storage.SqliteAccountWitnessStore
 import org.tenshu.sync.relay.mailbox.ContentBlobRegistry
 import org.tenshu.sync.relay.mailbox.ContentBlobStore
@@ -106,6 +111,7 @@ import org.tenshu.sync.relay.routing.configureRecoveryRouting
 import org.tenshu.sync.relay.routing.configureShareRouting
 import org.tenshu.sync.relay.routing.configureSyncRouting
 import org.tenshu.sync.relay.routing.MAX_SHARE_CHUNK_BYTES
+import org.tenshu.sync.relay.storage.DiskFloor
 import org.tenshu.sync.relay.storage.StorageCeiling
 
 fun main() {
@@ -269,11 +275,11 @@ fun main() {
 }
 
 /** Parent dir of the SQLite db file — the default home for sibling blob storage. */
-private fun databaseBlobParent(databaseUrl: String?): java.io.File {
-    val path = databaseUrl?.removePrefix("jdbc:sqlite:")?.takeIf { it.isNotBlank() }
-        ?: return java.io.File(".")
-    return java.io.File(path).absoluteFile.parentFile ?: java.io.File(".")
-}
+private fun databaseBlobParent(databaseUrl: String?): java.io.File =
+    databaseUrl?.let(::databaseFile)?.parentFile ?: java.io.File(".")
+
+private fun databaseFile(databaseUrl: String): java.io.File? =
+    databaseUrl.removePrefix("jdbc:sqlite:").takeIf { it.isNotBlank() }?.let { java.io.File(it).absoluteFile }
 
 /**
  * Production / test entry point. [config] gates the dev-mode auth bypass; [knownDevices]
@@ -301,6 +307,8 @@ fun Application.module(
     // SL-6 *Stop sharing* records, and the clock their hold runs on (a test moves it).
     realmEndStore: org.tenshu.sync.relay.mailbox.RealmEndRegistry = org.tenshu.sync.relay.mailbox.RealmEndStore(),
     realmEndClock: () -> Long = System::currentTimeMillis,
+    // What bounds a reap or a cascade name stamped in the future (a test sets it).
+    contentClock: () -> Long = System::currentTimeMillis,
     // Hands a test the [RealmEnds] the routes use, so it can run the hold sweep itself.
     realmEndsReady: (RealmEnds) -> Unit = {},
     accountWitnessStore: AccountWitnessRegistry = AccountWitnessStore(),
@@ -329,7 +337,9 @@ fun Application.module(
     // F12. Null builds one over every store above (and [relayDatabase]'s transaction); a test may pass
     // its own to observe or fail it.
     accountErasure: AccountErasure? = null,
-    ed25519: Ed25519Backend = BouncyCastleEd25519Backend()
+    ed25519: Ed25519Backend = BouncyCastleEd25519Backend(),
+    /** `null`: the one [config] asks for, over the volume of its database. */
+    diskFloor: DiskFloor? = null,
 ) {
     // ⚠⚠ **A durable deployment may not run an in-memory content store.** Every parameter above
     // carries an in-memory default so tests and dev mode need no wiring — which is exactly how
@@ -371,6 +381,13 @@ fun Application.module(
                 },
             )
         },
+        isAdmissionQueued = { owner, device ->
+            (syncMailbox.pendingPairingRegistrations(owner, device) + pairingOfferStore.pendingRegistrations(owner, device)).any {
+                org.tenshu.sync.relay.routing.queuedRegistrationIsDeliverable(
+                    it, realmStore, admissionRevocationStore, ed25519, knownDevices,
+                )
+            }
+        },
     )
     val freeing: ContentFreeing = contentFreeing
         ?: ContentFreedStore(contentEdgeStore, contentRefStore, contentBlobStore)
@@ -400,6 +417,8 @@ fun Application.module(
         ed25519 = ed25519,
         authFailureLimiter = authFailureLimiter,
     )
+    val ownDevices = OwnDevices(knownDevices, membershipStore)
+
     // Commerce entitlement-token verifier (commerce-billing-plane.md §8 / D2): stood up when
     // ENTITLEMENT_ISSUER_PUBKEY is configured, else null. Verifier-only, stateless, no commerce
     // callback on the hot path — same posture as the device-key JwtAuthenticator above. Whether a
@@ -409,10 +428,10 @@ fun Application.module(
     val entitlementVerifier = RelayEntitlementVerifier.fromConfig(
         config,
         ed25519,
-        accountWitnesses = AccountWitnessRecorder(accountWitnessStore),
+        accountWitnesses = AccountWitnessRecorder(accountWitnessStore, isOwnDevice = ownDevices::isOwn),
         credentialIssuance = org.tenshu.sync.relay.auth.CredentialIssuanceRecorder(
             credentialIssuanceStore,
-            isMemberDevice = membershipStore::isMemberDevice,
+            isOwnDevice = ownDevices::isOwn,
         ),
     )
     log.info(
@@ -458,6 +477,7 @@ fun Application.module(
         ),
         transaction = relayDatabase?.erasureTransaction() ?: { block -> block() },
     )
+    val restoredFromSnapshotAtMs = relayDatabase?.restoredFromSnapshotAtMs()
     // SL-6 *Stop sharing* (`shared-realm-lifecycle.md` §6.2). With the A29 issuer key this relay already trusts, only a
     // commerce share record is evidence; with none (a dev relay), member history is. A realm any account's token was
     // presented for is personal and never stoppable.
@@ -472,6 +492,7 @@ fun Application.module(
         holdMs = config.realmStopHoldMs,
         nowMs = realmEndClock,
         isPersonalRealm = accountWitnessStore::hasAnyWitness,
+        restoredFromSnapshotAtMs = restoredFromSnapshotAtMs,
     )
     realmEndsReady(realmEnds)
 
@@ -497,7 +518,7 @@ fun Application.module(
     // everyone. XForwardedHeaders makes `request.origin.remoteAddress` reflect the forwarded
     // client; direct/dev binds (no proxy) fall back to the real socket peer. Trusting XFF is safe
     // here: Caddy is the only ingress and direct :8080 access is firewalled off.
-    // ⚠ All three are size-bounded `ClientRateLimiter`s keyed per /64, never Ktor's `RateLimit`
+    // ⚠ All of them are size-bounded `ClientRateLimiter`s keyed per /64, never Ktor's `RateLimit`
     // plugin, whose registry grows without bound under rotating source addresses.
     val genesisRateLimiter = config.genesisRateLimitPerHour
         .takeIf { it > 0 }
@@ -510,11 +531,15 @@ fun Application.module(
     val recoveryChallengeRateLimiter = config.recoveryChallengeRateLimitPerMinute
         .takeIf { it > 0 }
         ?.let { ClientRateLimiter(limit = it, periodMs = 60_000L) }
+    // The anonymous share reads (T-S-02).
+    val shareReadRateLimiter = config.shareReadRateLimitPerMinute
+        .takeIf { it > 0 }
+        ?.let { ClientRateLimiter(limit = it, periodMs = 60_000L) }
     // ⚠ Installed for EITHER limiter: both key on the forwarded client IP, and the auth-failure
     // one is enabled by default, so tying this to the genesis flag alone would silently make its
     // key the proxy's address for every request.
     if (genesisRateLimiter != null || pairingRequestRateLimiter != null || recoveryChallengeRateLimiter != null ||
-        authFailureLimiter.enabled
+        shareReadRateLimiter != null || authFailureLimiter.enabled
     ) {
         install(XForwardedHeaders)
     }
@@ -576,8 +601,18 @@ fun Application.module(
     // — useful to an attacker probing for vulnerabilities). Log the cause server-side
     // via the application logger; respond with a typed, content-free error.
     val appLogger = log
+    if (restoredFromSnapshotAtMs != null) {
+        appLogger.error(
+            "This database was restored from a snapshot taken at {}: references made since are missing, so no content is " +
+                "freed, whatever CONTENT_SWEEP_MODE says (docs/how-to/back-up-the-relay-database.md)",
+            java.time.Instant.ofEpochMilli(restoredFromSnapshotAtMs),
+        )
+        val stops = realmEnds.awaitingConfirmation()
+        if (stops > 0) appLogger.error("{} stopped share(s) wait for an operator: an undo since the snapshot would be unknown here", stops)
+    }
     val contentSweep = contentSweepJob ?: ContentSweepJob(
-        mode = config.contentSweepMode,
+        mode = ContentSweepJob.modeFor(config.contentSweepMode, restoredFromSnapshotAtMs),
+        restoredFromSnapshotAtMs = restoredFromSnapshotAtMs,
         graceMs = config.contentGraceMs,
         intervalMs = config.contentSweepIntervalMs,
         edges = contentEdgeStore,
@@ -586,6 +621,7 @@ fun Application.module(
         blobs = contentBlobStore,
         drainer = contentReclaimJob,
         log = { appLogger.info(it) },
+        warn = { appLogger.warn(it) },
     )
     if (contentSweep.mode != ContentSweepMode.OFF) {
         appLogger.info(
@@ -610,15 +646,34 @@ fun Application.module(
             appLogger.info("Storage ceiling: ${ceiling / StorageCeiling.BYTES_PER_GIB} GiB across all owners")
         }
     }
+    // The volume holding relay.db: the sync log lives there, and no quota or ceiling counts it.
+    val floor = diskFloor ?: config.databaseUrl?.takeIf { config.minFreeDiskBytes > 0 }?.let { url ->
+        val volume = databaseBlobParent(url)
+        DiskFloor(
+            floorBytes = config.minFreeDiskBytes,
+            volumeBytes = volume::getUsableSpace,
+            reusableBytes = { relayDatabase?.freePageBytesOrNull() },
+        )
+    }
     install(StatusPages) {
         exception<Throwable> { call, cause ->
             if (cause is CancellationException) throw cause
+            // The client left while its answer was being written: nobody to tell, and nothing of ours failed. ⚠ Anyone
+            // holding a share link can do it at will, so an ERROR with a stack trace each would bury the log.
+            if (cause is ClosedByteChannelException && call.response.isCommitted) return@exception
             // A body over its route's limit (RequestBodyLimits). Looked for down the cause chain: a
             // body with no declared length is cut off mid-read, and the refusal then arrives
             // wrapped in whatever was reading it. ⚠ Not an ERROR and no stack trace: this is a
             // caller's doing, repeatable at will, and would otherwise bury the log.
             if (generateSequence(cause) { it.cause }.take(8).any { it is PayloadTooLargeException }) {
                 call.respond(HttpStatusCode.PayloadTooLarge, mapOf("error" to "payload_too_large"))
+                return@exception
+            }
+            // A body that is not what the route reads. ⚠ The caller's doing too: several pairing routes take it
+            // with no credential, so an ERROR with a stack trace per request would let anyone bury the log.
+            if (cause is BadRequestException || cause is ContentTransformationException) {
+                appLogger.debug("Malformed body for {}", call.routeTemplate())
+                call.respond(HttpStatusCode.BadRequest, mapOf("error" to "malformed_body"))
                 return@exception
             }
             appLogger.error("Unhandled exception serving ${call.routeTemplate()}", cause)
@@ -647,6 +702,9 @@ fun Application.module(
                     val dbVolume = VolumeWriteProbe(databaseBlobParent(it))
                     add(HealthProbe("database-volume") { dbVolume.probe() })
                 }
+                // ⚠ Below the floor the relay refuses pushes, so it is not healthy: this is what tells the operator
+                // while there is still room to act.
+                floor?.let { add(HealthProbe("database-volume-space") { it.requireRoom() }) }
                 blobStore?.let { store -> add(HealthProbe("blob-store") { store.probe() }) }
             }
         )
@@ -655,7 +713,8 @@ fun Application.module(
             knownDevices,
             ed25519,
             membershipStore = membershipStore,
-            genesisRateLimiter = genesisRateLimiter
+            genesisRateLimiter = genesisRateLimiter,
+            diskFloor = floor,
         )
         configureRecoveryRouting(
             realmStore = realmStore,
@@ -684,9 +743,11 @@ fun Application.module(
             // G3 and REVIVE inside that transaction.
             contentFreeing = freeing,
             pairingRequestRateLimiter = pairingRequestRateLimiter,
+            diskFloor = floor,
             // The member-device guard on `Device` tombstones: the store `/sync/realm-member/admit` records into.
             membershipStore = membershipStore,
             realmEnds = realmEnds,
+            nowMs = contentClock,
         )
         // Delegated device-admission authority (delegated-device-admission-authority.md
         // §5, P2): master-signed revocation of a device's admission capability (A33).
@@ -696,7 +757,8 @@ fun Application.module(
         configureAdmissionRouting(
             admissionRevocationStore = admissionRevocationStore,
             realmStore = realmStore,
-            ed25519 = ed25519
+            ed25519 = ed25519,
+            diskFloor = floor,
         )
         // Device-access revocation without a tombstone (sync-entity-identity.md §5b precondition 0):
         // A1-signed for any device, or signed by the device's own key for itself. Same registry, ledger and
@@ -706,6 +768,7 @@ fun Application.module(
             knownDevices = knownDevices,
             deviceRevocation = deviceRevocation,
             ed25519 = ed25519,
+            diskFloor = floor,
         )
         // Content plane (docs/adr/0017-file-content-two-plane-channel.md P3 / sync-relay-api.md §3.7):
         // PUT/GET opaque ciphertext chunk blobs by ref, JWT-authed + per-owner
@@ -717,6 +780,7 @@ fun Application.module(
             contentBlobStore = contentBlobStore,
             membershipStore = membershipStore,
             realmEnds = realmEnds,
+            knownDevices = knownDevices,
             entitlementVerifier = entitlementVerifier,
             contentEdges = contentEdgeStore,
             contentRefs = contentRefStore,
@@ -724,6 +788,8 @@ fun Application.module(
             // D5's held-bytes exclusion follows the sweep's mode.
             contentSweepMode = contentSweep.mode,
             storageCeiling = storageCeiling,
+            diskFloor = floor,
+            nowMs = contentClock,
         )
         // ⚠⚠ Account-closure reclamation (retention-quota-model.md Face A / D4). Registers ONLY
         // when ACCOUNT_CLOSURE_RECLAIM is on AND an issuer key is configured — otherwise the route
@@ -768,6 +834,8 @@ fun Application.module(
             realmEnds = realmEnds,
             entitlementVerifier = entitlementVerifier,
             storageCeiling = storageCeiling,
+            diskFloor = floor,
+            anonymousReadLimiter = shareReadRateLimiter,
         )
         // Contact-invitation handshake mailbox (contact-invitation-handshake.md
         // §6). Issuance/completion are JWT-authed; redemption-side calls are
@@ -777,7 +845,8 @@ fun Application.module(
         configureInviteRouting(
             config = config,
             jwtAuthenticator = jwtAuthenticator,
-            inviteStore = inviteStore
+            inviteStore = inviteStore,
+            diskFloor = floor,
         )
         // Shared-realm membership grant (shared-realm-membership-grant.md §4, GR-2):
         // grant mailbox (JWT-authed drop, anonymous address-as-bearer pickup) +
@@ -796,6 +865,7 @@ fun Application.module(
             ed25519 = ed25519,
             entitlementVerifier = entitlementVerifier,
             closureNotices = sharedRealmClosureNotices,
+            diskFloor = floor,
         )
         // *Stop sharing* (SL-6, `shared-realm-lifecycle.md` §6.2): a master-signed deletion with a hold, and its cancel.
         // No JWT and no entitlement: the realm master's signature is the authority, so a lapsed owner can always end
@@ -809,7 +879,8 @@ fun Application.module(
         configureEpcRendezvousRouting(
             config = config,
             jwtAuthenticator = jwtAuthenticator,
-            rendezvousStore = rendezvousStore
+            rendezvousStore = rendezvousStore,
+            diskFloor = floor,
         )
     }
 
@@ -833,7 +904,7 @@ fun Application.module(
     monitor.subscribe(ApplicationStopped) { gcJob.cancel() }
 
     // SL-6: erase each stopped share whose hold ran out. The record stays, marked erased.
-    val realmStopJob = launch {
+    val realmStopJob = launch(BlobIo.trusted) {
         while (isActive) {
             delay(config.realmStopSweepIntervalMs)
             try {
@@ -851,7 +922,7 @@ fun Application.module(
     // G2's sweep (`content-plane-cr2-b5-spec.md` §1.2). Not launched in `off`: the clock is kept
     // by the edge stores in every mode, and there is nothing else to do. Same lifecycle as `gcJob`.
     if (contentSweep.mode != ContentSweepMode.OFF) {
-        val contentSweepLoop = launch {
+        val contentSweepLoop = launch(BlobIo.trusted) {
             while (isActive) {
                 delay(contentSweep.intervalMs)
                 try {
@@ -875,7 +946,7 @@ fun Application.module(
     // account-lifecycle reclamation (owner over-quota / entitlement lapse →
     // reclaim that owner's content, keyed on `ownerId`). Same lifecycle hygiene
     // as `gcJob` (rides the application scope; explicit cancel for a clean log).
-    val contentGcJob = launch {
+    val contentGcJob = launch(BlobIo.trusted) {
         while (isActive) {
             delay(RelayConfig.CONTENT_GC_SWEEP_INTERVAL_MS)
             try {
@@ -893,7 +964,7 @@ fun Application.module(
     // / §3.6). Drops revoked / expired / orphan ShareRecords + their chunks one
     // retention window past the trigger event. Same nightly cadence and
     // lifecycle hygiene as the content-plane GC.
-    val shareGcJob = launch {
+    val shareGcJob = launch(BlobIo.trusted) {
         while (isActive) {
             delay(RelayConfig.CONTENT_GC_SWEEP_INTERVAL_MS)
             try {

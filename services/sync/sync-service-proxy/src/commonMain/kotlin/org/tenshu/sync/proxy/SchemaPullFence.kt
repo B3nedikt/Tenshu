@@ -1,5 +1,6 @@
 package org.tenshu.sync.proxy
 
+import kotlinx.coroutines.CancellationException
 import org.tenshu.core.collection.list.TList
 import org.tenshu.core.common.TENSHU_STORAGE_FORMAT_VERSION
 import org.tenshu.core.common.parser.BinaryParser
@@ -12,6 +13,7 @@ import org.tenshu.core.core.dataFactory
 import org.tenshu.core.core.schemaProvider
 import org.tenshu.core.entity.DataId
 import org.tenshu.sync.SchemaFenceStatus
+import org.tenshu.sync.SchemaHoldStatus
 import org.tenshu.sync.SyncService
 import org.tenshu.sync.common.RealmSchemaEpoch
 import org.tenshu.sync.common.decodeVersions
@@ -27,6 +29,11 @@ import org.tenshu.sync.common.decodeVersions
  * single-row [SchemaFenceStatus] relation, the typed signal the "update to keep
  * syncing" banners read, and handed to [onVerdictChanged] for Control's own surfaces
  * (`core-schema-skew-surface.md` §8.8).
+ *
+ * With a [SchemaHold], two things differ from the text below
+ * (`core-schema-fence-relaxation.md` §4.13): a service that declares `FenceScope.SERVICE` is
+ * held alone and does not fence, and a block ahead of this build also fences its realm on
+ * arrival, where its page's cursor does advance and the unread blocks wait in the ledger.
  *
  * ## Pull-fenced, push-allowed — and the cursor stands still
  *
@@ -102,6 +109,14 @@ internal class SchemaPullFence(
      * packaged desktop app.
      */
     private val onVerdictChanged: (List<String>) -> Unit = {},
+    /**
+     * Takes the services that can be held alone off the verdict and holds them, and adds what its
+     * ledger says fences a realm (`core-schema-fence-relaxation.md` §4.3). `null` fences on every
+     * service the epoch puts ahead.
+     */
+    private val hold: SchemaHold? = null,
+    /** Receives the held service ids, sorted, each time the set changes ([publishHold]). */
+    private val onHoldChanged: (List<String>) -> Unit = {},
 ) {
 
     /** One evaluation's outcome. [fencedServiceIds] is sorted and empty iff not fenced. */
@@ -186,6 +201,7 @@ internal class SchemaPullFence(
         val shared = sharedRealmIds().associateWith { verdict(realmId = it) }
         sharedVerdicts = shared
         publish(personal, shared)
+        publishHold()
         return personal.fenced
     }
 
@@ -200,7 +216,28 @@ internal class SchemaPullFence(
     /** Shared-realm verdicts from the last [evaluate]. Tick-thread confined. */
     private var sharedVerdicts: Map<String, Verdict> = emptyMap()
 
+    /**
+     * The epoch's answer for [realmId], then the hold's: a service that can be held alone is held
+     * and does not fence, and a realm whose ledger holds a block that fences it is fenced by that.
+     */
     private fun verdict(realmId: String?): Verdict {
+        val ahead = epochVerdict(realmId).fencedServiceIds
+        val hold = hold ?: return Verdict(ahead)
+        val (core, services) = ahead.partition { it == SchemaFenceStatus.CORE_SERVICE_ID }
+        val fencing = core + hold.setEpochAhead(realmId, services) + hold.fencedBy(realmId)
+        return Verdict(fencing.distinct().sorted())
+    }
+
+    /**
+     * Hold what the personal realm's epoch row already puts ahead, without waiting for the first
+     * tick: a service the epoch holds is read-only from the first write of the process.
+     */
+    fun primeHold() {
+        val hold = hold ?: return
+        hold.setEpochAhead(null, epochVerdict(null).fencedServiceIds.filter { it != SchemaFenceStatus.CORE_SERVICE_ID })
+    }
+
+    private fun epochVerdict(realmId: String?): Verdict {
         // No epoch row ⇒ no device in this realm has ever written at a version worth
         // recording (§7.2's self-scoping) ⇒ nothing to fence on.
         val epoch = sessionContext.database.getData(epochDataId(realmId)) as? RealmSchemaEpoch
@@ -264,6 +301,49 @@ internal class SchemaPullFence(
         }
         logTransition(previous, verdict)
         onVerdictChanged(verdict.fencedServiceIds)
+    }
+
+    private val holdStatusRef: ArrayDatabaseReference by lazy {
+        ArrayDatabaseReference(
+            arrayId = DataId.RelationDataId.create(
+                context = sessionContext.context,
+                type = TList.ID,
+                relationId = SyncService.Relations.SCHEMA_HOLD,
+            ),
+            isEntity = false,
+            elementSchemaId = SchemaHoldStatus.ID,
+        )
+    }
+
+    /** What [publishHold] last wrote; `null` before its first write in this process. */
+    private var publishedHold: List<String>? = null
+
+    /**
+     * Write the [SchemaHoldStatus] row and tell [onHoldChanged], when the held set differs from
+     * what this process last wrote. Called by [evaluate], and by the scheduler after a pull,
+     * which is where a block first holds a service.
+     */
+    fun publishHold() {
+        val held = hold?.heldAnywhere().orEmpty().sorted()
+        if (held == publishedHold) return
+        // In memory, so it cannot fail: the tray and the route-1 banners are told either way.
+        onHoldChanged(held)
+        // ⚠ A status row must never cost the tick its pull. A failed write is logged and tried
+        // again on the next call, since what was published is recorded only after it lands.
+        try {
+            sessionContext.database.transaction {
+                sessionContext.database.removeFromArray(
+                    holdStatusRef,
+                    DataId.StringDataId.create(sessionContext.context, SchemaHoldStatus.ID, SchemaHoldStatus.SINGLETON_KEY),
+                )
+                sessionContext.database.addToArray(holdStatusRef, SchemaHoldStatus.create(sessionContext.context, held))
+            }
+            publishedHold = held
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            println("SchemaPullFence -> could not write the hold status row; will retry: $e")
+        }
     }
 
     /**

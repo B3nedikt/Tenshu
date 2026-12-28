@@ -163,6 +163,7 @@ class CalendarInteropViewModelTest {
         val repo = FakeRepository()
         repo.calendarsLive.value = listOf(calendar("work", "Work"), calendar("mirror-1-cal", "Team"))
         val mirrors = object : app.tenshu.calendar.data.CalendarMirrorRepository {
+            override suspend fun calendarHeld() = false
             val row = app.tenshu.calendar.data.CalendarMirrorSummary(
                 "mirror-1", "mirror-1-cal", "ANDROID_PROVIDER", "k", "Team", "device-a", true, false, 0L,
             )

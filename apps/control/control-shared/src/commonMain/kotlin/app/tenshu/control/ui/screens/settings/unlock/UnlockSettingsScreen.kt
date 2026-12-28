@@ -1,5 +1,6 @@
 package app.tenshu.control.ui.screens.settings.unlock
 
+import app.tenshu.ui.chrome.AppSwitchListItem
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -16,7 +17,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -42,7 +42,6 @@ import app.tenshu.control.shared.resources.unlock_settings_error_passphrase_requ
 import app.tenshu.control.shared.resources.unlock_settings_headline
 import app.tenshu.control.shared.resources.unlock_settings_title
 import app.tenshu.control.shared.resources.unlock_settings_unavailable
-import app.tenshu.ui.chrome.AppListItem
 import app.tenshu.ui.chrome.AppTopAppBar
 import app.tenshu.ui.layout.appContentWidth
 import org.jetbrains.compose.resources.stringResource
@@ -100,24 +99,15 @@ fun UnlockSettingsScreenContent(
                     uiState.biometricEnabled -> stringResource(Res.string.unlock_settings_enabled)
                     else -> stringResource(Res.string.unlock_settings_available)
                 }
-                AppListItem(
+                AppSwitchListItem(
                     headline = stringResource(Res.string.unlock_settings_headline),
                     supportingText = supporting,
                     leadingContent = {
                         Icon(Icons.Default.Fingerprint, contentDescription = null)
                     },
-                    trailingContent = {
-                        Switch(
-                            checked = uiState.biometricEnabled,
-                            enabled = uiState.biometricAvailable && !uiState.busy,
-                            onCheckedChange = { enabled -> onToggle(enabled, promptHost) },
-                        )
-                    },
-                    onClick = {
-                        if (uiState.biometricAvailable && !uiState.busy) {
-                            onToggle(!uiState.biometricEnabled, promptHost)
-                        }
-                    },
+                    checked = uiState.biometricEnabled,
+                    enabled = uiState.biometricAvailable && !uiState.busy,
+                    onCheckedChange = { enabled -> onToggle(enabled, promptHost) },
                 )
 
                 uiState.error?.let { error ->

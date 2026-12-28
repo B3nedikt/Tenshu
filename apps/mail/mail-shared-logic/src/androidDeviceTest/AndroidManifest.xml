@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  MR-0's in-process bench (mail-mailbox-thread-index.md §2.2, run A) holds Control's store AND the
+  app's copies in one process: the seed, three whole-mailbox answers. On the default heap (192 MB
+  on an emulator) a 10k run dies of memory in the forced rebuild. So the test app asks for the
+  large heap. Control does not, so this process's memory says nothing about Control's.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:largeHeap="true" />
+</manifest>

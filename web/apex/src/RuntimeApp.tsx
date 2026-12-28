@@ -6,7 +6,11 @@
 // belongs in `App.tsx` and must not import `@tenshu/sdk/*` values (`RuntimeLaziness.test.tsx`
 // checks the start; `BundleSplit.test.ts` checks the import graph).
 import { Fragment, useEffect } from 'react'
-import { Navigate, Route, Routes } from 'react-router'
+import { Navigate, Outlet, Route, Routes } from 'react-router'
+import { AddDevicePage } from './addDevice/AddDevicePage'
+import { ADD_DEVICE_PATH } from './addDevice/addDevicePath'
+import { realRealmDeviceCount } from './addDevice/realRealmDevices'
+import { RealmDeviceCountContext } from './addDevice/realmDevicesContext'
 import { HostedAppEmbed } from './apps/HostedAppEmbed'
 import { HOSTED_APPS } from './apps/registry'
 import { RequiresRuntime } from './components/RequiresRuntime'
@@ -14,6 +18,7 @@ import DevPage from './dev/DevPage'
 import { MarketingLayout } from './landing/MarketingLayout'
 import { OnboardingRouter } from './onboarding/OnboardingRouter'
 import { OnboardingFlow } from './onboarding/OnboardingFlow'
+import { OnboardingShell } from './onboarding/OnboardingShell'
 import { SignupClosedNotice } from './onboarding/SignupClosedNotice'
 import { LockedFlow } from './onboarding/LockedFlow'
 import { RecoveryFlow } from './onboarding/RecoveryFlow'
@@ -72,6 +77,8 @@ export default function RuntimeApp() {
       <GlanceGatewayContext.Provider value={callInProcess}>
       {/* The bell and sync pill's source (web-apex-home.md §3.4); nothing subscribes until they mount. */}
       <StatusContext.Provider value={realStatus}>
+      {/* How many devices the realm has (addDevice/); nothing subscribes until a reader mounts. */}
+      <RealmDeviceCountContext.Provider value={realRealmDeviceCount}>
       <Routes>
         {/* ⚠⚠ Runtime routes are wrapped in RequiresRuntime; public ones are NOT. Starting the
             runtime takes the one-per-origin `tenshu-runtime` lock, so a landing / marketing /
@@ -108,8 +115,9 @@ export default function RuntimeApp() {
         {/* Contact-invite redeem-on-open — session-gated, MB-1.
             `/i#v1.<base64url(inviteId ‖ K_link ‖ a13Pub)>` (drive-web-mode-b-sharing.md §3). */}
         <Route path="i" element={<RequiresRuntime><MarketingLayout><ContactRedeemRoute /></MarketingLayout></RequiresRuntime>} />
-        {/* Signed-in routes: one session guard (SessionLayout), two shells (web-apex-home.md §3.2) —
-            the overview and the hosted apps under AppShell, Control under ControlShell. */}
+        {/* Signed-in routes: one session guard (SessionLayout), three shells (web-apex-home.md §3.2) —
+            the overview and the hosted apps under AppShell, setup under OnboardingShell, Control under
+            ControlShell. */}
         <Route element={<RequiresRuntime><SessionLayout shownApps={realShownApps} widgets={realWidgets} background={realBackground} /></RequiresRuntime>}>
           <Route element={<AppShell />}>
             {/* ⚠⚠ `/overview`, not `/home`: `/home` is the Home APP's route (lib/overviewPath.ts). */}
@@ -129,6 +137,18 @@ export default function RuntimeApp() {
               </Fragment>
             ))}
           </Route>
+          {/* Getting a plan and adding a device wear onboarding's chrome, not Control's: for a new
+              account they ARE onboarding (onboarding-low-friction.md §8.4), and a side rail full of
+              sections in the middle of it is where people got lost. */}
+          <Route element={<OnboardingShell><Outlet /></OnboardingShell>}>
+            <Route path={ADD_DEVICE_PATH.slice(1)} element={<AddDevicePage />} />
+            <Route path="control/services/signup" element={<FreeAccountSignupPage />} />
+            <Route path="control/services/checkout/:productId" element={<CheckoutPage />} />
+            {/* Where Stripe returns a browser customer. The service derives this
+                URL from WEB_APP_ORIGIN; it is not request-supplied. */}
+            <Route path="control/services/checkout-result" element={<CheckoutResultPage />} />
+            <Route path="control/services/redeem" element={<RedeemPage />} />
+          </Route>
           <Route element={<ControlShell />}>
             <Route path="control" element={<Navigate to="/control/home" replace />} />
             <Route path="control/home" element={<HomePage />} />
@@ -142,12 +162,6 @@ export default function RuntimeApp() {
             <Route path="control/data/background-ingest" element={<BackgroundIngestPage />} />
             <Route path="control/services" element={<ServicesPage />} />
             <Route path="control/services/picker" element={<AccountPickerPage />} />
-            <Route path="control/services/signup" element={<FreeAccountSignupPage />} />
-            <Route path="control/services/checkout/:productId" element={<CheckoutPage />} />
-            {/* Where Stripe returns a browser customer. The service derives this
-                URL from WEB_APP_ORIGIN; it is not request-supplied. */}
-            <Route path="control/services/checkout-result" element={<CheckoutResultPage />} />
-            <Route path="control/services/redeem" element={<RedeemPage />} />
             <Route path="control/services/disconnect" element={<DisconnectConfirmPage />} />
             <Route path="control/settings" element={<SettingsPage />} />
             <Route path="control/settings/recovery" element={<RecoveryPage />} />
@@ -157,6 +171,7 @@ export default function RuntimeApp() {
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
+      </RealmDeviceCountContext.Provider>
       </StatusContext.Provider>
       </GlanceGatewayContext.Provider>
       </AppRegistryProvider>

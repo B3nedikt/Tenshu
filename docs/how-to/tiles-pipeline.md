@@ -25,7 +25,7 @@ different constraints** (D11). Conflating them is what makes it look daunting.
 | | **A — regional bundles** | **B — the `global` planet** |
 |---|---|---|
 | Produces | `de-bayern.pmtiles`, `at.pmtiles`, … | one planet-sized `global.pmtiles` |
-| Size | tens of MB → a few GB | 15–25 GB (z≤14) or ~100 GB (full) |
+| Size | tens of MB → a few GB | ~70 GB (z≤14) or ~140 GB (full) |
 | Planet on your disk? | **No** — `pmtiles extract` range-fetches from a remote URL | Yes, that *is* the artifact |
 | RAM needed | ~1 GB is fine | **≥ 8 GB** — the extract is memory-bound, see B |
 | Where | **Your laptop.** Minutes. | **A rented build VM with a fast uplink.** Hours. |
@@ -112,7 +112,7 @@ Protomaps serves the whole planet from one PMTiles on S3.
 
 - **Storage:** a full-zoom planet is ~100 GB (~$200/yr on Spaces; **Cloudflare R2** is cheaper with
   *no egress fees* — D1 makes it the streaming-era default for a public endpoint). For thumbnails,
-  pins and place heroes a **zoom-capped planet (z0–14)** is ~15–25 GB, which is what procedure B builds.
+  pins and place heroes a **zoom-capped planet (z0–14)** is ~70 GB (measured, `maps-region-delivery.md` §6.3), which is what procedure B builds.
 - Keep both models: `global` for coverage **plus** tight regions users can download for offline use
   (the resolver prefers the tighter installed region, falls back to `global`).
 
@@ -204,9 +204,10 @@ This writes `catalog.json` (a few KB) + a detached `catalog.json.sig` using the 
 #   settings to the one command and passes extra settings through: `r2publish DRY_RUN=1`, `r2publish GC=1`.
 #   Credentials: the R2 S3 key pair (never the Terraform token), from R2_ACCESS_KEY_ID /
 #   R2_SECRET_ACCESS_KEY when exported (any OS, CI), else from the macOS Keychain. It stops if neither
-#   yields both. Store them once on macOS:
-#     security add-generic-password -U -a tenshu -s r2-access-key-id -w
-#     security add-generic-password -U -a tenshu -s r2-secret-access-key -w
+#   yields both. Store them once on macOS (the tiles bucket's own pair; the other buckets' pairs are
+#   `r2-assets-*`, `r2-models-*` and `r2-releases-*`, and none of them opens this bucket):
+#     security add-generic-password -U -a tenshu -s r2-tiles-access-key-id -w
+#     security add-generic-password -U -a tenshu -s r2-tiles-secret-access-key -w
 #   (`terraform -chdir=deploy/cloudflare-tiles output publish_env_hint` prints the same invocation.)
 r2key() {   # $1 = env var name, $2 = Keychain service name
   local v; eval "v=\${$1:-}"
@@ -215,7 +216,7 @@ r2key() {   # $1 = env var name, $2 = Keychain service name
 }
 r2publish() {
   local id secret
-  id="$(r2key R2_ACCESS_KEY_ID r2-access-key-id)"; secret="$(r2key R2_SECRET_ACCESS_KEY r2-secret-access-key)"
+  id="$(r2key R2_ACCESS_KEY_ID r2-tiles-access-key-id)"; secret="$(r2key R2_SECRET_ACCESS_KEY r2-tiles-secret-access-key)"
   [ -n "$id" ] && [ -n "$secret" ] || {
     echo "r2publish: no R2 key pair — export R2_ACCESS_KEY_ID/R2_SECRET_ACCESS_KEY or store them in the Keychain" >&2; return 1; }
   env -u AWS_SESSION_TOKEN -u AWS_SECURITY_TOKEN -u AWS_PROFILE \
@@ -271,7 +272,7 @@ DACH on hardware, airplane mode, pan) closes each release.
 ## Procedure B — the `global` planet publish
 
 Same pipeline, bigger input, **on a rented build VM with a fast uplink** (e.g. a Scaleway instance in
-`fr-par`, near the R2 bucket's `weur` location): the artifact is 15–25 GB that must be both
+`fr-par`, near the R2 bucket's `weur` location): the artifact is ~70 GB that must be both
 materialised and pushed. The fetch is fast there, and R2 charges no ingress. (This procedure ran on a
 DigitalOcean droplet before the move; the memory measurement below comes from one.)
 
@@ -289,6 +290,104 @@ DigitalOcean droplet before the move; the memory measurement below comes from on
 `hashes.json`; you sign at home from those digests (D11). The signer's `--hashes` flag exists
 exactly for this.
 
+### B0. On the maintainer's own Windows machine (WSL2), instead of a rented VM
+
+Decided 2026-12-19 for the first `global` publish: the maintainer's 64 GB Windows machine, which has
+the RAM the extract needs (above) and costs nothing per hour. Everything runs inside **WSL2 (Ubuntu)**;
+B1 to B3 then apply as written, with these differences:
+
+- **Data on the WSL ext4 disk, never under `/mnt/c`.** Use `~/tiles` inside the distro, and B2's
+  output path is `~/tiles/planet.pmtiles` rather than `/data/planet.pmtiles`. The Windows drives reach
+  WSL through a 9P bridge that is slow for the millions of small reads and the one 70 GB write
+  `pmtiles extract` makes, and Windows Defender scans every write on the Windows side.
+- **No clone needed.** The build reads two files, `scripts/tiles-build.sh` and
+  `deploy/tiles/regions.json`; copy them from the Windows checkout into the same layout under
+  `~/tiles/repo` (two small files, so `/mnt/c` is fine for that). A clone inside WSL would need GitHub
+  credentials there too. ⚠ A Windows checkout with `core.autocrlf=true` has CRLF line ends, which bash
+  refuses (`$'\r': command not found`): strip them from the copied script (`sed -i 's/\r$//'`).
+- **Memory.** WSL2 caps itself at half the host's RAM by default: about 31 GB on a 64 GB machine,
+  already well above the ~8 GB the extract was measured to need (above). Raising it is optional
+  headroom: in `%UserProfile%\.wslconfig` set `[wsl2]` `memory=48GB`, then `wsl --shutdown` from
+  PowerShell and reopen Ubuntu. Check with `free -g`.
+- **Disk: at least ~90 GB free, on the Windows drive that holds the distro's `ext4.vhdx`.** The
+  virtual disk lives on the Windows side (for a Store-installed Ubuntu, under
+  `%LOCALAPPDATA%\Packages\CanonicalGroupLimited.Ubuntu*\LocalState`, so on `C:`), grows on demand
+  and does not shrink by itself afterwards. `df -h ~` inside WSL shows the virtual disk's ceiling
+  (~1 TB), not what the host drive has left: check the host drive. The planet is ~70 GB, and its
+  `build/` copy costs nothing more only while `tiles-build.sh` can hard-link it, which needs
+  `~/tiles/repo` on the same disk as the planet.
+- **Tools are the Linux ones, inside WSL:** B1's `jq`, `unzip`, `pmtiles` (`Linux_x86_64`, or
+  `Linux_arm64` on an ARM machine) and the AWS CLI v2 for Linux. Not the Windows `pmtiles.exe` or
+  `aws.exe`: they would read and write through `/mnt/c`. B1 runs as written where the distro's default
+  user is root; otherwise prefix `apt-get`, `tar -C /usr/local/bin` and `/tmp/aws/install` with `sudo`.
+- **Build `global` alone.** Point `REGIONS_JSON` at a copy of `regions.json` that keeps only the
+  `global` row and the same `buildDate` as the live catalog (`2026-08` today), so the live regions
+  are not extracted again and `global` lands beside them at `regions/<buildDate>/global.pmtiles`:
+  ```bash
+  cd ~/tiles/repo
+  jq '.regions |= map(select(.id == "global"))' deploy/tiles/regions.json > ~/tiles/regions-global.json
+  REGIONS_JSON=~/tiles/regions-global.json PLANET_PMTILES=~/tiles/planet.pmtiles ./scripts/tiles-build.sh
+  ```
+- **Keep Windows awake for B2 and B4.** Windows' own sleep timer (`powercfg /query SCHEME_CURRENT
+  SUB_SLEEP STANDBYIDLE`; 15 minutes on AC is common) suspends WSL with it, and a screen that stays on
+  does not prevent it. `powercfg /change standby-timeout-ac 0` before, and the old value back after.
+  Run both steps under `tmux` and keep the Ubuntu window open as well.
+- **Upload from the same WSL shell (B4's `aws s3 cp`, run locally rather than over ssh).** Expect
+  **hours**: ~70 GB over a home line's upstream (40 Mbit/s is about four hours, 10 Mbit/s
+  about sixteen). An interrupted push is simply run again; nothing names the object until B7's catalog
+  does. B4's `r2key` and `terraform output` lines are the Mac's (Keychain, Terraform state); here the
+  endpoint, bucket and key pair are typed into that shell only, through `read -s` into environment
+  variables, never a file in the repo or the shell history:
+  ```bash
+  read -r -p 'R2 S3 endpoint: ' E; read -r -p 'Bucket: ' B
+  read -r -s -p 'R2 access key id: ' A; echo; read -r -s -p 'R2 secret: ' S; echo
+  cd ~/tiles/repo && env -u AWS_SESSION_TOKEN -u AWS_SECURITY_TOKEN -u AWS_PROFILE \
+    AWS_ACCESS_KEY_ID="$A" AWS_SECRET_ACCESS_KEY="$S" \
+    aws --endpoint-url "$E" --region auto s3 cp \
+      deploy/tiles/build/regions/2026-08/global.pmtiles "s3://$B/regions/2026-08/global.pmtiles" \
+      --content-type application/octet-stream --cache-control "public, max-age=31536000, immutable"
+  unset A S
+  ```
+- **The signing key stays OFF this machine.** Copy only `build/hashes.json` (a few hundred bytes,
+  public) to the Mac, then sign there (B6). The Mac has none of the live bundles either, so its
+  `--hashes` is the live catalog's digests (derived as in *Two traps*, below) **merged** with this
+  `global` entry, against the full `regions.json`:
+  ```bash
+  jq -s '{buildDate: .[0].buildDate, bundles: (.[0].bundles + .[1].bundles)}' \
+    live-hashes.json global-hashes.json > deploy/tiles/build/hashes.json
+  ```
+  The live regions' transit overlays are re-signed as in *Publishing without the bundles*.
+- **Then publish the catalog (B7) and check a streamed map outside the regions**: a Maps place
+  hero, or Photos' places map with *Load the map online* on, somewhere like Lisbon or Reykjavik draws
+  real tiles. And confirm no surface offers *World* as a download: Control's Offline maps, Maps'
+  region picker, Photos' setup sheet (`maps-region-delivery.md` §6.1).
+
+### B0-mac. On a Mac with an external drive
+
+How the first `global` publish was built (2026-12-25): a 24 GB Mac with ~10 GB free on its own disk
+and a 4 TB exFAT SSD. Everything large lives on the drive; B0's *Build `global` alone*, digest merge
+and publish steps apply unchanged. What differs from B2 to B4:
+
+- **Download the full planet first, resumably; do not range-extract from the remote.** B2's one-step
+  remote extract is a single ~65 GB request that cannot resume: it was reset by the server at 79 %
+  after an hour. `curl -C - --http1.1 --retry 5 -o <drive>/planet-<YYYYMMDD>.pmtiles <url>` in a
+  loop until the size matches `content-length` survives drops, and a pulled drive. ~140 GB.
+- **Check it before cutting.** The server's `etag` is the S3 multipart form (`<md5 of the part
+  md5s>-<parts>`); the build was uploaded in 256 MiB parts, so the same digest computed locally over
+  256 MiB slices must equal it. ⚠ After a drive was pulled mid-write, truncate the last ~2 GB before
+  resuming: the tail may not have reached the disk.
+- ⚠⚠ **`pmtiles extract` from a local file reads each range whole into memory.** With `--maxzoom`
+  alone that is one 65 GB range: the process fills RAM and swap and is killed (exit 137) with the
+  progress bar still at 0 %. Serve the planet file on `127.0.0.1` from any server that honours
+  `Range` and streams, and extract from that URL: flat memory, ~200 MB/s, seven minutes.
+- **`TMPDIR` on the drive** for the extract, and run every long step under `caffeinate -i`.
+- **Upload in resumable parts, not `aws s3 cp`.** At a home upstream the 70 GB takes hours
+  (2.4 MiB/s was eight), and `s3 cp` restarts from zero when the drive or the line blips, which
+  happened 1.8 GiB in. `aws s3api create-multipart-upload` with B4's content type and cache
+  control, then `upload-part` per 128 MiB slice, skipping the part numbers `list-parts` already
+  shows, then `complete-multipart-upload`. Compare the stored object's `etag` with the same
+  multipart digest computed locally over 128 MiB slices: equal means every byte arrived.
+
 ### B1. On the build VM — tools
 
 ```bash
@@ -303,7 +402,7 @@ curl -fsSL "https://github.com/protomaps/go-pmtiles/releases/download/v${PM_VER}
   | tar xz -C /usr/local/bin pmtiles
 
 # Ubuntu 24.04 dropped the `awscli` package ("no installation candidate"), so take it from Amazon.
-# Multipart upload is non-negotiable here — the global bundle is ~20 GB and S3 caps a single PUT at 5 GB.
+# Multipart upload is non-negotiable here — the global bundle is ~70 GB and S3 caps a single PUT at 5 GB.
 curl -fsSL https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip -o /tmp/awscliv2.zip
 unzip -q /tmp/awscliv2.zip -d /tmp && /tmp/aws/install
 ```
@@ -312,7 +411,7 @@ No JDK needed — the build VM never signs.
 
 ### B2. Fetch the planet, zoom-capped, in one step
 
-Range-fetching z0–14 pulls ~15–25 GB, not the ~100 GB full archive. **There is no full-planet
+Range-fetching z0–14 pulls ~70 GB, not the ~140 GB full archive. **There is no full-planet
 intermediate** — the cap is applied during the fetch:
 
 ```bash
@@ -333,7 +432,7 @@ cut an extract of it. With no `TILES_SIGNING_KEY` set it stops before signing �
 ```bash
 git clone <repo> && cd <repo>
 export PLANET_PMTILES=/data/planet.pmtiles
-./scripts/tiles-build.sh          # writes regions/2026-07/global.pmtiles + build/hashes.json
+./scripts/tiles-build.sh          # writes regions/<buildDate>/global.pmtiles + build/hashes.json
 ```
 
 ### B4. Upload the bundle
@@ -349,8 +448,8 @@ bucket-scoped S3 pair (`r2key` from A4: exported `R2_*`, else the macOS Keychain
 # <build-host>: the VM from B1.  <repo>: its clone from B3.  <buildDate>: the build (regions.json).
 { terraform -chdir=deploy/cloudflare-tiles output -raw s3_endpoint; echo
   terraform -chdir=deploy/cloudflare-tiles output -raw bucket_name; echo
-  r2key R2_ACCESS_KEY_ID r2-access-key-id; echo
-  r2key R2_SECRET_ACCESS_KEY r2-secret-access-key; echo; } \
+  r2key R2_ACCESS_KEY_ID r2-tiles-access-key-id; echo
+  r2key R2_SECRET_ACCESS_KEY r2-tiles-secret-access-key; echo; } \
 | ssh root@<build-host> 'read -r E; read -r B; read -r A; read -r S; cd <repo> &&
     env -u AWS_SESSION_TOKEN -u AWS_SECURITY_TOKEN -u AWS_PROFILE \
       AWS_ACCESS_KEY_ID="$A" AWS_SECRET_ACCESS_KEY="$S" \
@@ -361,7 +460,7 @@ bucket-scoped S3 pair (`r2key` from A4: exported `R2_*`, else the macOS Keychain
 
 ⚠ **No `--acl public-read`.** R2 refuses the header outright, and public access comes from the bucket's
 custom domain. ⚠ `--region auto` is R2's only region. ⚠ The CLI switches to multipart above 8 MB,
-which R2 accepts (equal-sized parts). A ~20 GB push can outlive a flaky ssh session. If it does, re-run
+which R2 accepts (equal-sized parts). A ~70 GB push can outlive a flaky ssh session. If it does, re-run
 it: `s3 cp` rewrites the object whole, and nothing references it until B7 publishes a catalog naming it.
 
 ### B5. Take the digests home, then destroy the build VM
@@ -390,7 +489,7 @@ remote `global`) signs in one pass:
 ```bash
 ./gradlew :tiles-signer:run --args="build-and-sign \
   --regions deploy/tiles/regions.json \
-  --extracts deploy/tiles/build/regions/2026-07 \
+  --extracts deploy/tiles/build/regions/<buildDate> \
   --hashes deploy/tiles/build/hashes.json \
   --out deploy/tiles/build/catalog.json \
   --key $HOME/.tenshu/tiles-keys/tiles-signing.key"
@@ -402,8 +501,10 @@ publish a catalog pointing at the wrong dated build.
 ### B7. Publish the catalog + verify
 
 Upload just the two catalog objects (the bundle is already up from B4), then run the [A5
-checks](#a5-verify) against `regions/2026-07/global.pmtiles`. Once `catalog.json` carries `global`,
-any place hero anywhere streams its real tiles on demand. Nothing changes in the apps.
+checks](#a5-verify) against `regions/<buildDate>/global.pmtiles`. Once `catalog.json` carries `global`,
+any place hero anywhere streams its real tiles on demand. The apps already treat it as the whole
+world: it is streamed, never offered for download, and Photos' places map anchors on it for a library
+no one region holds (`maps-region-delivery.md` §6.1).
 
 ---
 
@@ -441,7 +542,7 @@ endpoint by anything on the box, so a key must never go into it; hand keys over 
 (B4) and keep them out of files. The answer is not a better vault — it is *fewer secrets in fewer
 places*: one rotatable scoped key for the automatable half, one offline key that never moves. On a
 workstation the R2 pair lives in the macOS Keychain (`security add-generic-password -U -a tenshu -s
-r2-access-key-id -w`, and `r2-secret-access-key`). ⚠ `deploy/cloudflare-tiles/terraform.tfstate`
+r2-tiles-access-key-id -w`, and `r2-tiles-secret-access-key`). ⚠ `deploy/cloudflare-tiles/terraform.tfstate`
 holds no S3 keys (the token comes from the environment). The retired DigitalOcean module's state
 used to hold the Spaces pair in plaintext.
 
@@ -515,8 +616,8 @@ otherwise ride along and sign R2 requests with the wrong keys.
 
 ### ⚠⚠ Two traps, both hit for real on 2026-08-14
 
-- **`regions.json` may list a region that was never published.** It carries `global`; the live catalog
-  has six regions and no `global`, so signing against the checked-in file dies with
+- **`regions.json` may list a region that was never published.** Before B0/B7's first `global` publish it
+  carried `global` while the live catalog did not, and signing against the checked-in file died with
   `No bundle and no precomputed digest for region 'global'`. Sign against a copy with the unpublished
   regions removed.
 - **`hashes.json` is derivable from the live catalog**, which is what makes a bundle-free publish

@@ -79,14 +79,14 @@ class AccountClosureOwnershipSystemTest {
     @AfterTest
     fun tearDown() = runBlocking { commerceApp.stop() }
 
-    private fun closingRelay() = RelayConfig(
+    private fun closingRelay(graceMs: Long = 0) = RelayConfig(
         devMode = false,
         bindHost = "127.0.0.1",
         port = 0,
         entitlementIssuerPublicKeyB64 = Base64.Default.encode(issuerKeypair.publicKey),
         entitlementEnforce = true,
         accountClosureReclaim = true,
-        accountClosureGraceMs = 0,
+        accountClosureGraceMs = graceMs,
     )
 
     @Test
@@ -153,6 +153,50 @@ class AccountClosureOwnershipSystemTest {
             closeAndDeliver("owner@example.com", realmId, system)
 
             assertTrue(system.realmStore.isErased(realmId), "the closed account's realm is erased")
+        } finally {
+            system.shutdown()
+        }
+    }
+
+    /**
+     * ⚠⚠ The person who deleted their account, came back on the same device and kept using the realm. The new account then
+     * signs in from a fresh install, so no open account is bound to the first realm any more and commerce mints the old
+     * closure again, months past its grace. The relay has seen the new account's credential on that realm and keeps it.
+     */
+    @Test
+    fun anOwnerWhoCameBack_keepsTheirRealm_whenTheNewAccountMovesToAnotherOne(): Unit = runBlocking {
+        val day = 24L * 3_600_000
+        val system = TestSystem.builder().relayConfig(closingRelay(graceMs = 30 * day)).build()
+        try {
+            val session = AtomicReference<String?>(null)
+            val owner = system.client(
+                "owner",
+                TestClientRole.RealmHost,
+                entitlementTokenProvider = { session.get()?.let { fetchToken(it) } },
+            )
+            owner.bootstrapAsHost(deviceName = "Owner Laptop")
+            val realmId = owner.syncManager.currentOwnerId!!
+            suspend fun writeThatArrives(folder: String) {
+                val arrivedBefore = system.syncMailbox.lastArrivalSeq
+                owner.tenshuClient.fileService.defaultFileSystem.createFolder(folder)
+                    .let { assertTrue(it is TResult.Success, "createFolder: $it") }
+                system.advanceUntil(timeout = 30.seconds) { system.syncMailbox.lastArrivalSeq > arrivedBefore }
+            }
+            session.set(signUp("owner@example.com", realmId))
+            writeThatArrives("/before")
+            val first = commerceStore.findAccountByEmail("owner@example.com")!!.id
+            commerceStore.eraseAccount(first, System.currentTimeMillis() - 100 * day)
+
+            session.set(signUp("owner@example.com", realmId))
+            assertTrue(commerceStore.findAccountByEmail("owner@example.com")!!.id != first, "a new account")
+            writeThatArrives("/after-returning")
+            assertTrue(closureMinter.mintAll(System.currentTimeMillis()).none { it.ownerId == realmId }, "bound: nothing minted")
+
+            signUp("owner@example.com", "cd".repeat(32))
+            val record = closureMinter.mintAll(System.currentTimeMillis()).single { it.ownerId == realmId }
+            system.relayHttpClient.post("/sync/account/closure") { setBody(record.token) }
+
+            assertRealmSurvives(system, realmId)
         } finally {
             system.shutdown()
         }

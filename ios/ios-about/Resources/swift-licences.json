@@ -17,7 +17,7 @@
     },
     {
       "uniqueId": "co.touchlab.skie:runtime",
-      "artifactVersion": "0.10.15",
+      "artifactVersion": "0.10.17",
       "name": "SKIE runtime",
       "description": "Swift/Kotlin interop code SKIE generates into the TenshuSdk framework.",
       "website": "https://skie.touchlab.co",

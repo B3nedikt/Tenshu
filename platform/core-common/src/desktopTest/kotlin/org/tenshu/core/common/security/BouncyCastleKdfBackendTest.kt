@@ -8,19 +8,13 @@ import kotlin.test.assertTrue
 // Functional tests for the BouncyCastle Argon2id KDF backend (slice C of
 // the Phase 4 crypto pass).
 //
-// The strongest portable property we assert is **determinism for fixed
-// (password, salt, parameters)** — Argon2id v0x13 is deterministic by
-// spec, and both BouncyCastle (JVM) and `@noble/hashes` (JS) implement
-// the same RFC 9106 algorithm, so the same inputs produce byte-identical
-// output across both backends. The JS backend cannot be exercised here
-// (`compileTestKotlinJs` is disabled in `platform/core-common/build.gradle.kts`
-// pending the JS test-infra phase) — the spec compliance of the two
-// audited libraries is the cross-backend guarantee.
+// These check determinism and that every parameter reaches the algorithm.
+// The known answers that tie this backend to the others, including one at
+// the production `KdfBackend.RECOVERY_KDF_*` parameters, are in
+// `CryptoBackendVectorsTest`.
 //
-// We deliberately use small cost parameters in these tests
-// (m = 8 KiB, t = 1, p = 1) so each call is fast (single-digit ms).
-// The production parameters from `KdfBackend.RECOVERY_KDF_*` are
-// memory-hard at 64 MiB / t=3 and would dominate test runtime.
+// We deliberately use small cost parameters here (m = 8 KiB, t = 1, p = 1)
+// so each call is fast (single-digit ms).
 class BouncyCastleKdfBackendTest {
 
     private val backend = BouncyCastleKdfBackend()

@@ -32,10 +32,8 @@ import org.tenshu.core.file.system.EnsureThumbnailClass
 import org.tenshu.core.file.system.ReadSharedFile
 import org.tenshu.core.file.system.ReadSharedThumbnail
 import org.tenshu.core.file.system.ReplaceFile
-import org.tenshu.core.file.system.ReplaceFileBg
 import org.tenshu.core.file.system.ShareFolderIntoRealm
 import org.tenshu.core.file.system.UploadFile
-import org.tenshu.core.file.system.UploadFileBg
 import org.tenshu.file.impl.CreateFolderImplementation
 import org.tenshu.file.impl.ListPlacementsImplementation
 import org.tenshu.file.impl.PhotosCapturedBetweenImplementation
@@ -116,6 +114,15 @@ fun fileServiceProxyImplementationFactory(
      */
     objectStore: ObjectStore? = null,
     /**
+     * Whether this platform's `GetPreview` can take a frame out of a video, for the thumbnail
+     * backfill's repair of a missing `LIST`/`LARGE` (`file-streaming-upload.md` D4). ⚠ The default
+     * says yes. Where it cannot (macOS, Linux) and this is omitted, the pass asks the relay about
+     * every video it holds before the render declines: `ThumbnailBackfillWiringTest` audits desktop.
+     * ⚠ A function, asked only by that pass: this factory runs for every file operation, and the
+     * first answer on Windows starts Media Foundation.
+     */
+    videoStills: () -> Boolean = { true },
+    /**
      * Whether this device is on a metered connection, for the view-mint gate
      * (`drive-xxlarge-thumbnail-rung.md` §4.6). ⚠ The default never refuses, so an unwired proxy
      * mints on view on any network — see [MeteredNetworkSignal], which explains why `canPublishContentNow()` cannot answer
@@ -147,6 +154,8 @@ fun fileServiceProxyImplementationFactory(
      * silent default: see [LargePreviewBackfillSeams]. Audited by `LargePreviewBackfillWiringTest`.
      */
     largePreviewBackfill: LargePreviewBackfillSeams? = null,
+    /** Where the offline keeper notes its complete passes. Null where nobody asks: only the hub shows a backup's date. */
+    keeperReport: OfflineKeeperReport? = null,
 ): OperationImplementation? {
     return when (id) {
         CreateFolder.ID -> CreateFolderImplementation(deviceId)
@@ -170,9 +179,11 @@ fun fileServiceProxyImplementationFactory(
             // §5.6: the download half refuses a metered network itself, because the schedule
             // asks for none (so the evict half runs on cellular too).
             meteredNetwork = meteredNetwork,
+            isOffline = isOffline,
+            report = keeperReport,
         )
         // Thumbnail-class backfill (drive-synced-thumbnails.md §15.3): mints
-        // `wanted(realm) − present(file)` on the byte holder, dispatched headless by the
+        // `wanted(realm) − present(file)` on the byte holder, and a `LIST`/`LARGE` no device made, dispatched headless by the
         // scheduler behind idle + charging + unmetered.
         BackfillThumbnailClasses.ID -> BackfillThumbnailClassesImplementation(
             fileDatabase = fileDatabase,
@@ -181,6 +192,7 @@ fun fileServiceProxyImplementationFactory(
             syncBlockEmitterHolder = syncBlockEmitterHolder,
             storageCapacityHolder = storageCapacityHolder,
             motionThumbnailRenderer = motionThumbnailRenderer,
+            videoStills = videoStills,
         )
         // The receiving device's LARGE preview backfill (suite-sync-status.md §14.2, SS-4b):
         // unmetered, behind a catch-up, stopped by the free-disk floor; a no-op without its seams.
@@ -226,19 +238,6 @@ fun fileServiceProxyImplementationFactory(
             thumbnailLadderRenderer = thumbnailLadderRenderer,
         )
         ReplaceFile.ID -> ReplaceFileImplementation(
-            fileDatabase, syncBlockEmitterHolder, deviceId, storageCapacityHolder,
-            motionThumbnailRenderer = motionThumbnailRenderer,
-            thumbnailLadderRenderer = thumbnailLadderRenderer,
-        )
-        // Background (cancellable Layer-2) variants reuse the same impls
-        // verbatim — only the op's trait set (and thus the client-side
-        // interactor) differs. See docs/proposals/drive-folder-upload.md §3a.
-        UploadFileBg.ID -> UploadFileImplementation(
-            fileDatabase, syncBlockEmitterHolder, deviceId, storageCapacityHolder,
-            motionThumbnailRenderer = motionThumbnailRenderer,
-            thumbnailLadderRenderer = thumbnailLadderRenderer,
-        )
-        ReplaceFileBg.ID -> ReplaceFileImplementation(
             fileDatabase, syncBlockEmitterHolder, deviceId, storageCapacityHolder,
             motionThumbnailRenderer = motionThumbnailRenderer,
             thumbnailLadderRenderer = thumbnailLadderRenderer,

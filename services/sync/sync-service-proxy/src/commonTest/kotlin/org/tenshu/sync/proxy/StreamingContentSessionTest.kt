@@ -1,7 +1,11 @@
 package org.tenshu.sync.proxy
 
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.yield
 import org.tenshu.core.Data
+import org.tenshu.core.TByteArray
+import org.tenshu.core.TResult
 import org.tenshu.core.collection.list.toList
 import org.tenshu.core.common.SyntheticTestData
 import org.tenshu.core.common.TestProxy
@@ -15,6 +19,7 @@ import org.tenshu.core.core.schemaProvider
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.security.syncCryptoManager
 import org.tenshu.sync.common.BlockPayloadEnvelope
+import org.tenshu.sync.common.ContentBlobStore
 import org.tenshu.sync.common.EnvelopeAuth
 import org.tenshu.sync.FileContentManifestPayload
 import org.tenshu.sync.SyncBlock
@@ -116,10 +121,11 @@ class StreamingContentSessionTest {
         maxCachedChunks: Int = 4,
         expectedWholeFileHash: String? = null,
         hasEnded: () -> Boolean = { false },
+        blobs: ContentBlobStore = contentSink,
     ) = StreamingContentSession(
         decryptor = FileChunkDecryptor(
             cryptoManager = testProxy.tContext.syncCryptoManager(),
-            contentBlobStore = contentSink,
+            contentBlobStore = blobs,
             manifest = manifest,
             // Chunks are CEK-encrypted (content-addressing §3.4); unwrap the CEK from the manifest.
             candidateChunkKeys = listOf(
@@ -176,6 +182,34 @@ class StreamingContentSessionTest {
         val read = readInOrder(session(manifest, expectedWholeFileHash = manifest.wholeFileHash.get()))
 
         assertContentEquals(original, read)
+    }
+
+    /**
+     * What a player does: its request for the index and its request for the samples are open together.
+     * A fetch suspends, which is where one read would run inside the other; the session's cache, its
+     * whole-file hash and its kept copy all assume that never happens.
+     */
+    @Test
+    fun twoReadersAtOnce_neverFetchInsideEachOther() = runTest {
+        val original = ByteArray((chunkSize * 2) + 777) { ((it * 11 + 5) and 0xFF).toByte() }
+        val manifest = emit("/two-readers.bin", original)
+        var inside = 0
+        var mostInside = 0
+        val watching = object : ContentBlobStore by contentSink {
+            override suspend fun getChunk(ref: String): TResult<TByteArray> {
+                mostInside = maxOf(mostInside, ++inside)
+                yield()
+                return contentSink.getChunk(ref).also { inside-- }
+            }
+        }
+        val s = session(manifest, expectedWholeFileHash = manifest.wholeFileHash.get(), blobs = watching)
+
+        val tail = async { s.readRange((chunkSize * 2).toLong(), 16) }
+        val whole = async { readInOrder(s) }
+
+        assertEquals(16, tail.await()?.size)
+        assertContentEquals(original, whole.await())
+        assertEquals(1, mostInside, "one read at a time reaches the store")
     }
 
     @Test

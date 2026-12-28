@@ -38,7 +38,7 @@ class FolderWatcherSwitchReadIntegrationTest {
     @Test
     fun readsTheStoredSwitch_perDevice_andAnAbsentRowIsOff() = runTest {
         val client = GlobalContext.get().get<TenshuClient>()
-        val io = ClientFolderWatcherIo(client)
+        val io = ClientFolderWatcherIo(client, GlobalContext.get().get())
 
         assertEquals(false, io.backupEnabled("this-device"))
 
@@ -60,7 +60,7 @@ class FolderWatcherSwitchReadIntegrationTest {
         }
 
         assertFailsWith<TenshuException> {
-            ClientFolderWatcherIo(client).upload("/NotAFolder", "photo.jpg", photo)
+            ClientFolderWatcherIo(client, GlobalContext.get().get()).upload("/NotAFolder", "photo.jpg", photo)
         }
     }
 
@@ -72,7 +72,9 @@ class FolderWatcherSwitchReadIntegrationTest {
             deleteOnExit()
         }
 
-        ClientFolderWatcherIo(client).upload("/Backup/Mac/Stock", "photo.jpg", photo)
+        ClientFolderWatcherIo(client, GlobalContext.get().get()).upload("/Backup/Mac/Stock", "photo.jpg", photo)
+        // The same file on the next pass (a restart forgets what was backed up): already there, and no failure.
+        ClientFolderWatcherIo(client, GlobalContext.get().get()).upload("/Backup/Mac/Stock", "photo.jpg", photo)
 
         // A name already in the realm is refused, which only a real first upload can cause.
         val again = client.fileService.defaultFileSystem

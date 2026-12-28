@@ -70,9 +70,9 @@ class MailLabelThreadsTest {
 
     @Test
     fun the_sidebar_lists_user_folders_by_name_after_the_system_ones() {
-        val all = listOf(message("a1", "t", "f1", at = 1, read = false), message("a2", "t", "SPAM", at = 2))
+        val all = listOf(message("a1", "t", "f1", at = 1, read = false), message("a2", "t", "PROMOTIONS", at = 2))
         val folders = MailThreads.folders(all, listOf(label("f1")))
-        assertEquals(MailThreads.SIDEBAR + listOf("SPAM", "f1"), folders.map { it.id })
+        assertEquals(MailThreads.SIDEBAR + listOf("PROMOTIONS", "f1"), folders.map { it.id })
         assertEquals("n-f1", folders.last().name)
         assertEquals(1, folders.last().unread)
     }
@@ -93,7 +93,7 @@ class MailLabelThreadsTest {
     @Test
     fun move_to_offers_what_the_messages_may_go_to_and_not_where_they_are() {
         val received = listOf(message("a1", "t", MailFolder.INBOX, at = 1))
-        assertEquals(listOf(MailFolder.ARCHIVE, MailFolder.TRASH, "f1"), MailActions.moveTargets(received, listOf(label("f1"))))
+        assertEquals(listOf(MailFolder.ARCHIVE, MailFolder.SPAM, MailFolder.TRASH, "f1"), MailActions.moveTargets(received, listOf(label("f1"))))
         val sent = listOf(message("a2", "t", "f1", at = 1, own = true))
         assertEquals(listOf(MailFolder.SENT, MailFolder.ARCHIVE, MailFolder.TRASH), MailActions.moveTargets(sent, listOf(label("f1"))))
     }

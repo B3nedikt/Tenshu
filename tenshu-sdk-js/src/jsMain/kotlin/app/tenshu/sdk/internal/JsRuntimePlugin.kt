@@ -8,9 +8,11 @@ import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.security.SyncCryptoManager
 import org.tenshu.sync.common.SemanticMerger
 import org.tenshu.sync.common.SemanticMergerRegistry
+import org.tenshu.sync.common.ShareRelayClient
 import org.tenshu.sync.common.SyncManager
 import org.tenshu.sync.common.SyncRelay
 import org.tenshu.sync.common.TombstoneEmitterHolder
+import org.tenshu.sync.proxy.SyncHealthHolder
 import org.tenshu.sync.proxy.SyncSchedulerHolder
 import org.tenshu.contact.proxy.ContactProxyComponents
 import org.tenshu.sync.common.ContentBlobStore
@@ -112,6 +114,12 @@ internal interface RuntimeContext {
     val syncCryptoManager: SyncCryptoManager
     val tombstoneEmitterHolder: TombstoneEmitterHolder
     val syncSchedulerHolder: SyncSchedulerHolder
+
+    /** Written by the sync scheduler, read by the file moves, which ask it whether the relay takes writes. */
+    val syncHealthHolder: SyncHealthHolder
+
+    /** Creates and revokes share links at the relay (`docs/file-sharing.md`). */
+    val shareRelayClient: ShareRelayClient
     val mergerRegistry: SemanticMergerRegistry
     val serviceScope: CoroutineScope
 

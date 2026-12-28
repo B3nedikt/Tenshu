@@ -91,6 +91,8 @@
     "error_invalid_caller": "Cette app n’est pas autorisée à faire cela.",
     "error_unannounced_session": "Tenshu doit se reconnecter. Veuillez réessayer.",
     "error_unsupported_operation": "Cette version ne le permet pas encore.",
+    "error_service_held": "Impossible de modifier ceci ici tant que Tenshu n’est pas à jour. Un autre de vos appareils l’a enregistré avec une version plus récente. Recharger la page peut aider.",
+    "error_read_needs_update": "Ceci a été enregistré avec une version plus récente de Tenshu. Recharger la page peut aider.",
     "error_home_bad_cursor": "L’activité a perdu sa position. Rechargez-la pour repartir du début.",
     "error_home_bad_page_size": "L’activité n’a pas pu être lue par pages de cette taille.",
     "error_home_service_unavailable": "Les données de Home sont inaccessibles dans ce navigateur pour le moment.",

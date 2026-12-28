@@ -13,6 +13,9 @@ struct SettingsView: View {
     /// ⚠ Read once: with no Control installed Drive is not "connected through" anything, and an
     /// *Open Tenshu Control* button would do nothing (`ios-standalone-first-launch.md` §9.11).
     private let controlInstalled = RealmStorageSurface.shared.canOpenControl()
+    /// Whether backup is switched on. ⚠ A backup that is on keeps its live section even with no
+    /// plan: it is the only place that turns it off and that says why it is paused.
+    @State private var backupOn = false
 
     var body: some View {
         List {
@@ -63,7 +66,7 @@ struct SettingsView: View {
 
             // P6b: photo auto-backup (Synced-Folders reframe). ⚠ Always shown: without sync the
             // switch is off and says what it needs, never left out (`SyncAvailability`).
-            if sync.available {
+            if sync.available || backupOn {
                 PhotoBackupSection()
             } else {
                 Section {
@@ -72,7 +75,11 @@ struct SettingsView: View {
                     }
                     .disabled(true)
                 } footer: {
-                    Text("Photo backup needs sync, because it keeps an end-to-end encrypted copy of your photos on Tenshu's server. Sync is optional and comes with Tenshu Control, a free app.")
+                    if controlInstalled {
+                        Text("Photo backup needs sync, because it keeps an end-to-end encrypted copy of your photos on Tenshu's server. Open Tenshu Control and set up storage, then turn it on here.")
+                    } else {
+                        Text("Photo backup needs sync, because it keeps an end-to-end encrypted copy of your photos on Tenshu's server. Sync is optional and comes with Tenshu Control, a free app.")
+                    }
                 }
             }
 
@@ -107,6 +114,9 @@ struct SettingsView: View {
             #endif
         }
         .navigationTitle("Settings")
+        .task {
+            for await on in PhotoBackupSurface.shared.observeEnabled() { backupOn = on.boolValue }
+        }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {

@@ -47,6 +47,9 @@ enum PhotosDates {
         }
     }
 
+    /// A day, as a feed day header names it: the places map's day headers and its sheet's day.
+    static func day(_ epochMs: Int64) -> String { dayFormatter.string(from: date(epochMs)) }
+
     /// The viewer bar's title: short and year-less (`PhotoDates.shortDate`).
     static func short(_ epochMs: Int64) -> String { shortFormatter.string(from: date(epochMs)) }
 

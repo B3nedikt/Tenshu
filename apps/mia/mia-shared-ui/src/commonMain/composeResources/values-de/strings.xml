@@ -65,5 +65,9 @@
     <string name="mia_fenced_update_this_app">Mia ist auf diesem Gerät älter als auf deinen anderen Geräten, daher kommen keine neuen Änderungen mehr an und meinen Antworten können neuere Einträge fehlen. Ein Update von Mia behebt das.</string>
     <string name="mia_fenced_update_both">Dieses Gerät ist älter als deine anderen Geräte, daher kommen keine neuen Änderungen mehr an und meinen Antworten können neuere Einträge fehlen. Ein Update von Mia und Tenshu Control behebt das.</string>
     <string name="mia_fenced_update_unknown">Dieses Gerät ist älter als deine anderen Geräte, daher kommen keine neuen Änderungen mehr an und meinen Antworten können neuere Einträge fehlen. Ein Update von Tenshu auf diesem Gerät behebt das.</string>
+    <string name="mia_held_update_control">Ein Teil deiner Daten auf diesem Gerät wartet auf ein Update, daher können meinen Antworten dort neuere Einträge fehlen und ich kann sie nicht ändern. Alles andere ist aktuell. Ein Update von Tenshu Control behebt das.</string>
+    <string name="mia_held_update_this_app">Ein Teil deiner Daten auf diesem Gerät wartet auf ein Update, daher können meinen Antworten dort neuere Einträge fehlen und ich kann sie nicht ändern. Alles andere ist aktuell. Ein Update von Mia behebt das.</string>
+    <string name="mia_held_update_both">Ein Teil deiner Daten auf diesem Gerät wartet auf ein Update, daher können meinen Antworten dort neuere Einträge fehlen und ich kann sie nicht ändern. Alles andere ist aktuell. Ein Update von Mia und Tenshu Control behebt das.</string>
+    <string name="mia_held_update_unknown">Ein Teil deiner Daten auf diesem Gerät wartet auf ein Update, daher können meinen Antworten dort neuere Einträge fehlen und ich kann sie nicht ändern. Alles andere ist aktuell. Ein Update von Tenshu auf diesem Gerät behebt das.</string>
     <string name="mia_update_action">Aktualisieren</string>
 </resources>

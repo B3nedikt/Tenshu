@@ -1,19 +1,13 @@
 package app.tenshu.control.ui.screens.unlock
 
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
+import app.tenshu.ui.layout.AppScrollingPage
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -65,57 +59,49 @@ fun SetupUnlockScreen(
         if (state.done) onComplete()
     }
 
-    Box(
-        modifier = Modifier.fillMaxSize().padding(24.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(
-            modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            if (!state.advancedUnlock) {
-                // Device-protection default (control-keep-device-unlocked.md §4.1):
-                // the joiner payload is already keystore-sealed, so completing here
-                // leaves the realm autoloading headlessly.
-                DeviceProtectionStep(
-                    busy = state.busy,
-                    error = state.error?.label(),
-                    onContinue = viewModel::onUseDeviceProtection,
-                    onAddLock = viewModel::onShowAdvancedUnlock,
-                    keyStorage = keyStorage,
-                )
-            } else {
-                // Expert opt-in — the old forced floor, now optional.
-                SetupUnlockStep(
-                    passphrase = state.passphrase,
-                    confirm = state.confirm,
-                    busy = state.busy,
-                    error = state.error?.label(),
-                    onPassphraseChange = viewModel::onPassphraseChanged,
-                    onConfirmChange = viewModel::onConfirmChanged,
-                    onSubmit = viewModel::onSubmit,
-                    onSkip = {},
-                    allowSkip = false,
-                    // Only surface biometric when the platform-side delegate AND the
-                    // Compose host both agree (a FragmentActivity-less Android host
-                    // still falls back to passphrase-only).
-                    biometricAvailable = state.biometricAvailable && promptHost != null,
-                    biometricBusy = state.biometricBusy,
-                    onChooseBiometric = {
-                        promptHost?.let { viewModel.onChooseBiometric(it, promptCopy) }
-                    },
-                    onChoosePassphrase = viewModel::onChoosePassphrase,
-                    showPassphrase = state.showPassphrase,
-                    biometricChosen = state.biometricChosen,
-                    onBack = viewModel::onBack,
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                TextButton(
-                    onClick = viewModel::onExitAdvancedUnlock,
-                    enabled = !state.busy && !state.biometricBusy,
-                ) {
-                    Text(stringResource(Res.string.device_protection_back))
-                }
+    AppScrollingPage(maxWidth = 480.dp) {
+        if (!state.advancedUnlock) {
+            // Device-protection default (control-keep-device-unlocked.md §4.1):
+            // the joiner payload is already keystore-sealed, so completing here
+            // leaves the realm autoloading headlessly.
+            DeviceProtectionStep(
+                busy = state.busy,
+                error = state.error?.label(),
+                onContinue = viewModel::onUseDeviceProtection,
+                onAddLock = viewModel::onShowAdvancedUnlock,
+                keyStorage = keyStorage,
+            )
+        } else {
+            // Expert opt-in — the old forced floor, now optional.
+            SetupUnlockStep(
+                passphrase = state.passphrase,
+                confirm = state.confirm,
+                busy = state.busy,
+                error = state.error?.label(),
+                onPassphraseChange = viewModel::onPassphraseChanged,
+                onConfirmChange = viewModel::onConfirmChanged,
+                onSubmit = viewModel::onSubmit,
+                onSkip = {},
+                allowSkip = false,
+                // Only surface biometric when the platform-side delegate AND the
+                // Compose host both agree (a FragmentActivity-less Android host
+                // still falls back to passphrase-only).
+                biometricAvailable = state.biometricAvailable && promptHost != null,
+                biometricBusy = state.biometricBusy,
+                onChooseBiometric = {
+                    promptHost?.let { viewModel.onChooseBiometric(it, promptCopy) }
+                },
+                onChoosePassphrase = viewModel::onChoosePassphrase,
+                showPassphrase = state.showPassphrase,
+                biometricChosen = state.biometricChosen,
+                onBack = viewModel::onBack,
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            TextButton(
+                onClick = viewModel::onExitAdvancedUnlock,
+                enabled = !state.busy && !state.biometricBusy,
+            ) {
+                Text(stringResource(Res.string.device_protection_back))
             }
         }
     }

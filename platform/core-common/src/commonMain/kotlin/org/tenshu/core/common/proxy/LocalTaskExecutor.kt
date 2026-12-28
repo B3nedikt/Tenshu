@@ -298,18 +298,30 @@ class LocalTaskExecutor(
     ): TResult<Data> {
         val liveFailure = try {
             return build(sessionContext.context)
+        } catch (closed: ProxyGraphClosedException) {
+            // ⚠⚠ Before the generic cancellation: the Koin-backed context throws this for a lookup
+            // on a closed graph (`coreCommonModule`), and it means step 2, not "the caller was
+            // cancelled". Caught as one, the answer was lost and a typed failure escaped raw.
+            closed
         } catch (c: CancellationException) {
             throw cause ?: c
         } catch (t: Throwable) {
             t
         }
-        if (sessionContext.context.components[DataFactory.COMPONENT_ID] != null) {
+        val graphOpen = try {
+            sessionContext.context.components[DataFactory.COMPONENT_ID] != null
+        } catch (_: ProxyGraphClosedException) {
+            false
+        }
+        if (graphOpen) {
             // An open graph: a genuine failure, surfaced as the original cause rather than the
             // red herring of whatever collaborator `create` tripped over.
             throw cause ?: liveFailure
         }
         try {
             return build(sessionContext)
+        } catch (_: ProxyGraphClosedException) {
+            throw ProxyGraphClosedException(cause ?: liveFailure)
         } catch (c: CancellationException) {
             throw c
         } catch (_: Throwable) {

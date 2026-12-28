@@ -12,6 +12,8 @@ import org.tenshu.core.collection.list.TList
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
 import org.tenshu.mia.MiaService
 import org.tenshu.sync.SchemaFenceStatus
+import org.tenshu.calendar.CalendarService
+import org.tenshu.sync.SchemaHoldStatus
 import org.tenshu.sync.SyncService
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -47,6 +49,7 @@ class MiaFencedAnswerSystemTest {
             client = phone.tenshuClient,
             deviceIdentity = CalendarDeviceIdentity { phone.syncManager.currentDeviceId },
             reachability = null,
+            held = { false } /* test: nothing is held */,
         )
         calendars.ensureDefaultCalendar()
         val mia = TenshuConversationRepository(phone.tenshuClient, now = { now }, timeZoneId = { "UTC" })
@@ -80,6 +83,23 @@ class MiaFencedAnswerSystemTest {
                 status,
                 SchemaFenceStatus.create(context, fenced = true, fencedServiceIds = listOf(MiaService.ID)),
             )
+        }
+    }
+
+    /** The hold's row, as `SchemaPullFence.publishHold` writes it: read through the real client. */
+    private fun Fixture.hold(vararg serviceIds: String) {
+        val execution = phone.sessionContext
+        val status = ArrayDatabaseReference(
+            arrayId = DataId.RelationDataId.create(
+                context = execution.context,
+                type = TList.ID,
+                relationId = SyncService.Relations.SCHEMA_HOLD,
+            ),
+            isEntity = false,
+            elementSchemaId = SchemaHoldStatus.ID,
+        )
+        execution.database.transaction {
+            execution.database.addToArray(status, SchemaHoldStatus.create(execution.context, serviceIds.toList()))
         }
     }
 
@@ -123,6 +143,45 @@ class MiaFencedAnswerSystemTest {
         }
     }
 
+    /** A held service: the answer says some data waits for an update, not that everything stopped. */
+    @Test
+    fun anAnswerOnADeviceHoldingAServiceSaysSomeDataWaitsForAnUpdate() = runBlocking<Unit> {
+        val f = fixture()
+        try {
+            f.calendars.saveEvent(
+                EventDraft(
+                    calendarId = f.calendars.defaultCalendar(),
+                    title = "dentist",
+                    startLocal = "2026-07-16T09:00",
+                    endLocal = "2026-07-16T10:00",
+                ),
+            )
+            f.hold(CalendarService.ID)
+
+            val empty = assertIs<MessageBody.Text>(f.mia.reply("what's on my calendar next friday")).text
+            assertTrue(empty.endsWith(". Nothing matched here, but " + TenshuConversationRepository.HELD_NOTE), empty)
+            val cited = assertIs<MessageBody.Citations>(f.mia.reply("what's on my calendar tomorrow"))
+            assertEquals(listOf("dentist"), cited.hits.map { it.title })
+            assertTrue(cited.caption.endsWith(TenshuConversationRepository.HELD_NOTE_WITH_HITS), cited.caption)
+        } finally {
+            f.system.shutdown()
+        }
+    }
+
+    /** The fence says more than the hold and is the one said when both are set. */
+    @Test
+    fun aFencedDeviceThatAlsoHoldsAServiceSaysTheFence() = runBlocking<Unit> {
+        val f = fixture()
+        try {
+            f.hold(CalendarService.ID)
+            f.fence()
+            val said = assertIs<MessageBody.Text>(f.mia.reply("what's on my calendar next friday")).text
+            assertTrue(said.endsWith(". Nothing matched here, but " + TenshuConversationRepository.FENCED_NOTE), said)
+        } finally {
+            f.system.shutdown()
+        }
+    }
+
     /** The control: the same empty answer, unfenced, claims no staleness it was never told of. */
     @Test
     fun anUnfencedDeviceSaysNothingMatchedAndNothingMore() = runBlocking<Unit> {
@@ -131,6 +190,7 @@ class MiaFencedAnswerSystemTest {
             val said = assertIs<MessageBody.Text>(f.mia.reply("what's on my calendar next friday")).text
             assertTrue(said.endsWith(". Nothing matched."), said)
             assertFalse(said.contains("stopped receiving"), said)
+            assertFalse(said.contains("waiting for an update"), said)
         } finally {
             f.system.shutdown()
         }

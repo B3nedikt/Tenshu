@@ -15,8 +15,12 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.tenshu.core.common.delegate.InMemorySecureStorageDelegate
+import org.tenshu.core.common.delegate.SecureStorageDelegate
+import org.tenshu.core.common.security.createDefaultSyncCryptoManager
+import org.tenshu.sync.proxy.CommerceRealmEntitlementIssuer
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -353,7 +357,7 @@ class CommercePublisherClientTest {
         )
         assertNull(client.currentSessionToken())
         assertNull(client.account.value)
-        assertNull(storage.getSecret(CommercePublisherClient.STORAGE_KEY))
+        assertFalse("sess-xyz" in storage.getSecret(CommercePublisherClient.STORAGE_KEY).orEmpty(), "the dead token is gone from disk")
     }
 
     /** A hosted checkout always starts a NEW subscription, so the service refuses a second one. */
@@ -485,7 +489,7 @@ class CommercePublisherClientTest {
 
         assertEquals(PublisherClient.PlanSyncResult.SignedOut, client.syncPlan())
         assertNull(client.account.value)
-        assertNull(storage.getSecret(CommercePublisherClient.STORAGE_KEY))
+        assertFalse("sess-xyz" in storage.getSecret(CommercePublisherClient.STORAGE_KEY).orEmpty(), "the dead token is gone from disk")
     }
 
     @Test
@@ -504,6 +508,200 @@ class CommercePublisherClientTest {
                 """"validFrom":10,"validUntil":20,"publisherSignature":"not base64 !!"}"""
         }
         assertTrue(client.syncPlan() is PublisherClient.PlanSyncResult.Error)
+    }
+
+    // ── a sign-in commerce no longer accepts ─────────────────────────────────
+
+    private val json = headersOf(HttpHeaders.ContentType, "application/json")
+
+    /** The account client and the background plan clients over one engine, wired as `PlatformProxyModule` wires them. */
+    private class Device(val publisher: CommercePublisherClient, http: HttpClient) {
+        val token = CommerceEntitlementTokenClient(
+            "http://commerce.test", http, publisher::currentSessionToken, publisher::onSessionRefused,
+        )
+        val mint = CommerceEntitlementMintClient(
+            "http://commerce.test", http, publisher::currentSessionToken, publisher::onSessionRefused,
+        )
+        private val crypto = createDefaultSyncCryptoManager()
+        private val issuer = CommerceRealmEntitlementIssuer(
+            "http://commerce.test", http, crypto, publisher::currentSessionToken, { 1_000L }, publisher::onSessionRefused,
+        )
+        suspend fun allowance() = issuer.issue("realm-1", crypto.generateKeyPair(), requestedBytes = 1_024)
+    }
+
+    private fun device(storage: InMemorySecureStorageDelegate, onSessionChanged: (String?) -> Unit = {}, engine: MockEngine): Device {
+        val http = httpClientFor(engine)
+        return Device(CommercePublisherClient("http://commerce.test", http, { "owner-1" }, storage, onSessionChanged = onSessionChanged), http)
+    }
+
+    /** Answers the plan routes with [planStatus] and counts them; a sign-in gets the session `tok-2`. */
+    private fun planEngine(planStatus: HttpStatusCode, planRequests: MutableList<String> = mutableListOf()) = MockEngine { request ->
+        val path = request.url.encodedPath
+        when {
+            path.endsWith("/register") -> respond("""{"status":"otp_sent"}""", HttpStatusCode.Accepted, json)
+            path.endsWith("/verify") -> respond("""{"sessionToken":"tok-2"}""", HttpStatusCode.OK, json)
+            path.startsWith("/commerce/entitlement/") -> {
+                planRequests += path
+                respond("""{"error":"x"}""", planStatus, json)
+            }
+            else -> respond("{}", HttpStatusCode.OK, json)
+        }
+    }
+
+    @Test
+    fun aBackgroundRefusalEndsTheSignIn_andNothingAsksAgain() = runTest {
+        for (ask in listOf<suspend Device.() -> Any?>({ token.fetchToken("owner-1", null) }, { mint.mint("owner-1", null, "p") }, { allowance() })) {
+            val storage = signedInStorage()
+            val requests = mutableListOf<String>()
+            val changes = mutableListOf<String?>()
+            val device = device(storage, { changes += it }, planEngine(HttpStatusCode.Unauthorized, requests))
+
+            repeat(3) { assertNull(device.ask()) }
+
+            assertEquals(1, requests.size, "the dead token is not asked with again")
+            assertNull(device.publisher.currentSessionToken())
+            assertNull(device.publisher.account.value)
+            assertEquals(EndedSignIn("ada@example.com"), device.publisher.endedSignIn.value)
+            assertEquals(listOf<String?>(null), changes, "iOS clears the shared session too")
+            assertFalse("tok-1" in storage.getSecret(CommercePublisherClient.STORAGE_KEY).orEmpty())
+        }
+    }
+
+    @Test
+    fun onlyA401EndsTheSignIn() = runTest {
+        for (status in listOf(HttpStatusCode.Forbidden, HttpStatusCode.TooManyRequests, HttpStatusCode.InternalServerError, HttpStatusCode.ServiceUnavailable)) {
+            val device = device(signedInStorage(), engine = planEngine(status))
+            device.token.fetchToken("owner-1", null)
+            device.mint.mint("owner-1", null, "p")
+            device.allowance()
+            assertEquals("tok-1", device.publisher.currentSessionToken(), "$status")
+            assertNull(device.publisher.endedSignIn.value, "$status")
+        }
+        val offline = device(signedInStorage(), engine = MockEngine { error("no network") })
+        offline.token.fetchToken("owner-1", null)
+        offline.mint.mint("owner-1", null, "p")
+        assertEquals("tok-1", offline.publisher.currentSessionToken(), "out of reach is not a refusal")
+    }
+
+    @Test
+    fun aRefusalOfAnEarlierSessionLeavesTheNewSignInAlone() = runTest {
+        val client = device(signedInStorage(), engine = planEngine(HttpStatusCode.Unauthorized)).publisher
+        client.register("ada@example.com", displayName = null)
+        client.verifyOtp("123456")
+
+        client.onSessionRefused("tok-1") // sent before the sign-in, answered after it
+
+        assertEquals("tok-2", client.currentSessionToken())
+        assertNull(client.endedSignIn.value)
+        assertNotNull(client.account.value)
+    }
+
+    /** ⚠⚠ The likeliest moment for a refusal: the user is signing in again because the old sign-in ran out. */
+    @Test
+    fun aRefusalWhileTheUserEntersTheCodeDoesNotUndoTheSignInUnderWay() = runTest {
+        val storage = signedInStorage()
+        val client = device(storage, engine = planEngine(HttpStatusCode.Unauthorized)).publisher
+        client.register("ada@example.com", displayName = null)
+        client.onSessionRefused("tok-1")
+
+        assertEquals(PublisherClient.VerifyResult.Verified, client.verifyOtp("123456"))
+        assertEquals("tok-2", client.currentSessionToken())
+        assertNull(client.endedSignIn.value, "signed in again, so there is nothing left to ask")
+        assertNull(device(storage, engine = planEngine(HttpStatusCode.OK)).publisher.endedSignIn.value, "nor after a restart")
+    }
+
+    @Test
+    fun anEndedSignInIsStillKnownAfterARestart_andSoIsItsDismissal() = runTest {
+        val storage = signedInStorage()
+        device(storage, engine = planEngine(HttpStatusCode.OK)).publisher.onSessionRefused("tok-1")
+
+        val changes = mutableListOf<String?>()
+        val restarted = device(storage, { changes += it }, planEngine(HttpStatusCode.OK)).publisher
+        assertEquals(EndedSignIn("ada@example.com"), restarted.endedSignIn.value)
+        assertNull(restarted.account.value, "an ended sign-in is not an account")
+        assertNull(restarted.currentSessionToken())
+
+        restarted.dismissEndedSignInNotice()
+        val dismissed = EndedSignIn("ada@example.com", noticeDismissed = true)
+        assertEquals(dismissed, restarted.endedSignIn.value)
+        assertEquals(dismissed, device(storage, engine = planEngine(HttpStatusCode.OK)).publisher.endedSignIn.value)
+    }
+
+    @Test
+    fun aStorageFailureWhileEndingTheSignIn_neverReachesTheRefusedRequest() = runTest {
+        val broken = object : SecureStorageDelegate by signedInStorage() {
+            override fun storeSecret(key: String, value: String) = error("keystore locked")
+        }
+        val http = httpClientFor(planEngine(HttpStatusCode.Unauthorized))
+        val device = Device(CommercePublisherClient("http://commerce.test", http, { "owner-1" }, broken), http)
+
+        assertNull(device.mint.mint("owner-1", null, "p"))
+        assertNull(device.publisher.currentSessionToken())
+        assertNotNull(device.publisher.endedSignIn.value)
+
+        device.publisher.dismissEndedSignInNotice() // a tap: thrown here, it would crash the app
+        assertEquals(true, device.publisher.endedSignIn.value?.noticeDismissed)
+    }
+
+    /**
+     * ⚠⚠ Without a session the code is spent and the account never gets the plan, so a user whose sign-in ended
+     * unasked is sent to sign in first. One who dismissed the notice does not use that account here.
+     */
+    @Test
+    fun redeem_afterTheSignInEnded_asksToSignInFirst_unlessDismissed() = runTest {
+        val requests = mutableListOf<String>()
+        val client = device(signedInStorage(), engine = planEngine(HttpStatusCode.Forbidden, requests)).publisher
+        client.onSessionRefused("tok-1")
+
+        val result = client.redeem("FOUNDER-1")
+        assertTrue((result as PublisherClient.RedeemResult.Error).message.contains("Sign in again"))
+        assertEquals(emptyList(), requests, "the code is not sent")
+
+        client.dismissEndedSignInNotice()
+        assertEquals(PublisherClient.RedeemResult.Invalid, client.redeem("FOUNDER-1"))
+        assertEquals(listOf("/commerce/entitlement/redeem"), requests)
+    }
+
+    /** ⚠ This route answers `401` for a closed account too, whose session is alive: only a dead one ends the sign-in. */
+    @Test
+    fun redeem_401_endsTheSignInOnlyIfTheSessionIsDead() = runTest {
+        for (sessionStatus in listOf(HttpStatusCode.Unauthorized, HttpStatusCode.OK)) {
+            val engine = MockEngine { request ->
+                val status = if (request.url.encodedPath == "/commerce/account/session") sessionStatus else HttpStatusCode.Unauthorized
+                respond("""{"error":"session_invalid"}""", status, json)
+            }
+            val client = device(signedInStorage(), engine = engine).publisher
+
+            val message = (client.redeem("FOUNDER-1") as PublisherClient.RedeemResult.Error).message
+
+            val dead = sessionStatus == HttpStatusCode.Unauthorized
+            assertEquals(dead, client.endedSignIn.value != null)
+            assertEquals(dead, client.currentSessionToken() == null)
+            assertEquals(dead, message.contains("Sign in again"))
+        }
+    }
+
+    /** The confirm went through, its answer was lost, and a background refusal came before the retry. */
+    @Test
+    fun deletion_aRetryAfterABackgroundRefusalSaysItMostLikelyWentThrough() = runTest {
+        val client = device(signedInStorage(), engine = planEngine(HttpStatusCode.OK)).publisher
+        client.onSessionRefused("tok-1")
+
+        assertEquals(PublisherClient.AccountDeletionResult.SignedOut, client.confirmAccountDeletion("123456"))
+    }
+
+    @Test
+    fun aUserWhoSignsOutThemselfIsNotAskedToSignIn() = runTest {
+        val storage = signedInStorage()
+        val client = device(storage, engine = planEngine(HttpStatusCode.OK)).publisher
+        client.onSessionRefused("tok-1")
+
+        client.disconnect()
+
+        assertNull(client.endedSignIn.value)
+        assertNull(storage.getSecret(CommercePublisherClient.STORAGE_KEY))
+        client.dismissEndedSignInNotice()
+        assertNull(storage.getSecret(CommercePublisherClient.STORAGE_KEY), "a late dismissal writes nothing back")
     }
 
     // ── portal ────────────────────────────────────────────────────────────────
@@ -547,8 +745,9 @@ class CommercePublisherClientTest {
 
     @Test
     fun portal_401_isUnauthorized() = runTest {
-        val result = signedInClient(HttpStatusCode.Unauthorized, """{"error":"unauthorized"}""").openBillingPortal()
-        assertTrue(result is PublisherClient.PortalResult.Unauthorized)
+        val client = signedInClient(HttpStatusCode.Unauthorized, """{"error":"unauthorized"}""")
+        assertTrue(client.openBillingPortal() is PublisherClient.PortalResult.Unauthorized)
+        assertEquals(EndedSignIn("alice@example.com"), client.endedSignIn.value)
     }
 
     @Test
@@ -664,6 +863,7 @@ class CommercePublisherClientTest {
         assertNull(client.currentSessionToken(), "the session no longer exists on commerce")
         assertNull(client.account.value)
         assertNull(storage.getSecret(CommercePublisherClient.STORAGE_KEY), "nor on disk")
+        assertNull(client.endedSignIn.value, "a user who deleted their account is not asked to sign in")
     }
 
     /** Commerce answering confirm with 401, and the session probe with [sessionStatus]. */

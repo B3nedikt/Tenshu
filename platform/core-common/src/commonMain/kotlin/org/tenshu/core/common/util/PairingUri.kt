@@ -89,6 +89,20 @@ object PairingUri {
     // that consumes the key (test stubs like `BootstrapSyncCryptoManager`
     // mint short placeholder keys and must round-trip).
 
+    /**
+     * A fresh join-flow pairing secret: [JOIN_SECRET_BYTES] bytes from the platform CSPRNG
+     * (`sync-pairing-flow-improvements.md` §7: 128 bits), written as unpadded base32 text.
+     *
+     * ⚠ The secret stays **text**: the joiner decodes the QR's `s` field back to a string and
+     * every consumer after that (the `InitiatePairing` param, the rendezvous hash, the name key)
+     * takes `utf8(secret)`. Base32 is ASCII, so a joiner of any version reads it unchanged; raw
+     * bytes would not survive `decodeToString()` and could not pair with an existing joiner.
+     */
+    fun newJoinSecret(): String = encodeBase32(nextSecureRandomBytes(JOIN_SECRET_BYTES))
+
+    /** The join secret's entropy in bytes; see [newJoinSecret]. */
+    const val JOIN_SECRET_BYTES = 16
+
     /** Canonical join QR emitted by the existing realm device (`SyncManagerImpl.getPairingString`). */
     fun joinUri(
         ownerId: String,

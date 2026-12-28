@@ -1,6 +1,11 @@
 package app.tenshu.hub
 
 import java.io.File
+import java.nio.ByteBuffer
+import java.nio.channels.FileChannel
+import java.nio.file.StandardOpenOption.CREATE
+import java.nio.file.StandardOpenOption.READ
+import java.nio.file.StandardOpenOption.WRITE
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -14,6 +19,7 @@ import org.tenshu.core.TResult
 import org.tenshu.core.collection.list.toList
 import org.tenshu.core.collection.list.flow
 import org.tenshu.core.common.proxy.ClientRegistry
+import org.tenshu.file.proxy.COPY_CHECKS_FOLDER
 import org.tenshu.hub.management.HubCommand
 import org.tenshu.hub.management.HubStatus
 import org.tenshu.hub.management.client.hubManagementService
@@ -145,7 +151,8 @@ class HubManagementAgent(
             lastCommandOutcome = lastCommandOutcome,
         )
         val now = nowMs()
-        val heartbeatDue = now - lastPublishedAtMs >= heartbeatMs
+        // ⚠ A negative age is due too: after the clock stepped back it stays negative until the clock has caught up.
+        val heartbeatDue = now - lastPublishedAtMs !in 0 until heartbeatMs
         if (!force && snapshot == lastPublished && !heartbeatDue) return
 
         val entity = HubStatus.create(
@@ -181,6 +188,10 @@ class HubManagementAgent(
             alreadyConsumed = journal.isConsumed(commandId),
             staleWindowMs = staleWindowMs,
         )
+        if (decision == HubCommandGate.Decision.FromTheFuture) {
+            println("tenshu-hub: refused a command issued later than this hub's clock says it is: check both clocks")
+            journal.markConsumed(commandId)
+        }
         if (decision != HubCommandGate.Decision.Execute) return
 
         // Persist BEFORE executing: at-MOST-once. A crash between here and the
@@ -193,8 +204,7 @@ class HubManagementAgent(
         when (command.kind.get()) {
             HubCommand.KIND_RUN_BACKUP_NOW -> {
                 lastCommandOutcome = try {
-                    runtime.runBackupPassNow()
-                    HubStatus.OUTCOME_OK
+                    if (runtime.runBackupPassNow()) HubStatus.OUTCOME_OK else HubStatus.OUTCOME_FAILED
                 } catch (e: CancellationException) {
                     throw e
                 } catch (t: Throwable) {
@@ -237,7 +247,7 @@ class HubManagementAgent(
     private fun replicaStats(): ReplicaStats {
         var files = 0L
         var bytes = 0L
-        contentRoot.walkTopDown().forEach { f ->
+        contentRoot.walkTopDown().onEnter { it.name != COPY_CHECKS_FOLDER }.forEach { f ->
             if (f.isFile) {
                 files += 1
                 bytes += f.length()
@@ -256,7 +266,8 @@ class HubManagementAgent(
      */
     private fun diskStats(): DiskStats {
         val probe = if (contentRoot.exists()) contentRoot else runtime.dataRoot
-        return DiskStats(freeBytes = probe.freeSpace, totalBytes = probe.totalSpace)
+        // ⚠ Not `freeSpace`: ext4 keeps 5 % for root, which the hub cannot write to.
+        return DiskStats(freeBytes = probe.usableSpace, totalBytes = probe.totalSpace)
     }
 
     private data class DiskStats(val freeBytes: Long, val totalBytes: Long)
@@ -320,6 +331,13 @@ object HubCommandGate {
 
         /** Older than the sanity window — backlog replay guard, ignore. */
         Stale,
+
+        /**
+         * Dated further ahead of this clock than the sanity window is long: its age says nothing, so it could arrive
+         * hours late and still look fresh. ⚠⚠ The caller records it as consumed. Every change of the command list asks
+         * again, and one that is only ignored runs by itself once this clock has caught up.
+         */
+        FromTheFuture,
     }
 
     fun decide(
@@ -333,17 +351,21 @@ object HubCommandGate {
         targetDeviceId != ownDeviceId -> Decision.NotOurs
         alreadyConsumed -> Decision.AlreadyConsumed
         nowEpochMs - issuedAtEpochMs > staleWindowMs -> Decision.Stale
+        issuedAtEpochMs - nowEpochMs > staleWindowMs -> Decision.FromTheFuture
         else -> Decision.Execute
     }
 }
 
 /**
- * Durable consumed-command journal: one command id per line, appended (and
- * flushed) *before* execution so a re-delivered or backlog-replayed command
- * row is a no-op across hub restarts. Lives in the hub's data dir beside the
- * other durable state. Append-only — command volume is human-gesture-scale.
+ * Durable consumed-command journal: one command id per line, on the disk
+ * *before* execution so a re-delivered or backlog-replayed command row is a
+ * no-op across hub restarts and power cuts. Lives in the hub's data dir beside
+ * the other durable state. Append-only — command volume is human-gesture-scale.
  */
-class ConsumedCommandJournal(private val file: File) {
+class ConsumedCommandJournal(
+    private val file: File,
+    private val sync: (FileChannel) -> Unit = { it.force(true) },
+) {
 
     private val consumed: MutableSet<String> =
         if (file.isFile) file.readLines().filter { it.isNotBlank() }.toMutableSet()
@@ -352,10 +374,39 @@ class ConsumedCommandJournal(private val file: File) {
     @Synchronized
     fun isConsumed(commandId: String): Boolean = commandId in consumed
 
+    private var directorySynced = false
+
+    /**
+     * ⚠⚠ Returns only once the id is on the disk, and throws when it cannot be put there: a caller that executes
+     * anyway runs the command a second time after a power cut.
+     */
     @Synchronized
     fun markConsumed(commandId: String) {
-        if (!consumed.add(commandId)) return
+        if (commandId in consumed) return
         file.parentFile?.mkdirs()
-        file.appendText(commandId + "\n")
+        FileChannel.open(file.toPath(), CREATE, READ, WRITE).use { channel ->
+            val size = channel.size()
+            val line = ByteBuffer.wrap("${if (endsMidLine(channel, size)) "\n" else ""}$commandId\n".encodeToByteArray())
+            channel.position(size)
+            while (line.hasRemaining()) channel.write(line)
+            sync(channel)
+        }
+        syncDirectory()
+        consumed += commandId
+    }
+
+    /** What a power cut or a full disk leaves of an append. The next id needs a line of its own, or neither is read back. */
+    private fun endsMidLine(channel: FileChannel, size: Long): Boolean {
+        if (size == 0L) return false
+        val last = ByteBuffer.allocate(1)
+        channel.read(last, size - 1)
+        return last.get(0) != '\n'.code.toByte()
+    }
+
+    /** A new file's name is in its directory, which is synced on its own. Windows cannot open one. */
+    private fun syncDirectory() {
+        if (directorySynced || File.separatorChar == '\\') return
+        FileChannel.open(file.absoluteFile.parentFile.toPath(), READ).use(sync)
+        directorySynced = true
     }
 }

@@ -23,6 +23,17 @@
         }
       }
     },
+    " · %lld videos too large to back up" : {
+      "comment" : "Backup status suffix: videos over the size limit were left out",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : " · %lld Videos zu groß für die Sicherung"
+          }
+        }
+      }
+    },
     " · 1 file waiting" : {
       "comment" : "Backup status suffix after a pause",
       "localizations" : {
@@ -30,6 +41,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : " · 1 Datei wartet"
+          }
+        }
+      }
+    },
+    " · 1 video too large to back up" : {
+      "comment" : "Backup status suffix: a video over the size limit was left out",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : " · 1 Video zu groß für die Sicherung"
           }
         }
       }
@@ -261,6 +283,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : ": Ob sie bereits gesichert sind, ließ sich nicht prüfen. Neuer Versuch folgt."
+          }
+        }
+      }
+    },
+    ": not enough free space on this device" : {
+      "comment" : "Backup status cause suffix",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : ": Auf diesem Gerät ist nicht genug Speicherplatz frei."
           }
         }
       }
@@ -529,13 +562,13 @@
         }
       }
     },
-    "Automatically back up your photos and videos to Drive, end-to-end encrypted. iOS backs up in the background when it can. Open Drive to catch up." : {
+    "Automatically back up your photos to Drive, end-to-end encrypted. Videos are backed up only if you turn them on. iOS backs up in the background when it can. Open Drive to catch up." : {
       "comment" : "Photo Backup footer while backup is off",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sichere deine Fotos und Videos automatisch in Drive, Ende-zu-Ende-verschlüsselt. iOS sichert im Hintergrund, wenn es kann. Öffne Drive, um aufzuholen."
+            "value" : "Sichere deine Fotos automatisch in Drive, Ende-zu-Ende-verschlüsselt. Videos werden nur gesichert, wenn du sie einschaltest. iOS sichert im Hintergrund, wenn es kann. Öffne Drive, um aufzuholen."
           }
         }
       }
@@ -870,6 +903,17 @@
         }
       }
     },
+    "Couldn't revoke this link, so it may still work. Check your connection and try again." : {
+      "comment" : "A share link could not be revoked",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Link konnte nicht widerrufen werden und funktioniert möglicherweise noch. Prüfe deine Verbindung und versuche es erneut."
+          }
+        }
+      }
+    },
     "Couldn't save this file" : {
       "comment" : "Shared file save failed",
       "localizations" : {
@@ -998,6 +1042,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Details"
+          }
+        }
+      }
+    },
+    "Dismiss" : {
+      "comment" : "Sync strip: closes the 'Saved on this iPhone only' notice (accessibility label)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schließen"
           }
         }
       }
@@ -1262,6 +1317,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Symbole"
+          }
+        }
+      }
+    },
+    "Include videos" : {
+      "comment" : "Photo Backup: also back up videos",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Videos einschließen"
           }
         }
       }
@@ -2178,6 +2245,17 @@
         }
       }
     },
+    "Paused: no storage plan" : {
+      "comment" : "Backup status",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pausiert: kein Speicherplan"
+          }
+        }
+      }
+    },
     "Paused: storage full" : {
       "comment" : "Backup status",
       "localizations" : {
@@ -2240,6 +2318,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Die Fotosicherung braucht Zugriff auf deine Fotomediathek. Ohne ihn wird nichts gesichert."
+          }
+        }
+      }
+    },
+    "Photo backup needs sync, because it keeps an end-to-end encrypted copy of your photos on Tenshu's server. Open Tenshu Control and set up storage, then turn it on here." : {
+      "comment" : "Settings: photo backup without a plan, Control installed",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Fotosicherung braucht die Synchronisierung, weil sie eine Ende-zu-Ende-verschlüsselte Kopie deiner Fotos auf dem Server von Tenshu ablegt. Öffne Tenshu Control und richte Speicher ein, dann schalte sie hier ein."
           }
         }
       }
@@ -2834,6 +2923,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Teilen braucht Synchronisierung"
+          }
+        }
+      }
+    },
+    "Sharing needs sync, because the people you share with get the files from an encrypted copy kept on Tenshu's server. Open Tenshu Control and set up storage." : {
+      "comment" : "Shared tab without a plan, Control installed",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Teilen braucht die Synchronisierung, weil die Personen, mit denen du teilst, die Dateien aus einer verschlüsselten Kopie auf dem Server von Tenshu erhalten. Öffne Tenshu Control und richte Speicher ein."
+          }
+        }
+      }
+    },
+    "Sharing needs sync, because the people you share with get the files from an encrypted copy kept on Tenshu's server. Sync is optional and comes with Tenshu Control, a free app." : {
+      "comment" : "Shared tab without a plan",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Teilen braucht die Synchronisierung, weil die Personen, mit denen du teilst, die Dateien aus einer verschlüsselten Kopie auf dem Server von Tenshu erhalten. Die Synchronisierung ist optional und kommt mit Tenshu Control, einer kostenlosen App."
           }
         }
       }
@@ -3498,6 +3609,17 @@
         }
       }
     },
+    "Videos over %lld GB are left out." : {
+      "comment" : "Photo Backup: under the Include videos switch; %lld = size limit in GB",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Videos über %lld GB werden ausgelassen."
+          }
+        }
+      }
+    },
     "View" : {
       "comment" : "Picker title in view options menu",
       "localizations" : {
@@ -4044,6 +4166,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nur auf diesem iPhone gespeichert. Wenn du die Tenshu-Apps löschst, sind die Daten weg. Mit Tenshu Control kannst du sie synchronisieren und sichern."
+          }
+        }
+      }
+    },
+    "Update this app to get everything. Some new changes from your other devices will appear after the update, and that data can't be changed on this device until then. Everything already here is safe." : {
+      "comment" : "Sync strip (ios-storage RealmStorageBanner)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktualisiere diese App, um alles zu erhalten. Einige neue Änderungen von deinen anderen Geräten erscheinen nach dem Update, und bis dahin lassen sich diese Daten auf diesem Gerät nicht ändern. Alles, was bereits hier ist, ist sicher."
+          }
+        }
+      }
+    },
+    "Update this app to keep syncing. Your other devices use a newer version of Tenshu, so their latest changes aren't arriving on this device. Everything already here is safe." : {
+      "comment" : "Sync strip (ios-storage RealmStorageBanner)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktualisiere diese App, um weiter zu synchronisieren. Deine anderen Geräte nutzen eine neuere Version von Tenshu, daher kommen ihre neuesten Änderungen auf diesem Gerät nicht an. Alles, was bereits hier ist, ist sicher."
           }
         }
       }

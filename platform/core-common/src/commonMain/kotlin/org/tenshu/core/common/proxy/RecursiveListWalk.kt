@@ -9,6 +9,7 @@ import org.tenshu.core.id
 import org.tenshu.core.schema.CompositeSchema
 import org.tenshu.core.schema.Field
 import org.tenshu.core.schema.baseSchema
+import org.tenshu.core.reference.FieldReference
 
 /**
  * Depth-first traversal shared by `searchAll` ([SearchAllImplementation]) and
@@ -35,6 +36,34 @@ internal fun recursivelyWalk(
         }
     }
     return results
+}
+
+/**
+ * Whether `searchAll` / `search` should test [element] against [predicateCallstack] at all: `false`
+ * when the predicate starts by reading a field that [element]'s type does not declare.
+ *
+ * The walk yields every row's `list(...)` members along with the rows, and those members are
+ * usually another type: a Timeline `Moment`'s `sources` are `MomentSource`s, which have no
+ * `timestamp`. The searched type `T` does not reach the proxy (the predicate is the only param), but
+ * the predicate's head names it: a field id belongs to the type that declares it and, through
+ * `schema.values`' inherited fields, to its subtypes. So an element that lacks the head field is not
+ * a `T`, and it is skipped, not tested; the walk still descends through it. Testing it threw
+ * "Field … not found", and the read failed as a whole, which a client folds into an empty result.
+ *
+ * ⚠ Only a [FieldReference] head is decided here. Any other head (a property, `isA`, …) is tested
+ * as before.
+ */
+internal fun predicateAppliesTo(
+    element: Data,
+    predicateCallstack: List<Data>,
+    sessionContext: SessionContext,
+): Boolean {
+    val head = predicateCallstack.firstOrNull() as? FieldReference ?: return true
+    val composite = element as? Composite ?: return true
+    val typeId = if (composite is Entity<*>) composite.type.get() else composite.schema.id.get()
+    val schema = sessionContext.schemaProvider.getSchema(typeId) as? CompositeSchema ?: return true
+    val fieldId = head.get()
+    return collectFields(schema).any { it.id.get() == fieldId }
 }
 
 /**

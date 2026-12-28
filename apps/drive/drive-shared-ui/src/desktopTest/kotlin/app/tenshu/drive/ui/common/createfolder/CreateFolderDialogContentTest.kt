@@ -3,6 +3,7 @@ package app.tenshu.drive.ui.common.createfolder
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -147,5 +148,23 @@ class CreateFolderDialogContentTest {
         }
 
         onNodeWithTag("create_folder_confirm").assertIsNotEnabled()
+    }
+
+    @Test
+    fun theNameFieldHasFocusWhenTheDialogOpens() = runComposeUiTest(effectContext = NoMotion) {
+        setContent {
+            TenshuTheme {
+                CreateFolderDialogContent(
+                    uiState = state(name = "", canCreate = false),
+                    onFolderNameChanged = {},
+                    onConfirm = {},
+                    onKeepBoth = {},
+                    onDismiss = {},
+                )
+            }
+        }
+
+        // The dialog has one job; a field that waits for a tap costs a second one for the keyboard.
+        onNodeWithTag("folder_name_field").assertIsFocused()
     }
 }

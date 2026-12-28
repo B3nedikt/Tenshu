@@ -152,6 +152,8 @@ dependencies {
     api(libs.kotlin.test)
 
     testImplementation(libs.kotlin.test)
+    // A real engine, for the opt-in run against a deployed relay alone.
+    testImplementation(libs.ktorClientOkhttp)
     // The macOS native bridge (NativeBridgeServer + registerFileMethods /
     // registerFileWriteMethods) lives in :control-shared desktopMain; pulled in
     // test-only to exercise the real bridge handlers against the full proxy stack

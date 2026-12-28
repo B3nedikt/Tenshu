@@ -321,7 +321,10 @@ Ordered by whether they block a first release.
 - **PH-G12 — editing, and the formats a phone actually produces.** No crop/rotate/markup. No model
   for Live Photos / motion photos (an image + a video that are one asset), bursts, or RAW+JPEG
   pairs — each arrives as unrelated files in a flat feed, which is visibly wrong in the way §Photos
-  warns about.
+  warns about. ⚠ Since camera raw became an `Image` (2026-12-18, `desktop-windows-port.md` §3.13), a
+  RAW+JPEG pair shows **twice** in the feed on every platform, and backup folders upload both halves
+  (`drive-synced-folders.md` §4.1) — accepted by the maintainer
+  (2026-12-23) until this gap is closed.
 - **PH-G14 — iOS preview parity.** `drive-content-preview.md` still owes iOS viewers; a photos app
   is the least forgiving consumer of that gap.
 - **PH-G16 — the shipped scan ops do not know about `/Trash`.** `photosCapturedBetween` and
@@ -2855,6 +2858,33 @@ edit the app made, `setShown(surface, shown)` for whether anything is drawing th
 is clean only if it read every section and the watch's revision is the one it **began** at.
 `refresh()` itself is unchanged. ⚠ `MockPhotosRepository.watch` is `null` unless a test sets it, so
 every existing test of this view model runs the old behaviour.
+
+**Amended 2026-12-21 — an open tab follows the library on Android and desktop.** During a first sync
+on the maintainer's phone the open tab said *"No people found yet."* and *"250 photos"* for more than a
+minute while people and photographs arrived; a tap away and back showed them. Those shells have no
+watch, and `indexChanges` speaks only of passes on this device.
+
+`PhotosRepository.libraryChanges()` is the missing signal: the feed's own reload hook and the edit
+index's observer for the files, and one observer each for albums, album entries, flags, places and
+labels (which carry people's names).
+
+- **Followed only while a surface is shown** (`setShown`; visible, not focused: a desktop window loses
+  RESUMED with its focus), and 5 s beyond. ⚠⚠ Not for the life of the
+  process, as iOS keeps its watch: Control evaluates every observed list on each change, and the labels
+  are thousands of rows. ⚠ The 5 s keep a turned phone from costing a walk, and end before Android
+  freezes a cached app — a timer due in a frozen app can take Control down (`core-client-push-freezer.md`).
+- **Coming back on screen walks once**, unless a walk begun since is already running (the nav
+  item's own `refresh()`): what changed unfollowed is unknown. So returning from an album or the viewer after 5 s
+  is a walk too. ⚠ A change that lands between the tap's read and the observers' subscribe waits for the next change or return.
+- **At most one walk per 5 s, spaced by four times the last walk's length, 30 s at most.** A walk takes
+  0.8–4.5 s during a sync, and Control is doing that sync. The last change of a burst is always walked for.
+- **A refresh nobody asked for leaves read sections as they are** until their new answer lands, on every
+  platform; otherwise an empty People swaps its words for a placeholder at each one.
+- ⚠ An edit made on the open tab walks twice: at once for the edit, and once for the signal its own
+  write causes.
+
+Guards: `CollectionsFollowsTheLibraryTest`, `CollectionsFollowWiringTest`,
+`RealRepositoryReadTest.libraryChangesEmitsForAPhotographAndForAName_withoutAWatchScope`.
 
 ## 37. Measured — why the feed takes ~8 s to show photographs after a cold start (2026-10-01)
 

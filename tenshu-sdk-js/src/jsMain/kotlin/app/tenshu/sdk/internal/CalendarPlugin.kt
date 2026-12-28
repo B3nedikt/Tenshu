@@ -1,13 +1,19 @@
 package app.tenshu.sdk.internal
 
 import org.tenshu.sync.common.TombstoneEmitter
+import org.tenshu.calendar.ActOnReminderAlert
+import org.tenshu.calendar.ConfirmReminderHandoff
 import org.tenshu.calendar.DeliverDueReminders
+import org.tenshu.calendar.PlannedReminderAlerts
 import org.tenshu.calendar.RefreshSubscriptions
 import org.tenshu.calendar.client.calendarServiceClientModule
 import org.tenshu.calendar.common.calendarServiceCommonModule
 import org.tenshu.calendar.proxy.EventMerger
 import org.tenshu.calendar.proxy.ReminderStateMerger
 import org.tenshu.calendar.proxy.calendarServiceProxyImplementationFactory
+import org.tenshu.calendar.proxy.InMemoryReminderDeliveryLedger
+import org.tenshu.calendar.proxy.NoReminderPlanSignal
+import org.tenshu.calendar.proxy.NoReminderHolder
 import org.tenshu.calendar.proxy.initCalendarService
 import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -56,10 +62,29 @@ internal object CalendarPlugin : JsRuntimePlugin {
         sessionContext.initCalendarService()
     }
 
-    /** The op ids a browser must never run: background work, not data (see the KDoc). */
-    internal val EXCLUDED_OPS: Set<String> = setOf(DeliverDueReminders.ID, RefreshSubscriptions.ID)
+    /**
+     * The op ids a browser must never run: background work, not data (see the KDoc), and the
+     * reminder handoff, which is between two apps on one phone. ⚠ A confirmation from a tab
+     * would claim alerts nothing in a browser can show.
+     */
+    internal val EXCLUDED_OPS: Set<String> = setOf(
+        DeliverDueReminders.ID,
+        RefreshSubscriptions.ID,
+        PlannedReminderAlerts.ID,
+        ConfirmReminderHandoff.ID,
+        ActOnReminderAlert.ID,
+    )
 }
 
 internal fun calendarWebOperation(id: String, tombstoneEmitter: TombstoneEmitter? = null) =
     if (id in CalendarPlugin.EXCLUDED_OPS) null
-    else calendarServiceProxyImplementationFactory(id, tombstoneEmitter = tombstoneEmitter)
+    else calendarServiceProxyImplementationFactory(
+        id,
+        tombstoneEmitter = tombstoneEmitter,
+        reminderDeliveryLedger = webReminderDeliveryLedger,
+        reminderHolderState = NoReminderHolder,
+        reminderPlanSignal = NoReminderPlanSignal,
+    )
+
+/** Never written: `DeliverDueReminders` is one of the ops a browser does not run. */
+private val webReminderDeliveryLedger = InMemoryReminderDeliveryLedger()

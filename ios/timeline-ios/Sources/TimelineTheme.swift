@@ -160,3 +160,12 @@ struct Eyebrow: View {
             .foregroundStyle(.secondary)
     }
 }
+
+extension View {
+    /// The label colour for a `.borderedProminent` button in this app. ⚠ The app's tint is
+    /// `.primary`, so a prominent button is black in light mode and white in dark mode, and the
+    /// style's own white label disappears on the white one.
+    func onProminentButton() -> some View {
+        foregroundStyle(Color(.systemBackground))
+    }
+}

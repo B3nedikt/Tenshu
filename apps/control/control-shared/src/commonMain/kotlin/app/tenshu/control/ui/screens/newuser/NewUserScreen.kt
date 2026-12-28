@@ -1,13 +1,9 @@
 package app.tenshu.control.ui.screens.newuser
 
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
+import app.tenshu.ui.layout.AppScrollingPage
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -16,7 +12,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -90,63 +85,55 @@ fun NewUserScreen(
         }
     }
 
-    Box(
-        modifier = Modifier.fillMaxSize().padding(24.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(
-            modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            when (state.step) {
-                NewUserStep.SetupUnlock -> if (!state.advancedUnlock) {
-                    // Device-protection default (control-keep-device-unlocked.md §4.1):
-                    // headless realm creation, no passphrase floor.
-                    DeviceProtectionStep(
-                        busy = state.unlockSetupBusy,
-                        error = state.error?.label(),
-                        onContinue = viewModel::onUseDeviceProtection,
-                        onAddLock = viewModel::onShowAdvancedUnlock,
-                        keyStorage = keyStorage,
-                    )
-                } else {
-                    // Expert opt-in — the old forced floor, now optional.
-                    SetupUnlockStep(
-                        passphrase = state.unlockPassphrase,
-                        confirm = state.unlockPassphraseConfirm,
-                        busy = state.unlockSetupBusy,
-                        error = state.error?.label(),
-                        onPassphraseChange = viewModel::onUnlockPassphraseChanged,
-                        onConfirmChange = viewModel::onUnlockPassphraseConfirmChanged,
-                        onSubmit = viewModel::onUnlockSetupSubmit,
-                        onSkip = {},
-                        allowSkip = false,
-                        biometricAvailable = state.biometricAvailable && promptHost != null,
-                        biometricBusy = state.biometricBusy,
-                        onChooseBiometric = {
-                            promptHost?.let { viewModel.onChooseBiometric(it, promptCopy) }
-                        },
-                        onChoosePassphrase = viewModel::onChoosePassphrase,
-                        showPassphrase = state.passphraseExpanded,
-                        biometricChosen = state.biometricChosen,
-                        onBack = viewModel::onBack,
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    TextButton(
-                        onClick = viewModel::onExitAdvancedUnlock,
-                        enabled = !state.unlockSetupBusy && !state.biometricBusy,
-                    ) {
-                        Text(stringResource(Res.string.device_protection_back))
-                    }
-                }
-                NewUserStep.Bootstrapping -> BootstrappingStep()
-                NewUserStep.YoureSetUp -> YoureSetUpStep(
-                    onContinue = viewModel::onOpenDrive,
-                    onSignIn = onSignIn,
-                    syncFunded = state.syncFunded,
+    AppScrollingPage(maxWidth = 560.dp) {
+        when (state.step) {
+            NewUserStep.SetupUnlock -> if (!state.advancedUnlock) {
+                // Device-protection default (control-keep-device-unlocked.md §4.1):
+                // headless realm creation, no passphrase floor.
+                DeviceProtectionStep(
+                    busy = state.unlockSetupBusy,
+                    error = state.error?.label(),
+                    onContinue = viewModel::onUseDeviceProtection,
+                    onAddLock = viewModel::onShowAdvancedUnlock,
+                    keyStorage = keyStorage,
                 )
-                NewUserStep.Done -> CircularProgressIndicator()
+            } else {
+                // Expert opt-in — the old forced floor, now optional.
+                SetupUnlockStep(
+                    passphrase = state.unlockPassphrase,
+                    confirm = state.unlockPassphraseConfirm,
+                    busy = state.unlockSetupBusy,
+                    error = state.error?.label(),
+                    onPassphraseChange = viewModel::onUnlockPassphraseChanged,
+                    onConfirmChange = viewModel::onUnlockPassphraseConfirmChanged,
+                    onSubmit = viewModel::onUnlockSetupSubmit,
+                    onSkip = {},
+                    allowSkip = false,
+                    biometricAvailable = state.biometricAvailable && promptHost != null,
+                    biometricBusy = state.biometricBusy,
+                    onChooseBiometric = {
+                        promptHost?.let { viewModel.onChooseBiometric(it, promptCopy) }
+                    },
+                    onChoosePassphrase = viewModel::onChoosePassphrase,
+                    showPassphrase = state.passphraseExpanded,
+                    biometricChosen = state.biometricChosen,
+                    onBack = viewModel::onBack,
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                TextButton(
+                    onClick = viewModel::onExitAdvancedUnlock,
+                    enabled = !state.unlockSetupBusy && !state.biometricBusy,
+                ) {
+                    Text(stringResource(Res.string.device_protection_back))
+                }
             }
+            NewUserStep.Bootstrapping -> BootstrappingStep()
+            NewUserStep.YoureSetUp -> YoureSetUpStep(
+                onContinue = viewModel::onOpenDrive,
+                onSignIn = onSignIn,
+                syncFunded = state.syncFunded,
+            )
+            NewUserStep.Done -> CircularProgressIndicator()
         }
     }
 }

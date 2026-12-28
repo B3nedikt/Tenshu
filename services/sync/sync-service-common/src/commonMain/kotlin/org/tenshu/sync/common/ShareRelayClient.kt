@@ -48,10 +48,10 @@ interface ShareRelayClient {
 
     /**
      * `DELETE /share/{shareId}` — soft-revoke at the relay (recipient `GET`s
-     * start returning 410). JWT-scoped to the owner; a `DELETE` for a share
-     * owned by someone else is a 404 the relay maps to a [TResult.Failure]
-     * here. Revocation's local source of truth is the Eager `Share.revoked`
-     * flip; this call propagates the revocation to the recipient surface.
+     * start returning 410). JWT-scoped to the owner, and safe to repeat. A share
+     * the relay does not have under this owner serves nothing, so that is a
+     * [TResult.Success] too; a [TResult.Failure] means the link may still work,
+     * and the caller must not show it as revoked.
      */
     suspend fun deleteShare(shareId: String): TResult<Data?>
 

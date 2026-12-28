@@ -45,7 +45,7 @@ kotlin {
                 implementation(libs.savedstate)
                 implementation(libs.savedstate.compose)
                 implementation(libs.kotlinx.coroutines.swing)
-                implementation("org.slf4j:slf4j-simple:2.0.19")
+                implementation("org.slf4j:slf4j-simple:2.0.20")
             }
         }
     }
@@ -104,7 +104,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Pkg)
             packageName = "TenshuMia"
-            packageVersion = "1.0.7"
+            packageVersion = "1.0.8"
             // Windows: the launcher .exe's icon (ADR 0026 §6b; scripts/windows-app-icons.py).
             windows { iconFile.set(project.file("icons/windows/mia.ico")) }
             // The 1024 px tile scripts/linux-package.sh cuts the hicolor set from (see drive-desktop).

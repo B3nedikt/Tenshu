@@ -117,6 +117,26 @@ class AccountClosureDeliveryTest {
         assertTrue("owner-" !in report.summary())
     }
 
+    /** ⚠⚠ A closure held for good must not read like one still waiting out its 30 days. */
+    @Test
+    fun `the sweep report tells a held closure from one within its grace`() = runTest {
+        val (store, minter) = fixture()
+        listOf("a", "b", "c", "d").forEach { store.closedAccount("$it@example.com", "owner-$it") }
+        val bodies = ArrayDeque(
+            listOf(
+                """{"remainingMs":5,"status":"within_grace"}""",
+                """{"heldUntil":null,"status":"contested_held"}""",
+                """{"status":"not_witnessed"}""",
+                """{"status":"something-the-relay-made-up"}""",
+            ),
+        )
+
+        val report = AccountClosureDelivery(minter) { AccountClosureDelivery.Reply(202, bodies.removeFirst()) }.deliverOnce(nowMs = day)
+
+        assertEquals(4, report.delivered)
+        assertEquals("4 delivered (2×202 within grace, 1×202 contested_held, 1×202 not_witnessed)", report.summary())
+    }
+
     @Test
     fun `a sweep with nothing accepted still says why`() {
         val report = AccountClosureDelivery.Report(attempted = 3, byStatus = mapOf(401 to 2, null to 1))

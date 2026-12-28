@@ -345,4 +345,16 @@ class RealmEntitlementRoutingTest {
         assertEquals(RealmAllowanceResult.Granted(gib), store.reserveRealmAllowance(next, "realm-1", gib, 5 * gib, 5))
         assertEquals(0, store.totalRealmAllowanceBytes(closed))
     }
+
+    @Test
+    fun askingForAnAllowanceRenewsTheSignIn() = appTest { client ->
+        val session = client.registerAndVerify(sender, "renew@example.com", ownerId = "personal-r")
+        val hash = SessionTokens.hash(session)
+        val almostOver = System.currentTimeMillis() + 60 * 60 * 1000L
+        store.extendSession(hash, almostOver)
+
+        assertEquals(HttpStatusCode.OK, client.requestAllowance(session, newRealm(), gib).status)
+
+        assertTrue(store.getSession(hash)!!.expiresAt > almostOver)
+    }
 }

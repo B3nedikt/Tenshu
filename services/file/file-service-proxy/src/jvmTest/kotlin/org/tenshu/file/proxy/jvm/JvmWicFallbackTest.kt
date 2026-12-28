@@ -1,12 +1,15 @@
 package org.tenshu.file.proxy.jvm
 
 import app.tenshu.windows.HeicFixtures
+import app.tenshu.windows.RawFixtures
+import app.tenshu.windows.RawProbeSample
 import app.tenshu.windows.WicImageDecoder
 import org.junit.Assume.assumeTrue
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /**
  * The Windows half of [JvmImageDecoder.Default]'s fallback: a HEIC, which `ImageIO` cannot read, is
@@ -52,5 +55,42 @@ class JvmWicFallbackTest {
     @Test
     fun `bytes no decoder reads are still null`() {
         assertNull(JvmImageDecoder.Default.decode("not an image".encodeToByteArray()))
+        assertNull(JvmImageDecoder.Default.decode("not an image".encodeToByteArray(), "IMG_0001.CR3"))
+    }
+
+    private fun assumeRaw() {
+        assumeTrue("needs WIC with the Raw Image Extension", WicImageDecoder.rawSupport() == WicImageDecoder.RawSupport.OK)
+    }
+
+    /** A raw's EXIF turn is reported by WIC and not applied, so this decoder applies it — once. */
+    @Test
+    fun `a camera raw decodes through WIC, turned upright by its EXIF orientation`() {
+        assumeRaw()
+        val image = assertNotNull(JvmImageDecoder.Default.decode(RawFixtures.quadrants(orientation = 6), "IMG_0001.DNG"))
+        assertEquals(32 to 64, image.width to image.height)
+        val topLeft = image.getRGB(8, 16)
+        assertTrue((topLeft and 0xFF) > 180 && (topLeft ushr 16 and 0xFF) < 80, "top-left is the stored bottom-left, blue: %08X".format(topLeft))
+    }
+
+    /**
+     * ⚠⚠ A raw never reaches `javax.imageio`: its IFD 0 is the camera's small thumbnail (here a 160 × 120
+     * JPEG), which ImageIO would read as the photograph and every rung would be minted from.
+     */
+    @Test
+    fun `a camera raw is never read as its IFD 0 thumbnail`() {
+        assumeRaw()
+        val dng = RawFixtures.withPreview(400, 300, 0xFF0000, 160, 120, 0x0000FF)
+        val image = assertNotNull(JvmImageDecoder.Default.decode(dng, "DSC_0001.dng"))
+        assertEquals(400 to 300, image.width to image.height)
+        val centre = image.getRGB(200, 150)
+        assertTrue((centre ushr 16 and 0xFF) > 180 && (centre and 0xFF) < 80, "developed from the raw, red: %08X".format(centre))
+    }
+
+    @Test
+    fun `a camera raw is decoded no larger than the raw ceiling`() {
+        assumeRaw()
+        val big = RawProbeSample.dng(4400, 2200) { _, _ -> 0x808080 }
+        val image = assertNotNull(JvmImageDecoder.Default.decode(big, "big.nef"))
+        assertEquals(JvmImageDecoder.Default.RAW_DECODE_CEILING to 2048, image.width to image.height)
     }
 }

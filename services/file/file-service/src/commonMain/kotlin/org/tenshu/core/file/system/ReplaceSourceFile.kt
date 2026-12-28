@@ -10,6 +10,7 @@ import org.tenshu.core.file.FilePath
 import org.tenshu.core.request.RequestObject
 import org.tenshu.core.schema.OperationSchema
 import org.tenshu.core.schema.composite
+import org.tenshu.core.schema.int
 import org.tenshu.core.schema.operation
 import org.tenshu.core.schema.toType
 import org.tenshu.core.trait.IoOperation
@@ -19,13 +20,15 @@ import org.tenshu.core.trait.TerminalOperation
 suspend fun FileSystem.replaceSourceFile(
     parentPath: String,
     fileName: String,
-    uri: String
+    uri: String,
+    sourceModifiedAt: Long? = null,
 ): TResult<Data?> =
     findOperation<ReplaceSourceFile>(ReplaceSourceFile.ID)
         .replaceFile(
             parentPath = parentPath,
             fileName = fileName,
-            uri
+            uri,
+            sourceModifiedAt = sourceModifiedAt,
         )
         .asTaskInteractor<Data?>()
         .execute()
@@ -38,7 +41,8 @@ interface ReplaceSourceFile : Operation {
     fun replaceFile(
         parentPath: String,
         fileName: String,
-        contentUri: String
+        contentUri: String,
+        sourceModifiedAt: Long?,
     ): RequestObject
 
     companion object {
@@ -51,6 +55,7 @@ interface ReplaceSourceFile : Operation {
                 composite(id = Params.PARENT_PATH, type = FilePath.Schema)
                 composite(id = Params.FILE_NAME, type = FilePath.Schema)
                 composite(id = Params.URI, type = TString.Schema)
+                int(id = Params.SOURCE_MODIFIED_AT, isOptional = true)
             },
             traits = listOf(IoOperation.Schema, TerminalOperation.Schema)
         )
@@ -60,5 +65,7 @@ interface ReplaceSourceFile : Operation {
         const val PARENT_PATH = "${ID}/path"
         const val FILE_NAME = "${ID}/fileName"
         const val URI = "${ID}/uri"
+        /** See [replaceFile]'s `sourceModifiedAt`. */
+        const val SOURCE_MODIFIED_AT = "${ID}/sourceModifiedAt"
     }
 }

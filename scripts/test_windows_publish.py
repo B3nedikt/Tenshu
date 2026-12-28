@@ -127,7 +127,7 @@ class PlanTest(unittest.TestCase):
         rel = self.release()
         m = self.plan(rel)
         wp.check_manifest(m)
-        self.assertEqual(list(m["apps"]), ["control", "drive", "photos"])
+        self.assertEqual(list(m["apps"]), ["control", "drive", "photos", "calendar"])
         self.assertEqual(m["version"], "1.0.1")
         self.assertEqual(m["packageVersion"], "1.0.1.0")
         self.assertEqual(m["publisherId"], "xs68hk207yka0")
@@ -137,10 +137,12 @@ class PlanTest(unittest.TestCase):
         self.assertEqual(m["apps"]["drive"]["file"], "TenshuDrive-1.0.1.msix")
         self.assertEqual(m["apps"]["photos"]["identityName"], "62647B3nedikt.TenshuPhotos")
         self.assertEqual(m["apps"]["photos"]["file"], "TenshuPhotos-1.0.1.msix")
+        self.assertEqual(m["apps"]["calendar"]["identityName"], "62647B3nedikt.TenshuCalendar")
+        self.assertEqual(m["apps"]["calendar"]["file"], "TenshuCalendar-1.0.1.msix")
         with open(os.path.join(self.stage, "objects.tsv")) as f:
             rows = [line.rstrip("\n").split("\t") for line in f]
-        self.assertEqual(len(rows), 4)
-        self.assertEqual([r[5] for r in rows], [wp.MSIX_TYPE, wp.MSIX_TYPE, wp.MSIX_TYPE, wp.CER_TYPE])
+        self.assertEqual(len(rows), 5)
+        self.assertEqual([r[5] for r in rows], [wp.MSIX_TYPE] * 4 + [wp.CER_TYPE])
         for sha, path, key, name, size, _ in rows:
             self.assertEqual(wp.sha256(path), sha)
             self.assertEqual(key, f"sha256/{sha}{os.path.splitext(name)[1]}")
@@ -157,7 +159,15 @@ class PlanTest(unittest.TestCase):
         wp.check_manifest(old, complete=False)
         self.publish(old)
         m = self.plan(self.release(version="1.0.2"))
-        self.assertEqual(list(m["apps"]), ["control", "drive", "photos"])
+        self.assertEqual(list(m["apps"]), ["control", "drive", "photos", "calendar"])
+
+    def test_a_manifest_published_before_calendar_joined_is_still_the_baseline(self):
+        old = self.plan(self.release(version="1.0.1"))
+        del old["apps"]["calendar"]
+        wp.check_manifest(old, complete=False)
+        self.publish(old)
+        m = self.plan(self.release(version="1.0.2"))
+        self.assertEqual(list(m["apps"]), ["control", "drive", "photos", "calendar"])
 
     def test_a_new_manifest_must_carry_every_app(self):
         m = self.plan(self.release())
@@ -216,6 +226,10 @@ class PlanTest(unittest.TestCase):
 
     def test_refuses_a_photos_package_of_another_identity(self):
         rel = self.release(photos={"name": "62647B3nedikt.TenshuDrive"})
+        self.refused(rel, "the peer gate admits that name only")
+
+    def test_refuses_a_calendar_package_of_another_identity(self):
+        rel = self.release(calendar={"name": "62647B3nedikt.TenshuPhotos"})
         self.refused(rel, "the peer gate admits that name only")
 
     def test_refuses_a_package_of_another_publisher(self):

@@ -16,11 +16,18 @@ package org.tenshu.core.file
  * extensions deliberately cover only what a renderer can actually handle:
  * `Image` lists raster formats the platform bitmap decoders accept (SVG is
  * excluded — it would fail to decode and is better routed to the fallback).
+ *
+ * Camera raw ([CAMERA_RAW_EXTENSIONS]) is an `Image` too, like HEIC: a photograph, which a device
+ * whose codecs read it (Windows with the *Raw Image Extension*, macOS) mints thumbnails for, and
+ * every other device shows from those synced thumbnails (`desktop-windows-port.md` §3.13).
  */
 fun fileCategoryForName(name: String): FileCategory {
     val extension = name.substringAfterLast('.', "").lowercase()
     return when (extension) {
         "jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif", "avif" ->
+            FileCategory.Image
+
+        in CAMERA_RAW_EXTENSIONS ->
             FileCategory.Image
 
         "mp4", "mov", "webm", "mkv", "avi", "m4v", "3gp" ->
@@ -40,6 +47,27 @@ fun fileCategoryForName(name: String): FileCategory {
         else -> FileCategory.Other
     }
 }
+
+/**
+ * The camera-raw extensions, lower case: the raw formats Windows' raw decoder lists
+ * (`Microsoft Raw Image Decoder`, backed by the Store's *Raw Image Extension*), less `.raw` itself,
+ * which names too many things that are not photographs.
+ *
+ * ⚠ `:ui-core` keeps the same list for its codec advice (`isCameraRawName` there, which cannot reach
+ * this module); `CameraRawListsAgreeTest` in `:drive-shared-ui` holds the two together.
+ */
+val CAMERA_RAW_EXTENSIONS: Set<String> = setOf(
+    "dng", "cr2", "cr3", "crw", "nef", "nrw", "arw", "srf", "sr2", "orf", "rw2", "rwl", "raf",
+    "pef", "srw", "x3f", "3fr", "fff", "iiq", "mos", "erf", "kdc", "dcr", "mrw", "mef",
+)
+
+/**
+ * Whether [name] is a camera raw (DNG, CR2, CR3, NEF, ARW, …) by its extension. A desktop decodes those
+ * only through its platform codec, never `javax.imageio`, which reads a raw's small IFD 0 thumbnail as if
+ * it were the photograph; a phone does not decode them at all, and shows the thumbnails a desktop minted.
+ */
+fun isCameraRawName(name: String): Boolean =
+    name.substringAfterLast('.', "").lowercase() in CAMERA_RAW_EXTENSIONS
 
 /**
  * Whether [name] is a PDF, by extension. PDF is a [FileCategory.Document] (along

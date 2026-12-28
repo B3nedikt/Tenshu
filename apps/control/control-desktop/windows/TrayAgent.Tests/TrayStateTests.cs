@@ -21,6 +21,7 @@ public class TrayStateTests
 
     [Theory]
     [InlineData("SYNCED", false)]
+    [InlineData("UPDATE_PENDING", false)]
     [InlineData("SYNCING", false)]
     [InlineData("OFFLINE", true)]
     [InlineData("DIVERGENCE", true)]
@@ -97,5 +98,22 @@ public class TrayStateTests
         Assert.Empty(state.Notifications);
         Assert.True(state.Paused);
         Assert.True(state.Enabled);
+    }
+
+    /// <summary>photos-feature-onboarding.md §25: a setup is titled by the daemon's app name, generically without one.</summary>
+    [Fact]
+    public void FeatureSetupNoticesAreTitledByTheAppAndRowsWithoutAKeyAreDropped()
+    {
+        var reply = JsonNode.Parse("""
+            {"notices":[
+              {"key":"featureSetup:photos:1","notificationId":"tenshu.featureSetup.photos","app":"Photos"},
+              {"key":"featureSetup:x:2","notificationId":"tenshu.featureSetup.x","app":null},
+              {"notificationId":"tenshu.featureSetup.y","app":"Y"}
+            ]}
+            """)!.AsObject();
+        var notices = TrayState.FeatureSetupNotices(reply);
+        Assert.Equal(2, notices.Count);
+        Assert.Equal(("featureSetup:photos:1", "tenshu.featureSetup.photos", string.Format(S.FeatureSetupTitle, "Photos")), notices[0]);
+        Assert.Equal(S.FeatureSetupTitleUnnamed, notices[1].Title);
     }
 }

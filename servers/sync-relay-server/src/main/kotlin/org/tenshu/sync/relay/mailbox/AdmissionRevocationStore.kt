@@ -9,18 +9,28 @@ import java.util.concurrent.ConcurrentHashMap
  */
 class AdmissionRevocationStore : AdmissionRevocationRegistry, OwnerScopedStore {
 
-    /** `ownerId → revocation list` (append-only). */
+    /** `ownerId → revocations`, the newest of each device and key. */
     private val revocations =
         ConcurrentHashMap<String, MutableList<AdmissionRevocationRegistry.RevocationRecord>>()
 
-    override fun appendRevocation(record: AdmissionRevocationRegistry.RevocationRecord) {
+    override fun appendRevocation(record: AdmissionRevocationRegistry.RevocationRecord, maxOnRecord: Int): Boolean {
+        fun AdmissionRevocationRegistry.RevocationRecord.namesTheSame() =
+            deviceId == record.deviceId && deviceA33PublicKey.contentEquals(record.deviceA33PublicKey)
+        val held = revocations(record.ownerId)
+        if (held.size >= maxOnRecord && held.none { it.namesTheSame() }) return false
         revocations.compute(record.ownerId) { _, current ->
-            (current ?: mutableListOf()).apply { add(record) }
+            val kept = current.orEmpty().firstOrNull { it.namesTheSame() }
+            (current.orEmpty().filterNot { it.namesTheSame() } + (kept?.takeIf { it.revokedAt >= record.revokedAt } ?: record))
+                .toMutableList()
         }
+        return true
     }
 
     override fun revocations(ownerId: String): List<AdmissionRevocationRegistry.RevocationRecord> =
         revocations[ownerId]?.toList() ?: emptyList()
+
+    override fun revocationsOf(ownerId: String, deviceId: String): List<AdmissionRevocationRegistry.RevocationRecord> =
+        revocations(ownerId).filter { it.deviceId == deviceId }
 
     override fun recordCount(): Int = revocations.values.sumOf { it.size }
 

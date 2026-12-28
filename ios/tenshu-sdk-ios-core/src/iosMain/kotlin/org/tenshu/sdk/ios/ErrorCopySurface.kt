@@ -71,6 +71,10 @@ object ErrorCopySurface {
         "error_insufficient" -> "There is not enough storage left."
         "error_no_storage" -> "This realm has no storage yet."
         "error_metered_network_refused" -> "Not downloaded: you are on a metered connection."
+        // `core-schema-fence-relaxation.md` §8.3. The strip above the screen names what to update.
+        "error_service_held" ->
+            "This can't be changed on this device until Tenshu is updated. Another of your devices saved it with a newer version."
+        "error_read_needs_update" -> "This was saved with a newer version of Tenshu. Update to open it."
         // ⚠ Deliberately not "no longer available": an absent manifest is equally a reclaimed
         // content, an upload in flight, an unpushed peer or a transient failure, and three of
         // those come back (`drive-upload-stop-and-reclamation.md` §4.19).

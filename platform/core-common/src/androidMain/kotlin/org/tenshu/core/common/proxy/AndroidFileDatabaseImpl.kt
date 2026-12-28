@@ -7,12 +7,14 @@ import org.tenshu.core.common.client.FileByteArrayDto
 import org.tenshu.core.common.impl.TByteArrayDto
 import java.io.File
 import java.io.IOException
+import java.io.RandomAccessFile
 
 
 class AndroidFileDatabaseImpl(private val context: Context) : AndroidFileDatabase {
 
     companion object {
         private const val TAG = "FileDatabaseImpl"
+        internal const val INCOMING_SUFFIX = ".incoming"
     }
 
     private val contentDirectory = AndroidContentRoot.of(context)
@@ -218,6 +220,70 @@ class AndroidFileDatabaseImpl(private val context: Context) : AndroidFileDatabas
         }
     }
 
+    /**
+     * A directory **beside** the content root, which no logical path resolves into, and on its volume
+     * (`<dataDir>/content.incoming`).
+     */
+    private val incoming: IncomingFiles = object : IncomingFiles {
+        private fun directory(): File = contentRoot().let { File(it.parentFile, it.name + INCOMING_SUFFIX) }
+
+        private fun file(name: String): File {
+            IncomingFiles.requireName(name)
+            return File(directory(), name)
+        }
+
+        override fun writeRange(name: String, offset: Long, bytes: ByteArray) {
+            val file = file(name)
+            val directory = file.parentFile!!
+            if (!directory.isDirectory && !directory.mkdirs() && !directory.isDirectory) {
+                throw IOException("Could not create the incoming directory")
+            }
+            RandomAccessFile(file, "rw").use { raf ->
+                raf.seek(offset)
+                raf.write(bytes)
+            }
+        }
+
+        override fun size(name: String): Long? = file(name).takeIf { it.isFile }?.length()
+
+        override fun readRange(name: String, offset: Long, length: Int): ByteArray? {
+            val file = file(name).takeIf { it.isFile } ?: return null
+            return RandomAccessFile(file, "r").use { raf ->
+                val available = (raf.length() - offset).coerceIn(0L, length.toLong()).toInt()
+                ByteArray(available).also {
+                    raf.seek(offset)
+                    raf.readFully(it)
+                }
+            }
+        }
+
+        /**
+         * ⚠⚠ One rename, which on this volume replaces: the destination holds the old file or the new one,
+         * never neither. Not [moveFile], which deletes the destination first.
+         */
+        override fun moveInto(name: String, toPath: String): Boolean {
+            val from = file(name)
+            if (!from.isFile) return false
+            val to = resolveForWrite(toPath)
+            if (to.isDirectory) throw RefusedFilePathException(toPath, "names a directory")
+            to.parentFile?.let { if (!it.exists()) it.mkdirs() }
+            if (!from.renameTo(to)) throw IOException("Could not move an incoming file into place")
+            return true
+        }
+
+        override fun availableSpaceBytes(): Long? = this@AndroidFileDatabaseImpl.availableSpaceBytes()
+
+        override fun delete(name: String) {
+            file(name).takeIf { it.isFile }?.delete()
+        }
+
+        override fun deleteWrittenBefore(epochMs: Long) {
+            directory().listFiles()?.forEach { if (it.isFile && it.lastModified() < epochMs) it.delete() }
+        }
+    }
+
+    override fun incomingFiles(): IncomingFiles = incoming
+
     override fun deleteFile(filePath: String) {
         val file = resolve(filePath) ?: return
         if (file.exists() && file.isFile) file.delete()
@@ -247,6 +313,8 @@ class AndroidFileDatabaseImpl(private val context: Context) : AndroidFileDatabas
         return named.canonicalFile != named
     }
 
+    override fun localPath(filePath: String): String? = resolve(filePath)?.takeIf { it.isFile }?.absolutePath
+
     /** ⚠ `File.lastModified()` returns `0L` for an absent file — mapped to null. */
     override fun lastModifiedMs(filePath: String): Long? {
         val file = resolve(filePath) ?: return null
@@ -254,7 +322,9 @@ class AndroidFileDatabaseImpl(private val context: Context) : AndroidFileDatabas
         return file.lastModified().takeIf { it > 0L }
     }
 
-    override fun availableSpaceBytes(): Long? = context.filesDir.usableSpace.takeIf { it > 0L }
+    /** ⚠⚠ A full disk is `0`, not unknown: unknown switches the free-disk floor off. A volume without a size is unknown. */
+    override fun availableSpaceBytes(): Long? =
+        context.filesDir.let { dir -> dir.usableSpace.takeIf { it > 0L || dir.totalSpace > 0L } }
 
     /**
      * Takes a **host** path, the `fileId` of a [FileByteArrayDto] this store produced, rather than

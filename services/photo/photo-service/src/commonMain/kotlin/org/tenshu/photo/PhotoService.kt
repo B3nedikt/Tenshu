@@ -21,14 +21,15 @@ import org.tenshu.core.schema.typeOf
  *
  * ```
  * service.albumEntries
- *     .searchAll<AlbumEntry> { albumId equalTo id }
+ *     .filter<AlbumEntry> { albumId equalTo id }   // flat, never `searchAll`: see `SearchAll.kt`
  *     .sortBy(AlbumEntry.Position)
  *     .flow()
  * ```
  *
- * ⚠ **Version 3** — v1 was the release baseline; v2 adds [PhotoEdit] (`photos-editing.md` ED-3) with
- * an empty step from 1, and v3 adds [PreviewBackfillStatus] (`suite-sync-status.md` §14, SS-4c) with
- * an empty step from 2, both registered in `photoServiceCommonModule`. Every reshape bumps
+ * ⚠ **Version 4** — v1 was the release baseline; v2 adds [PhotoEdit] (`photos-editing.md` ED-3) with
+ * an empty step from 1, v3 adds [PreviewBackfillStatus] (`suite-sync-status.md` §14, SS-4c) with an
+ * empty step from 2, and v4 adds [PhotoCaption] (`photos-embedded-captions.md` CAP-5a) with an empty
+ * step from 3, all registered in `photoServiceCommonModule`. Every reshape bumps
  * `service(id, version =)` and ships its step (House Rule #9) — **not**
  * `TENSHU_STORAGE_FORMAT_VERSION`, which is `:core`'s alone, and moving it wipes every store.
  * ⚠⚠ Post-release, a bump with no step wipes every store: never delete a step.
@@ -56,6 +57,9 @@ interface PhotoService : Service {
     /** Non-destructive edits, one per edited photo; see [PhotoEdit]. */
     val photoEdits: TList<PhotoEdit>
 
+    /** Captions the user wrote, one per captioned photo; see [PhotoCaption]. */
+    val photoCaptions: TList<PhotoCaption>
+
     /**
      * How far the preview backfill has got on this device, one row per writer; see
      * [PreviewBackfillStatus]. ⚠ Non-`Syncable` and not maintained: the proxy writes it directly,
@@ -77,7 +81,9 @@ interface PhotoService : Service {
             // relation. Additive — no existing field moves — so its step is empty.
             // v3 = SS-4c (`suite-sync-status.md` §14.2): the local-only `PreviewBackfillStatus` type
             // and the `previewBackfillStatuses` relation. Additive again, so its step is empty too.
-            version = 3,
+            // v4 = CAP-5a (`photos-embedded-captions.md` §13): the `PhotoCaption` type and the
+            // `photoCaptions` relation. Additive, so its step is empty.
+            version = 4,
             relations = listOf(
                 serviceDataRelation(
                     id = Relations.ALBUMS,
@@ -104,6 +110,11 @@ interface PhotoService : Service {
                     type = TList.typeOf(PhotoEdit.Schema),
                     maintained = true,
                 ),
+                serviceDataRelation(
+                    id = Relations.PHOTO_CAPTIONS,
+                    type = TList.typeOf(PhotoCaption.Schema),
+                    maintained = true,
+                ),
                 // ⚠ NOT maintained: the proxy writes each writer's row itself, like
                 // `SyncService`'s status rows, and nothing here may put it in a block.
                 serviceDataRelation(
@@ -120,6 +131,7 @@ interface PhotoService : Service {
         const val PHOTO_FLAGS = "$ID/photoFlags"
         const val TRASHED_PHOTOS = "$ID/trashedPhotos"
         const val PHOTO_EDITS = "$ID/photoEdits"
+        const val PHOTO_CAPTIONS = "$ID/photoCaptions"
 
         /** Per-writer [PreviewBackfillStatus] relation (`suite-sync-status.md` §14.2). */
         const val PREVIEW_BACKFILL = "$ID/previewBackfill"

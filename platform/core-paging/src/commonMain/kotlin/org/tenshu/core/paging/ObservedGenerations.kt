@@ -14,7 +14,8 @@ import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 
 /**
- * Why a reactive listing built a `Pager` ([reloadSignals]).
+ * Why a reactive listing built a `Pager` ([pagingSource]) or invalidated its source
+ * ([keysetPagingSource]) — see [reloadSignals].
  *
  * - [PROVISIONAL] — read before the listing's change observer was confirmed: [pagingSource]'s
  *   immediate first read, or [keysetPagingSource]'s deadline read. A write that lands before the
@@ -42,6 +43,17 @@ internal fun <R : Any> Flow<PagingData<R>>.labelled(reload: Reload): Flow<Paging
     } else {
         onEach { currentCoroutineContext()[ProvisionalGenerationListener]?.onProvisional?.invoke(it) }
     }
+
+/**
+ * [labelled] for one `PagingData`, for a listing that keeps one `Pager` and invalidates it
+ * ([keysetPagingSource]) rather than building a `Pager` per [Reload].
+ */
+internal suspend fun <R : Any> PagingData<R>.labelledFor(reload: Reload): PagingData<R> {
+    if (reload == Reload.PROVISIONAL) {
+        currentCoroutineContext()[ProvisionalGenerationListener]?.onProvisional?.invoke(this)
+    }
+    return this
+}
 
 /**
  * The listing from its first **observed** generation on — every [Reload.PROVISIONAL] one dropped.

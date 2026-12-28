@@ -1,4 +1,7 @@
 import java.security.MessageDigest
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
+import java.util.zip.ZipOutputStream
 
 // ── MSIX packaging for the Windows desktop apps ───────────────────────────────
 //
@@ -77,6 +80,11 @@ import java.security.MessageDigest
 //
 // ⚠ Configuration cache: every value `doLast` touches is declared inside the `register` block (the rule
 // gradle/desktop-app-signing.gradle.kts documents).
+//
+// Optional: extra["tenshu.msix.fileTypes"] = listOf("ics|text/calendar|iCalendar file") declares file type
+// associations (`windows.fileTypeAssociation`), one "<extension>|<MIME type>|<display name>" per entry. Windows then
+// offers the app under Open with and starts it with the file's path as the first argument, the route
+// `IcsDocumentOpens` reads. Mirror of jpackage's `fileAssociation(...)`, which an MSIX does not carry over.
 //
 // Optional, Control only: extra["tenshu.msix.trayAgentProject"] = <path to TrayAgent.csproj> publishes the
 // native tray agent (desktop-windows-port.md §3.9, D5) with `dotnet publish` and ships it inside the package as
@@ -157,6 +165,15 @@ tasks.register("packageMsix") {
     val identityPins = (project.extra.properties["tenshu.msix.identityPins"] as List<*>?).orEmpty()
         .map { project.rootProject.file(it as String) }
     val displayName = project.extra["tenshu.msix.displayName"] as String
+    // "<extension>|<MIME type>|<display name>", see the header.
+    val fileTypes = (project.extra.properties["tenshu.msix.fileTypes"] as List<*>?).orEmpty().map { entry ->
+        val parts = (entry as String).split("|").map { it.trim() }
+        check(parts.size == 3 && Regex("^[a-z0-9]{1,16}$").matches(parts[0]) && parts[1].contains('/') && parts[2].isNotEmpty()) {
+            "tenshu.msix.fileTypes entry '$entry' is not '<lowercase extension>|<MIME type>|<display name>'"
+        }
+        parts
+    }
+    inputs.property("fileTypes", fileTypes.joinToString(";") { it.joinToString("|") })
     val appId = project.extra["tenshu.msix.appId"] as String
     val executable = project.extra["tenshu.msix.executable"] as String
     val version = (project.extra["tenshu.msix.version"] as String).let { if (it.count { c -> c == '.' } == 2) "$it.0" else it }
@@ -260,6 +277,76 @@ tasks.register("packageMsix") {
         val exe = File(appImage, "$executable.exe")
         check(exe.isFile) { "no app-image launcher at $exe — did createDistributable run for this OS?" }
 
+        // The live map's natives leave their jars for the package's own folder (`desktop-basemap-renderer.md` §11),
+        // as on Linux (`scripts/linux_stage_natives.py`) and macOS (`embedMasNativeLibraries`). Left in a jar, the
+        // engine's loader would extract its DLLs into %LOCALAPPDATA%\maplibre-native-ffi and LWJGL its own into
+        // %TEMP%: unsigned code in a user-writable folder, outside the package's signature. An MSIX install folder is
+        // read-only, which is all a loader needs. Only the map apps carry these jars; any other app is untouched.
+        // ⚠⚠ The engine's companions (`dxcompiler.dll`, `vcruntime140.dll`) stay BESIDE it: the engine's loader
+        // loads them from the engine's own folder before the engine. ⚠⚠ A native this does not know fails the build,
+        // so a new one is audited here rather than unpacked at run time.
+        fun stageWindowsMapNatives(appDir: File, cfg: File) {
+            val engineDir = "META-INF/maplibre-native-ffi/natives-windows-x64/"
+            val engineFiles = setOf("maplibre-native-c.dll", "dxcompiler.dll", "vcruntime140.dll")
+            val lwjglDir = "windows/x64/org/lwjgl/"
+            val lwjglFiles = setOf("lwjgl.dll", "opengl/lwjgl_opengl.dll")
+            val engineTarget = "native/maplibre/maplibre-native-c.dll"
+            val staged = mutableListOf<String>()
+            appDir.listFiles { f -> f.isFile && f.name.endsWith(".jar") }.orEmpty().sortedBy { it.name }.forEach { jar ->
+                val names = ZipFile(jar).use { zip -> zip.entries().asSequence().filterNot { it.isDirectory }.map { it.name }.toList() }
+                val engine = names.filter { it.startsWith("META-INF/maplibre-native-ffi/natives-") }
+                val lwjgl = names.filter { it.startsWith("windows/") && "/org/lwjgl/" in it }
+                if (engine.isEmpty() && lwjgl.isEmpty()) return@forEach
+                // LWJGL's checksum and commit sidecars, meaningless without the DLL they describe.
+                val sidecars = names.filter { it.startsWith("META-INF/windows/") && "/org/lwjgl/" in it }
+                val unknown = engine.filterNot { it.startsWith(engineDir) && it.removePrefix(engineDir) in engineFiles } +
+                    lwjgl.filterNot { it.startsWith(lwjglDir) && it.removePrefix(lwjglDir) in lwjglFiles }
+                check(unknown.isEmpty()) {
+                    "${jar.name} carries natives the MSIX does not stage: ${unknown.joinToString()}. Audit them, then add them " +
+                        "to stageWindowsMapNatives (gradle/desktop-msix.gradle.kts)"
+                }
+                ZipFile(jar).use { zip ->
+                    val moves = engine.map { it to "native/maplibre/" + it.substringAfterLast('/') } +
+                        lwjgl.map { it to "native/lwjgl/" + it.substringAfterLast('/') }
+                    moves.forEach { (entry, target) ->
+                        check(target !in staged) { "two jars carry $target" }
+                        val out = File(appDir, target)
+                        out.parentFile.mkdirs()
+                        zip.getInputStream(zip.getEntry(entry)).use { input -> out.outputStream().use { input.copyTo(it) } }
+                        staged += target
+                    }
+                }
+                val drop = (engine + lwjgl + sidecars).toSet()
+                val rewritten = File(jar.parentFile, "${jar.name}.staged")
+                ZipFile(jar).use { zip ->
+                    ZipOutputStream(rewritten.outputStream().buffered()).use { out ->
+                        zip.entries().asSequence().filterNot { it.name in drop }.forEach { entry ->
+                            out.putNextEntry(ZipEntry(entry.name).apply { time = entry.time })
+                            if (!entry.isDirectory) zip.getInputStream(entry).use { it.copyTo(out) }
+                            out.closeEntry()
+                        }
+                    }
+                }
+                check(jar.delete() && rewritten.renameTo(jar)) { "could not replace ${jar.name} with its natives removed" }
+            }
+            if (staged.isEmpty()) return
+            check(engineTarget in staged && "native/lwjgl/lwjgl.dll" in staged) {
+                "the map's natives are incomplete: staged ${staged.joinToString()}"
+            }
+            // `StagedMapLibreNative` hands the engine to its explicit loader; LWJGL reads its folder itself.
+            val properties = mapOf(
+                "tenshu.maplibre.library" to "\$APPDIR/$engineTarget",
+                "org.lwjgl.librarypath" to "\$APPDIR/native/lwjgl",
+            )
+            check(cfg.isFile) { "no launcher .cfg at $cfg" }
+            val lines = cfg.readLines().filterNot { line -> properties.keys.any { line.startsWith("java-options=-D$it=") } }.toMutableList()
+            val section = lines.indexOf("[JavaOptions]")
+            check(section >= 0) { "${cfg.name} has no [JavaOptions] section" }
+            properties.entries.forEachIndexed { i, (key, value) -> lines.add(section + 1 + i, "java-options=-D$key=$value") }
+            cfg.writeText(lines.joinToString("\r\n") + "\r\n")
+            logger.lifecycle("Staged the map's natives in the package: ${staged.sorted().joinToString()}")
+        }
+
         // ── Layout: the app-image as-is, plus the manifest and the assets it names ──
         layoutDir.deleteRecursively()
         appImage.copyRecursively(layoutDir)
@@ -271,6 +358,7 @@ tasks.register("packageMsix") {
                 it.copyTo(File(layoutDir, "tray-agent/" + it.relativeTo(dir).path), overwrite = true)
             }
         }
+        stageWindowsMapNatives(File(layoutDir, "app"), File(layoutDir, "app/$executable.cfg"))
         val assets = File(layoutDir, "Assets").apply { mkdirs() }
 
         // The logos, qualified by size (`.targetsize-N`, `.scale-N`); the manifest names the bare files and
@@ -303,8 +391,20 @@ tasks.register("packageMsix") {
         // ⚠ The schema requires the custom-state, extended-property and banners handlers beside it; we implement none,
         // so they name the null CLSID, which COM cannot create.
         val noHandler = "00000000-0000-0000-0000-000000000000"
-        val applicationExtensions = if (trayAgentDir == null) "" else """
-                  <Extensions>
+        // One `<uap:Extension>` per declared file type; Windows passes the opened file as the first argument.
+        val fileTypeExtensions = fileTypes.joinToString("\n") { (extension, mime, label) ->
+            """
+            <uap:Extension Category="windows.fileTypeAssociation">
+              <uap:FileTypeAssociation Name="$extension">
+                <uap:DisplayName>${xml(label)}</uap:DisplayName>
+                <uap:SupportedFileTypes>
+                  <uap:FileType ContentType="${xml(mime)}">.$extension</uap:FileType>
+                </uap:SupportedFileTypes>
+              </uap:FileTypeAssociation>
+            </uap:Extension>
+            """.trimIndent()
+        }
+        val trayAgentExtensions = if (trayAgentDir == null) "" else """
                     <com:Extension Category="windows.comServer">
                       <com:ComServer>
                         <com:ExeServer Executable="tray-agent\tray-agent.exe" DisplayName="${xml(displayName)}" Arguments="----AppNotificationActivated:">
@@ -330,8 +430,11 @@ tasks.register("packageMsix") {
                     <desktop:Extension Category="windows.startupTask" Executable="tray-agent\tray-agent.exe" EntryPoint="Windows.FullTrustApplication">
                       <desktop:StartupTask TaskId="TenshuControl" Enabled="false" DisplayName="${xml(displayName)}" />
                     </desktop:Extension>
-                  </Extensions>
-        """.trimIndent().prependIndent(" ".repeat(18)).trimStart()
+        """.trimIndent()
+        val extensionBodies = listOf(fileTypeExtensions, trayAgentExtensions).filter { it.isNotBlank() }
+        val applicationExtensions = if (extensionBodies.isEmpty()) "" else
+            ("<Extensions>\n" + extensionBodies.joinToString("\n").prependIndent("  ") + "\n</Extensions>")
+                .prependIndent(" ".repeat(18)).trimStart()
         // ⚠ Indented deeper than the manifest template below: that template is trimIndent()-ed AFTER this is
         // interpolated, so a shallower line here would lower its margin and push `<?xml` off column 0 — which
         // makes the manifest invalid XML.

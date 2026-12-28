@@ -6,12 +6,12 @@ import androidx.paging.PagingData
 import androidx.paging.PagingSource
 import androidx.paging.PagingState
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.tenshu.core.Data
@@ -138,8 +138,8 @@ class TenshuKeysetPagingSource<T : Data, P : Data, R : Any, K : Any>(
     /**
      * The list's length, counted once and then remembered for this source's lifetime.
      *
-     * ⚠ A source *is* one generation: the factory rebuilds the `Pager` per settled change, so a row
-     * arriving means a new source and a fresh count. "Once per generation" is therefore not a
+     * ⚠ A source serves at most one generation: a settled change invalidates it, so a row arriving
+     * means a new source and a fresh count. "Once per generation" is therefore not a
      * staleness compromise but the same unit the rest of the pipeline already works in — the window
      * a count could be wrong in is the invalidation debounce, and being one row out for that long
      * sizes a placeholder region imperceptibly differently.
@@ -167,9 +167,23 @@ class TenshuKeysetPagingSource<T : Data, P : Data, R : Any, K : Any>(
      * dragged instead of back where it started.
      *
      * ⚠ Without placeholders `anchorPosition` counts loaded rows only, so it is not a rank and
-     * cannot be used as one. There the key is *the previous page's* `nextKey` — read that way, not
-     * as the anchor page's `prevKey`, because `prevKey` is a positional seek and re-serving the
-     * anchor page through it would give up the cursor for no reason.
+     * cannot be used as one. There the rank is the one *the previous page's* `nextKey` carries: where
+     * the anchor page began.
+     *
+     * ⚠⚠ **Always a positional seek, never a cursor** (`mail-mailbox-thread-index.md` §10.2). A
+     * refresh is a NEW generation over a list that has changed — a settled change invalidates the
+     * source ([keysetPagingSource]) — and only a rank is read entirely in the new list. A carried
+     * cursor is not: its tie `skip` counts rows of the OLD list at that value, so a tie run that
+     * gained or lost a member, or a boundary row that moved away, makes it re-serve or drop a row.
+     * And the refresh page's `prevKey` is positional either way, so a cursor refresh's prepend read
+     * `[rank - n, rank)` of the new list against a page whose first row sat at that rank in the old
+     * one: one row archived above the reader re-served a row (a duplicate key, which a `LazyColumn`
+     * keyed by row throws on), one arriving at the head skipped one. A seek costs one `O(rank)` read
+     * instead of `O(pageSize)` — the trade the class KDoc states for every seek — and the pages after
+     * it continue by cursor again ([nextKeyAfter]). Nothing is duplicated or lost, but ⚠ a rank does
+     * not follow the reader's row: it moves by however many rows arrived or left above it. Fewer than
+     * a page and the row is still in the reloaded page; a page or more (a sync backlog landing above
+     * a deep reader) and the reloaded page holds other rows, so a list keyed by row jumps.
      *
      * ⚠ With `PagingConfig.maxSize` set, Paging drops leading pages, so index 0 stops meaning "the
      * head of the list" and a deep anchor would re-anchor at the top of the *loaded* window
@@ -187,7 +201,8 @@ class TenshuKeysetPagingSource<T : Data, P : Data, R : Any, K : Any>(
         // pages would resolve to the same index.
         val index = state.pages.indexOfFirst { it === page }
         if (index <= 0) return null
-        return state.pages[index - 1].nextKey
+        val rank = state.pages[index - 1].nextKey?.position ?: return null
+        return KeysetKey(cursor = null, position = rank)
     }
 
     override suspend fun load(params: LoadParams<KeysetKey<K>>): LoadResult<KeysetKey<K>, R> {
@@ -225,6 +240,21 @@ class TenshuKeysetPagingSource<T : Data, P : Data, R : Any, K : Any>(
                         @Suppress("UNCHECKED_CAST")
                         val raw = (result.value as TList<P>).toList()
                         val total = counting?.await()
+
+                        // ⚠ A refresh re-seeks at the reader's OLD rank ([getRefreshKey]), and the list
+                        // may have shrunk past it — a bulk delete. An empty page there would report
+                        // the old rank as rows before, so the list stayed as long as it was. Re-open
+                        // at the new end instead (or the head, with no count to find the end by).
+                        if (raw.isEmpty() && params is LoadParams.Refresh && slice.cursor == null && slice.position > 0) {
+                            val end = if (total != null) max(0, total - params.loadSize) else 0
+                            return@inReadContext load(
+                                LoadParams.Refresh(
+                                    KeysetKey(cursor = null, position = end.coerceAtMost(slice.position - 1)),
+                                    params.loadSize,
+                                    params.placeholdersEnabled,
+                                ),
+                            )
+                        }
 
                         LoadResult.Page(
                             data = raw.mapNotNull(mapper),
@@ -375,12 +405,13 @@ fun seekablePagingConfig(pageSize: Int = 20, jumpThreshold: Int = pageSize * 3) 
  * cursor is a position **in the sort**, so a window that filters without sorting — or sorts by
  * something other than [cursorOf]'s key — pages incoherently rather than failing.
  *
- * ⚠ The per-settled-change `Pager` rebuild is kept, and `core-keyset-paging.md` §6.1 asked whether
- * a keyset source still needs it. It does: insert-tolerance *while paging* is a different thing
- * from noticing an insert — the already-loaded pages still do not contain the new row, and
- * invalidation is the only thing that puts it there. What changes is what the rebuild costs the
- * reader, because the reload re-anchors (see [TenshuKeysetPagingSource.getRefreshKey]) rather than
- * restarting at the head.
+ * ⚠ The per-settled-change reload is kept, and `core-keyset-paging.md` §6.1 asked whether a keyset
+ * source still needs it. It does: insert-tolerance *while paging* is a different thing from noticing
+ * an insert — the already-loaded pages still do not contain the new row, and invalidation is the
+ * only thing that puts it there. ⚠⚠ The reload is an `invalidate()` of one `Pager`, not a new
+ * `Pager`, because only that re-anchors (see [TenshuKeysetPagingSource.getRefreshKey]): a new
+ * `Pager` restarts at the head, and `changes()` ticks for writes the view does not even show
+ * (`mail-mailbox-thread-index.md` §10.2). `KeysetListingKeepsItsPlaceTest` pins it.
  */
 fun <T : Data, R : Any, K : Any> TList<T>.toKeysetPagingData(
     mapper: (T) -> R?,
@@ -396,7 +427,6 @@ fun <T : Data, R : Any, K : Any> TList<T>.toKeysetPagingData(
  * applied AFTER the page's window — the shape a real listing uses. See [TenshuPagingSource] for why
  * a projection baked into the receiver chain instead is the 2k-row ANR.
  */
-@OptIn(ExperimentalCoroutinesApi::class)
 fun <T : Data, P : Data, R : Any, K : Any> TList<T>.keysetPagingSource(
     mapper: (P) -> R?,
     cursorOf: (P) -> K,
@@ -408,7 +438,7 @@ fun <T : Data, P : Data, R : Any, K : Any> TList<T>.keysetPagingSource(
     /**
      * Called once per reload signal, before that reload's `Pager` is built: first when the change
      * observer is live (or was given up on — see [reloadSignals]), then once per settled change to
-     * the list. ⚠ Not per page, and not per jump: a jump rebuilds the source, not the `Pager`.
+     * the list. ⚠ Not per page, and not per jump: a jump makes a new source too, but no reload.
      *
      * For a caller that keeps something ELSE current off the same list and must not pay for a second
      * observer of it — a second signal-only stream re-evaluates the whole list per change
@@ -430,26 +460,76 @@ fun <T : Data, P : Data, R : Any, K : Any> TList<T>.keysetPagingSource(
             "Use seekablePagingConfig()."
     }
 
-    // ⚠⚠ The first page waits for the change observer (`photos-app.md` §38) — see [reloadSignals].
-    return list.reloadSignals(firstLoadWaitsForObserver = true).flatMapLatest { reload ->
-        // ⚠⚠ **The count is memoised per GENERATION, not per source, and the difference is a
-        // whole read on every scrub.** `TenshuKeysetPagingSource` memoises the total on itself, so
-        // one source counts once however many pages it serves — but Paging builds a *new* source
-        // every time it invalidates, and a **jump invalidates**. A seek down a long track
-        // therefore paid a refresh plus a fresh full count before any row appeared (~700 ms on a
-        // 922-photograph library), which is most of the grey that follows a fast scrub.
-        //
-        // A jump does not change the data; it changes where the reader is looking. The count is a
-        // property of the list, so the memo belongs to the thing that tracks the list changing —
-        // `reloadSignals()` — and not to the thing that tracks the reader moving.
-        val perGeneration = totalCount?.memoisedForOneGeneration()
-        onReload?.invoke()
-        Pager(config = pagingConfig) {
+    // ⚠⚠ ONE `Pager` for the whole collection, and a settled change INVALIDATES its current source
+    // rather than building a new `Pager` (`mail-mailbox-thread-index.md` §10.2). The reload signal is
+    // `changes()`, which is invalidation by RELATION, not by result: any write to an array the chain
+    // reads ticks it, whether or not the row is one this listing's view shows. A new `Pager` starts
+    // at the head, so every such write — mail arriving in Spam, a read flag set in Archive, any write
+    // anywhere in the realm under Photos' feed — took a reader deep in the list back to the newest
+    // page. An invalidation re-opens the list where the reader is, through
+    // [TenshuKeysetPagingSource.getRefreshKey]: a cursor without placeholders, the anchor's rank with
+    // them. ⚠ It does not make a write elsewhere free: it still costs one page read, at the reader's
+    // position rather than at the head. Telling which writes touch the view would need Control to
+    // evaluate the chain per write, which is what a signal-only stream exists not to do.
+    //
+    // ⚠ `pagingSource` (offset-keyed) still rebuilds per change; its reasons are in `PagingUtil.kt`.
+    // The keyset source can re-anchor because its refresh key names a row, not an offset that a
+    // write ahead of it has moved.
+    return channelFlow {
+        // ⚠⚠ The count is memoised per GENERATION, not per source, and the difference is a whole
+        // read on every scrub. `TenshuKeysetPagingSource` memoises the total on itself, so one source
+        // counts once however many pages it serves — but Paging builds a *new* source every time it
+        // invalidates, and a **jump invalidates**. A seek down a long track therefore paid a refresh
+        // plus a fresh full count before any row appeared (~700 ms on a 922-photograph library),
+        // which is most of the grey that follows a fast scrub. So the memo is replaced only when the
+        // LIST changes (a reload signal), and a source made for a jump shares its generation's.
+        val state = ReloadState<TenshuKeysetPagingSource<T, P, R, K>>()
+        val pager = Pager(config = pagingConfig) {
             TenshuKeysetPagingSource(
-                context, list, window, projection, cursorOf, mapper, perGeneration, readContext,
-            )
-        }.flow.labelled(reload)
+                context, list, window, projection, cursorOf, mapper, state.perGeneration, readContext,
+            ).also {
+                state.current = it
+                state.currentReason = state.reason
+            }
+        }
+        var started = false
+
+        // ⚠⚠ The first page waits for the change observer (`photos-app.md` §38) — see [reloadSignals].
+        list.reloadSignals(firstLoadWaitsForObserver = true).collect { reload ->
+            state.perGeneration = totalCount?.memoisedForOneGeneration()
+            state.reason = reload
+            onReload?.invoke()
+            if (!started) {
+                started = true
+                launch {
+                    // Paging makes the source, then emits its `PagingData`, so the reason read here
+                    // is the one the source behind this `PagingData` was made for.
+                    pager.flow.collect { data -> send(data.labelledFor(state.currentReason)) }
+                }
+            } else {
+                // `null` only before Paging has made the first source, which will be made after
+                // this signal and so read the state it set.
+                state.current?.invalidate()
+            }
+        }
     }
+}
+
+/**
+ * What [keysetPagingSource]'s reload signal and Paging's source factory share. ⚠ `@Volatile` because
+ * the two can run on different threads (a `readContext`, a multi-threaded collector): the factory
+ * must see the latest generation's count memo and reason, and the signal must invalidate the source
+ * Paging is serving now — a jump replaces it.
+ */
+private class ReloadState<S : Any> {
+    @kotlin.concurrent.Volatile var perGeneration: (suspend () -> Int?)? = null
+    @kotlin.concurrent.Volatile var reason: Reload = Reload.PROVISIONAL
+
+    /** The source Paging is serving now. */
+    @kotlin.concurrent.Volatile var current: S? = null
+
+    /** The reason [current] was made for — what labels its `PagingData`. A jump's source inherits it. */
+    @kotlin.concurrent.Volatile var currentReason: Reload = Reload.PROVISIONAL
 }
 
 /**

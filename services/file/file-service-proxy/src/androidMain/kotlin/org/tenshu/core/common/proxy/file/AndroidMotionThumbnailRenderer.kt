@@ -1,5 +1,6 @@
 package org.tenshu.core.common.proxy.file
 
+import java.io.FileInputStream
 import android.graphics.ImageFormat
 import android.media.Image
 import android.media.MediaCodec
@@ -53,7 +54,17 @@ import org.tenshu.file.proxy.motion.YuvPlaneScaler
  */
 internal class AndroidMotionThumbnailRenderer : MotionThumbnailRenderer {
 
-    override fun render(videoBytes: ByteArray, maxBytes: Int): ByteArray? {
+    override fun render(videoBytes: ByteArray, maxBytes: Int): ByteArray? =
+        render(maxBytes) { it.setDataSource(InMemoryMediaDataSource(videoBytes)) }
+
+    override val rendersStoredFiles: Boolean get() = true
+
+    override fun renderStored(storedPath: String, maxBytes: Int): ByteArray? =
+        // ⚠ By descriptor, not by path: the platform may open a path from another process, which
+        // cannot read this app's files. The extractor keeps its own copy of the descriptor.
+        render(maxBytes) { extractor -> FileInputStream(storedPath).use { extractor.setDataSource(it.fd) } }
+
+    private fun render(maxBytes: Int, open: (MediaExtractor) -> Unit): ByteArray? {
         val startedAt = SystemClock.elapsedRealtime()
         // ⚠⚠ Every `return null` below states why, and the decline is logged. A silent decline is
         // indistinguishable from a silent bug: on the 2026-09-09 device pass two of seven sources
@@ -62,7 +73,7 @@ internal class AndroidMotionThumbnailRenderer : MotionThumbnailRenderer {
         var declined: String? = null
         val decline: (String) -> Nothing? = { reason -> declined = reason; null }
         return try {
-            val clip = decodeClip(videoBytes, decline)
+            val clip = decodeClip(open, decline)
                 ?: return null.also { logDecline(declined, startedAt) }
             val bitrate = MotionClipPlan.targetBitrateBps(maxBytes)
             var encoded = encode(clip, bitrate, decline)
@@ -116,11 +127,11 @@ internal class AndroidMotionThumbnailRenderer : MotionThumbnailRenderer {
      * Decodes the clip window into packed, scaled I420 frames. `null` for anything that is not a
      * decodable video with a window worth storing.
      */
-    private fun decodeClip(videoBytes: ByteArray, decline: (String) -> Nothing?): DecodedClip? {
+    private fun decodeClip(open: (MediaExtractor) -> Unit, decline: (String) -> Nothing?): DecodedClip? {
         val extractor = MediaExtractor()
         var decoder: MediaCodec? = null
         try {
-            extractor.setDataSource(InMemoryMediaDataSource(videoBytes))
+            open(extractor)
             val trackIndex = (0 until extractor.trackCount).firstOrNull { index ->
                 extractor.getTrackFormat(index).getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true
             } ?: return decline("no video track in ${extractor.trackCount} tracks")

@@ -93,11 +93,12 @@ session does not run them again.
   ⚠ To fill a phone for a test, the file must not be sparse: a `dd seek` file reaches the phone as 0 bytes.
 - ✅ **Item 9 (screens), shown + audited:** the gear sits beside the density button in iOS 26's bar, photos under
   it, both clearly visible; Models opens from it. VoiceOver and the largest text were run as Apple's accessibility
-  audit instead of by hand (`ModelsAccessibilityUITests`: every `-photosModels` state at the default size and at
-  `AccessibilityXXXL`, plus the feature question, on an iOS 27.2 simulator): **no missing label, no clipped text,
-  no unreachable element**. Flagged, not gating: a few *Contrast failed* on secondary text, many *nearly passed*
-  (the system secondary grey), *Dynamic Type partially unsupported* on the Indexing header/footer and the feature
-  row's lines; the fixture's `models-probe-*` buttons account for 252 of 689 flags. ⚠ Sign-out with Models open
+  audit instead of by hand (`ModelsAccessibilityUITests`: the `-photosModels` states it lists at the default size and at
+  `AccessibilityXXXL`, each screen unscrolled, plus a feature's own screen and the feature question, on an iOS 27.2 simulator): **no missing label, no clipped text,
+  no unreachable element**. The contrast it flagged was real: in light appearance the system's secondary grey,
+  blue and red are about 3.5:1 on a row. The screens use `PhotosListColors` since, and the case passes. Its
+  *Dynamic Type partially unsupported* names rows that larger text pushes off the screen; the case measures
+  that they grow. ⚠ Sign-out with Models open
   (§14.18.7 item 23) was **not run** (the maintainer's call, 2026-11-27: it clears the phone's local realm state).
 - ✅ **Item 10, so far.** (a) Backgrounded at the moment the download completed: on return both towers compiled,
   each with its `ready`, and no `tmp` left. (e) A swipe-away during a tower load is `transient`, never

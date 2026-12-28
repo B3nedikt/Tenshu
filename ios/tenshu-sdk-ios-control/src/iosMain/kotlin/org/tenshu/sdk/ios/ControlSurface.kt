@@ -34,6 +34,7 @@ import app.tenshu.control.sync.HostPairingMonitor
 import app.tenshu.control.ui.screens.apps.AppsViewModel
 import app.tenshu.control.ui.screens.data.DataViewModel
 import app.tenshu.control.ui.screens.home.HomeScreenViewModel
+import app.tenshu.control.ui.screens.home.SignInEndedViewModel
 import app.tenshu.control.ui.screens.locked.LockedError
 import app.tenshu.control.ui.screens.locked.LockedUiState
 import app.tenshu.control.ui.screens.locked.LockedViewModel
@@ -94,6 +95,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import org.koin.core.Koin
+import org.tenshu.sync.proxy.SyncHealthHolder
 import org.tenshu.core.common.proxy.ClientRegistry
 import org.tenshu.core.common.proxy.SessionContext
 import org.koin.dsl.koinApplication
@@ -306,6 +308,8 @@ object ControlSurface {
             koin.get(),
             foreignIdentity = { hasResidentIdentity() && !koin.get<SyncManager>().isEnabled() },
             claim = ::takeStandaloneClaim,
+            ownSchemaFence = koin.getOrNull<SyncHealthHolder>()?.observeSchemaFence(),
+            ownSchemaHold = koin.getOrNull<SyncHealthHolder>()?.observeSchemaHold(),
         )
         installedBiometricDelegate = koin.get()
         installedHostPairingMonitor = koin.get<HostPairingMonitor>()
@@ -478,6 +482,9 @@ object ControlSurface {
      */
     fun signInViewModel(): FreeAccountSignupViewModel =
         FreeAccountSignupViewModel(installedPublisherClient)
+
+    /** Home's "sign in again" notice: the view model the Compose banner binds. */
+    fun signInEndedViewModel(): SignInEndedViewModel = SignInEndedViewModel(installedPublisherClient)
 
     /**
      * The step, flattened to a Swift-friendly key — the [genesisStepKey] treatment, so no

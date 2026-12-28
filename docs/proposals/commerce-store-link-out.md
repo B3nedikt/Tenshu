@@ -200,12 +200,16 @@ once its Apple half does.
   lapse ends the Google grants now. A voided-purchase notice for one refunded renewal of a
   subscription that stays active ends nothing. ⚠ Only the account's **current** purchase token may
   change its grants: an upgrade inside Play replaces the token, and the old one then reports expired.
-  ⚠⚠ **A token whose `linkedPurchaseToken` is the current one is adopted** (Google's guidance): it
-  becomes the stored token, is booked, and is acknowledged here. But a linked token is also what a
-  re-signup in Play's own subscription centre produces, without our app. So adoption first applies
-  the realm rule; a refusal leaves the token **unacknowledged** (Play refunds it), exactly as verify
-  would. On a closed account a linked token is cancelled, never adopted.
-- **Stripe → Google:** `refundUnusedAndCancel` refunds the unpaid-for rest of the current period pro
+  ⚠⚠ **A purchase that renews and that commerce does not know is booked and acknowledged here** (`bookGooglePurchase`, the same
+  function and rules as verify): the app may have been closed while Play charged, and a re-signup in Play's own
+  subscription centre never reaches it. Unacknowledged, Play takes both back after three days. A refusal leaves the
+  token unacknowledged on purpose, and so does a cancellation (it can be one refused before). On a closed account it is cancelled, never booked. Whose it is (`accountOf`): the
+  account the app named at launch, which Google returns on the server's own read of the token; a re-signup names none
+  (or the old one, as `outOfAppPurchaseContext`) and belongs to whoever held the subscription it continues.
+- **Stripe → Google:** ⚠⚠ if Stripe does not answer, verify says so and only the app's plan page would ask again, so
+  the hourly `SubscriptionCanceller` sweep finishes the switch for every account whose Google and Stripe grants both run, while the Google plan renews and
+  something still bills on Stripe.
+  `refundUnusedAndCancel` refunds the unpaid-for rest of the current period pro
   rata, then cancels. ⚠⚠ **"Already refunded" is proved by Stripe's refund list, not by an
   idempotency key.** Stripe replays a failed first attempt under its key and prunes keys after 24 h,
   so before refunding a payment commerce lists its refunds. A `rail_switch` refund for the

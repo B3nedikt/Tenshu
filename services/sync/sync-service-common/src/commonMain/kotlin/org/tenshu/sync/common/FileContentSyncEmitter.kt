@@ -163,6 +163,23 @@ interface FileContentSyncEmitter {
     }
 
     /**
+     * [ensureContentOnRelay] for content that is small and that somebody waits for: it is sent on mobile data too,
+     * where the user's Wi-Fi-only rule holds every other upload back. Answers whether the relay has the content
+     * **now**, so `false` also after an upload that failed, and the caller asks again.
+     *
+     * ⚠⚠ The caller decides what is small. Mail is the one caller: a message is acknowledged to the mail server, which
+     * holds the only other copy, once its pieces are here, and a phone that never sees Wi-Fi would acknowledge none.
+     *
+     * ⚠ The default has no such rule to pass, and cannot say what the relay has.
+     */
+    suspend fun ensureSmallContentOnRelay(
+        targetEntityId: DataId,
+        propertyId: String,
+        filePath: String,
+        contentId: String,
+    ): Boolean = ensureContentOnRelay(targetEntityId, propertyId, filePath, contentId)
+
+    /**
      * Whether the relay can still serve [contentId] — the tri-state [ensureContentOnRelay] collapses.
      *
      * ⚠⚠ **[ContentResolvability.UNKNOWN] is not "absent", and the difference is load-bearing.** A
@@ -227,6 +244,14 @@ interface FileContentSyncEmitter {
      * ⚠ The same fail-open default as [hasQueuedContentFor], sound for the same reason.
      */
     suspend fun hasQueuedContentAt(filePath: String): Boolean = false
+
+    /**
+     * Every path a journalled upload intent reads its bytes from, for a caller that would ask
+     * [hasQueuedContentAt] about each of thousands of files: that reads the whole journal per file.
+     * ⚠⚠ Paths as they were journalled, so without [hasQueuedContentAt]'s match of two spellings of one file: a path
+     * that is not among them and shares a [spellingFreeKey] with one that is still has to be asked about there.
+     */
+    suspend fun queuedContentPaths(): Set<String> = emptySet()
 
     /**
      * Retire the parked upload intents an overwrite of [targetEntityId] superseded, as
@@ -298,6 +323,16 @@ interface FileContentSyncEmitter {
      * ⚠ The default admits everything and turns nothing on: a fake that cannot describe cannot reclaim.
      */
     suspend fun admitRealmRows(realmId: String, copies: List<RealmContentCopy>): Boolean = true
+
+    /**
+     * [copyContentToRealm] for a caller that writes the row with [RealmContentCopy.segmentedSize] when
+     * the content is stored as segments. [copyContentToRealm] itself answers `null` for such content.
+     */
+    suspend fun copyContentOrSegmentsToRealm(
+        contentId: String,
+        targetRealmOwnerId: String,
+        targetPropertyId: String,
+    ): RealmContentCopy? = copyContentToRealm(contentId, targetRealmOwnerId, targetPropertyId)
 }
 
 /**
@@ -314,6 +349,17 @@ data class RealmContentCopy(
     val freed: Boolean,
     /** The content copied; empty from a default implementation that names nothing. */
     val contentId: String = "",
+    /**
+     * For content stored as segments (`file-large-file-segments.md`): each segment's own copy, to be
+     * described with this one, whose [refs] are then the index alone.
+     */
+    val segments: List<RealmContentCopy> = emptyList(),
+    /**
+     * The content's size as its index states it; null for content that is one object.
+     * ⚠⚠ The row naming segmented content carries exactly this size: a row without it names no
+     * segment, and the relay frees what no row names.
+     */
+    val segmentedSize: Long? = null,
 )
 
 /**
@@ -334,3 +380,9 @@ enum class ContentResolvability {
     /** No answer: unreachable, unauthorised, a locked realm, no store, or an unreadable manifest. */
     UNKNOWN,
 }
+
+/**
+ * What case and Unicode spelling leave alone in a path. Two paths a disk could take for one name have the same, so
+ * a difference rules that out cheaply, and only a match is worth asking the disk about.
+ */
+fun spellingFreeKey(path: String): String = path.filter { it.code < 128 && !it.isLetter() }

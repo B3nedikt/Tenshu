@@ -233,7 +233,7 @@
   },
   "shares": {
     "empty": "Du hast noch nichts freigegeben.",
-    "revokeFailed": "Dieser Link konnte nicht widerrufen werden.",
+    "revokeFailed": "Dieser Link konnte nicht widerrufen werden und funktioniert möglicherweise noch. Prüfe deine Verbindung und versuche es erneut.",
     "revokeTitle": "Link widerrufen",
     "revoke": "Widerrufen",
     "revokeMessage": "Den Freigabelink für „{name}“ widerrufen? Alle, die den Link haben, verlieren den Zugriff.",

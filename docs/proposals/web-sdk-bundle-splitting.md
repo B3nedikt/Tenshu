@@ -432,7 +432,7 @@ config.externals.push({
     'core-common': 'tenshuSdkCore',
     'core-client': 'tenshuSdkCore',
     'kotlinx-coroutines-core': 'tenshuSdkCore',
-    '@noble/curves/ed25519': 'tenshuSdkCore',
+    '@noble/curves/ed25519.js': 'tenshuSdkCore',
     // ...etc
 })
 ```

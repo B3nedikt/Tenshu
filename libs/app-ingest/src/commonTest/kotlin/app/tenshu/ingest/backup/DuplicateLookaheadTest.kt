@@ -22,7 +22,7 @@ class DuplicateLookaheadTest {
 
     @Test
     fun aCandidateOfUnknownSize_endsTheBatch_ratherThanCountingAsNothing() {
-        // ⚠⚠ iOS sizes nothing, so "unknown is zero" would let 32 videos of any length be hashed
+        // ⚠⚠ iOS cannot always size an item, so "unknown is zero" would let 32 videos of any length be hashed
         // before the first upload or the next Stop. Unknown is not small.
         val items = listOf(item("a", 1), item("b", 1), item("video", null), item("d", 1))
 

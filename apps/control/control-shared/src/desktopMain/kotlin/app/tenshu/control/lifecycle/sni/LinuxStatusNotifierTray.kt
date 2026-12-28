@@ -426,7 +426,7 @@ object StatusNotifierHost {
  * a keyring and no tray, or the reverse. The transport is the JDK's unix-socket channel, which
  * reaches `unix:path=` addresses only.
  */
-private fun sessionBus(onLost: () -> Unit): DBusConnection =
+internal fun sessionBus(onLost: () -> Unit): DBusConnection =
     DBusConnectionBuilder.forAddress(
         SessionBusSecretService.sessionBusAddress(System::getenv) ?: throw IOException("no session bus address in this environment"),
     )

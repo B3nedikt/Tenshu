@@ -10,7 +10,7 @@ class CredentialIssuanceRecorderTest {
     fun aCredentialNoNewerThanTheValueHeld_asksNothingOfTheMembership() {
         var lookups = 0
         val registry = CredentialIssuanceStore()
-        val recorder = CredentialIssuanceRecorder(registry) { _, _ -> lookups++; false }
+        val recorder = CredentialIssuanceRecorder(registry) { _, _ -> lookups++; true }
 
         recorder.observe("alice", "phone", 1_000)
         recorder.observe("alice", "phone", 1_000)

@@ -395,10 +395,25 @@ fun value(
 fun service(
     id: String,
     relations: List<RelationSchema> = emptyList(),
-    /** Schema version, never serialized — see [ServiceSchema.version]. */
-    version: Int = 1
+    /** The data version, never serialized — see [ServiceSchema.version]. */
+    version: Int = 1,
+    /** The API version — see [ServiceSchema.apiVersion]. Equal to [version] until an API-only change. */
+    apiVersion: Int = version,
+    /** The oldest client API version still served — see [ServiceSchema.apiFloor]. */
+    apiFloor: Int = 1,
+    /** How far a peer's newer data version of this service stops sync — see [ServiceSchema.fenceScope]. */
+    fenceScope: FenceScope = FenceScope.REALM,
 ): ServiceSchema {
+    require(apiVersion >= version) {
+        "service '$id': apiVersion ($apiVersion) is below version ($version). Every data change is an API change too."
+    }
+    require(apiFloor in 1..apiVersion) {
+        "service '$id': apiFloor ($apiFloor) must lie in 1..apiVersion ($apiVersion)"
+    }
     val declaredVersion = version
+    val declaredApiVersion = apiVersion
+    val declaredApiFloor = apiFloor
+    val declaredFenceScope = fenceScope
     return object : LazyComposite<ServiceSchema>(
     materializeFunc = { context ->
         context.create(
@@ -423,6 +438,9 @@ fun service(
         override val schema get() = super<LazyComposite>.schema
         override val relationSchemas get() = getField<TList<RelationSchema>>(ServiceSchema.Fields.RELATIONS)
         override val version get() = declaredVersion
+        override val apiVersion get() = declaredApiVersion
+        override val apiFloor get() = declaredApiFloor
+        override val fenceScope get() = declaredFenceScope
     }
 }
 
@@ -982,12 +1000,37 @@ fun MutableList<Field>.boolean(
  * A **generic value** field — one whose concrete runtime `Data` type isn't known
  * statically (a primitive, a composite, ... chosen at write time). Stored
  * self-describingly as `ObjectStore.DbValue.GenericValue`. See [GenericData].
+ *
+ * [of] bounds the slot, as it does for `list` and `maybe`: the type a written value may have,
+ * admitting its subtypes and, for a constant family, its members. A slot that takes several
+ * types names them with `unionType(…)`. The field's type is `GenericData<of>`, so the bound is
+ * part of the schema and [Field.holds] reads it back. It is required, because an unbounded
+ * slot in a synced row makes every registered type synced data, and then no change to any type
+ * could be told apart from a change that fences other devices
+ * (`core-schema-fence-relaxation.md` §3.2).
+ *
+ * ⚠⚠ Admitting a type is a data change in the **admitted type's** service: older devices can now
+ * be sent it inside this row. Bump that service's version, not the slot's.
  */
 fun MutableList<Field>.genericData(
     id: String,
+    of: Type,
     isOptional: Boolean = false,
 ) {
-    field(id, GenericData.Schema.toType(), isOptional)
+    val members = if (of is UnionType) of.types.toList() else listOf(of)
+    require(members.isNotEmpty() && members.all { it.baseSchema != null }) {
+        "genericData field '$id' must name the types it holds: at least one, each a schema"
+    }
+    field(id, GenericData.Schema.toType().of(of), isOptional)
+}
+
+/** A [genericData] slot that holds one type. */
+fun MutableList<Field>.genericData(
+    id: String,
+    of: DataSchema,
+    isOptional: Boolean = false,
+) {
+    genericData(id, of.toType(), isOptional)
 }
 
 fun MutableList<Field>.list(

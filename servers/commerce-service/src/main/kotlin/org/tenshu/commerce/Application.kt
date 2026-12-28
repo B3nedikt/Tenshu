@@ -273,6 +273,28 @@ fun main() {
         println("Account-closure delivery disabled (set ACCOUNT_CLOSURE_RELAY_URL to enable)")
     }
 
+    // The mail server's address registry (`mail-private-email-service.md` §3.10): a closed account's address is
+    // tombstoned: never another account's. The same personal records, re-posted every sweep; the mail server's answer is idempotent.
+    val mailClosureUrl = config.mailClosureUrl
+    if (mailClosureUrl != null) {
+        val mailClosureClient = HttpClient(CIO)
+        val delivery = AccountClosureDelivery.toMailServer(
+            minter = AccountClosureMinter(config, issuerKeypair, store),
+            post = { token -> postClosureRecord(mailClosureClient, mailClosureUrl, token) },
+        )
+        Thread {
+            runBlocking {
+                delivery.runForever(
+                    intervalMs = config.accountClosureSweepMinutes * MS_PER_MINUTE,
+                    onSweep = { report -> if (report.attempted > 0) println("Mail-address closure sweep: ${report.summary()}") },
+                )
+            }
+        }.apply { isDaemon = true; name = "mail-address-closure" }.start()
+        println("Mail-address closure enabled → $mailClosureUrl (every ${config.accountClosureSweepMinutes} min)")
+    } else {
+        println("Mail-address closure disabled (set MAIL_CLOSURE_URL to enable)")
+    }
+
     // Releasing stopped shares' allowances (`shared-realm-lifecycle.md` §8.2): re-post each pending deletion until
     // the relay says the realm is erased (200) or the owner cancelled (409). ⚠ It frees nothing on any other answer.
     val realmReleaseUrl = config.realmReleaseRelayUrl
@@ -322,7 +344,7 @@ fun main() {
                         if (report.reconciled > 0 || report.failed > 0) {
                             println(
                                 "Subscription-cancel sweep: ${report.reconciled} reconciled, " +
-                                    "${report.failed} still owed (of ${report.examined} closed accounts)"
+                                    "${report.failed} still owed (of ${report.examined} accounts)"
                             )
                         }
                     },
@@ -407,6 +429,7 @@ fun main() {
                     sendPerIpPerHour = config.otpSendPerIpPerHour,
                     sendPerEmailPerHour = config.otpSendPerEmailPerHour,
                     verifyPerEmailPerHour = config.otpVerifyPerEmailPerHour,
+                    verifyPerIpPerHour = config.otpVerifyPerIpPerHour,
                     // The fail-closed table ceiling is a real-attack signal, not routine — say so
                     // once it happens, since the visible symptom is otherwise "signups stopped".
                     onTableFull = { System.err.println("WARNING: OTP rate-limiter key table full — refusing new keys") },
@@ -544,15 +567,16 @@ fun Application.module(
             call.respondText("Tenshu Commerce issuer is running!")
         }
         configureHealthRouting(store)
-        configureMintRouting(minter, store, now)
-        configureTokenRouting(tokenMinter, store, now)
-        configureRealmEntitlementRouting(minter, store, tokenMinter.topTierQuotaBytes, now)
+        configureMintRouting(minter, store, sessionTtlMs, now)
+        configureTokenRouting(tokenMinter, store, sessionTtlMs, now)
+        configureRealmEntitlementRouting(minter, store, tokenMinter.topTierQuotaBytes, sessionTtlMs, now)
         configureRealmReleaseRouting(store, RealmRelease(store, realmReleasePost ?: { null }, now), now)
         configureAccountRouting(store, emailSender, otpTtlMs, otpMaxAttempts, sessionTtlMs, now, limits, reviewSignIn, otpFailures, signupCap, turnstile = turnstile)
         configureAccountDeletionRouting(store, emailSender, otpTtlMs, otpMaxAttempts, subscriptionCanceller, now, limits, reviewSignIn, otpFailures, noAccountPad, turnstile = turnstile)
         configureRedeemRouting(
             store,
             minter,
+            sessionTtlMs,
             now,
             failuresPerClient = RateLimiter(redeemFailedPerIpPerHour, AccountRateLimits.HOUR_MS),
         )

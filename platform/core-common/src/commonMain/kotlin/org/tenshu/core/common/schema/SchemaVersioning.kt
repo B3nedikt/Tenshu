@@ -6,6 +6,8 @@ import org.tenshu.core.TString
 import org.tenshu.core.collection.list.SimpleTList
 import org.tenshu.core.collection.list.TList
 import org.tenshu.core.collection.list.toList
+import org.tenshu.core.common.TENSHU_CORE_API_FLOOR
+import org.tenshu.core.common.TENSHU_CORE_API_VERSION
 import org.tenshu.core.common.TENSHU_STORAGE_FORMAT_VERSION
 import org.tenshu.core.common.proxy.SchemaRegistry
 import org.tenshu.core.common.schema.migration.SchemaMigrationRegistry
@@ -324,12 +326,14 @@ interface SessionAdmission : Composite {
 }
 
 /**
- * Assemble this runtime's current [VersionVector] by walking the registered
+ * Assemble this runtime's current **data** [VersionVector] by walking the registered
  * module graph (`core-schema-evolution.md` §4.1.1): every registered
  * [org.tenshu.core.schema.ServiceSchema] contributes its never-serialized
  * declared version; `:core`'s slot is [TENSHU_STORAGE_FORMAT_VERSION]. Sorted
  * by service id so the vector (and the block stamp built from it) is
  * deterministic. Nothing is declared separately, so nothing can drift.
+ *
+ * ⚠ The announce does not send this: it sends [currentApiVector].
  */
 fun SchemaProvider.currentVersionVector(context: TContext): VersionVector =
     VersionVector.create(
@@ -351,19 +355,10 @@ fun SchemaProvider.currentVersionVector(context: TContext): VersionVector =
  * [SchemaRegistry] provider carries them; for any other provider (and for a
  * service with no registered chain) the floor equals the current version.
  *
- * ⚠⚠ **`:core`'s slot is the exception: it is always [TENSHU_STORAGE_FORMAT_VERSION],
- * and it never consults the core chain**, even though the per-service floors next to it
- * do. A `schemaMigration(CORE_SERVICE_ID, …)` step therefore lowers the *store* floor
- * ([org.tenshu.core.common.schema.migration.StoreSchemaMigrations.coreReadableFloor]),
- * and an older store migrates. A *client* one core version back is still refused
- * (`admitted = false`, `floor == current`).
- *
- * The asymmetry is deliberate. "Can I read rows written by the old build?" and "May an
- * app compiled against the old core primitives talk to this proxy?" are different
- * questions. For IPC the strict answer is the safe one: callstack params are
- * client-serialized composites, and a new nested core op fails at *decode*, before any typed
- * refusal can fire (pre-reset fmt 22). The obvious expectation is that a core chain relaxes
- * both floors. It doesn't, so don't "fix" this.
+ * ⚠ This is the **store's** readable floor. The announce no longer reads it: a client is
+ * judged against the declared [currentApiFloors]. `:core`'s slot here stays
+ * [TENSHU_STORAGE_FORMAT_VERSION] and never consults the core chain; the store's own core floor
+ * is [org.tenshu.core.common.schema.migration.StoreSchemaMigrations.coreReadableFloor].
  */
 fun SchemaProvider.currentVersionFloors(context: TContext): VersionVector {
     val registered = (this as? SchemaRegistry)?.schemaMigrations().orEmpty()
@@ -382,16 +377,54 @@ fun SchemaProvider.currentVersionFloors(context: TContext): VersionVector {
 }
 
 /**
- * The lowest proxy version, per service, that this client can work against: its **wire
+ * This runtime's **API** vector (`core-schema-fence-relaxation.md` §3.3): every registered
+ * service's `apiVersion`, with [TENSHU_CORE_API_VERSION] in the core slot. It is what a client
+ * announces as its current vector and what the proxy answers as its own.
+ *
+ * ⚠⚠ Only the app↔Control announce reads it. Everything that is stored or leaves the device (the
+ * store stamp, the block stamp, the realm epoch, `DeviceSchemaVersion`) reads
+ * [currentVersionVector], which an API-only change does not move. Same frozen [VersionVector]
+ * shape, a different meaning by where it travels.
+ */
+fun SchemaProvider.currentApiVector(context: TContext): VersionVector =
+    VersionVector.create(
+        context = context,
+        coreVersion = TENSHU_CORE_API_VERSION,
+        services = serviceSchemas()
+            .map { it.id.get() to it.apiVersion }
+            .sortedBy { it.first }
+            .map { (id, version) -> ServiceVersion.create(context, id, version) },
+    )
+
+/**
+ * The oldest client API version this proxy still serves, per service: each service's declared
+ * `apiFloor`, with [TENSHU_CORE_API_FLOOR] in the core slot. The announce's wire floor.
+ *
+ * Declared, where [currentVersionFloors] is derived from the migration chains: "can I read rows
+ * an old build wrote?" and "may an app built against the old operations talk to me?" are
+ * different questions, and a chain answers only the first.
+ */
+fun SchemaProvider.currentApiFloors(context: TContext): VersionVector =
+    VersionVector.create(
+        context = context,
+        coreVersion = TENSHU_CORE_API_FLOOR,
+        services = serviceSchemas()
+            .map { it.id.get() to it.apiFloor }
+            .sortedBy { it.first }
+            .map { (id, floor) -> ServiceVersion.create(context, id, floor) },
+    )
+
+/**
+ * The lowest proxy API version, per service, that this client can work against: its **wire
  * requirement** (`core-version-compatibility.md` §4.3), announced beside its current vector.
  *
- * ⚠ Equal to [currentVersionVector] until VC-1 lands: a requirement walks back over the client's
- * own migration steps whose declared effects let an older proxy serve it, and no step declares
- * effects yet. The envelope carries the two vectors separately *now* so that VC-1 changes only this
- * function and never the frozen wire shape.
+ * ⚠ Equal to [currentApiVector] until per-call requirements land (`core-version-compatibility.md`
+ * VC-4): a newer app could keep working for the calls an older Control understands, and nothing
+ * records yet when each call was introduced. The envelope carries the two vectors separately
+ * *now* so that this function can change without the frozen wire shape moving.
  */
-fun SchemaProvider.currentVersionRequirement(context: TContext): VersionVector =
-    currentVersionVector(context)
+fun SchemaProvider.currentApiRequirement(context: TContext): VersionVector =
+    currentApiVector(context)
 
 /**
  * Which binary is hosting this proxy — echoed in every [SessionAdmission] so a refused client can

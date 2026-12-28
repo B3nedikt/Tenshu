@@ -3,6 +3,7 @@ package app.tenshu.control.ui.screens.shares
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.tenshu.control.data.ShareManager
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -12,9 +13,8 @@ import kotlinx.coroutines.launch
 /**
  * ViewModel for the Data → Shares inventory. Collects the realm-wide outbound
  * shares from [ShareManager] into [uiState], and drives the revoke flow
- * (click → confirm → op). Revoke is optimistic only in the sense that the
- * reactive `shares()` projection re-emits the flipped `revoked` row, so no
- * manual list mutation is needed.
+ * (click → confirm → op). The reactive `shares()` projection re-emits the
+ * flipped `revoked` row, so no manual list mutation is needed.
  */
 class SharesViewModel(
     private val shareManager: ShareManager,
@@ -46,12 +46,20 @@ class SharesViewModel(
         _uiState.update { it.copy(pendingRevokeShareId = null) }
     }
 
-    /** Confirm: revoke the armed share (Eager flip + relay DELETE) and close the dialog. */
+    /** Confirm: revoke the armed share (relay DELETE, then the Eager flip) and close the dialog. */
     fun onRevokeConfirmed() {
         val shareId = _uiState.value.pendingRevokeShareId ?: return
-        _uiState.update { it.copy(pendingRevokeShareId = null) }
+        _uiState.update { it.copy(pendingRevokeShareId = null, revokeFailed = false) }
         viewModelScope.launch {
-            shareManager.revoke(shareId)
+            // ⚠ A throw is a failure too: the not-connected manager on iOS answers with one.
+            val revoked = try {
+                shareManager.revoke(shareId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                false
+            }
+            _uiState.update { it.copy(revokeFailed = !revoked) }
         }
     }
 }

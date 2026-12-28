@@ -1,5 +1,6 @@
 package app.tenshu.drive.preferences
 
+import org.tenshu.core.file.sync.FileSyncPreferences
 import org.tenshu.preference.BooleanAdapter
 import org.tenshu.preference.Preference
 import org.tenshu.preference.PreferenceScope
@@ -31,7 +32,7 @@ object DrivePreferences {
      * (`SyncRuleSet.withPinnedPaths`).
      */
     val OfflineFiles = Preference(
-        id = "drive.offline.files",
+        id = FileSyncPreferences.PINNED_FILES_ID,
         scope = PreferenceScope.DEVICE,
         default = emptyList<String>(),
         adapter = StringListAdapter,

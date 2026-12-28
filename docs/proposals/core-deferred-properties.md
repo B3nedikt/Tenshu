@@ -314,6 +314,17 @@ Tests: `DeferredPropertyFlagTest` (:core), `ResolvedSelectorRoundTripTest`
 `FilesPagingIntegrationTest`, `FilesListingEfficiencyTest`,
 `SyncedThumbnailSystemTest` (now `eager(...)`).
 
+**Async resolvers (2026-12-14, `timeline-home-load-performance.md` §6.2).** A resolver may be
+an `AsyncOperationImplementation` (`resolveTransitStops` does tile and network IO). The chain walk
+returns it as an `AsyncReference`; `StreamRegistry.awaitResolution` waits for it and walks the rest
+of the chain, so the stream patch carries the real value. ⚠ Only the patch path can wait: the
+inline path (`eager(...)`, an undeferred select) drops an `AsyncReference` and the row reads as a
+local miss, so an async-backed property is useful only as deferred. ⚠⚠ Each resolution runs with its
+own job as the evaluation scope: the first ones are scheduled inside the subscribing request, and
+an async resolver launched in that request's scope died with its reply. ⚠ The resolution holds one of
+the registry's four permits for as long as it waits; a resolver that can hang needs its own
+timeout.
+
 ---
 
 ## 11. `streamed(...)` — the third resolution kind (design sketch, 2026-08-06)

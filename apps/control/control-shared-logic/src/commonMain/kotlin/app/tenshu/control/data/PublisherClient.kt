@@ -56,6 +56,24 @@ interface PublisherClient {
     fun currentSessionToken(): String?
 
     /**
+     * Set from the moment commerce refuses this device's sign-in until the next one (or until the
+     * user disconnects): the sign-in ran out, or it was ended from another device. Kept across
+     * restarts, because the refusal usually arrives in the background with nobody looking.
+     */
+    val endedSignIn: StateFlow<EndedSignIn?>
+        get() = NO_ENDED_SIGN_IN
+
+    /**
+     * Commerce answered a request carrying [token] with `401`. Ends the sign-in on this device, so
+     * nothing keeps asking with a dead token, and sets [endedSignIn]. ⚠ A refusal of a token that is
+     * no longer the current one does nothing: it may arrive after the user has signed in again.
+     */
+    suspend fun onSessionRefused(token: String) = Unit
+
+    /** The user closed the notice about [endedSignIn]; signing in stays on offer in Services. */
+    suspend fun dismissEndedSignInNotice() = Unit
+
+    /**
      * §3.2 Free path, step 1: register [email] and trigger an OTP email. [displayName] is kept
      * locally for the account card; the commerce `/register` endpoint does not take it.
      */
@@ -347,6 +365,14 @@ object CommerceProducts {
         else -> null
     }
 }
+
+/**
+ * A sign-in commerce no longer accepts. [email] is named to the user because signing in with another
+ * address opens a different account, with a different plan.
+ */
+data class EndedSignIn(val email: String, val noticeDismissed: Boolean = false)
+
+private val NO_ENDED_SIGN_IN: StateFlow<EndedSignIn?> = MutableStateFlow(null)
 
 /**
  * The dev / `TENSHU_BILLING_MOCK` stand-in: no commerce service, no real email. [register] always

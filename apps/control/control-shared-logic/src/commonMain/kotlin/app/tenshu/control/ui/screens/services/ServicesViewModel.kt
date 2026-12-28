@@ -5,6 +5,7 @@ import app.tenshu.control.data.StoreBilling
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.tenshu.control.data.CommerceProducts
+import app.tenshu.control.data.EndedSignIn
 import app.tenshu.control.data.PublisherAccount
 import app.tenshu.control.data.PublisherClient
 import kotlinx.coroutines.flow.Flow
@@ -50,8 +51,8 @@ class ServicesViewModel(
 
     /** Everything the card renders: synced figures + (optionally) this device's identity. */
     val cardState: StateFlow<ServicesCardState> =
-        combine(publisherClient.account, storageStatusFlow) { account, status ->
-            servicesCardState(account, status)
+        combine(publisherClient.account, storageStatusFlow, publisherClient.endedSignIn) { account, status, ended ->
+            servicesCardState(account, status, ended)
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ServicesCardState.EMPTY)
 
     private val _portalUrl = MutableStateFlow<String?>(null)
@@ -169,6 +170,8 @@ enum class SyncedPlanTier { Free, Basic, Premium }
 data class ServicesCardState(
     val storage: SyncedStorage?,
     val identity: PublisherAccount.IdentityMethod?,
+    /** This device was signed in and commerce no longer accepts it, so "not signed in yet" would be false. */
+    val signInEnded: Boolean = false,
 ) {
     /** True when this device holds a commerce session, so billing actions may be offered. */
     val signedInHere: Boolean get() = identity != null
@@ -197,9 +200,11 @@ internal fun fundedStorage(status: StorageStatusModel?): SyncedStorage? =
 internal fun servicesCardState(
     account: PublisherAccount?,
     status: StorageStatusModel?,
+    endedSignIn: EndedSignIn? = null,
 ): ServicesCardState = ServicesCardState(
     storage = fundedStorage(status),
     identity = account?.identityMethod,
+    signInEnded = account == null && endedSignIn != null,
 )
 
 /**

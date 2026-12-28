@@ -101,6 +101,16 @@ data class BridgeDeviceState(
     val humidityPercent: Int? = null,
     val batteryPercent: Int? = null,
     val colorTempMireds: Int? = null,
+    /** The colour the light holds: hue in degrees `0`..`359`. Comes with [colorSaturation]. */
+    val colorHue: Int? = null,
+    /** The colour the light holds: saturation in percent. Comes with [colorHue]. */
+    val colorSaturation: Int? = null,
+    /**
+     * Which of the two the light shows, `DeviceState.COLOR_MODE_TEMP`
+     * ([colorTempMireds]) or `DeviceState.COLOR_MODE_COLOR` ([colorHue]);
+     * `null` when it does not say. A light keeps both values and shows one.
+     */
+    val colorMode: String? = null,
     val powerDrawDeciW: Int? = null,
     /**
      * Attributes the typed fields do not model (zigbee2mqtt's `linkquality`,

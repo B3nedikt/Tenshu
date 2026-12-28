@@ -1,5 +1,6 @@
 package app.tenshu.ui.map
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import app.tenshu.ui.theme.systemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -133,10 +134,20 @@ internal enum class BasemapData {
  */
 internal val LocalBasemapData = staticCompositionLocalOf { BasemapData.Schematic }
 
-/** Runs a live render's chrome [content] with [LocalBasemapData] = OpenStreetMap. */
+/**
+ * Whether a live map under this chrome has drawn its first complete frame. `false` only between a desktop
+ * map's mount and that frame, while [MapLoading] covers it: no OSM data shows yet, so no credit is claimed.
+ */
+internal val LocalLiveMapDrawn = staticCompositionLocalOf { true }
+
+/**
+ * Runs a live render's chrome [content] with [LocalBasemapData] = OpenStreetMap, or Pending while the map
+ * is covered ([LocalLiveMapDrawn]).
+ */
 @Composable
 internal fun BoxScope.OsmDataContent(content: @Composable BoxScope.() -> Unit) {
-    CompositionLocalProvider(LocalBasemapData provides BasemapData.OpenStreetMap) { content() }
+    val data = if (LocalLiveMapDrawn.current) BasemapData.OpenStreetMap else BasemapData.Pending
+    CompositionLocalProvider(LocalBasemapData provides data) { content() }
 }
 
 /** Runs the Apple Maps snapshot's chrome [content] with [LocalBasemapData] = AppleMaps. */
@@ -231,6 +242,33 @@ private object BasemapIcons {
     val pin: ImageVector get() = Icons.Outlined.Place
     val layers: ImageVector get() = Icons.Outlined.Layers
     val noLayers: ImageVector get() = Icons.Outlined.LayersClear
+}
+
+/**
+ * The honest no-map surface (desktop without an engine or tiles; iOS's photo map): a flat background, no invented streets or water, with the chrome
+ * reading "Map not available". [data] is [BasemapData.Pending] while an elected map is on its way.
+ * [loading] says "Loading map…" ([MapLoading]) under [content], for a MapLibre map whose tiles are being resolved.
+ * ⚠ Only there: the Apple live maps keep a Pending surface under their native view for its whole life, and a
+ * spinner there would show whenever a menu hides that view.
+ */
+@Composable
+internal fun NoBasemapSurface(
+    modifier: Modifier,
+    height: Dp?,
+    data: BasemapData = BasemapData.NotAvailable,
+    loading: Boolean = false,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    Box(
+        modifier = modifier
+            .basemapSurfaceSize(height)
+            .clip(RoundedCornerShape(MaterialTheme.spacing.m))
+            .background(MaterialTheme.colorScheme.surfaceContainerLow),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (loading) MapLoading()
+        CompositionLocalProvider(LocalBasemapData provides data) { content() }
+    }
 }
 
 /**

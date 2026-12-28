@@ -1,6 +1,7 @@
 package org.tenshu.preference.common
 
 import org.tenshu.core.common.module.composite
+import org.tenshu.core.common.module.constant
 import org.tenshu.core.common.module.service
 import org.tenshu.core.common.module.tModule
 import org.tenshu.core.common.module.trait
@@ -8,6 +9,7 @@ import org.tenshu.core.entity.StringDataIdProviderSchema
 import org.tenshu.preference.DeviceSetting
 import org.tenshu.preference.DeviceSettingDataIdProvider
 import org.tenshu.preference.PreferenceService
+import org.tenshu.preference.PreferenceValue
 import org.tenshu.preference.RealmSetting
 import org.tenshu.preference.RealmSettingDataIdProvider
 import org.tenshu.preference.Setting
@@ -24,6 +26,11 @@ val preferenceServiceCommonModule = tModule {
     // RealmSetting / DeviceSetting reference it as `parent` and inherit its
     // `preferenceId` + `value` field declarations at materialisation.
     composite(Setting.Schema)
+
+    // The two halves of the opt-in marker for a preference value: a trait for composites, a root
+    // for constant families.
+    trait(PreferenceValue.Schema)
+    constant(PreferenceValue.ConstantRoot)
 
     composite(
         interfaceClass = RealmSetting::class,

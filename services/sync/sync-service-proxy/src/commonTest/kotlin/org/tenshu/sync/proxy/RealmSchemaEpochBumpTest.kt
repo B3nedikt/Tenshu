@@ -2,6 +2,7 @@ package org.tenshu.sync.proxy
 
 import kotlinx.coroutines.test.runTest
 import org.tenshu.core.Data
+import org.tenshu.core.collection.list.toTList
 import org.tenshu.core.collection.list.toList
 import org.tenshu.core.common.TENSHU_STORAGE_FORMAT_VERSION
 import org.tenshu.core.common.TestProxy
@@ -32,13 +33,34 @@ import org.tenshu.core.security.syncCryptoManager
 import org.tenshu.core.toTString
 import org.tenshu.core.trait.Syncable
 import org.tenshu.sync.SyncBlock
+import org.tenshu.sync.ScheduleService
 import org.tenshu.sync.SyncService
+import org.tenshu.sync.TaskService
 import org.tenshu.sync.common.RealmContext
 import org.tenshu.sync.common.RealmSchemaEpoch
+import org.tenshu.sync.common.RecordedVersionCap
 import org.tenshu.sync.common.decodeVersions
 import org.tenshu.sync.common.syncServiceCommonModule
+import org.tenshu.core.common.parser.BinaryParser
+import org.tenshu.core.common.schema.CONTAINED_TYPE_IDS_MAX_DEPTH
+import org.tenshu.core.common.schema.containedTypeIds
+import org.tenshu.core.core.dataFactory
+import org.tenshu.sync.DeltaBatchPayload
+import org.tenshu.sync.common.BlockPayloadEnvelope
+import org.tenshu.sync.common.EnvelopeAuth
+import org.tenshu.core.app.AppService
+import org.tenshu.core.realmdata.RealmDataService
+import org.tenshu.core.common.SyntheticConstant
+import org.tenshu.core.common.SyntheticConstantHolder
+import org.tenshu.core.common.module.constant
+import org.tenshu.sync.common.BlockStampScope
+import org.tenshu.sync.common.TombstoneEmitter
+import org.tenshu.sync.DataBlockPayload
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import org.tenshu.core.common.module.reference as registerReference
@@ -69,6 +91,20 @@ private const val BETA_SERVICE_ID = "test/epoch/betaService"
 private const val ALPHA_ID = "test/epoch/alphaThing"
 private const val BETA_ID = "test/epoch/betaThing"
 private const val LOCAL_ID = "test/epoch/localThing"
+
+/** A second Syncable type of the alpha module: what a later alpha version added. */
+private const val ALPHA_NEWER_ID = "test/epoch/alphaNewer"
+private const val ALPHA_NEWER_NAME = "$ALPHA_NEWER_ID/name"
+private val ALPHA_NEWER_DATA_ID = stringDataId("$ALPHA_NEWER_ID/dataIdProvider", ALPHA_NEWER_NAME)
+private val ALPHA_NEWER_SCHEMA: CompositeSchema = composite(
+    id = ALPHA_NEWER_ID,
+    traits = listOf(Syncable(), ALPHA_NEWER_DATA_ID),
+    fields = { string(ALPHA_NEWER_NAME) },
+)
+
+private class AlphaNewerDto(fields: List<Data?>) : CompositeDto(fields) {
+    override val schema: CompositeSchema get() = ALPHA_NEWER_SCHEMA
+}
 
 private const val ALPHA_NAME = "$ALPHA_ID/name"
 private const val BETA_NAME = "$BETA_ID/name"
@@ -115,15 +151,22 @@ private class LocalDto(fields: List<Data?>) : CompositeDto(fields) {
 private val alphaTestModule = tModule {
     composite(interfaceClass = AlphaDto::class, dataSchema = ALPHA_SCHEMA, dtoFactory = ::AlphaDto)
     composite(interfaceClass = LocalDto::class, dataSchema = LOCAL_SCHEMA, dtoFactory = ::LocalDto)
+    composite(interfaceClass = AlphaNewerDto::class, dataSchema = ALPHA_NEWER_SCHEMA, dtoFactory = ::AlphaNewerDto)
     registerReference(reference(ALPHA_NAME))
     registerReference(reference(LOCAL_NAME))
+    registerReference(reference(ALPHA_NEWER_NAME))
+    trait(ALPHA_NEWER_SCHEMA, ALPHA_NEWER_DATA_ID) { context, schema ->
+        StringDataIdProviderImpl(context, schema as StringDataIdProviderSchema)
+    }
     trait(ALPHA_SCHEMA, ALPHA_DATA_ID) { context, schema ->
         StringDataIdProviderImpl(context, schema as StringDataIdProviderSchema)
     }
     trait(LOCAL_SCHEMA, LOCAL_DATA_ID) { context, schema ->
         StringDataIdProviderImpl(context, schema as StringDataIdProviderSchema)
     }
-    registerService(service(id = ALPHA_SERVICE_ID, version = 3))
+    // ⚠ The API numbers are deliberately far from the data version: the epoch leaves the device,
+    // so every case here must record 3 and never 9 (`core-schema-fence-relaxation.md` §3.3).
+    registerService(service(id = ALPHA_SERVICE_ID, version = 3, apiVersion = 9, apiFloor = 9))
 }
 
 private val betaTestModule = tModule {
@@ -138,6 +181,9 @@ private val betaTestModule = tModule {
 
 private fun alpha(context: TContext, name: String): Data =
     context.create(type = ALPHA_ID, fields = listOf(name.toTString(context)))
+
+private fun alphaNewer(context: TContext, name: String): Data =
+    context.create(type = ALPHA_NEWER_ID, fields = listOf(name.toTString(context)))
 
 private fun beta(context: TContext, name: String, alpha: Data): Data =
     context.create(type = BETA_ID, fields = listOf(name.toTString(context), alpha))
@@ -192,7 +238,10 @@ class RealmSchemaEpochBumpTest {
         }
     }
 
-    private fun TestProxy.fixture(withSharedRealm: String? = null): Fixture {
+    private fun TestProxy.fixture(
+        withSharedRealm: String? = null,
+        versionCaps: List<RecordedVersionCap> = emptyList(),
+    ): Fixture {
         schemaRegistry.registerConfig(syncServiceCommonModule)
         schemaRegistry.registerConfig(alphaTestModule)
         schemaRegistry.registerConfig(betaTestModule)
@@ -227,7 +276,9 @@ class RealmSchemaEpochBumpTest {
             }
         }
 
-        val observer = SyncObserver(sessionContext, syncManager, crypto, realmRegistry = registry)
+        val observer = SyncObserver(
+            sessionContext, syncManager, crypto, realmRegistry = registry, versionCaps = versionCaps,
+        )
         sessionContext.proxy.observerRegistry.add(observer)
         return Fixture(this, observer)
     }
@@ -334,6 +385,59 @@ class RealmSchemaEpochBumpTest {
 
         assertNull(f.epoch(), "an ingested write is a peer's, not this device's, emission")
         assertEquals(0, f.pendingBlocks())
+    }
+
+    // --- capped recording (§7.12) ---
+
+    /** ALPHA declares v3; its v3 added only [newTypes]. */
+    private fun alphaCappedAt2(vararg newTypes: String) =
+        listOf(RecordedVersionCap(ALPHA_SERVICE_ID, version = 2, typesSince = newTypes.toSet()))
+
+    @Test
+    fun cappedService_isRecordedAtTheCap_andOthersAtTheirDeclaredVersion() = runTest {
+        val f = TestProxy(createSyntheticTestRegistry(), coroutineScope = this)
+            .fixture(versionCaps = alphaCappedAt2("test/epoch/newer"))
+
+        f.save(beta(f.proxy.tContext, "b1", alpha(f.proxy.tContext, "inner")))
+
+        assertEquals(
+            mapOf(ALPHA_SERVICE_ID to 2, BETA_SERVICE_ID to 5),
+            f.epoch()!!.decodeVersions(f.proxy.tContext).toMap(),
+            "a reader at the cap understands every alpha byte in this write, so it must not be stopped",
+        )
+    }
+
+    /** ⚠⚠ The half that keeps an older reader safe: a type it does not know records the true version. */
+    @Test
+    fun cappedService_isRecordedAtItsDeclaredVersion_whenTheWriteContainsANewerType() = runTest {
+        val f = TestProxy(createSyntheticTestRegistry(), coroutineScope = this)
+            .fixture(versionCaps = alphaCappedAt2(ALPHA_ID))
+
+        f.save(alpha(f.proxy.tContext, "a1"))
+
+        assertEquals(mapOf(ALPHA_SERVICE_ID to 3), f.epoch()!!.decodeVersions(f.proxy.tContext).toMap())
+    }
+
+    /** A realm another device raised stays raised, and a capped write leaves the row alone. */
+    @Test
+    fun cappedService_neverLowersARealmAlreadyRaised() = runTest {
+        val f = TestProxy(createSyntheticTestRegistry(), coroutineScope = this)
+            .fixture(versionCaps = alphaCappedAt2("test/epoch/newer"))
+        f.proxy.sessionContext.database.saveData(
+            RealmSchemaEpoch.create(
+                context = f.proxy.tContext,
+                versions = VersionVector.create(
+                    context = f.proxy.tContext,
+                    coreVersion = TENSHU_STORAGE_FORMAT_VERSION,
+                    services = listOf(ServiceVersion.create(f.proxy.tContext, ALPHA_SERVICE_ID, 3)),
+                ),
+            ),
+        )
+
+        f.save(alpha(f.proxy.tContext, "a1"))
+
+        assertEquals(mapOf(ALPHA_SERVICE_ID to 3), f.epoch()!!.decodeVersions(f.proxy.tContext).toMap())
+        assertEquals(1, f.pendingBlocks(), "the write's own block, and no rewrite of the epoch row")
     }
 
     // --- core floor (§7.11) ---
@@ -454,5 +558,276 @@ class RealmSchemaEpochBumpTest {
 
         assertNotNull(f.epoch(), "an unprefixed key is personal, registry or not")
         assertNull(f.epoch(SHARED_OWNER), "and it must not leak into a shared realm's epoch")
+    }
+}
+
+/**
+ * The block stamp is scoped to what the block holds (`core-schema-fence-relaxation.md` §4.2), and a
+ * lane checkpoint seals one block per service group. Here because it shares the two-service
+ * fixture above: `beta` embeds `alpha`.
+ */
+class ScopedBlockStampTest {
+
+    private val proxy = TestProxy(schemaRegistry = createSyntheticTestRegistry()).apply {
+        schemaRegistry.registerConfig(syncServiceCommonModule)
+        schemaRegistry.registerConfig(alphaTestModule)
+        schemaRegistry.registerConfig(betaTestModule)
+    }
+    private val crypto = proxy.tContext.syncCryptoManager()
+    private val syncManager = SyncManagerImpl(
+        cryptoManager = crypto,
+        storageDelegate = InMemorySecureStorageDelegate(),
+        context = proxy.tContext,
+    ).apply { initialize("mock phrase") }
+    /** What the runtime under test stamps below its declared version. Set before the first save. */
+    private var versionCaps: List<RecordedVersionCap> = emptyList()
+    private val observer by lazy {
+        SyncObserver(proxy.sessionContext, syncManager, crypto, versionCaps = versionCaps).also {
+            proxy.sessionContext.proxy.observerRegistry.add(it)
+        }
+    }
+    private val parser = BinaryParser(proxy.sessionContext.schemaProvider, proxy.tContext.dataFactory())
+
+    private class Sealed(val payload: Data, val stamp: Map<String, Int>)
+
+    private fun sealedBlocks(): List<Sealed> {
+        val queue = ArrayDatabaseReference(
+            arrayId = DataId.RelationDataId.create(
+                context = proxy.tContext,
+                type = SyncBlock.ID,
+                relationId = SyncService.Collections.PENDING_BLOCKS,
+            ),
+            isEntity = false,
+            elementSchemaId = SyncBlock.ID,
+        )
+        return proxy.sessionContext.database.getArrayData(queue)?.toList().orEmpty()
+            .filterIsInstance<SyncBlock>()
+            .map { block ->
+                val plain = EnvelopeAuth.openSyncBlock(crypto, block, syncManager.getDerivedKeys()!!.sharedIdentityKey)!!
+                val opened = BlockPayloadEnvelope.open(plain)!!
+                Sealed(parser.parse(opened.payloadBytes), parser.parse<VersionVector>(opened.stampBytes).toMap())
+            }
+    }
+
+    /** The stamps of the blocks that carry a value of [typeId], whichever payload wraps it. */
+    private fun stampsOfBlocksHolding(typeId: String): List<Map<String, Int>> =
+        sealedBlocks().filter { typeId in containedTypeIds(it.payload) }.map { it.stamp }
+
+    private suspend fun save(data: Data, laneId: String? = null) {
+        observer // registered before the save it has to see
+        proxy.sessionContext.saveData(data, WriteOrigin.USER, syncLaneId = laneId)
+        observer.awaitEmitIdle()
+        observer.awaitEmitIdle()
+    }
+
+    /**
+     * In every stamp: the wrapper is a sync type, and the sync module registers three services,
+     * so all three are named. Its strings are core values, which the core number covers.
+     */
+    private val wrapper = mapOf(
+        SyncService.ID to SyncService.Schema.version,
+        ScheduleService.ID to ScheduleService.Schema.version,
+        TaskService.ID to TaskService.Schema.version,
+    )
+    private val alphaOnly = wrapper + (ALPHA_SERVICE_ID to 3)
+    private val alphaAndBeta = alphaOnly + (BETA_SERVICE_ID to 5)
+
+    /** A lane delta carries a core clock, a composite, and core types are attributed to the core module's two services. */
+    private val clock = mapOf(
+        AppService.ID to AppService.Schema.version,
+        RealmDataService.ID to RealmDataService.Schema.version,
+    )
+
+    private suspend fun batchesAfterStaging(vararg values: Data): List<Pair<Int, Map<String, Int>>> {
+        observer.openSyncLane("lane")
+        values.forEach { save(it, laneId = "lane") }
+        observer.checkpointSyncLane("lane")
+        observer.awaitEmitIdle()
+        return sealedBlocks().filter { it.payload is DeltaBatchPayload }
+            .map { (it.payload as DeltaBatchPayload).deltas.toList().size to it.stamp }
+    }
+
+    /**
+     * The write gate stands in front of the emitters too: a caller that tombstones first and
+     * deletes second must be refused before the tombstone is queued for every peer.
+     */
+    @Test
+    fun anEmitACallerMakesDirectlyAsksTheWriteGateFirst() = runTest {
+        val refused = IllegalStateException("held")
+        proxy.sessionContext.proxy.localWriteGate = { typeId -> if (typeId == ALPHA_ID || typeId == ALPHA_NAME) throw refused }
+        val id = DataId.StringDataId.create(proxy.tContext, ALPHA_ID, "a")
+        val target = TombstoneEmitter.Target(id, ALPHA_ID)
+
+        assertSame(refused, assertFailsWith<IllegalStateException> { observer.emit(id, ALPHA_ID, null) })
+        assertFailsWith<IllegalStateException> { observer.emit("hash", ALPHA_ID, null) }
+        assertFailsWith<IllegalStateException> { observer.emitAt(id, ALPHA_ID, null, syncManager.hlcManager.tick()) }
+        assertFailsWith<IllegalStateException> { observer.emitWithCascade(id, BETA_ID, listOf(id)) }
+        assertFailsWith<IllegalStateException> { observer.emitAll(listOf(TombstoneEmitter.Target(id, BETA_ID), target)) }
+        assertFailsWith<IllegalStateException> { observer.emitPropertyBlock(id, ALPHA_NAME, "x".toTString(proxy.tContext)) }
+        observer.awaitEmitIdle()
+
+        assertEquals(emptyList(), sealedBlocks(), "nothing was queued")
+    }
+
+    @Test
+    fun aBlockNamesOnlyTheServicesItsPayloadHolds() = runTest {
+        save(alpha(proxy.tContext, "a"))
+
+        assertEquals(
+            listOf(alphaOnly),
+            stampsOfBlocksHolding(ALPHA_ID),
+            "the wrapper's services and the value's, each at this build's data version, and no other",
+        )
+    }
+
+    /**
+     * A runtime ahead of the released apps stamps a block as it records the realm's epoch
+     * (`RecordedVersionCap`): at the cap, where the block holds nothing added since. A reader at
+     * the cap is otherwise held or fenced by every block, though the epoch lets it pull.
+     */
+    @Test
+    fun aCappedServiceIsStampedAtItsCap() = runTest {
+        versionCaps = listOf(RecordedVersionCap(ALPHA_SERVICE_ID, version = 2, typesSince = setOf("test/epoch/newer")))
+
+        save(alpha(proxy.tContext, "a"))
+
+        assertEquals(listOf(wrapper + (ALPHA_SERVICE_ID to 2)), stampsOfBlocksHolding(ALPHA_ID))
+    }
+
+    /** ⚠⚠ The half that keeps an older reader safe: a type it does not know is stamped at the true version. */
+    @Test
+    fun aBlockHoldingATypeAddedSinceTheCapIsStampedAtTheDeclaredVersion() = runTest {
+        versionCaps = listOf(RecordedVersionCap(ALPHA_SERVICE_ID, version = 2, typesSince = setOf(ALPHA_ID)))
+
+        save(alpha(proxy.tContext, "a"))
+
+        assertEquals(listOf(alphaOnly), stampsOfBlocksHolding(ALPHA_ID))
+    }
+
+    /** A cap above what this build declares names the declared version: a cap never raises. */
+    @Test
+    fun aCapAboveTheDeclaredVersionChangesNothing() {
+        val scope = BlockStampScope(
+            proxy.schemaRegistry, proxy.tContext,
+            versionCaps = listOf(RecordedVersionCap(ALPHA_SERVICE_ID, version = 9, typesSince = emptySet())),
+        )
+
+        assertEquals(alphaOnly, scope.versionsOf(DataBlockPayload.create(proxy.tContext, propertyId = ALPHA_NAME, value = "x".toTString(proxy.tContext))))
+    }
+
+    /**
+     * A lane's run is one stamp, so a delta that needs the declared version does not ride in a
+     * block stamped at the cap: the run breaks where the stamp changes, not only where the set
+     * of services does.
+     */
+    @Test
+    fun aCheckpointBreaksARunWhereTheStampedVersionChanges() = runTest {
+        versionCaps = listOf(RecordedVersionCap(ALPHA_SERVICE_ID, version = 2, typesSince = setOf(ALPHA_NEWER_ID)))
+
+        val batches = batchesAfterStaging(
+            alpha(proxy.tContext, "a1"),
+            alpha(proxy.tContext, "a2"),
+            alphaNewer(proxy.tContext, "n1"),
+        )
+
+        assertEquals(
+            listOf(2 to 2, 1 to 3),
+            batches.map { (size, stamp) -> size to stamp.getValue(ALPHA_SERVICE_ID) },
+            "one service throughout: two deltas at the cap, then the one holding the newer type at the declared version",
+        )
+    }
+
+    @Test
+    fun aValueThatEmbedsAnotherServicesTypeNamesBoth() = runTest {
+        save(beta(proxy.tContext, "b", alpha(proxy.tContext, "inner")))
+
+        assertEquals(listOf(alphaAndBeta), stampsOfBlocksHolding(BETA_ID))
+    }
+
+    /** A reader that does not know a constant cannot parse past it, so its service is named too. */
+    @Test
+    fun aConstantInTheValueNamesItsService() {
+        val gamma = "test/epoch/gammaService"
+        proxy.schemaRegistry.registerConfig(tModule {
+            constant(SyntheticConstant.Beta.schema)
+            registerService(service(id = gamma, version = 7))
+        })
+        val holder = SyntheticConstantHolder.Factory.create(proxy.tContext, name = "h", kind = SyntheticConstant.Beta)
+
+        val named = BlockStampScope(proxy.schemaRegistry, proxy.tContext, versionCaps = emptyList()).servicesOf(holder)
+
+        assertEquals(setOf(gamma), named)
+    }
+
+    /** Nothing says which service of a module a type belongs to, so the stamp names them all. */
+    @Test
+    fun aTypeOfAModuleWithSeveralServicesNamesAllOfThem() {
+        val first = "test/epoch/sharedFirst"
+        val second = "test/epoch/sharedSecond"
+        proxy.schemaRegistry.registerConfig(tModule {
+            registerService(service(id = first, version = 2))
+            registerService(service(id = second, version = 4))
+            constant(SyntheticConstant.Beta.schema)
+        })
+        val holder = SyntheticConstantHolder.Factory.create(proxy.tContext, name = "h", kind = SyntheticConstant.Beta)
+        val scope = BlockStampScope(proxy.schemaRegistry, proxy.tContext, versionCaps = emptyList())
+
+        assertEquals(setOf(first, second), scope.servicesOf(holder))
+        assertEquals(
+            mapOf(first to 2, second to 4),
+            parser.parse<VersionVector>(scope.stampFor(holder)).toMap(),
+        )
+    }
+
+    /** A value deeper than the walk goes cannot be vouched for, so its stamp names every service. */
+    @Test
+    fun aValueDeeperThanTheWalkNamesEveryService() {
+        var nested: Data = alpha(proxy.tContext, "leaf")
+        repeat(CONTAINED_TYPE_IDS_MAX_DEPTH + 1) { nested = listOf(nested).toTList(proxy.tContext) }
+        val scope = BlockStampScope(proxy.schemaRegistry, proxy.tContext, versionCaps = emptyList())
+
+        val named = scope.servicesOf(nested)
+
+        assertEquals(proxy.schemaRegistry.serviceSchemas().map { it.id.get() }.toSet(), named)
+        assertTrue(BETA_SERVICE_ID in named, "a service the value holds nothing of")
+    }
+
+    /** A property block holds a bare value: only the property's id says whose it is. */
+    @Test
+    fun aPropertyBlockNamesThePropertysService() {
+        val scope = BlockStampScope(proxy.schemaRegistry, proxy.tContext, versionCaps = emptyList())
+        val value = "bytes".toTString(proxy.tContext)
+
+        val bare = scope.servicesOf(DataBlockPayload.create(proxy.tContext, propertyId = null, value = value))
+        val ofAlpha = scope.servicesOf(DataBlockPayload.create(proxy.tContext, propertyId = ALPHA_NAME, value = value))
+
+        assertEquals(wrapper.keys, bare)
+        assertEquals(alphaOnly.keys, ofAlpha)
+    }
+
+    @Test
+    fun aCheckpointSealsOneBlockPerRunOfAServiceGroup() = runTest {
+        val batches = batchesAfterStaging(
+            alpha(proxy.tContext, "a1"),
+            alpha(proxy.tContext, "a2"),
+            beta(proxy.tContext, "b1", alpha(proxy.tContext, "inner")),
+        )
+
+        assertEquals(listOf(2 to alphaOnly + clock, 1 to alphaAndBeta + clock), batches)
+    }
+
+    /**
+     * Blocks are applied in the order sealed, and a receiver drops a property delta whose entity it
+     * has not applied. So a group is never collected from across the batch: staged order survives.
+     */
+    @Test
+    fun deltasAreSealedInTheOrderStaged() = runTest {
+        val batches = batchesAfterStaging(
+            alpha(proxy.tContext, "a1"),
+            beta(proxy.tContext, "b1", alpha(proxy.tContext, "inner")),
+            alpha(proxy.tContext, "a2"),
+        )
+
+        assertEquals(listOf(1 to alphaOnly + clock, 1 to alphaAndBeta + clock, 1 to alphaOnly + clock), batches)
     }
 }

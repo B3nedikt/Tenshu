@@ -170,6 +170,13 @@ data class CommerceConfig(
      */
     val accountClosureContestedMint: Boolean = false,
     /**
+     * Absolute URL of the mail server's `POST /registry/closure` (`MAIL_CLOSURE_URL`): commerce re-posts each closed
+     * account's personal closure record there every sweep, and the mail server tombstones the account's address
+     * (`mail-private-email-service.md` §3.10 *The registry, bound to accounts*). Null: not posted, and a closed
+     * account's address stays registered.
+     */
+    val mailClosureUrl: String? = null,
+    /**
      * Outbound SMTP transport for the OTP email (`commerce-end-to-end-dry-run.md` CE-2 / D3). Null
      * → the dev [LoggingEmailSender], which prints the code to the server log; [validate] refuses
      * that combination when `!devMode`.
@@ -189,6 +196,8 @@ data class CommerceConfig(
     val otpSendGlobalPerDay: Int = DEFAULT_OTP_SEND_GLOBAL_PER_DAY,
     /** Per-email hourly budget on `/verify`, above the per-code [otpMaxAttempts] burn. */
     val otpVerifyPerEmailPerHour: Int = DEFAULT_OTP_VERIFY_PER_EMAIL_PER_HOUR,
+    /** Per-client hourly budget on code checks, sign-in and deletion together; IPv6 per /64. `<= 0` disables. */
+    val otpVerifyPerIpPerHour: Int = DEFAULT_OTP_VERIFY_PER_IP_PER_HOUR,
     /**
      * Per-client hourly budget on **failed** redemptions (`REDEEM_FAILED_PER_IP_PER_HOUR`, T-CB-18),
      * IPv6 per /64. `<= 0` disables.
@@ -488,9 +497,10 @@ data class CommerceConfig(
             "accountClosureRelayUrl=$accountClosureRelayUrl, accountClosureSweepMinutes=$accountClosureSweepMinutes, " +
             "accountClosureDueRoundingMs=$accountClosureDueRoundingMs, " +
             "realmReleaseRelayUrl=$realmReleaseRelayUrl, accountClosureContestedMint=$accountClosureContestedMint, " +
+            "mailClosureUrl=$mailClosureUrl, " +
             "smtp=$smtp, otpSendPerIpPerHour=$otpSendPerIpPerHour, otpSendPerEmailPerHour=$otpSendPerEmailPerHour, " +
             "otpSendGlobalPerDay=$otpSendGlobalPerDay, " +
-            "otpVerifyPerEmailPerHour=$otpVerifyPerEmailPerHour, otpFailedPerEmailPerDay=$otpFailedPerEmailPerDay, " +
+            "otpVerifyPerEmailPerHour=$otpVerifyPerEmailPerHour, otpVerifyPerIpPerHour=$otpVerifyPerIpPerHour, otpFailedPerEmailPerDay=$otpFailedPerEmailPerDay, " +
             "redeemFailedPerIpPerHour=$redeemFailedPerIpPerHour, " +
             "stripeFakeRail=$stripeFakeRail, publicBaseUrl=$publicBaseUrl, " +
             "subscriptionCancelSweepMinutes=$subscriptionCancelSweepMinutes, subscriptionCancelWindowMs=$subscriptionCancelWindowMs, " +
@@ -544,11 +554,13 @@ data class CommerceConfig(
             accountClosureDueRoundingMs == other.accountClosureDueRoundingMs &&
             realmReleaseRelayUrl == other.realmReleaseRelayUrl &&
             accountClosureContestedMint == other.accountClosureContestedMint &&
+            mailClosureUrl == other.mailClosureUrl &&
             smtp == other.smtp &&
             otpSendPerIpPerHour == other.otpSendPerIpPerHour &&
             otpSendPerEmailPerHour == other.otpSendPerEmailPerHour &&
             otpSendGlobalPerDay == other.otpSendGlobalPerDay &&
             otpVerifyPerEmailPerHour == other.otpVerifyPerEmailPerHour &&
+            otpVerifyPerIpPerHour == other.otpVerifyPerIpPerHour &&
             redeemFailedPerIpPerHour == other.redeemFailedPerIpPerHour &&
             stripeFakeRail == other.stripeFakeRail &&
             googlePlay == other.googlePlay &&
@@ -593,11 +605,13 @@ data class CommerceConfig(
         result = 31 * result + accountClosureDueRoundingMs.hashCode()
         result = 31 * result + (realmReleaseRelayUrl?.hashCode() ?: 0)
         result = 31 * result + accountClosureContestedMint.hashCode()
+        result = 31 * result + (mailClosureUrl?.hashCode() ?: 0)
         result = 31 * result + (smtp?.hashCode() ?: 0)
         result = 31 * result + otpSendPerIpPerHour
         result = 31 * result + otpSendPerEmailPerHour
         result = 31 * result + otpSendGlobalPerDay
         result = 31 * result + otpVerifyPerEmailPerHour
+        result = 31 * result + otpVerifyPerIpPerHour
         result = 31 * result + redeemFailedPerIpPerHour
         result = 31 * result + stripeFakeRail.hashCode()
         result = 31 * result + (googlePlay?.hashCode() ?: 0)
@@ -721,6 +735,9 @@ data class CommerceConfig(
          */
         const val DEFAULT_OTP_VERIFY_PER_EMAIL_PER_HOUR = 20
 
+        /** Default per-client hourly budget on code checks: room for an office behind one address. */
+        const val DEFAULT_OTP_VERIFY_PER_IP_PER_HOUR = 100
+
         /**
          * Default per-client hourly budget on failed `/commerce/entitlement/redeem` calls. A person
          * mistypes a code a few times; a guesser is cut to 240 a day per address (or /64).
@@ -805,6 +822,7 @@ data class CommerceConfig(
          * | `ACCOUNT_CLOSURE_SWEEP_MINUTES` | `60`        | Closure re-delivery sweep interval.         |
          * | `REALM_RELEASE_RELAY_URL` | _(derived)_       | Relay `/sync/realm/delete`; derived from the closure URL. |
          * | `ACCOUNT_CLOSURE_CONTESTED_MINT` | `false` | ⚠⚠ Mint contested closure records (§7.4). Only once the relay holds them. |
+         * | `MAIL_CLOSURE_URL`     | _(unset)_            | Mail server `/registry/closure`; unset = a closed account's address stays registered. |
          * | `SMTP_HOST`            | _(unset)_            | SMTP server; with `SMTP_FROM` enables real mail. |
          * | `SMTP_FROM`            | _(unset)_            | Sender address; **required when `SMTP_HOST` is set**. |
          * | `SMTP_PORT`            | `587`                | Submission port (STARTTLS).                 |
@@ -816,6 +834,7 @@ data class CommerceConfig(
          * | `OTP_SEND_PER_EMAIL_PER_HOUR` | `5`           | Per-inbox budget on the same routes.         |
          * | `OTP_SEND_GLOBAL_PER_DAY` | `200`             | Service-wide daily budget on them; `<= 0` disables. |
          * | `OTP_VERIFY_PER_EMAIL_PER_HOUR` | `20`        | Per-email budget on `/verify`.               |
+         * | `OTP_VERIFY_PER_IP_PER_HOUR` | `100`          | Per-client budget on code checks; `<= 0` disables. |
          * | `REDEEM_FAILED_PER_IP_PER_HOUR` | `10`        | Per-client budget on failed redeems; `<= 0` disables. |
          * | `STRIPE_MODE`          | `real`               | `fake` = the dev rail; **illegal when `DEV_MODE=false`**. |
          * | `PUBLIC_BASE_URL`      | `http://127.0.0.1:$PORT` | Origin the fake confirm page + self-webhook use. |
@@ -829,7 +848,11 @@ data class CommerceConfig(
          * [getenv] is injectable so the parsing is unit-testable.
          */
         fun fromEnv(getenv: (String) -> String? = System::getenv): CommerceConfig {
-            val devMode = getenv("DEV_MODE")?.toBooleanStrictOrNull() ?: true
+            // ⚠⚠ A value that is neither is refused: read as "unset" it meant dev mode, on a server whose operator had
+            // just tried to turn it off.
+            val devMode = getenv("DEV_MODE")?.trim()?.takeIf { it.isNotEmpty() }?.let { value ->
+                requireNotNull(value.lowercase().toBooleanStrictOrNull()) { "DEV_MODE must be true or false, not '$value'" }
+            } ?: true
             val seedB64 = getenv("ISSUER_SEED")?.takeIf { it.isNotBlank() }
             val issuerSeed = seedB64?.let { Base64.getDecoder().decode(it.trim()) }
                 ?: DEV_ISSUER_SEED
@@ -878,6 +901,7 @@ data class CommerceConfig(
                     ?: getenv("ACCOUNT_CLOSURE_RELAY_URL")?.takeIf { it.endsWith(CLOSURE_ROUTE) }
                         ?.let { it.removeSuffix(CLOSURE_ROUTE) + REALM_DELETE_ROUTE },
                 accountClosureContestedMint = getenv("ACCOUNT_CLOSURE_CONTESTED_MINT")?.toBooleanStrictOrNull() ?: false,
+                mailClosureUrl = getenv("MAIL_CLOSURE_URL")?.takeIf { it.isNotBlank() },
                 smtp = parseSmtp(
                     getenv,
                     ttlMinutes = getenv("OTP_TTL_MINUTES")?.toLongOrNull() ?: DEFAULT_OTP_TTL_MINUTES,
@@ -891,6 +915,8 @@ data class CommerceConfig(
                     ?: DEFAULT_OTP_SEND_GLOBAL_PER_DAY,
                 otpVerifyPerEmailPerHour = getenv("OTP_VERIFY_PER_EMAIL_PER_HOUR")?.toIntOrNull()
                     ?: DEFAULT_OTP_VERIFY_PER_EMAIL_PER_HOUR,
+                otpVerifyPerIpPerHour = getenv("OTP_VERIFY_PER_IP_PER_HOUR")?.toIntOrNull()
+                    ?: DEFAULT_OTP_VERIFY_PER_IP_PER_HOUR,
                 redeemFailedPerIpPerHour = getenv("REDEEM_FAILED_PER_IP_PER_HOUR")?.toIntOrNull()
                     ?: DEFAULT_REDEEM_FAILED_PER_IP_PER_HOUR,
                 signupLimitPerDay = signupLimit(getenv("SIGNUP_LIMIT_PER_DAY"), "SIGNUP_LIMIT_PER_DAY"),

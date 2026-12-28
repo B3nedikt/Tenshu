@@ -2,20 +2,27 @@ package org.tenshu.core.common.app
 
 import org.tenshu.core.app.AppService
 import org.tenshu.core.collection.list.toList
-import org.tenshu.core.common.TENSHU_STORAGE_FORMAT_VERSION
+import org.tenshu.core.common.TENSHU_CORE_API_VERSION
 import org.tenshu.core.common.TestProxy
 import org.tenshu.core.common.app.proxy.AnnounceSessionImplementation
 import org.tenshu.core.common.schema.ProxyHostIdentity
 import org.tenshu.core.common.schema.ServiceVersion
 import org.tenshu.core.common.schema.SessionAdmission
 import org.tenshu.core.common.schema.VersionVector
+import org.tenshu.core.common.schema.currentApiFloors
+import org.tenshu.core.common.schema.currentApiVector
 import org.tenshu.core.common.schema.currentVersionVector
+import org.tenshu.core.common.createCoreTestRegistry
+import org.tenshu.core.common.module.service
+import org.tenshu.core.common.module.tModule
+import org.tenshu.core.schema.service as serviceSchema
 import org.tenshu.core.common.schema.toMap
 import org.tenshu.core.Data
 import org.tenshu.core.toTString
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -61,18 +68,18 @@ class AnnounceSessionImplementationTest {
      * "ahead" client became an exactly-in-step one. Offsets from the live version stay right
      * whatever the live version becomes.
      */
-    private fun appVector(appServiceVersion: Int, core: Int = TENSHU_STORAGE_FORMAT_VERSION) =
+    private fun appVector(appServiceVersion: Int, core: Int = TENSHU_CORE_API_VERSION) =
         VersionVector.create(
             testProxy.tContext,
             coreVersion = core,
             services = listOf(ServiceVersion.create(testProxy.tContext, AppService.ID, appServiceVersion)),
         )
 
-    private val live get() = AppService.Schema.version
+    private val live get() = AppService.Schema.apiVersion
 
     @Test
     fun matchingVectorIsAdmittedAndRecordedOnTheSession() {
-        val current = testProxy.schemaRegistry.currentVersionVector(testProxy.tContext)
+        val current = testProxy.schemaRegistry.currentApiVector(testProxy.tContext)
 
         val admission = announce(current, appId = "app.tenshu.drive")
 
@@ -112,7 +119,7 @@ class AnnounceSessionImplementationTest {
         assertTrue(admission.updateClient.get())
         val mismatch = admission.mismatches.toList().single()
         assertEquals(0L, mismatch.clientCurrent.get())
-        assertEquals(live.toLong(), mismatch.proxyFloor.get())
+        assertEquals(AppService.Schema.apiFloor.toLong(), mismatch.proxyFloor.get())
     }
 
     /**
@@ -142,8 +149,8 @@ class AnnounceSessionImplementationTest {
     @Test
     fun opposingDirectionsInOneAnnounceSetBothFlags() {
         val admission = announce(
-            current = appVector(0, core = TENSHU_STORAGE_FORMAT_VERSION),
-            requires = appVector(0, core = TENSHU_STORAGE_FORMAT_VERSION + 1),
+            current = appVector(0, core = TENSHU_CORE_API_VERSION),
+            requires = appVector(0, core = TENSHU_CORE_API_VERSION + 1),
         )
 
         assertFalse(admission.admitted.get())
@@ -159,7 +166,7 @@ class AnnounceSessionImplementationTest {
     fun unknownServiceIsRefusedWithZeroFloorAndCurrent() {
         val unknown = VersionVector.create(
             testProxy.tContext,
-            coreVersion = TENSHU_STORAGE_FORMAT_VERSION,
+            coreVersion = TENSHU_CORE_API_VERSION,
             services = listOf(
                 ServiceVersion.create(testProxy.tContext, "tenshu/imaginary/service", 1)
             ),
@@ -179,7 +186,7 @@ class AnnounceSessionImplementationTest {
     fun coreMismatchReportsTheCoreSentinelId() {
         val futureCore = VersionVector.create(
             testProxy.tContext,
-            coreVersion = TENSHU_STORAGE_FORMAT_VERSION + 1,
+            coreVersion = TENSHU_CORE_API_VERSION + 1,
             services = emptyList(),
         )
 
@@ -188,8 +195,8 @@ class AnnounceSessionImplementationTest {
         assertFalse(admission.admitted.get())
         val mismatch = admission.mismatches.toList().single()
         assertEquals(AnnounceSessionImplementation.CORE_SERVICE_ID, mismatch.serviceId.get())
-        assertEquals((TENSHU_STORAGE_FORMAT_VERSION + 1).toLong(), mismatch.clientRequires.get())
-        assertEquals(TENSHU_STORAGE_FORMAT_VERSION.toLong(), mismatch.proxyCurrent.get())
+        assertEquals((TENSHU_CORE_API_VERSION + 1).toLong(), mismatch.clientRequires.get())
+        assertEquals(TENSHU_CORE_API_VERSION.toLong(), mismatch.proxyCurrent.get())
     }
 
     @Test
@@ -198,7 +205,7 @@ class AnnounceSessionImplementationTest {
         // client simply doesn't use the proxy's other services.
         val minimal = VersionVector.create(
             testProxy.tContext,
-            coreVersion = TENSHU_STORAGE_FORMAT_VERSION,
+            coreVersion = TENSHU_CORE_API_VERSION,
             services = emptyList(),
         )
 
@@ -216,7 +223,7 @@ class AnnounceSessionImplementationTest {
         )
 
         val admission = announce(
-            current = hosted.schemaRegistry.currentVersionVector(hosted.tContext),
+            current = hosted.schemaRegistry.currentApiVector(hosted.tContext),
             proxy = hosted,
         )
 
@@ -226,9 +233,99 @@ class AnnounceSessionImplementationTest {
 
     @Test
     fun anUnhostedProxyRepliesWithEmptyIdentityRatherThanAGuess() {
-        val admission = announce(testProxy.schemaRegistry.currentVersionVector(testProxy.tContext))
+        val admission = announce(testProxy.schemaRegistry.currentApiVector(testProxy.tContext))
 
         assertEquals("", admission.proxyAppId.get())
         assertEquals("", admission.proxyAppVersion.get())
+    }
+
+    // -- A service whose two numbers have parted: data 2, API 5, serving clients from API 4. --
+
+    private val splitId = "test/announce/split/service"
+    private val split = serviceSchema(id = splitId, version = 2, apiVersion = 5, apiFloor = 4)
+    private val splitProxy by lazy {
+        TestProxy(schemaRegistry = createCoreTestRegistry().apply { registerConfig(tModule { service(split) }) })
+    }
+
+    private fun splitVector(version: Int) = VersionVector.create(
+        splitProxy.tContext,
+        coreVersion = TENSHU_CORE_API_VERSION,
+        services = listOf(ServiceVersion.create(splitProxy.tContext, splitId, version)),
+    )
+
+    @Test
+    fun theProxyAnswersWithItsApiNumbersAndNotItsDataVersion() {
+        val admission = announce(splitVector(5), proxy = splitProxy)
+
+        assertTrue(admission.admitted.get())
+        assertEquals(5, admission.proxyVector.toMap()[splitId])
+        assertEquals(4, admission.wireFloors.toMap()[splitId])
+        // What stores and other devices see is untouched by the API numbers.
+        assertEquals(2, splitProxy.schemaRegistry.currentVersionVector(splitProxy.tContext).toMap()[splitId])
+    }
+
+    /** An older app, or a build from before the split announcing its one number (§3.5). */
+    @Test
+    fun anOlderClientIsServedDownToTheDeclaredFloorAndRefusedBelowIt() {
+        assertTrue(announce(splitVector(4), proxy = splitProxy).admitted.get(), "at the floor")
+
+        val below = announce(splitVector(3), proxy = splitProxy)
+
+        assertFalse(below.admitted.get())
+        assertTrue(below.updateClient.get())
+        assertFalse(below.updateProxy.get())
+        val mismatch = below.mismatches.toList().single()
+        assertEquals(4L, mismatch.proxyFloor.get())
+        assertEquals(5L, mismatch.proxyCurrent.get())
+    }
+
+    @Test
+    fun aClientAtTheProxysDataVersionIsBelowTheFloor() {
+        // 2 is the data version. Judged as an API number it is below the floor: were the proxy
+        // comparing data versions, this client would be exactly in step and admitted.
+        val admission = announce(splitVector(2), proxy = splitProxy)
+
+        assertTrue(admission.updateClient.get())
+    }
+
+    @Test
+    fun aNewerClientIsRefusedOnTheProxysApiVersion() {
+        val admission = announce(splitVector(6), proxy = splitProxy)
+
+        assertFalse(admission.admitted.get())
+        assertTrue(admission.updateProxy.get())
+        assertEquals(5L, admission.mismatches.toList().single().proxyCurrent.get())
+    }
+
+    @Test
+    fun theDeclaredFloorIsNotTheMigrationChainsFloor() {
+        // No chain is registered for the service, so the store's readable floor is its data
+        // version; the announce floor is what the service declared.
+        assertEquals(4, splitProxy.schemaRegistry.currentApiFloors(splitProxy.tContext).toMap()[splitId])
+    }
+
+    @Test
+    fun aClientAnnouncesItsApiVectorAsBothCurrentAndRequirement() {
+        val (current, requires) =
+            SchemaAnnouncer.vectorsToAnnounce(splitProxy.schemaRegistry, splitProxy.tContext)
+
+        assertEquals(5, current.toMap()[splitId])
+        assertEquals(5, requires.toMap()[splitId])
+        assertEquals(TENSHU_CORE_API_VERSION.toLong(), current.coreVersion.get())
+    }
+
+    @Test
+    fun aServiceThatDeclaresNoApiNumbersHasItsDataVersionAndFloorOne() {
+        val plain = serviceSchema(id = "test/announce/plain/service", version = 3)
+
+        assertEquals(3, plain.apiVersion)
+        assertEquals(1, plain.apiFloor)
+    }
+
+    @Test
+    fun anApiVersionBelowTheDataVersionOrAFloorAboveItIsRefusedAtDeclaration() {
+        assertFailsWith<IllegalArgumentException> { serviceSchema(id = "test/announce/bad/a", version = 3, apiVersion = 2) }
+        assertFailsWith<IllegalArgumentException> { serviceSchema(id = "test/announce/bad/b", version = 3, apiFloor = 4) }
+        assertFailsWith<IllegalArgumentException> { serviceSchema(id = "test/announce/bad/c", version = 3, apiFloor = 0) }
     }
 }

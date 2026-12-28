@@ -1,5 +1,7 @@
 package app.tenshu.drive.data
 
+import org.tenshu.sync.StreamingContentHandle
+
 import org.tenshu.core.file.FileCategory
 import org.tenshu.core.file.fileCategoryForName
 import org.tenshu.core.file.isPdf

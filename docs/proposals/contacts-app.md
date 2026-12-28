@@ -1435,11 +1435,21 @@ backgrounded is a co-resident write that nothing else picks up offline.
 **Shell scope, and what it deliberately leaves out.** The read surfaces plus the actions that
 are one control each: the badged list (native `.searchable`, the `drive-ios` §24.5 call), the
 detail with its keyring and the Q2a compare-and-confirm alert, the D6 profile card, and the Ph9
-duplicates review. ⚠ **Not** here: manual add, import, the invitation sheet and the completion
-prompt — each needs a native equivalent of a Compose sheet, and the read surfaces are what prove
-the runtime. Also absent: an app icon (the icon track has not reached Contacts) and the
+duplicates review. ⚠ **Not** here: the invitation sheet and the completion prompt, each of which
+needs a native equivalent of a Compose sheet. Also absent: an app icon (the icon track has not reached Contacts) and the
 `MapBearingApp` template, which would pull MapLibre and ~40 MB of tiles into an app with nothing
 to plot.
+
+**The write surfaces (2026-12-21).** Manual add and `.vcf` import (the list's "+" menu, the
+Compose FAB sheet's two rows), rename, the Q6 field editor, delete with the Q7b warning, and the
+drop-a-key confirmation, all over the shared view models. ⚠⚠ They exist because App Review rejected
+the read-only shell under guideline 5.6: on one fresh iPhone the list could only be empty, so the
+search, detail and duplicates screens the listing shows were unreachable
+(`docs/how-to/app-store-release.md` §4). ⚠ The alerts and the editor sheet keep their own draft
+text and hand it to the view model on confirm: a field bound to the `StateFlow` is reset mid-word
+(the search field's note). ⚠ The editor never removes or reorders a row, because the view model
+addresses a field by index; clearing a row removes it on save. Import is the system file picker
+only: the address book is still never read (the listing's privacy claim).
 
 ⚠ **Entitlements from the first commit** (Keychain + App Group, sim and device variants).
 `timeline-ios` shipped for a while with neither, found in route-1 migration P3-2: a shell with no

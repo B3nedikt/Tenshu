@@ -10,6 +10,7 @@ import org.tenshu.commerce.EntitlementTokenMinter
 import org.tenshu.commerce.ProductCatalog
 import org.tenshu.commerce.store.CommerceStore
 import org.tenshu.core.common.security.AccountOwnerWitness
+import org.tenshu.core.common.security.MailAccountKey
 
 /**
  * `POST /commerce/entitlement/token` — issues the short-lived bearer **entitlement token** the
@@ -19,21 +20,25 @@ import org.tenshu.core.common.security.AccountOwnerWitness
  *
  * **Session-gated** (Phase 2): the account's current entitlement decides the tier, its bound owner
  * is the token's `ownerId`, and the tier's quota comes from [ProductCatalog]. No whitelist.
+ *
+ * ⚠⚠ The account's [MailAccountKey] goes only into a token asked for with [MailAccountKey.TOKEN_PURPOSE], which a device
+ * shows the mail server's address registry alone. In every token it would let the relay link an account's realms.
  */
 fun Route.configureTokenRouting(
     tokenMinter: EntitlementTokenMinter,
     store: CommerceStore,
+    sessionTtlMs: Long,
     now: () -> Long = System::currentTimeMillis,
 ) {
     post("/commerce/entitlement/token") {
         val request = runCatching { call.receive<TokenRequest>() }.getOrNull()
-        if (request == null || request.sessionToken.isBlank()) {
+        if (request == null || request.sessionToken.isBlank() || (request.purpose != null && request.purpose != MailAccountKey.TOKEN_PURPOSE)) {
             call.respond(HttpStatusCode.BadRequest, mapOf("error" to "bad_request"))
             return@post
         }
 
         val nowMs = now()
-        when (val gate = store.gateBySession(request.sessionToken, nowMs)) {
+        when (val gate = store.gateBySession(request.sessionToken, nowMs, sessionTtlMs)) {
             SessionGateResult.NoSession ->
                 call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "unauthorized"))
             SessionGateResult.NoEntitlement ->
@@ -51,6 +56,7 @@ fun Route.configureTokenRouting(
                     quotaBytes = quotaBytes,
                     nowMs = nowMs,
                     accountWitness = AccountOwnerWitness.of(gate.accountId, gate.ownerId),
+                    mailAccountKey = if (request.purpose == MailAccountKey.TOKEN_PURPOSE) MailAccountKey.of(gate.accountId) else null,
                 )
                 call.respond(HttpStatusCode.OK, TokenResponse(token = token, tier = tier, quotaBytes = quotaBytes))
             }
@@ -58,10 +64,14 @@ fun Route.configureTokenRouting(
     }
 }
 
-/** Token request — just the commerce session; tier + owner come from the verified account. */
+/**
+ * Token request: the commerce session; tier + owner come from the verified account. [purpose] is absent
+ * or [MailAccountKey.TOKEN_PURPOSE]; anything else is refused.
+ */
 @Serializable
 data class TokenRequest(
     val sessionToken: String,
+    val purpose: String? = null,
 )
 
 /** Token response — the signed token string + the tier/quota it asserts (for client display). */

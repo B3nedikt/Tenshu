@@ -75,7 +75,11 @@ export function MarketingMobileMenu({ supportHref = SUPPORT_HREF, current }: Mar
         >
           {t('header.pricing')}
         </a>
-        <a href={DOCS_HREF} className={`${ITEM} text-text-2`}>
+        <a
+          href={DOCS_HREF}
+          aria-current={current === 'docs' ? 'page' : undefined}
+          className={`${ITEM} ${current === 'docs' ? 'bg-surface-2 text-text' : 'text-text-2'}`}
+        >
           {t('header.docs')}
         </a>
         <a

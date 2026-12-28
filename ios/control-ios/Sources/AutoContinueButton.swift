@@ -1,15 +1,14 @@
 import SwiftUI
 
 // Auto-continue on a terminal success screen — `docs/proposals/control-pairing-ux.md` §9.
-// The SwiftUI twin of `:ui-core`'s `AppAutoContinueButton` (Compose) and web/apex's
-// `AutoContinueButton.tsx`. Same rules, same timing:
+// The SwiftUI twin of `:ui-core`'s `AppAutoContinueButton` (Compose). Same rules, same timing:
 //   • counts down only while `armed` (the shared VM's `PairingWizardUiState.autoContinueArmed`),
 //     not cancelled, the scene `.active`, and VoiceOver off;
 //   • a tap anywhere on the screen (`AutoContinueController.cancel`) or "Stay" stops it for good;
 //   • leaving the foreground pauses it, and coming back restarts the full countdown;
 //   • Reduce Motion drops the ring, never the timer.
 
-/// ⚠ Mirrors `AUTO_CONTINUE_DURATION_MS` (Kotlin) and `AUTO_CONTINUE_DURATION_MS` (web). Change all three.
+/// ⚠ Mirrors `AUTO_CONTINUE_DURATION_MS` (Kotlin). Change both.
 let autoContinueDurationMs = 3_000
 
 /// The hoisted cancel half of `AutoContinueButton`, so the screen around it can cancel on any tap.

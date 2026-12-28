@@ -24,6 +24,7 @@ import org.tenshu.sync.relay.mailbox.MembershipStore
 import org.tenshu.sync.relay.mailbox.RealmStore
 import org.tenshu.sync.relay.mailbox.RecoveryChallengeStore
 import org.tenshu.sync.relay.mailbox.PairingOfferStore
+import org.tenshu.sync.relay.mailbox.RendezvousRegistry
 import org.tenshu.sync.relay.mailbox.RendezvousStore
 import org.tenshu.sync.relay.mailbox.ShareStore
 
@@ -38,7 +39,7 @@ import org.tenshu.sync.relay.mailbox.ShareStore
  */
 fun Application.testModule(
     config: RelayConfig = RelayConfig(devMode = true, bindHost = "127.0.0.1", port = 8080),
-    knownDevices: KnownDevicesStore = KnownDevicesStore(),
+    knownDevices: org.tenshu.sync.relay.auth.DeviceRegistry = KnownDevicesStore(),
     realmStore: RealmStore = RealmStore(),
     challengeStore: RecoveryChallengeStore = RecoveryChallengeStore(),
     hlcTipStore: HlcTipStore = HlcTipStore(),
@@ -53,7 +54,7 @@ fun Application.testModule(
     contentRefStore: ContentRefRegistry? = null,
     // ⚠ Null: in-memory over the stores above, or SQLite when the config names a database (as above).
     contentFreeing: ContentFreeing? = null,
-    shareStore: ShareStore = ShareStore(),
+    shareStore: org.tenshu.sync.relay.mailbox.ShareRegistry = ShareStore(),
     inviteStore: InviteStore = InviteStore(),
     grantStore: GrantStore = GrantStore(),
     // The registry, so a test can wire a decorator that interleaves a concurrent `/revoke`.
@@ -61,13 +62,14 @@ fun Application.testModule(
     // ⚠ Null matches what a relay with this config would run (SQLite when it names a database), as below.
     realmEndStore: org.tenshu.sync.relay.mailbox.RealmEndRegistry? = null,
     realmEndClock: () -> Long = System::currentTimeMillis,
+    contentClock: () -> Long = System::currentTimeMillis,
     realmEndsReady: (RealmEnds) -> Unit = {},
     accountWitnessStore: org.tenshu.sync.relay.mailbox.AccountWitnessRegistry =
         org.tenshu.sync.relay.mailbox.AccountWitnessStore(),
     credentialIssuanceStore: org.tenshu.sync.relay.mailbox.CredentialIssuanceRegistry =
         org.tenshu.sync.relay.mailbox.CredentialIssuanceStore(),
     sharedRealmClosureNotices: SharedRealmClosureNotices = SharedRealmClosureNotices(),
-    rendezvousStore: RendezvousStore = RendezvousStore(),
+    rendezvousStore: RendezvousRegistry = RendezvousStore(),
     admissionRevocationStore: AdmissionRevocationStore = AdmissionRevocationStore(),
     // The registry, so a test can wire a clock-shifting decorator (the route stamps wall-clock time).
     pairingOfferStore: org.tenshu.sync.relay.mailbox.PairingOfferRegistry = PairingOfferStore(),
@@ -76,7 +78,9 @@ fun Application.testModule(
     contentReclaimJob: org.tenshu.sync.relay.storage.ContentReclaimJob? = null,
     // CR-2 B5r. Null builds the sweep from `config` (its mode drives D3/D5), as `module` does.
     contentSweepJob: org.tenshu.sync.relay.storage.ContentSweepJob? = null,
-    ed25519: Ed25519Backend = StubEd25519Backend()
+    ed25519: Ed25519Backend = StubEd25519Backend(),
+    relayDatabase: RelayDatabase? = null,
+    diskFloor: org.tenshu.sync.relay.storage.DiskFloor? = null,
 ) = module(
     config = config,
     knownDevices = knownDevices,
@@ -97,6 +101,7 @@ fun Application.testModule(
     realmEndStore = realmEndStore ?: config.databaseUrl?.let { org.tenshu.sync.relay.storage.SqliteRealmEndStore(RelayDatabase(it)) }
         ?: org.tenshu.sync.relay.mailbox.RealmEndStore(),
     realmEndClock = realmEndClock,
+    contentClock = contentClock,
     realmEndsReady = realmEndsReady,
     accountWitnessStore = accountWitnessStore,
     credentialIssuanceStore = credentialIssuanceStore,
@@ -108,7 +113,9 @@ fun Application.testModule(
     blobStore = blobStore,
     contentReclaimJob = contentReclaimJob,
     contentSweepJob = contentSweepJob,
-    ed25519 = ed25519
+    ed25519 = ed25519,
+    relayDatabase = relayDatabase,
+    diskFloor = diskFloor,
 )
 
 /**

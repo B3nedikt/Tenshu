@@ -40,6 +40,7 @@ class MiaClarifySystemTest {
             client = phone.tenshuClient,
             deviceIdentity = CalendarDeviceIdentity { phone.syncManager.currentDeviceId },
             reachability = null,
+            held = { false } /* test: nothing is held */,
         )
         calendars.ensureDefaultCalendar()
         val mia = TenshuConversationRepository(phone.tenshuClient, now = { now }, timeZoneId = { "UTC" })

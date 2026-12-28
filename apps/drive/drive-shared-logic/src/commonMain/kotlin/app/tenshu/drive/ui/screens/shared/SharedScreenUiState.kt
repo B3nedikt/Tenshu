@@ -66,6 +66,8 @@ data class SharedScreenUiState(
      * completion prompt go back to being pure UI over synced rows + one op.
      */
     val grantOffers: List<GrantOfferCard> = emptyList(),
+    /** The relay did not confirm the last revoke, so that link may still work. */
+    val revokeFailed: Boolean = false,
     /** *Leave* was tapped on this folder: host renders the confirmation (`shared-realm-lifecycle.md` §6.1). */
     val pendingLeave: InboundSharedRealm? = null,
     /** The folder being left, while the leave runs. */

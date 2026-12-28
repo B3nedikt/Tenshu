@@ -16,12 +16,20 @@ dependencies {
     // entitlement token alone and knows nothing about devices or realms
     // (docs/proposals/mail-private-email-service.md §3.5).
     implementation(project(":core-common"))
+    // The registry's canonical form and claim rules (`canonicalMailAddress`, `MailAddressRules`), which
+    // the device and the edge call too (§3.10 *The registry, bound to accounts*). ⚠ For those alone:
+    // this server still decrypts and parses no message.
+    implementation(project(":mail-service-common"))
 
     implementation(libs.ktor.server.core)
     implementation(libs.ktor.server.netty)
     implementation(libs.ktor.server.content.negotiation)
     implementation(libs.ktor.server.call.logging)
     implementation(libs.ktor.server.status.pages)
+    // Behind Caddy: the anonymous routes' rate limits key on the forwarded client address (AnonymousRateLimits).
+    implementation(libs.ktor.server.forwarded.header)
+    // Each route's own request-body limit (RequestBodyLimits).
+    implementation(libs.ktor.server.body.limit)
     implementation(libs.ktorSerializationJson)
     implementation(libs.logback.classic)
 
@@ -34,6 +42,8 @@ dependencies {
     // (MailServerEndToEndTest). ⚠ Never a main dependency — this server must stay ignorant of
     // messages, contacts and realms.
     testImplementation(project(":mail-service-test-utils"))
+    // Test-only: the test edge's REST client, driven against the real inbox routes (MailInboxEndToEndTest).
+    testImplementation(project(":mail-test-edge"))
 }
 
 ktor {
@@ -53,4 +63,13 @@ application {
 tasks.named<JavaExec>("run") {
     environment("DEV_MODE", providers.environmentVariable("DEV_MODE").getOrElse("true"))
     environment("PORT", providers.environmentVariable("PORT").getOrElse("8083"))
+}
+
+// MailDeploymentFilesTest reads the stack's files: without them as inputs, an edit to them leaves
+// the test task UP-TO-DATE and a broken stack reads as green.
+tasks.withType<Test>().configureEach {
+    inputs.files(
+        "../../deploy/ovh-mail/stack/docker-compose.yml",
+        "../../deploy/ovh-mail/stack/Caddyfile",
+    ).withPathSensitivity(PathSensitivity.RELATIVE)
 }

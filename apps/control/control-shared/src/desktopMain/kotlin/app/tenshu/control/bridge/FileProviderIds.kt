@@ -88,6 +88,24 @@ internal class FileProviderIds(private val journal: File? = null) {
     @Synchronized
     fun pathFor(id: String): String? = if (id == ROOT_ID) ROOT_PATH else pathById[id]
 
+    /** The identifier [path] already has, or `null`; unlike [idFor] this never mints one. */
+    @Synchronized
+    fun idAt(path: String): String? {
+        val normalised = normalise(path)
+        return if (normalised == ROOT_PATH) ROOT_ID else idByPath[normalised]
+    }
+
+    /** Every path that has an identifier. */
+    @Synchronized
+    fun paths(): Set<String> = idByPath.keys.toSet()
+
+    /** The paths directly in the folder at [path] that have an identifier. */
+    @Synchronized
+    fun childrenOf(path: String): Set<String> {
+        val prefix = normalise(path).trimEnd('/') + "/"
+        return idByPath.keys.filterTo(HashSet()) { it.startsWith(prefix) && it.indexOf('/', prefix.length) < 0 }
+    }
+
     /** Re-points the item at [from] — and, for a folder, everything under it — to [to]. */
     @Synchronized
     fun moved(from: String, to: String) {

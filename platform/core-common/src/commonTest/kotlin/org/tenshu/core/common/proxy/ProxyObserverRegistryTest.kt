@@ -440,7 +440,7 @@ class ProxyObserverRegistryTest {
     private class Cascade(var rows: Int) : DataObserver, StagedDeleteCascade {
         val slices = mutableListOf<Int>()
 
-        override fun drainAhead(dataId: DataId, origin: WriteOrigin, maxRows: Int): Int {
+        override fun drainAhead(dataId: DataId, origin: WriteOrigin, maxRows: Int, deadline: kotlin.time.TimeMark?): Int {
             val n = minOf(rows, maxRows)
             rows -= n
             slices += maxRows

@@ -31,11 +31,10 @@ import app.tenshu.ui.theme.spacing
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.maplibre.compose.camera.CameraPosition
-import org.maplibre.compose.interaction.MapInteractions
-import org.maplibre.compose.map.MapUiOptions
+import org.maplibre.compose.interaction.GestureOptions
 import org.maplibre.compose.map.MaplibreMap
-import org.maplibre.compose.map.StyleLoadState
 import org.maplibre.compose.map.rememberMapState
+import org.maplibre.compose.style.StyleLoadState
 import org.maplibre.compose.style.BaseStyle
 import org.maplibre.spatialk.geojson.Position
 import java.io.File
@@ -158,8 +157,11 @@ actual fun OfflineBasemap(
         MaplibreMap(
             modifier = Modifier.matchParentSize(),
             state = mapState,
-            interactions = MapInteractions.None,
-            uiOptions = MapUiOptions.None,
+            renderOptions = AndroidMapRenderOptions,
+            // A static frame: no gesture moves the camera, and the default `MapInteractions.None` reports
+            // no clicks. ⚠ Unlike 0.20's `MapUiOptions.None` the map still takes focus and input
+            // (`ui-map-agent.md` *Render backend*).
+            gestureOptions = GestureOptions.None,
             overlay = {},
         )
         BasemapLoadingOverlay(phase = loadState.toBasemapLoadPhase(), palette = palette)

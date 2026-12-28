@@ -27,7 +27,7 @@ import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
-import org.tenshu.core.common.schema.currentVersionVector
+import org.tenshu.core.common.schema.currentApiVector
 import org.tenshu.core.schema.OperationSchema
 import org.tenshu.core.schema.Type
 import org.tenshu.core.schema.operation
@@ -176,9 +176,9 @@ internal class CancellableReadRig(
                     params = mapOf(
                         AnnounceSession.Params.APP_ID to "app.test".toTString(proxy.tContext),
                         AnnounceSession.Params.CURRENT to
-                            proxy.schemaRegistry.currentVersionVector(proxy.tContext),
+                            proxy.schemaRegistry.currentApiVector(proxy.tContext),
                         AnnounceSession.Params.REQUIRES to
-                            proxy.schemaRegistry.currentVersionVector(proxy.tContext),
+                            proxy.schemaRegistry.currentApiVector(proxy.tContext),
                     ),
                     schema = AnnounceSession.Schema,
                 )

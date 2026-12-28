@@ -96,6 +96,7 @@ class MainActivity : FragmentActivity() {
         when (intent?.getStringExtra(EXTRA_DEEPLINK)) {
             DEEPLINK_NOTIFICATIONS -> Destination.Notifications
             DEEPLINK_SYNC -> Destination.Sync
+            DEEPLINK_MODELS -> Destination.Models
             else -> null
         }
 
@@ -112,5 +113,8 @@ class MainActivity : FragmentActivity() {
         /** Internal deep link — the host-pairing FGS notification opens the Sync surface so
          *  the app-global approval modal (control-pairing-ux.md §3.5 / Phase 1.5) shows. */
         const val DEEPLINK_SYNC = "sync"
+
+        /** Internal deep link: an app turned features on, and the notice opens Settings → Models (OB-D6). */
+        const val DEEPLINK_MODELS = "models"
     }
 }

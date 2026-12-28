@@ -2,6 +2,9 @@
 
 package org.tenshu.sdk.ios
 
+import kotlinx.cinterop.addressOf
+import kotlinx.cinterop.usePinned
+import platform.Foundation.dataWithContentsOfFile
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
@@ -264,6 +267,32 @@ class BackgroundUploadManagerTest {
         }
     }
 
+    @Test
+    fun whatLandedWhileNoGraphServed_isSettledBeforeTheResume_soOnlyTheRestIsSentAgain() = runBlocking {
+        val ctx = testContext()
+        val staging = tempDir("p3b-settle")
+        val journalFile = "$staging/journal"
+        val scope = CoroutineScope(Dispatchers.Default)
+        try {
+            val before = manager(ctx, staging, BackgroundUploadJournal(journalFile), { FakeBridge() }, scope = scope)
+            before.stageAndEnqueue("blob-landed", Random.nextBytes(32))
+            before.stageAndEnqueue("blob-waiting", Random.nextBytes(32))
+
+            // Relaunched for the session's events: one chunk had landed before any graph was up.
+            val freshBridge = FakeBridge()
+            val journal = BackgroundUploadJournal(journalFile)
+            val after = manager(ctx, staging, journal, { freshBridge }, scope = scope)
+            after.settleThenResume(listOf(Triple("blob-landed", 200, null)))
+
+            withTimeout(5_000) { while (freshBridge.enqueued.isEmpty()) delay(20) }
+            delay(200)
+            assertEquals(listOf("blob-waiting"), freshBridge.enqueued.map { it.ref }, "the chunk that landed is not handed off again")
+            assertEquals(listOf("blob-waiting"), journal.pendingRefs())
+        } finally {
+            scope.cancel()
+        }
+    }
+
     // ---- Transfers in flight (`ios-sync-activity-indicator.md` §6a.1) ------------------------
 
     @Test
@@ -411,5 +440,17 @@ class BackgroundUploadManagerTest {
         } finally {
             scope.cancel()
         }
+    }
+}
+
+private fun ensureDirectory(path: String) {
+    platform.Foundation.NSFileManager.defaultManager.createDirectoryAtPath(path, withIntermediateDirectories = true, attributes = null, error = null)
+}
+
+@OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
+private fun readBytesFromFile(path: String): ByteArray? {
+    val data = platform.Foundation.NSData.dataWithContentsOfFile(path) ?: return null
+    return ByteArray(data.length.toInt()).also { out ->
+        if (out.isNotEmpty()) out.usePinned { pinned -> platform.posix.memcpy(pinned.addressOf(0), data.bytes, data.length) }
     }
 }

@@ -457,7 +457,7 @@ internal object ModeSplitter {
      * defect wearing different clothes. What it cannot absorb is anyone who got *out* — that takes
      * steps, and the exactly-zero conjunct above has already refused.
      */
-    private const val MIN_STANDSTILL_MS = 45_000L
+    internal const val MIN_STANDSTILL_MS = 45_000L
 
     private fun isVehiclePaced(run: List<CapturedFix>): Boolean =
         run.size >= 2 && meanSpeedMps(run) >= LegMode.DRIVE_MIN_SPEED_MPS

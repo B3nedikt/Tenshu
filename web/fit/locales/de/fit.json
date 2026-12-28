@@ -45,6 +45,8 @@
     "error_invalid_caller": "Diese App darf das nicht.",
     "error_unannounced_session": "Tenshu muss sich neu verbinden. Bitte versuche es erneut.",
     "error_unsupported_operation": "Diese Version unterstützt das noch nicht.",
+    "error_service_held": "Das lässt sich hier erst ändern, wenn Tenshu aktualisiert wurde. Ein anderes deiner Geräte hat es mit einer neueren Version gespeichert. Lade die Seite neu, das kann helfen.",
+    "error_read_needs_update": "Das wurde mit einer neueren Version von Tenshu gespeichert. Lade die Seite neu, das kann helfen.",
     "error_fit_bad_cursor": "Der Verlauf hat seine Position verloren. Lade ihn neu, um oben zu beginnen.",
     "error_fit_bad_page_size": "Der Verlauf konnte nicht in Seiten dieser Größe gelesen werden.",
     "error_fit_bad_window": "Dieser Zeitraum kann nicht angezeigt werden.",

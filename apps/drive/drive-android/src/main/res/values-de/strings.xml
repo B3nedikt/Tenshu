@@ -12,6 +12,7 @@
 
     <string name="synced_folders_channel">Sicherung</string>
     <string name="synced_folders_failure_could_not_check">Es konnte nicht geprüft werden, ob diese Elemente bereits gesichert sind. Wird erneut versucht.</string>
+    <string name="synced_folders_failure_device_space">Auf diesem Gerät ist nicht genug Speicherplatz frei, um diese Elemente zu sichern.</string>
 
     <string name="new_folder_channel">Neue Ordner</string>
     <string name="new_folder_channel_description">Fragt, ob ein Ordner gesichert werden soll, der in deiner Galerie erscheint. Zu jedem Ordner wird nur ein einziges Mal gefragt.</string>

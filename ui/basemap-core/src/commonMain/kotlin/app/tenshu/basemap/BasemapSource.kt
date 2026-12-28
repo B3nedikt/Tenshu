@@ -17,10 +17,13 @@ data class BasemapCoord(
  * This module stays client-free: the app binds [readRange] to the proxy's `streamRegionRange` op (the
  * egress is the proxy's; the app never gains `INTERNET`, D6/R1). [id] names the sparse file so
  * distinct regions don't collide; [totalSize] is the archive's byte length (the sparse file's size).
+ * [onDevice] says the proxy serves these ranges from a region downloaded to this device, so reading
+ * them reaches no tile host; false where it may, or where the caller does not know.
  */
 class RegionStreamSource(
     val id: String,
     val totalSize: Long,
+    val onDevice: Boolean = false,
     val readRange: suspend (offset: Long, length: Int) -> ByteArray?,
 )
 

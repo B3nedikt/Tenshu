@@ -421,4 +421,31 @@ class RecoveryRoutingTest {
         }
         assertEquals(HttpStatusCode.BadRequest, response.status)
     }
+
+    /** ⚠ One stolen device can fill the realm, or the disk; recovery is the owner's way back in. */
+    @Test
+    fun aRealmFullOfDevices_canStillBeRecovered_underTheDiskFloorToo() = testApplication {
+        val realmStore = RealmStore()
+        val knownDevices = KnownDevicesStore()
+        application {
+            testModule(
+                config = RelayConfig(devMode = false, bindHost = "127.0.0.1", port = 8080),
+                knownDevices = knownDevices,
+                realmStore = realmStore,
+                diskFloor = org.tenshu.sync.relay.storage.DiskFloor(1, volumeBytes = { 0 }),
+            )
+        }
+        val ownerId = seedRealm(realmStore)
+        repeat(MAX_OWNER_DEVICES_PER_REALM) { knownDevices.register(ownerId, "flood-$it", ByteArray(32)) }
+        suspend fun claim(): HttpStatusCode {
+            val challenge = Regex("\"challenge\"\\s*:\\s*\"([^\"]+)\"")
+                .find(client.get("/sync/recovery-challenge").bodyAsText())!!.groupValues[1]
+            return client.post("/sync/recovery-claim") {
+                contentType(ContentType.Application.Json)
+                setBody(claimBody(masterPublicKey, decodeB64(challenge)))
+            }.status
+        }
+        assertEquals(HttpStatusCode.OK, claim())
+        assertTrue(newDevicePublicKey.contentEquals(knownDevices.getPublicKey(ownerId, newDeviceId)))
+    }
 }

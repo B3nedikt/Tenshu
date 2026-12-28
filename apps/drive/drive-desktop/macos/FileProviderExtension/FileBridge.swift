@@ -23,6 +23,9 @@ struct BridgeFile {
     /// "placement" (a folder shared with this account, filed here), "read-only" (inside one), "shared" (a folder this
     /// account shares), or nil (drive-shared-placements.md PL3).
     let access: String?
+    /// "self" (Keep Downloaded was chosen for it), "folder" (a kept folder above covers it), or nil
+    /// (`FileProviderKept.kt`, proposal §5c).
+    let kept: String?
 
     init?(_ dict: [String: Any]) {
         guard let id = dict["id"] as? String, let name = dict["name"] as? String else { return nil }
@@ -36,6 +39,7 @@ struct BridgeFile {
         self.category = dict["category"] as? String
         self.contentVersion = (dict["contentVersion"] as? String) ?? ""
         self.access = dict["access"] as? String
+        self.kept = dict["kept"] as? String
     }
 }
 
@@ -138,8 +142,15 @@ extension BridgeClient {
     }
 
     /// Overwrites `id` with the contents staged as `staged`; the daemon consumes the file.
-    func modifyContents(_ id: String, staged: String) throws -> BridgeFile {
-        try item(call(TenshuBridge.method("modifyContentsFrom"), params: ["id": id, "staged": staged]), id)
+    /// `base` is the content version the edit started from; when the realm has moved on since,
+    /// Control writes the edit beside the file as a conflict copy and answers with the file as
+    /// it is now, with `conflict` set: that version is not what was staged, and has to be fetched.
+    /// `nil` when the system knows of no version to compare against.
+    func modifyContents(_ id: String, staged: String, base: String?) throws -> (file: BridgeFile, conflict: Bool) {
+        var params = ["id": id, "staged": staged]
+        if let base = base { params["base"] = base }
+        let result = try call(TenshuBridge.method("modifyContentsFrom"), params: params)
+        return (try item(result, id), (result["conflict"] as? Bool) ?? false)
     }
 
     // MARK: - Write
@@ -163,8 +174,18 @@ extension BridgeClient {
         try item(call(TenshuBridge.method("moveItem"), params: ["id": id, "parentId": parentId, "name": name]), id)
     }
 
-    func deleteItem(_ id: String) throws {
-        _ = try call(TenshuBridge.method("deleteItem"), params: ["id": id])
+    /// Records (or withdraws) Keep Downloaded for `id`; the item comes back as it now is.
+    func setKept(_ id: String, kept: Bool) throws -> BridgeFile {
+        try item(call(TenshuBridge.method("setKept"), params: ["id": id, "kept": kept ? "1" : "0"]), id)
+    }
+
+    /// Control refuses (`stale`, `not_empty`) a delete of something that has changed since
+    /// `base`, of a non-empty folder without `recursive`, or of a folder holding items this
+    /// extension was never handed as they are now.
+    func deleteItem(_ id: String, base: String?, recursive: Bool) throws {
+        var params = ["id": id, "recursive": recursive ? "1" : "0"]
+        if let base = base { params["base"] = base }
+        _ = try call(TenshuBridge.method("deleteItem"), params: params)
     }
 
     private func items(_ result: [String: Any]) -> [BridgeFile] {

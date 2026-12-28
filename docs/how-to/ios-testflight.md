@@ -196,7 +196,7 @@ can check them against the app.
 |---|---|---|---|
 | Control | App Groups (`group.app.tenshu.shared`); Keychain sharing needs no registration | `fetch` | Camera, Face ID |
 | Drive | App Groups | `fetch` | Camera, Photo Library |
-| Photos | App Groups | — | — |
+| Photos | App Groups | `fetch`, `processing` | Photo Library (asked at the backup switch) |
 | Maps | App Groups | — | Location When In Use, Location Always (MapLibre's code; Maps uses none) |
 | Timeline | App Groups. ⚠ **Access Wi-Fi Information** only once `com.apple.developer.networking.wifi-info` is uncommented in `Timeline.device.entitlements` — today it is not, so Wi-Fi place recognition is off | — (visit / significant-change monitoring relaunch the app) | Location When In Use, Location Always |
 | Calendar | App Groups | — | — (reminders use notifications, which need none) |

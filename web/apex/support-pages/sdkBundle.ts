@@ -54,7 +54,7 @@ const KOTLIN_COPYRIGHT = 'JetBrains s.r.o. and Kotlin Programming Language contr
 export const SDK_BUNDLE_LIBRARIES: readonly SdkBundleLibrary[] = [
   {
     name: 'org.jetbrains.kotlin:kotlin-stdlib, kotlin-dom-api-compat, kotlinx-atomicfu-runtime',
-    version: '2.4.20',
+    version: '2.5.0',
     license: 'Apache-2.0',
     url: 'https://github.com/JetBrains/kotlin',
     copyright: KOTLIN_COPYRIGHT,
@@ -110,7 +110,7 @@ export const SDK_BUNDLE_LIBRARIES: readonly SdkBundleLibrary[] = [
   },
   {
     name: '@noble/hashes',
-    version: '1.7.1',
+    version: '2.5.0',
     license: 'MIT',
     url: 'https://github.com/paulmillr/noble-hashes',
     copyright: '2022 Paul Miller (https://paulmillr.com)',
@@ -118,7 +118,7 @@ export const SDK_BUNDLE_LIBRARIES: readonly SdkBundleLibrary[] = [
   },
   {
     name: '@noble/curves',
-    version: '1.8.1',
+    version: '2.5.0',
     license: 'MIT',
     url: 'https://github.com/paulmillr/noble-curves',
     copyright: '2022 Paul Miller (https://paulmillr.com)',
@@ -126,7 +126,7 @@ export const SDK_BUNDLE_LIBRARIES: readonly SdkBundleLibrary[] = [
   },
   {
     name: '@noble/ciphers',
-    version: '1.2.1',
+    version: '2.5.0',
     license: 'MIT',
     url: 'https://github.com/paulmillr/noble-ciphers',
     copyright: '2022 Paul Miller (https://paulmillr.com)',

@@ -1,5 +1,9 @@
 package app.tenshu.drive.ui
 
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.WindowInsets
 import app.tenshu.drive.data.BackupFolderPickResult
 import app.tenshu.drive.shared.resources.Res
 import org.jetbrains.compose.resources.stringResource
@@ -396,10 +400,14 @@ fun App(
         )
     }
 
+    // The collapsed sheet shows its handle and first row, measured, plus the navigation bar it
+    // runs under, so the row shows whole at any text size and above a 3-button bar.
+    var selectionPeek by remember { mutableStateOf(140.dp) }
+    val navigationBarHeight = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     Box(Modifier.fillMaxSize()) {
     BottomSheetScaffold(
         scaffoldState = scaffoldState,
-        sheetPeekHeight = if (selectedPaths.isNotEmpty()) 140.dp else 0.dp,
+        sheetPeekHeight = if (selectedPaths.isNotEmpty()) selectionPeek + navigationBarHeight else 0.dp,
         sheetDragHandle = null,
         sheetContainerColor = Color.Transparent,
         sheetShadowElevation = 0.dp,
@@ -431,7 +439,8 @@ fun App(
                     onDelete = selectionViewModel::onDeleteClicked,
                     onMove = showMovePickerForSelection,
                     onOfflineToggled = selectionViewModel::onOfflineToggled,
-                    onClose = selectionViewModel::clearSelection
+                    onClose = selectionViewModel::clearSelection,
+                    onPeekHeightChanged = { selectionPeek = it },
                 )
             } else {
                 Box(Modifier.fillMaxSize())
@@ -734,6 +743,7 @@ fun App(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
+                        .navigationBarsPadding()
                         .padding(16.dp),
                 )
             }

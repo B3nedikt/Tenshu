@@ -1,5 +1,7 @@
 package app.tenshu.timeline.data
 
+import app.tenshu.timeline.data.capture.OpenMoveJournal
+import app.tenshu.timeline.data.capture.CurrentPlaceVisit
 import app.tenshu.timeline.data.capture.CaptureEvent
 import app.tenshu.timeline.data.capture.CapturedFix
 import app.tenshu.timeline.data.capture.CapturedMoveWriter
@@ -93,6 +95,68 @@ import org.tenshu.sync.common.SemanticMergerRegistry
  * the app running over the real store.
  */
 class TimelinePipelineIntegrationTest {
+
+    /**
+     * `timeline-movement-capture.md` §41, through the real write path and the real projector: a
+     * phone that has not moved gets a live row and a place the moment the user asks, and iOS's own
+     * later report of that stay joins the row instead of adding one.
+     */
+    @Test
+    fun aVisitOpenedOnRequestIsOneLiveRowAndOnePlace_andThePlatformsReportJoinsIt() = runTest {
+        val proxy = stackProxy(this)
+        val client = clientOf(proxy)
+        val writer = CapturedVisitWriter(client, proxy.tContext, writesHeld = { false })
+        val journal = object : OpenMoveJournal {
+            var path = emptyList<CapturedFix>()
+            override fun read() = path
+            override fun checkpoint(path: List<CapturedFix>) { this.path = path }
+            override fun clear() { path = emptyList() }
+        }
+        val currentPlace = CurrentPlaceVisit(journal = journal)
+        val askedMs = kotlin.time.Clock.System.now().toEpochMilliseconds() - 60 * 60_000L
+        val repo = TimelineProjectionRepository(client, controlHasRealm = app.tenshu.reachability.RealmProbe.None("test: no realm probe"))
+
+        try {
+            currentPlace.begin(CapturedFix(481_400_000L, 115_800_000L, askedMs, accuracyM = 20), askedMs)
+                .forEach { writer.write(it) }
+            OngoingVisitState.set(currentPlace.ongoing!!)
+
+            val live = repo.homeDays().first().flatMap { it.moments }.single()
+            assertTrue(live.isCurrent, "the row is the place the user is at")
+            val place = repo.places().first().single()
+            assertEquals(1, place.visitsCount)
+
+            // iOS reports the stay once the user has left: another centroid, an earlier arrival.
+            currentPlace.onPlatformVisit(
+                CapturedVisit(481_403_000L, 115_801_000L, askedMs - 30 * 60_000L, askedMs + 40 * 60_000L, accuracyM = 35),
+                arrivalKnown = true,
+                ongoing = false,
+            ).forEach { writer.write(it) }
+            OngoingVisitState.clear()
+
+            val closed = repo.homeDays().first().flatMap { it.moments }.single()
+            assertEquals(live.id, closed.id, "the same row")
+            assertEquals(40, closed.durationMin)
+            assertEquals(listOf(place.id), repo.places().first().map { it.id }, "and still one place")
+        } finally {
+            OngoingVisitState.clear()
+        }
+    }
+
+    @Test
+    fun aFailedReadIsAnOutageOnlyAgainstAProxyInAnotherProcess() = runTest {
+        val client = clientOf(stackProxy(this))
+        val noProbe = app.tenshu.reachability.RealmProbe.None("test: no realm probe")
+
+        val overAChannel = TimelineProjectionRepository(client, controlHasRealm = noProbe)
+        overAChannel.readFailed()
+        assertEquals(false, overAChannel.controlReachable().value)
+
+        // iOS route 1: no Control to be unreachable, and no probe to take the flag back.
+        val inProcess = TimelineProjectionRepository(client, controlHasRealm = noProbe, proxyInProcess = true)
+        inProcess.readFailed()
+        assertTrue(inProcess.controlReachable().value != false)
+    }
 
     @Test
     fun importedFixtureProjectsThroughTheRepository() = runTest {

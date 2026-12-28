@@ -5,6 +5,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /** [ThunderbirdIndex]: a folder's `.msf`, read for each message's flags. */
 class ThunderbirdIndexTest {
@@ -115,5 +116,57 @@ class ThunderbirdIndexTest {
         // Many groups opened before one end are each read once, not each to the end.
         val many = head + "\n" + "@$${'$'}{1{@ ".repeat(200_000) + "@$${'$'}}1}@"
         assertNotNull(ThunderbirdIndex.read(many.encodeToByteArray()))
+    }
+
+    /**
+     * ⚠⚠ Thunderbird ends its lines with CRLF and breaks a long line between an id and its value:
+     * a real profile's every index has entries like `(A1` then an indented `=…)` on the next line.
+     * A reader that wanted `=` straight after the id read none of them.
+     */
+    @Test
+    fun aValueOnTheLineAfterItsIdIsRead() {
+        val msf = listOf(
+            "// <!-- <mdb:mork:z v=\"1.4\"/> -->",
+            "< <(a=c)> // (f=iso-8859-1)",
+            "  (80=ns:msg:db:row:scope:msgs:all)(83=message-id)(88=flags)(9C",
+            "    =storeToken)>",
+            "",
+            "<(A1=one@x)(A2",
+            "    =a long sender name <someone@example.org>)>",
+            "{1:^80 {(k^96:c)(s=9)}",
+            "  [1(^83^A1)(^88=1)(^9C",
+            "    =0)]",
+            "  [2(^83",
+            "    ^A1)(^88",
+            "    =5)(^9C=40)]}",
+        ).joinToString("\r\n")
+        val index = index(msf)
+        assertEquals(ThunderbirdIndex.READ, index.flagsOf(0, "one@x"))
+        assertEquals(ThunderbirdIndex.READ or ThunderbirdIndex.MARKED, index.flagsOf(40, "one@x"))
+        // The second row's `Message-ID` came through its break too: another message is not it.
+        assertNull(index.flagsOf(40, "other@x"))
+    }
+
+    /**
+     * ⚠⚠ A message is gone only when the index surely no longer describes it: a doubt keeps it.
+     */
+    @Test
+    fun aMessageIsGoneOnlyWhenTheIndexSurelyNoLongerDescribesIt() {
+        val index = index(
+            head + "\n{1:^80 [1(^83=a@x)(^88=1)(^9C=0)][2(^83=b@x)(^88=0)][3(^83=Odd@X> (note))(^9C=900)]" +
+                "[4(^83=noflags@x)][-5]}",
+        )
+        assertTrue(index.isGone(100, "gone@x"))
+        assertTrue(!index.isGone(100, "a@x"), "listed elsewhere")
+        assertTrue(!index.isGone(100, "b@x"), "a row with no offset still lists its message")
+        assertTrue(!index.isGone(100, "noflags@x"), "a row with no flags still lists its message")
+        assertTrue(!index.isGone(100, "odd@x"), "the index keeps the field almost as written")
+        assertTrue(!index.isGone(100, " <A@X> "), "compared without brackets, space or case")
+        assertTrue(!index.isGone(100, "<>"), "no id at all")
+        assertTrue(!index.isGone(100, ""))
+        assertTrue(!index.isGone(0, "other@x"), "a place the index names")
+        assertTrue(!index.isGone(901, "gone@x"), "stored after the index was last saved")
+        assertTrue(index.isGone(899, "gone@x"), "a row with no flags still names its place")
+        assertTrue(!index(head + "\n{1:^80 [1(^83=a@x)(^88=1)]}").isGone(0, "gone@x"), "an index naming no place")
     }
 }

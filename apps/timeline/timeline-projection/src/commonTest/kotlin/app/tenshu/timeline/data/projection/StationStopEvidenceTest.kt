@@ -22,7 +22,7 @@ import kotlin.test.assertEquals
  * wait on a single-track line would have split the ride for a reason unrelated to the journey.
  *
  * ⭐ The evidence needed to price that risk properly was already flowing through the projection and
- * unread — `withTransitStops` resolves every transit leg's `originStop`/`destinationStop` from the
+ * unread — `resolveStops` resolves every transit leg's `originStop`/`destinationStop` from the
  * POI layer, so an arriving leg and a departing leg naming the *same* stop identify the platform
  * between them at no extra cost.
  *

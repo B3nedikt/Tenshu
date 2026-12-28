@@ -32,6 +32,7 @@ fun mailControlReachability(
     probeIntervalMs: Long = 5_000,
     schemaSkew: StateFlow<UnreachableReason.Skew?>? = null,
     schemaFence: StateFlow<List<String>>? = null,
+    schemaHold: StateFlow<List<String>>? = null,
     proxyHost: StateFlow<ProxyHost?>? = null,
     controlHasRealm: RealmProbe,
 ): ControlReachability = ControlReachability(
@@ -52,6 +53,7 @@ fun mailControlReachability(
     transportConnected = client.proxyConnected,
     schemaSkew = schemaSkew,
     schemaFence = schemaFence,
+    schemaHold = schemaHold,
     proxyHost = proxyHost,
     controlInstalled = { client.controlInstalled() },
     answered = client.proxyAnswered,

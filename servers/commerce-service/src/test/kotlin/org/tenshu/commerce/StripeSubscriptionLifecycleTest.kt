@@ -9,12 +9,14 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.server.testing.testApplication
+import org.tenshu.commerce.routing.RENEWAL_GRACE_MS
 import org.tenshu.commerce.routing.StripeSupport
 import org.tenshu.commerce.store.AcceptanceKind
 import org.tenshu.commerce.store.InMemoryCommerceStore
 import org.tenshu.commerce.store.Rail
 import org.tenshu.commerce.stripe.BillingSubscription
 import org.tenshu.commerce.stripe.ChargeRefund
+import org.tenshu.commerce.stripe.CheckoutSession
 import org.tenshu.commerce.stripe.CheckoutSessionRequest
 import org.tenshu.commerce.stripe.InvoicePaymentEvidence
 import org.tenshu.commerce.stripe.StripeClient
@@ -58,10 +60,10 @@ class StripeSubscriptionLifecycleTest {
     private val webhookSecret = "whsec_test"
 
     private object NoopStripeClient : StripeClient {
-        override suspend fun createCheckoutSession(request: CheckoutSessionRequest): String? = null
+        override suspend fun createCheckoutSession(request: CheckoutSessionRequest): CheckoutSession? = null
         override suspend fun createPortalSession(customerId: String, returnUrl: String): String? = null
         override suspend fun billingSubscriptions(customerId: String): List<BillingSubscription>? = emptyList()
-        override suspend fun refundsForCharge(chargeId: String): List<ChargeRefund>? = emptyList()
+        override suspend fun refundsForCharge(paymentRef: String): List<ChargeRefund>? = emptyList()
         override suspend fun invoicePaymentEvidence(invoiceId: String): InvoicePaymentEvidence? = null
         override suspend fun cancelActiveSubscriptions(customerId: String): Int = 0
     }
@@ -103,8 +105,10 @@ class StripeSubscriptionLifecycleTest {
         paymentStatus: String? = "paid",
         type: String = "checkout.session.completed",
         eventId: String = "evt_cs",
+        createdSeconds: Long? = FIXED_NOW / 1000,
     ): String {
-        val status = paymentStatus?.let { """"payment_status":"$it",""" } ?: ""
+        val status = (paymentStatus?.let { """"payment_status":"$it",""" } ?: "") +
+            (createdSeconds?.let { """"created":$it,""" } ?: "")
         return """
             {"id":"$eventId","type":"$type","data":{"object":{
               "id":"cs_1","customer":"cus_1","customer_email":"buyer@x.com","client_reference_id":"owner-9",
@@ -293,7 +297,7 @@ class StripeSubscriptionLifecycleTest {
         val extended = assertNotNull(store.currentEntitlement(account.id, FIXED_NOW))
         assertEquals(ProductCatalog.PREMIUM, extended.productId)
         assertTrue(extended.validUntil > afterCheckout, "the renewal must push the window out")
-        assertEquals(ONE_MONTH_OUT_SECONDS * 1000, extended.validUntil)
+        assertEquals(ONE_MONTH_OUT_SECONDS * 1000 + RENEWAL_GRACE_MS, extended.validUntil)
     }
 
     /** The pre-`parent` API spelling must work too — the endpoint's API version decides which arrives. */
@@ -314,7 +318,7 @@ class StripeSubscriptionLifecycleTest {
         val account = assertNotNull(store.findAccountByEmail("buyer@x.com"))
         val sevenDaysMs = CommerceConfig.DEFAULT_ENTITLEMENT_TTL_HOURS * 60 * 60 * 1000
         val validUntil = assertNotNull(store.currentEntitlement(account.id, FIXED_NOW)).validUntil
-        assertEquals(ONE_MONTH_OUT_SECONDS * 1000, validUntil)
+        assertEquals(ONE_MONTH_OUT_SECONDS * 1000 + RENEWAL_GRACE_MS, validUntil)
         assertTrue(validUntil > FIXED_NOW + sevenDaysMs, "a monthly subscription must outlast the TTL")
     }
 
@@ -362,6 +366,52 @@ class StripeSubscriptionLifecycleTest {
         assertEquals("owner-9", store.liveOwner(account.id))
         // Churning an `account_owner` row per renewal would pollute the A30 history for no change.
         assertEquals(account.id, store.accountIdForOwner("owner-9"))
+    }
+
+    /**
+     * ⚠⚠ The invoice names the realm of the original checkout for the life of the subscription. Someone who lost that
+     * realm and signed in on a new one (§3.4) would be moved back to the dead one at every renewal.
+     */
+    @Test
+    fun aRenewalDoesNotMoveTheAccountBackToTheRealmItWasBoughtOn() = appTest { client ->
+        client.postWebhook(checkoutSessionCompleted())
+        val account = assertNotNull(store.findAccountByEmail("buyer@x.com"))
+        store.bindOwner(account.id, "owner-recovered", FIXED_NOW)
+
+        client.postWebhook(invoicePaid("evt_renewal", ONE_MONTH_OUT_SECONDS))
+
+        assertEquals("owner-recovered", store.liveOwner(account.id))
+        assertEquals(ProductCatalog.PREMIUM, store.currentEntitlement(account.id, FIXED_NOW)?.productId, "still renewed")
+    }
+
+    /**
+     * ⚠⚠ A delayed payment reports days after the checkout was started, and Stripe redelivers for days. Someone who
+     * recovered into a new realm in between must not be taken back to the one they bought from.
+     */
+    @Test
+    fun aCheckoutStartedBeforeTheAccountMovedOn_doesNotMoveItBack() = appTest { client ->
+        val account = store.createAccount("buyer@x.com", Rail.Free, FIXED_NOW)
+        store.attachStripeCustomer(account.id, "cus_1")
+        store.bindOwner(account.id, "owner-recovered", FIXED_NOW)
+
+        client.postWebhook(checkoutSessionCompleted(eventId = "evt_late", createdSeconds = FIXED_NOW / 1000 - 1))
+        assertEquals("owner-recovered", store.liveOwner(account.id))
+        assertEquals(ProductCatalog.PREMIUM, store.currentEntitlement(account.id, FIXED_NOW)?.productId, "still granted")
+
+        client.postWebhook(checkoutSessionCompleted(eventId = "evt_undated", createdSeconds = null))
+        assertEquals("owner-recovered", store.liveOwner(account.id), "an undated session moves nothing")
+
+        client.postWebhook(checkoutSessionCompleted(eventId = "evt_new", createdSeconds = FIXED_NOW / 1000 + 60))
+        assertEquals("owner-9", store.liveOwner(account.id), "a checkout started since does move it")
+    }
+
+    /** Stripe does not order events: the invoice of a first purchase can arrive before its checkout session. */
+    @Test
+    fun anInvoiceThatArrivesFirst_stillBindsAnAccountThatHasNoRealm() = appTest { client ->
+        client.postWebhook(invoicePaid("evt_in", ONE_MONTH_OUT_SECONDS))
+
+        val account = assertNotNull(store.findAccountByEmail("buyer@x.com"))
+        assertEquals("owner-9", store.liveOwner(account.id))
     }
 
     private companion object {

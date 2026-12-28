@@ -8,7 +8,7 @@ import org.tenshu.core.collection.list.TList
 import org.tenshu.core.collection.list.toList
 import org.tenshu.core.common.impl.OperationDto
 import org.tenshu.core.common.impl.array.TListDto
-import org.tenshu.core.common.util.idToUuid
+import org.tenshu.core.common.util.idToUuidShared
 import org.tenshu.core.common.util.isGenericDataField
 import org.tenshu.core.common.util.length
 import org.tenshu.core.common.util.toLong
@@ -153,7 +153,7 @@ class BinaryParser(
         if (expectedBaseSchema is ReferenceSchema) {
             if (currentPosition + 16 > data.size) error("Buffer overflow reading naked reference at $currentPosition")
             val firstBytes = data.copyOfRange(currentPosition, currentPosition + 16)
-            if (firstBytes.contentEquals(idToUuid("tenshu/core/reference"))) {
+            if (firstBytes.contentEquals(REFERENCE_TAG)) {
                 currentPosition += 16
                 if (currentPosition + 16 > data.size) error("Buffer overflow reading reference target at $currentPosition")
             }
@@ -167,7 +167,7 @@ class BinaryParser(
         if (expectedBaseId == TList.ID) {
             if (currentPosition + 16 <= data.size) {
                 val typeIdBytes = data.copyOfRange(currentPosition, currentPosition + 16)
-                if (typeIdBytes.contentEquals(idToUuid(TList.ID))) {
+                if (typeIdBytes.contentEquals(LIST_TAG)) {
                     currentPosition += 16
                 }
             }
@@ -183,7 +183,7 @@ class BinaryParser(
             val typeIdBytes = data.copyOfRange(currentPosition, currentPosition + 16)
 
             // Special case: Explicit Reference tag
-            if (typeIdBytes.contentEquals(idToUuid("tenshu/core/reference"))) {
+            if (typeIdBytes.contentEquals(REFERENCE_TAG)) {
                 currentPosition += 16
                 if (currentPosition + 16 > data.size) error("Buffer overflow reading reference target at $currentPosition")
                 val targetIdBytes = data.copyOfRange(currentPosition, currentPosition + 16)
@@ -211,7 +211,7 @@ class BinaryParser(
 
             // Check if tag matches expected type or if tag is omitted for a concrete type
             if (expectedBaseId != null && expectedBaseId != Data.ID && expectedBaseSchema !is UnionSchema && expectedType !is UnionType) {
-                if (typeIdBytes.contentEquals(idToUuid(expectedBaseId))) {
+                if (typeIdBytes.contentEquals(idToUuidShared(expectedBaseId))) {
                     currentPosition += 16
                     dataSchema = expectedBaseSchema
                     resolvedTypeIdBytes = typeIdBytes
@@ -309,7 +309,7 @@ class BinaryParser(
 
         if (dataSchema is CompositeSchema) {
             val typeBytes =
-                if (isTaglessComposite) idToUuid(dataSchemaId) else resolvedTypeIdBytes ?: idToUuid(
+                if (isTaglessComposite) idToUuidShared(dataSchemaId) else resolvedTypeIdBytes ?: idToUuidShared(
                     dataSchemaId
                 )
             return parseComposite(data, currentPosition, dataSchema, expectedType, typeBytes)
@@ -561,3 +561,10 @@ private data class ParsingResult(
     val result: Data,
     val currentPosition: Int
 )
+
+/**
+ * The wire tags the parser compares against on every value, hashed once (they used to be hashed
+ * per value parsed — `core-schema-id-precompute.md` step 1). ⚠ Shared arrays: compare, never write.
+ */
+private val REFERENCE_TAG: ByteArray = idToUuidShared(Reference.ID)
+private val LIST_TAG: ByteArray = idToUuidShared(TList.ID)

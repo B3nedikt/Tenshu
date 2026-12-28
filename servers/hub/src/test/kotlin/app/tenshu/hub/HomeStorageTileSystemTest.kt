@@ -98,7 +98,7 @@ class HomeStorageTileSystemTest {
                 runtime!!.runBackupPassNow()
                 agent!!.publishStatus(force = true)
                 val row = phone.tenshuClient.hubManagementService.getHubStatus()
-                (row?.replicaFileCount?.get() ?: 0L) >= 1L
+                (row?.replicaFileCount?.get() ?: 0L) >= 1L && row!!.lastBackupPassAtEpochMs.get() > 0L
             }
 
             // Home's repository, exactly as home-desktop assembles it (mock

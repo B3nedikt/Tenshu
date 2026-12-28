@@ -1,5 +1,12 @@
 package org.tenshu.sdk.ios
 
+import org.tenshu.photo.PhotoService
+import org.tenshu.core.file.FileService
+import org.tenshu.sync.proxy.connectivity
+import org.tenshu.sync.proxy.SyncHealthHolder
+import app.tenshu.photos.ui.setup.ClientSetupSheetSource
+import app.tenshu.photos.ui.setup.SetupSheetState
+import org.tenshu.inference.InferenceCapability
 import app.tenshu.photos.data.LibraryWatch
 import app.tenshu.photos.data.PhotosRepository
 import app.tenshu.photos.data.TenshuPhotosRepository
@@ -22,9 +29,12 @@ import org.tenshu.core.common.proxy.db.sqlite.SharedReplicaTaskProtection
 import org.tenshu.inference.proxy.ContinuedTask
 import app.tenshu.control.ui.screens.models.ModelsRepository
 import app.tenshu.control.di.ownedInferenceStoresModule
+import app.tenshu.control.di.photosTextIndexModule
+import app.tenshu.control.di.OwnedTextIndex
 import org.tenshu.inference.proxy.catalog.ModelTransferReport
 import app.tenshu.control.di.photosOnDeviceAiModule
 import app.tenshu.reachability.ControlReachability
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -44,6 +54,8 @@ import org.tenshu.core.common.TenshuClient
 import org.tenshu.core.common.delegate.SecureStorageDelegate
 import org.tenshu.core.common.epc.RealmKeyMaterial
 import org.tenshu.core.common.epc.RealmKeyMaterialBridge
+import org.tenshu.sync.client.syncService
+import org.tenshu.sync.syncNow
 import org.tenshu.sync.common.SyncManager
 import platform.Foundation.NSBundle
 
@@ -59,9 +71,9 @@ import platform.Foundation.NSBundle
  * keeps this file thin. (Android's `photosSchemaConfigs` list has no counterpart here: route 1 runs
  * the whole proxy graph in-process, so every schema is registered by construction.)
  *
- * ⚠⚠ **Photos does not drain the backup on iOS** (PIO-D5). Drive's in-process runtime runs the
- * PhotoKit drain; two route-1 processes draining one cursor into one replica would upload twice.
- * Photos writes the same selection rows (PIO-5) and shows status.
+ * ⚠⚠ **Photos drains the backup only while Drive is not on the iPhone** ([PhotosBackup],
+ * `photos-ios-standalone-library.md` §6). Both apps read one cursor into one replica, so one of
+ * them drains at a time, under the device's drain lease.
  *
  * ⚠⚠ **Photos owns the inference stores on iOS** (PIO-D10, `ios-on-device-inference.md` §3.1): the
  * vector and template logs, the model bytes and their index live in Photos' own container, bound
@@ -159,6 +171,7 @@ object PhotosLocalRuntime {
         FirstPartyLocalRuntime.Config(
             clientId = PHOTOS_CLIENT_ID,
             secureStorageService = SECURE_STORAGE_SERVICE,
+            heldServicesShown = listOf(PhotoService.ID, FileService.ID),
         ),
     )
 
@@ -175,6 +188,8 @@ object PhotosLocalRuntime {
         internal val onDeviceAi: Boolean,
         /** Whether the face backend was bound too: the face flag over [onDeviceAi]'s answer. */
         internal val faces: Boolean,
+        /** Whether the pets backend was bound too: the pets flag over [onDeviceAi]'s answer. */
+        internal val pets: Boolean,
         /**
          * What the Models screen is built over. ⚠ A provider, resolved when the screen first
          * opens: resolving it constructs the graph's model source, which is not launch-path work.
@@ -235,6 +250,11 @@ object PhotosLocalRuntime {
         onDeviceAi: OnDeviceAiInputs? = null,
         /** A test's bindings over the on-device AI module (a compiler that compiles nothing). */
         onDeviceAiOverrides: Module? = null,
+        /**
+         * A test's reader for the words in images; `null` is Vision where this device runs it. ⚠ The
+         * simulator's test runner gets no observations from Vision (`IosImageOcrTest`), an app does.
+         */
+        textOcr: (() -> org.tenshu.file.proxy.ios.IosPageOcr?)? = null,
     ): Assembly {
         val ownedRoot: String = inferenceRoot ?: OwnedInferenceStores.privateRoot()
         // ⚠⚠ Decided here, once, before anything is offered: nothing below can change it, and
@@ -261,20 +281,32 @@ object PhotosLocalRuntime {
             excludeFromBackup = inferenceBackupExclusion ?: OwnedInferenceStores::excludeFromBackup,
             storeEpoch = replicaEpoch,
         )
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        // The backup's uploads (`photos-ios-standalone-library.md` §6): the PhotoKit-capable source
+        // reader and the background session's content store, whoever runs the backup now.
+        val backupUploads: Module = PhotosBackup.uploadModule(scope) { kotlin.time.Clock.System.now().toEpochMilliseconds() }
+        // `photos-ios-text-search.md` PTS-D1…D4: the words in the photos and their captions, on every
+        // phone (neither is the downloaded model), under the same root and custody as the stores above.
+        // ⚠ The pass's bar is the AI module's where that is installed, this module's elsewhere.
+        val textIndex: Module = photosTextIndexModule(
+            root = ownedRoot,
+            foreground = { PhotosOnDeviceAi.inForeground() },
+            bar = !aiAdmitted,
+            pageOcr = textOcr ?: { org.tenshu.file.proxy.ios.VisionTextRecognition.takeIf { it.isAvailable } },
+        )
         val base = runtime.assembleBase(
             replicaDirectory = replicaDirectory,
             secureStorage = secureStorage,
             handedOffMaterial = handedOffMaterial,
             relayBaseUrl = relayBaseUrl,
-            // ⚠ Not admitted: the very module this graph had before the flag existed.
+            // ⚠ Not admitted: the stores, the text index and the backup's uploads, and no on-device AI module.
             appOverrides = if (aiAdmitted) {
-                module { includes(listOfNotNull(ownedStores, photosOnDeviceAiModule(ownedRoot, faces = facesAdmitted, pets = petsAdmitted), onDeviceAiOverrides)) }
+                module { includes(listOfNotNull(ownedStores, textIndex, backupUploads, photosOnDeviceAiModule(ownedRoot, faces = facesAdmitted, pets = petsAdmitted), onDeviceAiOverrides)) }
             } else {
-                ownedStores
+                module { includes(ownedStores, textIndex, backupUploads) }
             },
         )
         val client = base.tenshuClient
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         base.stopsWithTestGraph(scope)
         // ⚠ No schema-skew source: route 1 runs this app's own proxy, so there is no app↔proxy
         // skew to announce (Android's announce path has no counterpart), and `null` degrades to the
@@ -295,12 +327,14 @@ object PhotosLocalRuntime {
                 watchScope = CoroutineScope(scope.coroutineContext + Dispatchers.Default.limitedParallelism(1)),
                 // An edited copy's push to the relay outlives the editor (`photos-editing.md` §9.6).
                 copyUploadScope = scope,
+                pickedPhotos = IosPickedPhotoSource,
             ),
             reachability = reachability,
             scope = scope,
             inferenceRoot = ownedRoot,
             onDeviceAi = aiAdmitted,
             faces = facesAdmitted,
+            pets = petsAdmitted,
             // ⚠ From the same inputs the decision above was made from, so the screen and the
             // graph cannot disagree about whether this phone is offered a model.
             modelsRepository = {
@@ -414,8 +448,23 @@ object PhotosLocalRuntime {
         // F7: People's `groupingRunsHere`, from the same assembly — never a literal in Swift.
         PhotosSurface.installFaceGrouping(faceGrouping(assembly))
         PhotosSurface.installModels(assembly.modelsRepository)
+        // OB-3b: the first-run sheet over this graph's in-process proxy, where it can run anything.
+        // ⚠ On every phone: only the model features need on-device AI (Vision, the search model). A phone
+        // without it gets a sheet of its *Places* page alone, and no feature rows (§21).
+        PhotosSetup.install(setupSheet(assembly))
+        // OB-6b: *Find places by name online*, over the same in-process proxy; no model needed.
+        PhotosPlaceSearch.install(
+            switch = app.tenshu.photos.settings.PlaceSearchOnlineStore(assembly.tenshuClient),
+            lookup = app.tenshu.photos.data.MapRegionOnlinePlaceLookup(assembly.tenshuClient),
+            scope = assembly.scope,
+        )
+        // §6: the backup's settings, and its engine while Drive is not on this iPhone.
+        PhotosBackup.attach(assembly.tenshuClient, assembly.koin, assembly.scope)
         // The stamp's first check point: before anything can be bound over the stores.
         launchInferenceCheck(assembly, launch = true)
+        // PTS-D5: the words in the photos, read while Photos is in front. At a cold launch the scene is
+        // already active here (the app reports it before it installs); otherwise the next foreground asks.
+        if (PhotosOnDeviceAi.inForeground()) indexPhotoText(assembly)
         // The graph is complete; only from here does the shared store's host take it, and it may
         // stop it at once (a not-ready stand-in). Nothing when the process has no binding.
         runtime.graphReady()
@@ -444,6 +493,21 @@ object PhotosLocalRuntime {
     fun checkAtForeground() {
         val assembly = installed ?: return
         launchInferenceCheck(assembly, launch = false)
+        indexPhotoText(assembly)
+    }
+
+    /**
+     * A document pass over the photos' words (`photos-ios-text-search.md` PTS-D5), at most once per
+     * 30 minutes ([OwnedTextIndex.startPass]'s throttle; a refusal spends nothing). ⚠ On the assembly's
+     * scope, so a stopped graph's ask goes with it, and after the store check it would otherwise race.
+     */
+    private fun indexPhotoText(assembly: Assembly) {
+        val koin: Koin = assembly.koin
+        assembly.scope.launch {
+            assembly.checking?.join()
+            runCatching { OwnedTextIndex.startPass(koin) }
+                .onFailure { println("PhotosLocalRuntime -> the photo text pass did not start: $it") }
+        }
     }
 
     /**
@@ -467,6 +531,10 @@ object PhotosLocalRuntime {
      * plain files with no handle to close, so nothing else is owed.
      */
     internal fun teardownGraph(assembly: Assembly) {
+        // Its holder runs on the graph's scope, which goes now; the rebuild installs the next one.
+        PhotosSetup.install(null)
+        PhotosPlaceSearch.uninstall()
+        PhotosBackup.detach(assembly.tenshuClient)
         assembly.scope.cancel()
         if (assembly.onDeviceAi) assembly.unloading = PhotosOnDeviceAi.retire(assembly.koin)
         // ⚠ B.16 (241): the stopped graph's index pass, stopped and waited for on a
@@ -482,9 +550,48 @@ object PhotosLocalRuntime {
 
     private val teardownScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
+    /**
+     * The setup sheet's holder over [assembly]'s client (`photos-feature-onboarding.md` §5: on iOS the op
+     * runs in-process). ⚠ Photos' index holds photos only (`photos-ios-text-search.md` PTS-D2), so *By
+     * the words* is photo text alone here, and its row never waits on a documents switch this phone
+     * cannot turn on. Faces and pets each have their own
+     * build flag, so a phone whose graph did not bind one is not offered its row, and a phone without
+     * on-device AI is offered none: its sheet is the *Places* page alone (§21). No backup rows: Photos on
+     * iOS holds no backup setting.
+     */
+    private fun setupSheet(assembly: Assembly): SetupSheetState = SetupSheetState(
+        source = ClientSetupSheetSource(
+            client = assembly.tenshuClient,
+            notHere = if (!assembly.onDeviceAi) {
+                InferenceCapability.entries.toSet()
+            } else {
+                setOfNotNull(
+                    // ⚠ *By the words in them* is offered: Photos' own index and pass find the words in
+                    // photos and their captions (`photos-ios-text-search.md`), and the setup counts Vision
+                    // as needing no model (PTS-D6). Its documents half is not this app's.
+                    InferenceCapability.TEXT_IN_DOCUMENTS,
+                    InferenceCapability.FACE_CLUSTERING.takeUnless { assembly.faces },
+                    InferenceCapability.PET_RECOGNITION.takeUnless { assembly.pets },
+                )
+            },
+            // §21 AP-1: a *Places* page with no regions and no map-online row (iOS streams no map): Apple
+            // Maps, pre-chosen, and *Find places by name online*.
+            places = app.tenshu.photos.ui.setup.NoRegionsPlacesSetup,
+            searchOnline = app.tenshu.photos.settings.PlaceSearchOnlineStore(assembly.tenshuClient),
+            // ⚠ The phone's own defaults, never a synced row (`ios-apple-maps-option.md` D3).
+            appleMaps = PhotosPlacesMap,
+            connectivity = assembly.koin.get<SyncHealthHolder>().observe().map { it.connectivity() },
+        ),
+        scope = CoroutineScope(
+            assembly.scope.coroutineContext + SupervisorJob(assembly.scope.coroutineContext[Job]) +
+                CoroutineExceptionHandler { _, e -> println("PhotosSetup -> $e") },
+        ),
+    )
+
     /** [deprovision]'s body over a given assembly — the testable entry point. */
     internal fun deprovision(assembly: Assembly?) {
         PhotosSurface.installNotConnected()
+        PhotosPlaceSearch.uninstall()
         // §36 step 2: an identity teardown leaves no Collections cards behind.
         PhotosSurface.clearCollectionsSnapshot()
         if (assembly != null) {
@@ -908,6 +1015,31 @@ object PhotosLocalRuntime {
 
     private fun continuedIndexing(): ContinuedIndexing? =
         installed?.takeIf { it.onDeviceAi }?.koin?.let { koin -> runCatching { koin.get<ContinuedIndexing>() }.getOrNull() }
+
+    /**
+     * The background-refresh wake (`BGAppRefreshTask`), for the backup Photos runs while Drive is
+     * not on the iPhone. **Call [PhotosBackup.refresh] on the main thread first**, so a Drive
+     * installed since the last foreground is seen. Answers at once, having read nothing, unless
+     * the backup is Photos' now; else one gated drain inside a bounded window.
+     */
+    suspend fun runBackupRefresh(maxWaitSeconds: Int = 15): String {
+        if (!isProvisioned()) return "backup-refresh: not provisioned"
+        if (PhotosBackup.observeRunner().value != PhotosBackup.Runner.PHOTOS) return "backup-refresh: not Photos' backup"
+        if (installed == null) return "backup-refresh: no graph"
+        // ⚠⚠ Under an entry token (`ios-shared-store-sqlite.md` B.15), so the gate admits the
+        // wake's work and the token's expiry ends it.
+        return SharedReplicaEntries.withProtection("photos-backup-refresh") {
+            runtime.wakeSharedReplica()
+            // The same kick Drive's wake gives: rows saved since the last push go out in this
+            // wake's window, not at a scheduler tick a suspended Photos may not reach. ⚠ Given
+            // before the drain, so the rows of THIS wake's uploads ride the scheduler's own tick
+            // inside the window, or the next wake.
+            installed?.tenshuClient?.let { client -> runCatching<Unit> { client.syncService.syncNow() } }
+            runCatching { PhotoBackupSurface.backupNow() }
+            kotlinx.coroutines.delay(maxWaitSeconds * 1000L)
+            "backup-refresh: drain window (${maxWaitSeconds}s) elapsed"
+        } ?: "backup-refresh: no protected time, or it expired"
+    }
 
     /** Whether Photos still holds adopted custody at rest — the deprovision trigger. */
     fun hasResidualCustody(): Boolean {

@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import app.tenshu.fit.data.FitRepository
 import app.tenshu.fit.data.HealthPermissionRequester
 import app.tenshu.fit.data.MockFitRepository
@@ -78,7 +79,8 @@ class ProfileScreenTest {
             onAllNodesWithText("Google Fit is not sharing with Health Connect yet", useUnmergedTree = true)
                 .fetchSemanticsNodes().isNotEmpty()
         }
-        onNodeWithText("Fix this", useUnmergedTree = true).assertIsDisplayed()
+        // Scrolled to: with every row a full 48 dp target the notice can sit below the window.
+        onNodeWithText("Fix this", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
         onNodeWithText("Google Fit is not sharing with Health Connect yet", useUnmergedTree = true).performClick()
         waitUntil { wizardOpened == 1 }
         // A picker IS bound here, so the export line is available — and must still not be the
@@ -102,6 +104,7 @@ class ProfileScreenTest {
         }
         // The remedy, not just the diagnosis: an explanation the user cannot act on is a dead end.
         onNodeWithText("Import a Google Takeout export to bring that history in.", useUnmergedTree = true)
+            .performScrollTo()
             .assertIsDisplayed()
         // `assertExists`, not `assertIsDisplayed`: the row it points at sits further down a
         // scrolling column and is off-screen at the test window's height. Its presence is the claim

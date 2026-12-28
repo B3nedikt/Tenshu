@@ -1,6 +1,7 @@
 package app.tenshu.control.ui.screens.services
 
 import app.tenshu.control.data.CommerceProducts
+import app.tenshu.control.data.EndedSignIn
 import app.tenshu.control.data.PublisherAccount
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -134,5 +135,20 @@ class ServicesStatusSnapshotTest {
             ),
         )
         assertEquals(ServicesStatusSnapshot.EMPTY, servicesStatusSnapshot(null, null))
+    }
+
+    /** ⚠ iOS offers sign-in from this key. "syncedRealm" would send the user to another device, and this is the one. */
+    @Test
+    fun anEndedSignIn_isItsOwnSource_fundedOrNot() {
+        val ended = EndedSignIn("b@example.com", noticeDismissed = true)
+        val funded = StorageStatusModel(hasStorage = true, usedBytes = 42L, limitBytes = CommerceProducts.BASIC_LIMIT_BYTES)
+
+        val stillFunded = servicesStatusSnapshot(account = null, status = funded, endedSignIn = ended)
+        assertEquals("signInEnded", stillFunded.sourceKey)
+        assertEquals("basic", stillFunded.planKey)
+        assertEquals(42L, stillFunded.usedBytes)
+
+        assertEquals("signInEnded", servicesStatusSnapshot(null, null, ended).sourceKey)
+        assertEquals("none", servicesStatusSnapshot(null, null, ended).planKey)
     }
 }

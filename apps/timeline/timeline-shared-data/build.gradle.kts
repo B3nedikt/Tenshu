@@ -29,7 +29,7 @@ kotlin {
 
     android {
         namespace = "app.tenshu.timeline.data"
-        compileSdk = 37
+        compileSdk { version = release(37) { minorApiLevel = 2 } }
         minSdk = 24
     }
 
@@ -70,6 +70,9 @@ kotlin {
                 implementation(project(":file-service"))
                 implementation(project(":file-service-common"))
                 implementation(project(":file-service-client"))
+                // CAP-5b (`photos-embedded-captions.md` §14): the Takeout photo import writes the
+                // caption a Google Photos sidecar carries as the user's `PhotoCaption`.
+                implementation(project(":photo-service"))
                 implementation(project(":health-service"))
                 implementation(project(":health-service-client"))
 
@@ -132,6 +135,9 @@ kotlin {
                 // B5: the photo import writes through the file service, so its test stands one up
                 // in-process alongside the others.
                 implementation(project(":file-service-proxy"))
+                implementation(project(":photo-service-common"))
+                implementation(project(":photo-service-client"))
+                implementation(project(":photo-service-proxy"))
                 implementation(project(":core-test-utils"))
                 // The geocoding-consent test stands the real map-region proxy up beside the others,
                 // with a recording egress where Photon would be — so "no request left" is observed

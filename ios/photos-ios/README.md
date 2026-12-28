@@ -16,8 +16,9 @@ hosted by that graph, so the runtime is thin.
 Without provisioning it shows the shared **wall** (`ConnectToControlView`, ADR 0022), not the
 banner — a photo library has nothing legible without data (PIO-D4).
 
-⚠ **Photos does not back anything up.** Drive runs the PhotoKit drain on iOS, as on Android
-(PIO-D5); Photos shows what is in the realm.
+⚠ **Photos backs up the photo library only while Tenshu Drive is not on the iPhone**
+(`photos-ios-standalone-library.md` §6; `PhotoBackup.swift`, `PhotosBackup.kt`). With Drive
+installed the backup is Drive's, and Photos shows where it is. One app drains at a time.
 
 ## The rule this app is built by
 

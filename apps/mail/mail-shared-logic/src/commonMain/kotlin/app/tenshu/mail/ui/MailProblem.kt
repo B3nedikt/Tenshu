@@ -15,6 +15,9 @@ sealed interface MailProblem {
     /** Send was pressed on a message addressed to nobody. */
     data object NoRecipient : MailProblem
 
+    /** A contact on mail from an account, or an address on Tenshu mail (§3.11 *Sending from an account*). */
+    data object RecipientsDoNotFitSender : MailProblem
+
     /** This device does not have an attachment's bytes yet; the next exchange fetches them. */
     data object AttachmentNotHereYet : MailProblem
 

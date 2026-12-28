@@ -107,22 +107,23 @@ Tenshu-Apps wie Tenshu Drive brauchen Control, eingerichtet auf demselben Gerät
 ::: web
 1. **Öffne [tenshu.app/start](/start)** in deinem Browser. Im Browser ist Tenshu Control Teil der
    Website, es gibt also nichts zu installieren.
-   ![Die Seite „Willkommen bei Tenshu“, mit „Kostenlos registrieren“, „Ich habe Tenshu schon“ und „Erst mal lokal ausprobieren“](shot:01-welcome)
-2. **Erstelle dein Realm.** Wähle **Kostenlos registrieren**. **Erst mal lokal ausprobieren**
-   geht auch, dann liegen deine Daten aber nur in diesem Browser.
+   ![Die Seite „Willkommen bei Tenshu“, mit „Konto erstellen“, „Ich nutze Tenshu bereits“ und „Ohne Konto nutzen“](shot:01-welcome)
+2. **Erstelle dein Realm.** Wähle **Konto erstellen** und richte einen Passkey für diesen Browser
+   ein. **Ohne Konto nutzen** geht auch, dann liegen deine Daten aber nur in diesem Browser.
+3. **Wähle einen Tarif.** Für den Anfang reicht Free. Dein Tarif ist der verschlüsselte Speicher,
+   über den deine Geräte synchronisieren, deshalb kommt er vor deinen anderen Geräten.
    ![Die Registrierungsseite](shot:11-sign-up)
-3. **Sichere deine Wiederherstellungsphrase.** Schreib die 24 Wörter auf Papier oder bewahre sie
-   in einem Passwortmanager auf. Mach keinen Screenshot: Deine Foto-Sicherung ist unter Umständen
-   für andere sichtbar. Tenshu prüft danach, ob du sie gesichert hast.
-   ![Die Seite „Speichere deine Wiederherstellungsphrase“ mit 24 nummerierten Wörtern](shot:03-recovery-phrase)
-4. **Schalte die Synchronisierung ein.** Wenn du noch keinen Plan gewählt hast, öffne **Dienste**
-   und wähle einen.
-   ![Die Seite „Dienste“ mit den Plänen Free, Basic und Premium](shot:10-services)
-5. **Füge dein anderes Gerät hinzu.** Installiere dort Tenshu Control und wähle **Ich habe Tenshu
-   auf einem anderen Gerät**. Öffne im Browser **Geräte** → **Neues Gerät koppeln**. Der
-   Kopplungscode läuft nach 5 Minuten ab. Prüfe, dass beide Geräte denselben Bestätigungscode
-   anzeigen.
-   ![Der Dialog „Neues Gerät koppeln“ mit einem Kopplungscode](shot:09-add-device)
+4. **Füge dein anderes Gerät hinzu.** Sobald dein Tarif aktiv ist, fragt Tenshu, welches Gerät du
+   hinzufügen möchtest, und führt dich hindurch. Installiere dort Tenshu Control, wähle **Ich habe
+   Tenshu auf einem anderen Gerät** und scanne den Code oder füge ihn ein. Prüfe vor dem
+   Bestätigen, dass beide Geräte denselben Code anzeigen. Später geht es über **Geräte** →
+   **Gerät hinzufügen**.
+   ![Die Seite „Gerät hinzufügen“ mit einem Kopplungscode](shot:09-add-device)
+5. **Sichere deine Wiederherstellungsphrase.** Öffne
+   [Wiederherstellung](/control/settings/recovery) und wähle **Jetzt einrichten**. Schreib die 24
+   Wörter auf Papier oder bewahre sie in einem Passwortmanager auf. Mach keinen Screenshot: Deine
+   Foto-Sicherung ist unter Umständen für andere sichtbar.
+   ![Die Seite mit der Wiederherstellungsphrase und 24 nummerierten Wörtern](shot:03-recovery-phrase)
 :::
 
 ## Wie Tenshu Control deine Daten privat hält {#privacy}
@@ -200,7 +201,7 @@ Schickt dich der Schalter zu Windows, aktiviere Tenshu Control dort unter **Eins
 
 Tenshu bewahrt die Schlüssel dieses Browsers in seinen Websitedaten auf. Wenn du sie löschst,
 gehört dieser Browser nicht mehr zu deinem Realm. Deine anderen Geräte haben deine Daten weiterhin.
-Wähle **Ich habe Tenshu schon** auf [tenshu.app/start](/start), um diesen Browser erneut
+Wähle **Ich nutze Tenshu bereits** auf [tenshu.app/start](/start), um diesen Browser erneut
 hinzuzufügen, oder stelle mit deiner Wiederherstellungsphrase wieder her.
 :::
 

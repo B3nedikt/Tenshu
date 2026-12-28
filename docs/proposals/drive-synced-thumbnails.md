@@ -1012,6 +1012,9 @@ for each File row (schema-driven, bounded scan):
   declared by construction and the reclamation sweep can name it. A pass that wrote the blob and
   emitted its own way would mint exactly the undeclared population §9.7 of
   `content-plane-refcount.md` exists to unstrand.
+- ⚠ **Since 2026-12-24 the pass also mints a `LIST` or `LARGE` that no device made**, after
+  asking the relay: [`file-streaming-upload.md`](file-streaming-upload.md) §6g. The two are
+  still in no wanted set, so the pass now walks the rows even when no device wants a class.
 - `present(file)` is a local fact: `thumbnailPath(contentId, class)` has bytes in the
   `FileDatabase`. `HasLocalData` is the existing op; the render is `GetPreview` with
   `GENERATE_FRESH` for a still and the `MotionThumbnailRenderer` seam for a clip — the mint code

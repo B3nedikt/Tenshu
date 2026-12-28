@@ -45,6 +45,12 @@
     <string name="home_offline_maps_suggestion_dismiss">Not now</string>
     <string name="home_schema_fence_title">Update Control to keep syncing</string>
     <string name="home_schema_fence_body">Tenshu Control on this device is older than your other devices, so new changes aren't arriving for any app. Your files here are safe.</string>
+    <string name="home_schema_hold_title">Some data is waiting for a Control update</string>
+    <string name="home_schema_hold_body">Another of your devices uses a newer version of part of your data. Those items will arrive after you update Tenshu Control, and they can't be changed on this device until then. Everything else keeps syncing, and everything here is safe.</string>
+    <string name="home_sign_in_ended_title">Sign in again</string>
+    <string name="home_sign_in_ended_body">Your sign-in as %1$s has ended. Sign in again to keep your storage plan up to date. If you deleted this account, you can dismiss this.</string>
+    <string name="home_sign_in_ended_sign_in">Sign in</string>
+    <string name="home_sign_in_ended_dismiss">Dismiss</string>
     <string name="home_quota_soft_limit_title">Storage almost full</string>
     <string name="home_quota_soft_limit_body">You're using 80% of your free Tenshu storage.</string>
     <string name="home_quota_soft_limit_see_plans">See plans</string>
@@ -207,6 +213,7 @@
     <string name="recovery_phrase_title">Recovery Phrase</string>
     <string name="recovery_phrase_warning">Keep this phrase secret and safe. It is the only way to recover your data if you lose access to all your devices.</string>
     <string name="recovery_phrase_hidden_placeholder">••••••••••••••••••••</string>
+    <string name="recovery_phrase_word_description">Word %1$d: %2$s</string>
     <string name="recovery_phrase_hide">Hide</string>
     <string name="recovery_phrase_show">Show</string>
     <string name="recovery_phrase_copy">Copy</string>
@@ -462,6 +469,7 @@
     <string name="shares_shared_folder_unnamed">Shared folder</string>
     <string name="shares_revoke_action">Revoke share</string>
     <string name="shares_revoked_badge">Revoked</string>
+    <string name="shares_revoke_failed">Couldn't revoke this link, so it may still work. Check your connection and try again.</string>
     <string name="shares_shared_on">Shared %1$s</string>
     <string name="shares_default_file_name">this file</string>
     <string name="shares_revoke_dialog_title">Revoke link?</string>
@@ -552,6 +560,7 @@
     <string name="services_manage_subscription">Manage subscription</string>
     <string name="services_change_identity">Change identity method</string>
     <string name="services_disconnect">Disconnect</string>
+    <string name="services_sign_in_ended_body">Your sign-in on this device has ended. Sign in again to keep your storage plan up to date, unless you deleted the account.</string>
     <string name="services_synced_body">Synced from your account. You haven't signed in on this device yet.</string>
     <string name="services_synced_manage_hint">Sign in on this device to change your plan, manage billing, or renew.</string>
     <string name="services_sign_in_to_manage">Sign in to manage</string>

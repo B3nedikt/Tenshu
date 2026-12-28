@@ -9,13 +9,17 @@ import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.content.OutgoingContent
 import io.ktor.http.contentType
 import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
+import io.ktor.utils.io.ByteWriteChannel
+import io.ktor.utils.io.writeFully
 import java.io.File
 import java.security.MessageDigest
 import java.util.Base64
 import java.util.HexFormat
+import kotlinx.coroutines.CompletableDeferred
 import org.tenshu.core.common.RELAY_PROTOCOL_VERSION
 import org.tenshu.core.common.module.coreCommonModule
 import org.tenshu.core.common.parser.BinarySerializer
@@ -32,16 +36,20 @@ import org.tenshu.core.time.HybridLogicalClock
 import org.tenshu.identity.common.identityServiceCommonModule
 import org.tenshu.core.collection.list.toList
 import org.tenshu.sync.DeleteBlock
+import org.tenshu.sync.SyncBlock
 import org.tenshu.sync.common.MemberDeviceBinding
 import org.tenshu.sync.common.MembershipCapability
 import org.tenshu.sync.common.MembershipRevocation
+import org.tenshu.sync.common.RealmDeletion
 import org.tenshu.sync.common.deviceIdForPublicKey
 import org.tenshu.sync.common.syncServiceCommonModule
 import org.tenshu.sync.relay.RelayConfig
 import org.tenshu.sync.relay.SyncMailbox
+import org.tenshu.sync.relay.auth.DeviceRegistry
 import org.tenshu.sync.relay.auth.KnownDevicesStore
 import org.tenshu.sync.relay.auth.MasterDelegationVerifier
 import org.tenshu.sync.relay.cascadedTombstone
+import org.tenshu.sync.relay.edgedPush
 import org.tenshu.sync.relay.mailbox.ContentBlobStore
 import org.tenshu.sync.relay.mailbox.ContentEdgeRegistry
 import org.tenshu.sync.relay.mailbox.ContentEdgeStore
@@ -50,6 +58,8 @@ import org.tenshu.sync.relay.mailbox.MembershipStore
 import org.tenshu.sync.relay.mailbox.RealmStore
 import org.tenshu.sync.relay.seedEdge
 import org.tenshu.sync.relay.storage.RelayDatabase
+import org.tenshu.sync.relay.storage.SqliteContentEdgeStore
+import org.tenshu.sync.relay.storage.SqliteDeviceRegistry
 import org.tenshu.sync.relay.storage.SqliteMembershipStore
 import org.tenshu.sync.relay.testModule
 import kotlin.test.Test
@@ -247,7 +257,7 @@ class MemberDeviceTombstoneGuardTest {
     }
 
     private fun ApplicationTestBuilder.mountRelay(
-        knownDevices: KnownDevicesStore,
+        knownDevices: DeviceRegistry,
         membershipStore: MembershipRegistry = MembershipStore(),
         contentEdges: ContentEdgeRegistry = ContentEdgeStore(),
         contentBlobs: ContentBlobStore = ContentBlobStore(),
@@ -486,6 +496,246 @@ class MemberDeviceTombstoneGuardTest {
 
         assertEquals(HttpStatusCode.OK, pushDeviceTombstone(ownerDeviceId, ownerDeviceKey, memberDeviceId))
         assertNull(knownDevices.getPublicKey(realmId, memberDeviceId), "the guard applies to member pushers only")
+    }
+
+    // --- a device that loses its standing while its body is still arriving -------------------------------------------
+
+    /** A registry that reports when [deviceId]'s key has been read, i.e. when its JWT has been checked. */
+    private class SignallingDevices(private val real: KnownDevicesStore, private val deviceId: String) : DeviceRegistry by real {
+        val authenticated = CompletableDeferred<Unit>()
+
+        override fun getPublicKey(ownerId: String, deviceId: String): ByteArray? =
+            real.getPublicKey(ownerId, deviceId).also { if (deviceId == this.deviceId && armed) authenticated.complete(Unit) }
+
+        @Volatile
+        var armed = false
+    }
+
+    /** Posts [body] to [path], sending its first bytes, running [midBody] once the sender is authenticated, then the rest. */
+    private suspend fun ApplicationTestBuilder.postHoldingTheBody(
+        path: String,
+        devices: SignallingDevices,
+        token: String,
+        body: ByteArray,
+        midBody: suspend () -> Unit,
+    ): HttpResponse {
+        devices.armed = true
+        return client.post(path) {
+            header("Authorization", "Bearer $token")
+            setBody(object : OutgoingContent.WriteChannelContent() {
+                override val contentType = ContentType.Application.OctetStream
+                override suspend fun writeTo(channel: ByteWriteChannel) {
+                    channel.writeFully(body, 0, 10)
+                    channel.flush()
+                    devices.authenticated.await()
+                    midBody()
+                    channel.writeFully(body, 10, body.size)
+                    channel.flush()
+                }
+            })
+        }
+    }
+
+    /** A protocol-1 `Device` tombstone revoking the owner's device, aimed at [holder]: both of its effects in one. */
+    private fun evictingTombstone(pusherDeviceId: String, holder: String): ByteArray = serializer.serialize(
+        cascadedTombstone(
+            ctx,
+            DeleteBlock.create(
+                context = ctx,
+                blockId = "held-tombstone",
+                ownerId = realmId,
+                hlc = HybridLogicalClock.create(ctx, Long.MAX_VALUE / 2, 0, pusherDeviceId),
+                targetEntityIdHash = holder,
+                targetEntityType = "tenshu/identity/device",
+                revokedDeviceId = ownerDeviceId,
+                authTag = ByteArray(32) { 1 },
+            ),
+            emptyList(),
+            relayProtocolVersion = org.tenshu.sync.relay.TOMBSTONE_REVOKES_PROTOCOL,
+        ),
+    )
+
+    /**
+     * ⚠⚠ `/revoke` ends by clearing the member's admission rows, so a member whose tombstone is still arriving would no
+     * longer read as a member, and its tombstone would commit as an owner device's.
+     */
+    @Test
+    fun aMemberRemovedWhileItsTombstoneArrives_isNotTakenForAnOwnerDevice() = testApplication {
+        val real = KnownDevicesStore()
+        val devices = SignallingDevices(real, memberDeviceId)
+        val edges = ContentEdgeStore()
+        val mailbox = SyncMailbox()
+        mountRelay(devices, contentEdges = edges, syncMailbox = mailbox)
+        bootstrapAndAdmitMember()
+        edges.seedEdge(realmId, "shared-file-holder", "data", "content-1")
+
+        val response = postHoldingTheBody(
+            "/sync/push-tombstone", devices, jwtFor(memberDeviceId, memberDeviceKey),
+            evictingTombstone(memberDeviceId, "shared-file-holder"),
+        ) {
+            val signature = stubEd25519Signature(masterKey, MembershipRevocation.message(realmId, memberAuthority, 0L, 5_000L))
+            val revoked = client.post("/sync/realm-member/revoke") {
+                contentType(ContentType.Application.Json)
+                setBody(
+                    """{"realmId":"$realmId","memberAuthorityPublicKey":"${b64(memberAuthority)}","epoch":0,""" +
+                        """"revokedAt":5000,"signature":"${b64(signature)}"}"""
+                )
+            }
+            assertEquals(HttpStatusCode.NoContent, revoked.status)
+        }
+
+        assertTrue(
+            response.status == HttpStatusCode.PaymentRequired || response.status == HttpStatusCode.Unauthorized,
+            "refused as a member, or as a device no longer registered: ${response.status}",
+        )
+        assertNotNull(real.getPublicKey(realmId, ownerDeviceId), "the owner's device is still registered")
+        assertEquals("content-1", edges.register(realmId, "shared-file-holder", "data")?.contentId, "the edge stands")
+        assertTrue(mailbox.getTombstones(realmId, 0L).tombstones.toList().isEmpty(), "nothing was stored")
+    }
+
+    /** The same for a device that was never a member: only the check inside the commit can see this one. */
+    @Test
+    fun aDeviceRevokedWhileItsTombstoneArrives_commitsNothing() = testApplication {
+        val real = KnownDevicesStore()
+        val devices = SignallingDevices(real, ownerDeviceId)
+        val edges = ContentEdgeStore()
+        val mailbox = SyncMailbox()
+        mountRelay(devices, contentEdges = edges, syncMailbox = mailbox)
+        bootstrapAndAdmitMember()
+        edges.seedEdge(realmId, "shared-file-holder", "data", "content-1")
+
+        val response = postHoldingTheBody(
+            "/sync/push-tombstone", devices, jwtFor(ownerDeviceId, ownerDeviceKey),
+            evictingTombstone(ownerDeviceId, "shared-file-holder"),
+        ) { real.revoke(realmId, ownerDeviceId) }
+
+        assertEquals(HttpStatusCode.Unauthorized, response.status)
+        assertEquals("content-1", edges.register(realmId, "shared-file-holder", "data")?.contentId)
+        assertTrue(mailbox.getTombstones(realmId, 0L).tombstones.toList().isEmpty())
+    }
+
+    @Test
+    fun aDeviceRevokedWhileItsPushArrives_commitsNothing() = testApplication {
+        val real = KnownDevicesStore()
+        val devices = SignallingDevices(real, ownerDeviceId)
+        val mailbox = SyncMailbox()
+        mountRelay(devices, syncMailbox = mailbox)
+        bootstrapAndAdmitMember()
+
+        val response = postHoldingTheBody(
+            "/sync/push", devices, jwtFor(ownerDeviceId, ownerDeviceKey), heldPush(),
+        ) { real.revoke(realmId, ownerDeviceId) }
+
+        assertEquals(HttpStatusCode.Unauthorized, response.status)
+        assertEquals(0L, mailbox.lastArrivalSeq, "nothing was stored")
+    }
+
+    private fun heldPush(): ByteArray = serializer.serialize(
+        edgedPush(
+            ctx,
+            SyncBlock.create(
+                context = ctx,
+                blockId = "held-block",
+                ownerId = realmId,
+                hlc = HybridLogicalClock.create(ctx, 1_000L, 0, ownerDeviceId),
+                encryptedPayload = byteArrayOf(1, 2, 3),
+                targetEntityIdHash = "some-row",
+            ),
+        ),
+    )
+
+    @Test
+    fun aShareStoppedWhileAPushArrives_takesNothingMore() = testApplication {
+        val devices = SignallingDevices(KnownDevicesStore(), ownerDeviceId)
+        val mailbox = SyncMailbox()
+        mountRelay(devices, syncMailbox = mailbox)
+        bootstrapAndAdmitMember()
+
+        val response = postHoldingTheBody("/sync/push", devices, jwtFor(ownerDeviceId, ownerDeviceKey), heldPush()) {
+            val signature = stubEd25519Signature(masterKey, RealmDeletion.message(realmId, 5_000L))
+            val stopped = client.post("/sync/realm/delete") {
+                contentType(ContentType.Application.Json)
+                setBody("""{"realmId":"$realmId","deletedAt":5000,"signature":"${b64(signature)}"}""")
+            }
+            assertEquals(HttpStatusCode.Accepted, stopped.status, stopped.bodyAsText())
+        }
+
+        assertEquals(HttpStatusCode.PaymentRequired, response.status)
+        assertTrue(response.bodyAsText().contains(REALM_STOPPED), response.bodyAsText())
+        assertEquals(0L, mailbox.lastArrivalSeq, "nothing was stored")
+    }
+
+    /**
+     * ⚠⚠ The check belongs INSIDE the transaction, not just before it. Here the loss lands at the last possible moment:
+     * the transaction has begun and nothing of it has run yet.
+     */
+    @Test
+    fun standingLostAsTheCommitBegins_isStillSeen_onEveryEdgeRoute() = testApplication {
+        val devices = KnownDevicesStore()
+        val inner = ContentEdgeStore()
+        val edges = object : ContentEdgeRegistry by inner {
+            var atCommit: () -> Unit = {}
+            override fun <T> atomically(block: () -> T): T = inner.atomically { atCommit(); block() }
+        }
+        val mailbox = SyncMailbox()
+        mountRelay(devices, contentEdges = edges, syncMailbox = mailbox)
+        bootstrapAndAdmitMember()
+        val token = jwtFor(ownerDeviceId, ownerDeviceKey)
+        inner.seedEdge(realmId, "shared-file-holder", "data", "content-1")
+        edges.atCommit = { devices.revoke(realmId, ownerDeviceId) }
+        val reap = """{"relayProtocolVersion":$RELAY_PROTOCOL_VERSION,"removals":[{"holder":"shared-file-holder",""" +
+            """"hlc":"9000:0:$ownerDeviceId"}]}"""
+
+        for ((path, body) in listOf(
+            "/sync/push" to heldPush(),
+            "/sync/push-tombstone" to evictingTombstone(ownerDeviceId, "shared-file-holder"),
+            "/sync/content/reap" to reap.encodeToByteArray(),
+        )) {
+            devices.register(realmId, ownerDeviceId, ownerDeviceKey)
+            val response = client.post(path) {
+                contentType(if (path.endsWith("reap")) ContentType.Application.Json else ContentType.Application.OctetStream)
+                header("Authorization", "Bearer $token")
+                setBody(body)
+            }
+            assertEquals(HttpStatusCode.Unauthorized, response.status, path)
+        }
+        assertEquals(0L, mailbox.lastArrivalSeq, "nothing was stored")
+        assertEquals("content-1", inner.register(realmId, "shared-file-holder", "data")?.contentId, "the edge stands")
+    }
+
+    /** Devices, members and edges over one database, as in production: the check inside the commit neither deadlocks nor misses. */
+    @Test
+    fun overOneDatabase_aPushCommits_andARevokedDevicesDoesNot() = testApplication {
+        val file = File.createTempFile("relay-standing", ".db")
+        val db = RelayDatabase("jdbc:sqlite:${file.absolutePath}")
+        try {
+            val devices = SqliteDeviceRegistry(db)
+            var revokeAtCommit = false
+            val sqliteEdges = SqliteContentEdgeStore(db)
+            val edges = object : ContentEdgeRegistry by sqliteEdges {
+                override fun <T> atomically(block: () -> T): T = sqliteEdges.atomically {
+                    if (revokeAtCommit) devices.revoke(realmId, ownerDeviceId)
+                    block()
+                }
+            }
+            val mailbox = SyncMailbox()
+            mountRelay(devices, membershipStore = SqliteMembershipStore(db), contentEdges = edges, syncMailbox = mailbox)
+            bootstrapAndAdmitMember()
+            suspend fun push() = client.post("/sync/push") {
+                contentType(ContentType.Application.OctetStream)
+                header("Authorization", "Bearer ${jwtFor(ownerDeviceId, ownerDeviceKey)}")
+                setBody(heldPush())
+            }.status
+
+            assertTrue(push().value in 200..299, "an admitted device's push commits")
+            val stored = mailbox.lastArrivalSeq
+            revokeAtCommit = true
+            assertEquals(HttpStatusCode.Unauthorized, push())
+            assertEquals(stored, mailbox.lastArrivalSeq, "nothing more was stored")
+        } finally {
+            db.close()
+            listOf("", "-wal", "-shm").forEach { File(file.absolutePath + it).delete() }
+        }
     }
 
     /** Both backends answer [MembershipRegistry.isMemberDevice] the same way. */

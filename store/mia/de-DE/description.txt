@@ -1,18 +1,19 @@
-Tenshu Mia beantwortet Fragen zu deinen eigenen Tenshu-Daten: deinen Fotos, Dateien, Orten, Trainings und deinem Kalender. Mia zeigt dir, was es gefunden hat.
+Tenshu Mia beantwortet Fragen zu dem, was deine anderen Tenshu-Apps auf diesem iPhone speichern, zum Beispiel zu deinem Kalender. Mia zeigt dir, was es gefunden hat.
 
-FUNKTIONIERT FÜR SICH ALLEIN
-Öffne Mia und leg los. Mia richtet deine Schlüssel für die Verschlüsselung in wenigen Sekunden auf diesem iPhone ein, und alles bleibt hier Ende-zu-Ende-verschlüsselt.
-Mia antwortet aus den Daten, die deine anderen Tenshu-Apps auf diesem iPhone speichern. Installiere also die Apps, zu denen du fragen möchtest. Alle nutzen dieselben Schlüssel, egal welche du zuerst öffnest.
+BRAUCHT EINE WEITERE TENSHU-APP
+Mia speichert keine eigenen Daten. Mia antwortet aus dem, was deine anderen Tenshu-Apps auf diesem iPhone speichern. Installiere also mindestens eine davon, zum Beispiel Tenshu Calendar, und trag dort etwas ein. Dafür brauchst du kein Konto und keine Synchronisierung: Die Tenshu-Apps auf einem iPhone nutzen dieselben Schlüssel für die Verschlüsselung, egal welche du zuerst öffnest.
+Ist keine andere Tenshu-App installiert, öffnet sich Mia und nimmt deine Fragen an, findet aber nichts.
 
 WAS DU TUN KANNST
-- Eine Frage zu deinen Fotos, Dateien, Orten, Trainings oder deinem Kalender eintippen und sehen, was Mia gefunden hat.
+- Eine Frage zu dem eintippen, was eine Tenshu-App auf diesem iPhone speichert, zum Beispiel mit Tenshu Calendar „What's on my calendar next week?“, und sehen, was Mia gefunden hat.
 - Frühere Fragen und Antworten im Verlauf noch einmal lesen, bis du Mia schließt.
 
 SYNCHRONISIEREN MIT TENSHU CONTROL
-Tenshu Control ist eine kostenlose, optionale App, die deine Geräte verbindet. Installiere sie, wann du möchtest: Sie übernimmt, was Mia eingerichtet hat, und nichts muss verschoben oder neu eingerichtet werden. Wenn du die Synchronisierung in Control einschaltest, kannst du außerdem:
+Tenshu Control ist eine kostenlose, optionale App, die deine Geräte verbindet. Installiere sie, wann du möchtest: Sie übernimmt, was auf diesem iPhone schon eingerichtet ist, und nichts muss verschoben oder neu eingerichtet werden. Wenn du die Synchronisierung in Control einschaltest, kannst du außerdem:
 - Zu dem fragen, was deine Tenshu-Apps auf deinen anderen Geräten speichern.
 
-Mia ist eine frühe Vorschau. Es versteht einfache Fragen auf Englisch, und es steckt noch kein KI-Modell dahinter. Mia liest deine Daten nur und ändert nie etwas. Auf einem neuen Gerät gibt es wenig zu finden, deshalb sagen die meisten Antworten, dass nichts gepasst hat.
+WAS MIA NICHT TUT
+Mia versteht einfache Fragen auf Englisch. Sie werden mit festen Mustern abgeglichen, und es steckt kein KI-Modell dahinter. Mia liest deine Daten nur und ändert nie etwas.
 
 WIE MIA DEINE FRAGEN PRIVAT HÄLT
 - Deine Fragen werden auf deinem iPhone oder iPad beantwortet und gehen an keinen Server und keinen KI-Dienst.
@@ -21,6 +22,7 @@ WIE MIA DEINE FRAGEN PRIVAT HÄLT
 
 VORAUSSETZUNGEN
 - iOS 16 oder neuer, auf iPhone oder iPad.
+- Eine weitere Tenshu-App auf diesem Gerät, damit Mia etwas finden kann.
 - Zum Synchronisieren zwischen Geräten: Tenshu Control auf diesem Gerät und ein Speicherplan. Der kostenlose Plan hat 5 GB.
 
 Hilfe und häufige Probleme: tenshu.app/apps/mia/support/ios/de

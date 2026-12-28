@@ -19,6 +19,7 @@ import org.tenshu.core.schema.int
 import org.tenshu.core.schema.list
 import org.tenshu.core.schema.string
 import org.tenshu.core.schema.stringDataId
+import org.tenshu.core.schema.unionType
 import org.tenshu.core.trait.Syncable
 
 interface SyntheticTestData : Composite {
@@ -185,7 +186,15 @@ interface SyntheticGenericHolder : Composite {
             ),
             fields = {
                 string(Field.NAME)
-                genericData(Field.VALUE)
+                genericData(
+                    Field.VALUE,
+                    of = unionType(
+                        TInteger.Schema,
+                        TString.Schema,
+                        SyntheticTestData.Schema,
+                        SyntheticConstant.Schema,
+                    ),
+                )
             }
         )
     }

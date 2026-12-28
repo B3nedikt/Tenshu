@@ -88,6 +88,22 @@ class MockPhotosRepository(
 
     override suspend fun originalBytes(path: String): ByteArray? = originals[path]
 
+    /** The handle of every stream [openOriginalStream] gave out that has since been closed. */
+    val closedStreams = mutableListOf<String>()
+
+    /** A stream over [originals], so a viewer test plays what an editor test would read. */
+    override suspend fun openOriginalStream(path: String): org.tenshu.sync.StreamingContentHandle? =
+        originals[path]?.let { bytes ->
+            org.tenshu.sync.StreamingContentHandle(
+                handle = path,
+                totalSize = bytes.size.toLong(),
+                readRangeFn = { _, offset, length ->
+                    bytes.copyOfRange(offset.toInt(), minOf(bytes.size.toLong(), offset + length).toInt())
+                },
+                closeFn = { handle -> closedStreams += handle },
+            )
+        }
+
     /** ⚠ The real one's naming and metadata rules, so a screen test sees what a device would. */
     override suspend fun saveEditedCopy(original: Photo, rendered: ByteArray): Photo? {
         val taken = all.map { it.path }.toSet()
@@ -459,6 +475,29 @@ class MockPhotosRepository(
     override suspend fun petGroups(limit: Int): Pair<List<FaceGroup>, PeopleStatus>? =
         petsOutcome?.let { (groups, status) -> groups.take(limit) to status }
 
+    /**
+     * Pets PT-5a. ⚠ `null` by default — no cards. A test sets the cards a read answers; a Yes or a No does
+     * NOT remove them here, so a test that wants the next card sets [candidatesOutcome] itself.
+     */
+    var candidatesOutcome: Pair<List<FaceGroup>, PeopleStatus>? = null
+    var candidateReads = 0
+        private set
+
+    override suspend fun petGroupingCandidates(limit: Int): Pair<List<FaceGroup>, PeopleStatus>? {
+        candidateReads++
+        return candidatesOutcome?.let { (groups, status) -> groups.take(limit) to status }
+    }
+
+    /** Every No recorded, as (path, path) pairs; [rejectPetGroupingSaves] `false` refuses them. */
+    val rejectedPetPairs = mutableListOf<Pair<String, String>>()
+    var rejectPetGroupingSaves = true
+
+    override suspend fun rejectPetGrouping(pairs: List<Pair<app.tenshu.photos.model.GroupFace, app.tenshu.photos.model.GroupFace>>): Boolean {
+        if (!rejectPetGroupingSaves) return false
+        rejectedPetPairs += pairs.map { (a, b) -> a.path to b.path }
+        return true
+    }
+
     /** Every (paths, name) written as a PET — never mixed into [namedGroups], which are people. */
     val namedPets = mutableListOf<Pair<List<String>, String>>()
 
@@ -540,6 +579,106 @@ class MockPhotosRepository(
         if (!rejectAccepted || faces.isEmpty()) return false
         rejections += faces.map { app.tenshu.photos.model.FaceRejection(it.path, name, it.region) }
         return true
+    }
+
+    /** The viewer's *Show captions* switch, as stored. */
+    var captionsInViewer = false
+
+    override suspend fun showsCaptionsInViewer(): Boolean = captionsInViewer
+
+    override suspend fun setShowsCaptionsInViewer(shown: Boolean) {
+        captionsInViewer = shown
+    }
+
+    /** The captions the user wrote, by content id. */
+    val userCaptions = mutableMapOf<String, String>()
+
+    /** Whether [userCaption] reads fail. */
+    var userCaptionsUnreadable = false
+
+    override suspend fun userCaption(contentId: String): app.tenshu.photos.model.UserCaption = when {
+        userCaptionsUnreadable -> app.tenshu.photos.model.UserCaption.Unreadable
+        else -> userCaptions[contentId]?.let { app.tenshu.photos.model.UserCaption.Written(it) }
+            ?: app.tenshu.photos.model.UserCaption.None
+    }
+
+    override suspend fun setUserCaption(contentId: String, text: String): Boolean {
+        if (contentId.isEmpty()) return false
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) userCaptions.remove(contentId) else userCaptions[contentId] = trimmed
+        return true
+    }
+
+    /** What [syncedCaption] answers, by path. */
+    val syncedCaptions = mutableMapOf<String, String>()
+
+    /** Every path [syncedCaption] was asked for. */
+    val syncedCaptionReads: MutableList<String> = mutableListOf()
+
+    override suspend fun syncedCaption(path: String): String? {
+        syncedCaptionReads += path
+        return syncedCaptions[path]
+    }
+
+    /** What [searchText] answers: photos with their snippets, and the status. */
+    var textOutcome: Pair<List<Pair<Photo, String>>, app.tenshu.photos.model.TextSearchStatus> =
+        emptyList<Pair<Photo, String>>() to app.tenshu.photos.model.TextSearchStatus.Available
+
+    /** Every query source 4 was asked with. */
+    val textQueries: MutableList<String> = mutableListOf()
+
+    override suspend fun searchText(query: String, limit: Int): Pair<List<Pair<Photo, String>>, app.tenshu.photos.model.TextSearchStatus> {
+        textQueries += query
+        return textOutcome.first.filter { citable(it.first) }.take(limit) to textOutcome.second
+    }
+
+    /** When set, the caption source's read fails (`null`). */
+    var userCaptionSearchFails = false
+
+    override suspend fun searchUserCaptions(query: String, limit: Int): List<Pair<Photo, String>>? {
+        if (userCaptionSearchFails) return null
+        val matched = userCaptionHits(userCaptions, query)
+        return all.filter { citable(it) && it.contentId in matched }.map { it to matched.getValue(it.contentId) }.take(limit)
+    }
+
+    /** When set, the place source's photo read fails (`null`). */
+    var placePhotosFail = false
+
+    /** When set, the places themselves cannot be read (`placesRead` answers `null`). */
+    var placesReadFails = false
+
+    override suspend fun placesRead(): List<PhotoPlace>? = if (placesReadFails) null else places
+
+    override suspend fun photosAtPlaces(matched: List<PhotoPlace>, all: List<PhotoPlace>, limit: Int): app.tenshu.photos.model.PlacePhotos? {
+        if (placePhotosFail) return null
+        val found = app.tenshu.photos.model.photosTakenAt(this.all.filter { citable(it) }, matched, all)
+        return app.tenshu.photos.model.PlacePhotos(found.take(limit), complete = found.size <= limit)
+    }
+
+    /** When set, the country source's photo read fails (`null`). */
+    var countryPhotosFail = false
+
+    /** How many times the country source read photos: a test of when it may not. */
+    var countryReads = 0
+
+    override suspend fun photosInCountries(codes: Set<String>, lookup: org.tenshu.country.CountryLookup, limit: Int): app.tenshu.photos.model.CountryPhotos? {
+        countryReads++
+        if (countryPhotosFail) return null
+        val found = app.tenshu.photos.model.photosTakenIn(this.all.filter { citable(it) }, codes, lookup)
+        return app.tenshu.photos.model.CountryPhotos(found.take(limit), complete = found.size <= limit)
+    }
+
+    /** When set, the online place source's photo read fails (`null`). */
+    var boxPhotosFail = false
+
+    /** Every box read the online place source asked for, with its limit: a test of what it read. */
+    val boxReads: MutableList<Pair<List<app.tenshu.photos.model.PlaceArea>, Int>> = mutableListOf()
+
+    override suspend fun photosInBoxes(areas: List<app.tenshu.photos.model.PlaceArea>, limit: Int): app.tenshu.photos.model.AreaPhotos? {
+        boxReads += areas to limit
+        if (boxPhotosFail) return null
+        val found = this.all.filter { citable(it) && areas.any { a -> it in a } }.sortedByDescending { it.capturedAtMs }
+        return app.tenshu.photos.model.AreaPhotos(found.take(limit), complete = found.size <= limit)
     }
 
     /** Every text source 3 was asked with, in order — what a test reads the opening question by. */

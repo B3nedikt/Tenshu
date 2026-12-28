@@ -160,6 +160,56 @@ class SharedFolderMemberContentSystemTest {
     }
 
     /**
+     * ⭐ `file-large-file-segments.md` S3's gate: a file stored as segments is shared and a member reads its bytes whole.
+     * The cut is lowered to two chunks, so the file is three segments: uploaded segment by segment, copied into the
+     * realm with a rebuilt index, named by the row's size, and read back through the member's realm.
+     */
+    @Test
+    fun control_withoutEnforcement_aMemberReadsASegmentedSharedFile(): Unit = runBlocking {
+        val cut = 2L * 2 * 1024 * 1024
+        val system = TestSystem.builder().build()
+        try {
+            val owner = system.client("owner", TestClientRole.RealmHost, contentSegmentBytes = cut)
+            val member = system.client("member", TestClientRole.RealmHost, contentSegmentBytes = cut)
+            owner.bootstrapAsHost(deviceName = "Owner Laptop")
+            member.bootstrapAsHost(deviceName = "Member Phone")
+            val payload = ByteArray((2 * cut + 777).toInt()) { (it * 31 + it / 4096).toByte() }
+            val share = shareAFolder(system, owner, member, payload = payload, name = "film.bin")
+            assertMemberReads(system, member, share)
+
+            // And it is segmented in the realm, not one object: the file's own description is its index alone, and
+            // each of the three segments is content the relay holds a description of.
+            val memberFs = member.tenshuClient.fileService.defaultFileSystem
+            suspend fun rows(parent: String) =
+                (memberFs.listSharedFolder(share.realmId, parent) as TResult.Success).value!!.toList().mapNotNull(SharedFileRow::of)
+            val contentId = rows(rows(SharedFile.ROOT_PARENT).single().fileId).single().contentId
+            assertEquals(1, system.contentRefs.refsOf(share.realmId, contentId).size, "the index is the file's only ref")
+            (0 until 3).forEach { k ->
+                val segment = org.tenshu.core.common.content.segmentContentId(contentId, k)
+                assertTrue(system.contentRefs.refsOf(share.realmId, segment).size >= 2, "segment $k is described in the realm")
+            }
+            assertTrue(
+                system.contentRefs.refsOf(share.realmId, org.tenshu.core.common.content.segmentContentId(contentId, 3)).isEmpty(),
+                "and there is no fourth",
+            )
+
+            // ⚠⚠ And each is named by an edge, which is what keeps it from the relay's sweep: the shared row's in the
+            // realm, the owner's own row's in the personal realm. A fourth segment has none.
+            val named = listOf(contentId) + (0 until 3).map { org.tenshu.core.common.content.segmentContentId(contentId, it) }
+            val fourth = org.tenshu.core.common.content.segmentContentId(contentId, 3)
+            val personal = owner.syncManager.currentOwnerId!!
+            awaitStage(system, "an edge is missing for the index or a segment, in the realm or the owner's personal realm") {
+                named.all { id ->
+                    system.contentEdges.holdersOf(share.realmId, id).size == 1 && system.contentEdges.holdersOf(personal, id).size == 1
+                }
+            }
+            assertTrue(system.contentEdges.holdersOf(share.realmId, fourth).isEmpty() && system.contentEdges.holdersOf(personal, fourth).isEmpty())
+        } finally {
+            system.shutdown()
+        }
+    }
+
+    /**
      * ⭐ PL1c's gate (`drive-shared-placements.md` §11.6), short of a device: a photo in a share has its thumbnails on the
      * member with no download of the photo. The share copies them into the realm under their own properties and lists
      * them on the row; the member fetches each on demand through `readSharedThumbnail`.
@@ -708,6 +758,7 @@ class SharedFolderMemberContentSystemTest {
             cryptoManager = crypto,
             sessionTokenProvider = { session.get() },
             nowMs = { System.currentTimeMillis() },
+            onSessionRefused = {},
         )
 
     private suspend fun signUp(email: String, ownerId: String): String {

@@ -372,10 +372,11 @@ class BundledAppManifestSource : AppManifestSource {
 
         /**
          * Timeline's bundled manifest — the widest first-party surface, and the one where an
-         * honest declaration matters most: every entry is [CapabilityClass.Ambient] with
-         * [GestureRequirement.None] because Timeline writes from **background capture** (dwells,
-         * movement traces) and from import, never from a per-invocation gesture. There is no
-         * picker to claim.
+         * honest declaration matters most: every entry is [CapabilityClass.Ambient], and all but one
+         * carry [GestureRequirement.None] because Timeline writes from **background capture**
+         * (dwells, movement traces) and from import, never from a per-invocation gesture. There is
+         * no picker to claim. The exception is `setPhotoCaption` (CAP-5b): it is written only by an
+         * import the user starts, so it says so.
          *
          * ⚠ `recordWorkout` is not a copy-paste slip: `TimelineImportWriter` writes workouts
          * carried by an import into `:health-service` — the same rows Fit surfaces. Two apps
@@ -495,6 +496,15 @@ class BundledAppManifestSource : AppManifestSource {
                     gesture = GestureRequirement.None,
                     humanLabel = "Check whether a photo is already on this device",
                 ),
+                // CAP-5b (`photos-embedded-captions.md` §14): a Google Takeout import brings each
+                // photo's Google Photos caption in as the user's own caption, beside the file.
+                AppPermission(
+                    serviceId = "tenshu/photo/service",
+                    operationId = "tenshu/photo/service/setPhotoCaption",
+                    capabilityClass = CapabilityClass.Ambient,
+                    gesture = GestureRequirement.RequiresUserGesture,
+                    humanLabel = "Bring your Google Photos captions in with an import",
+                ),
             ),
         )
 
@@ -597,6 +607,10 @@ class BundledAppManifestSource : AppManifestSource {
          * `calendar-shared-logic` / `-ui`; declaring them would describe calls the app never
          * makes and widen the grant surface for nothing. Add them when a caller appears.
          *
+         * The three reminder-handoff operations are declared because the Android app calls
+         * them. ⚠ The manifest is one per app, not per platform, so on iOS and desktop it
+         * lists three calls that build never makes.
+         *
          * Reads are absent for a structural reason, not an oversight: Calendar reads through
          * the chain DSL over the service's data relations, and there is no read *operation*
          * to name — unlike Drive, whose `getData` / `getPreview` are real ops.
@@ -628,6 +642,31 @@ class BundledAppManifestSource : AppManifestSource {
                     capabilityClass = CapabilityClass.Picker,
                     gesture = GestureRequirement.RequiresExplicitConfirmation,
                     humanLabel = "Delete calendars",
+                ),
+                // The reminder handoff on Android (`calendar-reminders-fire-in-calendar.md`):
+                // Calendar fetches the reminders ahead, holds them as its own alarms, tells
+                // Control so, and sends a Snooze or Dismiss press back. ⚠ `Ambient` and no
+                // gesture: all three run from a background receiver with no screen.
+                AppPermission(
+                    serviceId = "tenshu/calendar/service",
+                    operationId = "tenshu/calendar/service/plannedReminderAlerts",
+                    capabilityClass = CapabilityClass.Ambient,
+                    gesture = GestureRequirement.None,
+                    humanLabel = "Read upcoming reminders, to show them on this device",
+                ),
+                AppPermission(
+                    serviceId = "tenshu/calendar/service",
+                    operationId = "tenshu/calendar/service/confirmReminderHandoff",
+                    capabilityClass = CapabilityClass.Ambient,
+                    gesture = GestureRequirement.None,
+                    humanLabel = "Take over showing reminders on this device",
+                ),
+                AppPermission(
+                    serviceId = "tenshu/calendar/service",
+                    operationId = "tenshu/calendar/service/actOnReminderAlert",
+                    capabilityClass = CapabilityClass.Ambient,
+                    gesture = GestureRequirement.None,
+                    humanLabel = "Snooze and dismiss reminders",
                 ),
             ),
         )
@@ -754,6 +793,27 @@ class BundledAppManifestSource : AppManifestSource {
                 ),
                 AppPermission(
                     serviceId = "tenshu/mail/service",
+                    operationId = "tenshu/mail/service/registerMailAddress",
+                    capabilityClass = CapabilityClass.Picker,
+                    gesture = GestureRequirement.RequiresUserGesture,
+                    humanLabel = "Receive internet mail at an address you choose",
+                ),
+                AppPermission(
+                    serviceId = "tenshu/mail/service",
+                    operationId = "tenshu/mail/service/releaseMailAddress",
+                    capabilityClass = CapabilityClass.Picker,
+                    gesture = GestureRequirement.RequiresUserGesture,
+                    humanLabel = "Stop receiving internet mail at an address",
+                ),
+                AppPermission(
+                    serviceId = "tenshu/mail/service",
+                    operationId = "tenshu/mail/service/rotateMailInboxKey",
+                    capabilityClass = CapabilityClass.Picker,
+                    gesture = GestureRequirement.RequiresUserGesture,
+                    humanLabel = "Replace the key internet mail is sealed to",
+                ),
+                AppPermission(
+                    serviceId = "tenshu/mail/service",
                     operationId = "tenshu/mail/service/syncMail",
                     capabilityClass = CapabilityClass.Ambient,
                     gesture = GestureRequirement.None,
@@ -800,6 +860,41 @@ class BundledAppManifestSource : AppManifestSource {
                     capabilityClass = CapabilityClass.Picker,
                     gesture = GestureRequirement.RequiresUserGesture,
                     humanLabel = "Remove labels and stars from mail",
+                ),
+                AppPermission(
+                    serviceId = "tenshu/mail/service",
+                    operationId = "tenshu/mail/service/addMailAccount",
+                    capabilityClass = CapabilityClass.Picker,
+                    gesture = GestureRequirement.RequiresUserGesture,
+                    humanLabel = "Add a mail account at another provider, with its password",
+                ),
+                AppPermission(
+                    serviceId = "tenshu/mail/service",
+                    operationId = "tenshu/mail/service/discoverMailServers",
+                    capabilityClass = CapabilityClass.Picker,
+                    gesture = GestureRequirement.RequiresUserGesture,
+                    humanLabel = "Look up the mail servers of an address's domain",
+                ),
+                AppPermission(
+                    serviceId = "tenshu/mail/service",
+                    operationId = "tenshu/mail/service/setMailAccountSending",
+                    capabilityClass = CapabilityClass.Picker,
+                    gesture = GestureRequirement.RequiresUserGesture,
+                    humanLabel = "Send mail from your accounts at other providers",
+                ),
+                AppPermission(
+                    serviceId = "tenshu/mail/service",
+                    operationId = "tenshu/mail/service/removeMailAccount",
+                    capabilityClass = CapabilityClass.Picker,
+                    gesture = GestureRequirement.RequiresExplicitConfirmation,
+                    humanLabel = "Remove mail accounts at other providers",
+                ),
+                AppPermission(
+                    serviceId = "tenshu/mail/service",
+                    operationId = "tenshu/mail/service/mirrorMailAccounts",
+                    capabilityClass = CapabilityClass.Ambient,
+                    gesture = GestureRequirement.None,
+                    humanLabel = "Copy mail from your other accounts",
                 ),
             ),
         )
@@ -854,6 +949,16 @@ class BundledAppManifestSource : AppManifestSource {
                 // this device has none. Declared late: all three thumbnail-drawing apps dispatched
                 // it undeclared for the whole synced-thumbnails and XXLARGE tracks, so the Apps
                 // screen under-reported them (`drive-xxlarge-thumbnail-rung.md` §9.8).
+                // ⚠ The one Photos op that sends what the user typed to a third party (the geocoder),
+                // so the Apps screen must name it (`photos-feature-onboarding.md` §19). Control answers
+                // it only while this device's *Find places by name online* is on.
+                AppPermission(
+                    serviceId = "tenshu/mapRegion/service",
+                    operationId = "tenshu/mapRegion/service/forwardGeocode",
+                    capabilityClass = CapabilityClass.Ambient,
+                    gesture = GestureRequirement.RequiresUserGesture,
+                    humanLabel = "Look up place names you search for online, when you allow it",
+                ),
                 AppPermission(
                     serviceId = "tenshu/file/service",
                     operationId = "tenshu/file/getStoredThumbnail",
@@ -879,6 +984,29 @@ class BundledAppManifestSource : AppManifestSource {
                     gesture = GestureRequirement.None,
                     humanLabel = "Download a photo to make a sharper preview of it",
                 ),
+                // The viewer's video player (`photos-video-support.md` §18). ⚠ Like the op above it
+                // can pull a whole original down, and only after the user presses Play.
+                AppPermission(
+                    serviceId = "tenshu/sync/service",
+                    operationId = "tenshu/sync/service/openContentStream",
+                    capabilityClass = CapabilityClass.Ambient,
+                    gesture = GestureRequirement.RequiresUserGesture,
+                    humanLabel = "Open a video you chose to play",
+                ),
+                AppPermission(
+                    serviceId = "tenshu/sync/service",
+                    operationId = "tenshu/sync/service/readContentRange",
+                    capabilityClass = CapabilityClass.Ambient,
+                    gesture = GestureRequirement.RequiresUserGesture,
+                    humanLabel = "Download the part of a video that is playing",
+                ),
+                AppPermission(
+                    serviceId = "tenshu/sync/service",
+                    operationId = "tenshu/sync/service/closeContentStream",
+                    capabilityClass = CapabilityClass.Ambient,
+                    gesture = GestureRequirement.None,
+                    humanLabel = "Stop downloading a video you stopped playing",
+                ),
                 // ⚠ The inference service carries its own two-switch consent (realm *and* device,
                 // absence = no), so this line is not the only gate — but it is the only place the
                 // user is told Photos asks a model about their pictures at all.
@@ -888,6 +1016,15 @@ class BundledAppManifestSource : AppManifestSource {
                     capabilityClass = CapabilityClass.Ambient,
                     gesture = GestureRequirement.RequiresUserGesture,
                     humanLabel = "Find photos by describing them",
+                ),
+                // Search by the words a photo carries: its caption, or text read out of it
+                // (`photos-embedded-captions.md` CAP-D4). ⚠ *Search inside documents* gates it in the proxy.
+                AppPermission(
+                    serviceId = "tenshu/inference/service",
+                    operationId = "tenshu/inference/filesContaining",
+                    capabilityClass = CapabilityClass.Ambient,
+                    gesture = GestureRequirement.RequiresUserGesture,
+                    humanLabel = "Find photos by their captions and the words in them",
                 ),
                 // ── People (IN-6) — the same two-switch consent gates each of these in the proxy ──
                 AppPermission(
@@ -944,6 +1081,53 @@ class BundledAppManifestSource : AppManifestSource {
                     capabilityClass = CapabilityClass.Ambient,
                     gesture = GestureRequirement.RequiresUserGesture,
                     humanLabel = "Name the pets in your photos",
+                ),
+                // OB-3 (`photos-feature-onboarding.md` §4, §5): the first-run sheet. It reads what the device
+                // has and what a download costs, and its Continue asks the proxy to set the ticked features up
+                // (both consents, the download, the first pass; threat model T-C-26). The strip reads progress.
+                AppPermission(
+                    serviceId = "tenshu/inference/service",
+                    operationId = "tenshu/inference/service/availableModels",
+                    capabilityClass = CapabilityClass.Ambient,
+                    gesture = GestureRequirement.None,
+                    humanLabel = "See which on-device features can be downloaded, and their size",
+                ),
+                AppPermission(
+                    serviceId = "tenshu/inference/service",
+                    operationId = "tenshu/inference/service/installedModels",
+                    capabilityClass = CapabilityClass.Ambient,
+                    gesture = GestureRequirement.None,
+                    humanLabel = "See which on-device features are already downloaded",
+                ),
+                AppPermission(
+                    serviceId = "tenshu/inference/service",
+                    operationId = "tenshu/inference/service/setUpFeatures",
+                    capabilityClass = CapabilityClass.Ambient,
+                    gesture = GestureRequirement.RequiresUserGesture,
+                    humanLabel = "Turn on the on-device features you choose and download what they need",
+                ),
+                AppPermission(
+                    serviceId = "tenshu/inference/service",
+                    operationId = "tenshu/inference/service/featureSetups",
+                    capabilityClass = CapabilityClass.Ambient,
+                    gesture = GestureRequirement.None,
+                    humanLabel = "Show how far setting up those features has got",
+                ),
+                // Pets PT-5a (`photos-pets.md` §11.5): *"Are these the same pet?"* — the read-only cards and the
+                // device-local "Not the same" (no realm write; A40 *Same pet?*). A Yes is `namePetGroup` above.
+                AppPermission(
+                    serviceId = "tenshu/inference/service",
+                    operationId = "tenshu/inference/petGroupingCandidates",
+                    capabilityClass = CapabilityClass.Ambient,
+                    gesture = GestureRequirement.None,
+                    humanLabel = "Find photos that may show the same cat or dog, on this device",
+                ),
+                AppPermission(
+                    serviceId = "tenshu/inference/service",
+                    operationId = "tenshu/inference/rejectPetGrouping",
+                    capabilityClass = CapabilityClass.Ambient,
+                    gesture = GestureRequirement.RequiresUserGesture,
+                    humanLabel = "Remember on this device that two photos show different pets",
                 ),
                 // `photos-pets.md` §10.19: when this device's index changed People & pets — a counter, no content.
                 AppPermission(
@@ -1068,6 +1252,22 @@ class BundledAppManifestSource : AppManifestSource {
                     capabilityClass = CapabilityClass.Picker,
                     gesture = GestureRequirement.RequiresUserGesture,
                     humanLabel = "Revert edited photos to their originals",
+                ),
+                // CAP-5a (`photos-embedded-captions.md` §13): the caption the user writes in About,
+                // beside the file's own and never into it.
+                AppPermission(
+                    serviceId = "tenshu/photo/service",
+                    operationId = "tenshu/photo/service/setPhotoCaption",
+                    capabilityClass = CapabilityClass.Picker,
+                    gesture = GestureRequirement.RequiresUserGesture,
+                    humanLabel = "Write captions for photos",
+                ),
+                AppPermission(
+                    serviceId = "tenshu/photo/service",
+                    operationId = "tenshu/photo/service/clearPhotoCaption",
+                    capabilityClass = CapabilityClass.Picker,
+                    gesture = GestureRequirement.RequiresUserGesture,
+                    humanLabel = "Remove the captions you wrote for photos",
                 ),
             ),
         )

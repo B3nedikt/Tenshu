@@ -20,7 +20,7 @@ kotlin {
 
     android {
         namespace = "app.tenshu.ingest"
-        compileSdk = 37
+        compileSdk { version = release(37) { minorApiLevel = 2 } }
         minSdk = 24
     }
 
@@ -52,6 +52,10 @@ kotlin {
                 // `DeviceIdentity` resolves this device's id from the sync status row.
                 api(project(":sync-service"))
                 api(project(":sync-service-client"))
+                // `RealmBackupDataPlane` reads the realm's storage figures for the backup gate.
+                api(project(":storage-service"))
+                api(project(":storage-service-common"))
+                api(project(":storage-service-client"))
                 implementation(libs.kotlinx.coroutines)
             }
         }

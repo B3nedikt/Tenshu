@@ -1,5 +1,6 @@
 package app.tenshu.fit.di
 
+import org.tenshu.core.health.HealthService
 import app.tenshu.fit.data.RegionBundleResolver
 import app.tenshu.fit.data.TerminusRegionBundleResolver
 import app.tenshu.mapregion.app.RegionBundleStager
@@ -8,6 +9,7 @@ import kotlinx.coroutines.flow.map
 import org.tenshu.sync.fencedServices
 import org.tenshu.sync.isControlHosted
 import org.tenshu.sync.client.runtimeIdentity
+import org.tenshu.sync.client.heldServices
 import org.tenshu.sync.client.schemaFence
 import org.tenshu.sync.client.syncService
 import app.tenshu.mapregion.app.RegionTerminus
@@ -165,6 +167,11 @@ val fitClientModule = module {
             )
             get<MutableSchemaSkewSource>().bindFence(
                 client.syncService.schemaFence().map { it?.fencedServices() ?: emptyList() },
+                get<CoroutineScope>(),
+            )
+            get<MutableSchemaSkewSource>().bindHold(
+                // The services this app's banner speaks for, not every one it reads.
+                client.syncService.heldServices(listOf(HealthService.ID)),
                 get<CoroutineScope>(),
             )
         }

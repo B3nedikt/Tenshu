@@ -25,6 +25,8 @@ import org.tenshu.core.collection.list.toList
 import org.tenshu.core.common.TestProxy
 import org.tenshu.core.get
 import org.tenshu.calendar.proxy.impl.ReminderActionHandler
+import org.tenshu.core.GenericError
+import org.tenshu.core.TenshuException
 
 /**
  * The notification's Snooze and Dismiss buttons, end to end through storage
@@ -35,6 +37,8 @@ import org.tenshu.calendar.proxy.impl.ReminderActionHandler
  * write either — a reminder swiped away came back on the next re-arm.
  */
 class ReminderActionHandlerTest {
+
+    private val ledger = InMemoryReminderDeliveryLedger()
 
     private val now = 1_785_000_000_000L
 
@@ -81,7 +85,7 @@ class ReminderActionHandlerTest {
     private fun handler(proxy: TestProxy) = ReminderActionHandler(
         sessionContext = proxy.sessionContext,
         implementationFactory = { id ->
-            calendarServiceProxyImplementationFactory(id, nowEpochMs = { now })
+            calendarServiceProxyImplementationFactory(id, nowEpochMs = { now }, reminderDeliveryLedger = ledger, reminderHolderState = NoReminderHolder, reminderPlanSignal = NoReminderPlanSignal)
         },
         nowEpochMs = { now },
     )
@@ -98,6 +102,29 @@ class ReminderActionHandlerTest {
         assertEquals("standup|10", reminderId)
         assertTrue(dismissed)
         assertEquals(0L, snooze, "a dismissal is not also a snooze")
+    }
+
+    /**
+     * A notification button has nowhere to show an error. While the device holds Calendar the
+     * action is claimed and writes nothing, where the refused write would have thrown into the
+     * OS receiver (`core-schema-fence-relaxation.md` §8.7).
+     */
+    @Test
+    fun an_action_on_a_held_calendar_is_claimed_and_writes_nothing() = runTest {
+        val proxy = createCalendarProxy(backgroundScope)
+        seed(proxy)
+        proxy.sessionContext.proxy.localWriteGate = { typeId ->
+            if (typeId.startsWith("tenshu/calendar/")) {
+                throw TenshuException(GenericError.create(proxy.tContext, "held"))
+            }
+        }
+
+        val dismissed = handler(proxy).handle(payload(), CalendarAlerts.ACTION_DISMISS)
+        val snoozed = handler(proxy).handle(payload(), CalendarAlerts.ACTION_SNOOZE)
+
+        assertTrue(dismissed)
+        assertTrue(snoozed)
+        assertTrue(states(proxy).isEmpty())
     }
 
     @Test
@@ -220,7 +247,7 @@ class ReminderActionHandlerTest {
 
         proxy.sessionContext.initCalendarService(
             implementationFactory = { id ->
-                calendarServiceProxyImplementationFactory(id, nowEpochMs = { now })
+                calendarServiceProxyImplementationFactory(id, nowEpochMs = { now }, reminderDeliveryLedger = ledger, reminderHolderState = NoReminderHolder, reminderPlanSignal = NoReminderPlanSignal)
             },
             actionHandler = holder,
             nowEpochMs = { now },

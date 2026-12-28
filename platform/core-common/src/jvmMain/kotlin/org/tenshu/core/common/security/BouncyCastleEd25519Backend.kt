@@ -32,7 +32,13 @@ class BouncyCastleEd25519Backend : Ed25519Backend {
     ): Boolean {
         if (publicKey.size != Ed25519Backend.ED25519_PUBLIC_KEY_SIZE) return false
         if (signature.size != Ed25519Backend.ED25519_SIGNATURE_SIZE) return false
-        val params = Ed25519PublicKeyParameters(publicKey, 0)
+        // BouncyCastle throws for bytes that are no point on the curve, not canonically encoded, or of
+        // small order. Nothing verifies under such a key, so the answer is false, as on JS and iOS.
+        val params = try {
+            Ed25519PublicKeyParameters(publicKey, 0)
+        } catch (e: IllegalArgumentException) {
+            return false
+        }
         val verifier = Ed25519Signer().apply {
             init(false, params)
             update(message, 0, message.size)

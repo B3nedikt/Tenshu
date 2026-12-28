@@ -11,6 +11,7 @@ import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
 import org.tenshu.core.common.proxy.onDemandResolution
 import org.tenshu.core.entity.Entity
+import org.tenshu.mail.isSource
 import org.tenshu.mail.Bytes
 import org.tenshu.mail.ContentRef
 import org.tenshu.mail.GetMailAttachmentBytes
@@ -130,6 +131,14 @@ internal suspend fun SessionContext.pieceBytes(row: MailAttachment, files: FileD
  * resolvable, and only declares this row's edge. Rows first, then bytes: the rows' blocks are
  * drained before the upload, so a receiver never gets bytes it has no row for.
  *
+ * ⚠⚠ **A message of [ackOwedFor] of up to [MOBILE_DATA_MAIL_BYTES] goes on mobile data too**, where every other upload
+ * waits for Wi-Fi (`ensureSmallContentOnRelay`). The mail server holds a message until its pieces are at the relay, so a
+ * phone that never sees Wi-Fi would fill its inbox there and lose mail. Such a piece is marked as handed over only once
+ * the relay has it. ⚠ And one that is marked and still waits for Wi-Fi is handed over again, this way: that is what
+ * sends a piece `SyncMail`'s first publish of a run, which knows of no ack yet, left with the uploader. ⚠⚠ No other mail: nobody waits for an import, a
+ * draft or a message read again, and an import is a whole mailbox.
+ *
+ * @param ackOwedFor the messages the mail server still holds for this device's word that they are safe.
  * @param onlyMessageId publish only this message's pieces, or every message's when `null`.
  * @param candidates the rows to consider instead of every piece row in the store: a caller that
  *   has just written its rows passes them, so that publishing one message never reads them all.
@@ -139,18 +148,28 @@ internal suspend fun SessionContext.publishMailContent(
     components: MailProxyComponents,
     onlyMessageId: String? = null,
     candidates: List<MailAttachment>? = null,
+    ackOwedFor: Set<String> = emptySet(),
 ): Int {
     val files = components.attachments?.fileDatabase ?: return 0
     val holder = components.blockEmitterHolder ?: return 0
     if (holder.fileContentEmitter == null) return 0
 
     val messages = HashMap<String, MailMessage?>()
-    val owed = (candidates ?: attachmentRows()).filter { row ->
+    val rows = candidates ?: attachmentRows()
+    val current = rows.filter { row ->
         if (onlyMessageId != null && row.messageId.get() != onlyMessageId) return@filter false
         val message = messages.getOrPut(row.messageId.get()) { mailMessageById(row.messageId.get()) }
         message != null && row.contentId.get() == message.contentId.get() &&
-            files.fileSize(row.publishedMarker) == null &&
             files.fileSize(MailAttachment.localPathOf(row.blobId.get())) == row.sizeBytes.get()
+    }
+    val small = current.filter { it.messageId.get() in ackOwedFor }.groupBy { it.messageId.get() }.filterValues { pieces ->
+        // The message as it came is its size, and its pieces together are about twice that.
+        (pieces.firstOrNull { it.isSource }?.sizeBytes?.get() ?: pieces.sumOf { it.sizeBytes.get() }) <= MOBILE_DATA_MAIL_BYTES
+    }.keys
+    val waiting = holder.fileContentEmitter
+    val owed = current.filter { row ->
+        files.fileSize(row.publishedMarker) == null ||
+            (row.messageId.get() in small && waiting?.hasQueuedContentAt(MailAttachment.localPathOf(row.blobId.get())) == true)
     }
     if (owed.isEmpty()) return 0
 
@@ -163,12 +182,23 @@ internal suspend fun SessionContext.publishMailContent(
     for (row in owed) {
         val blobId = row.blobId.get()
         try {
-            emitter.ensureContentOnRelay(
-                targetEntityId = mailAttachmentDataId(row.attachmentId.get()),
-                propertyId = MailAttachment.Bytes.id,
-                filePath = MailAttachment.localPathOf(blobId),
-                contentId = blobId,
-            )
+            if (row.messageId.get() in small) {
+                val isThere = emitter.ensureSmallContentOnRelay(
+                    targetEntityId = mailAttachmentDataId(row.attachmentId.get()),
+                    propertyId = MailAttachment.Bytes.id,
+                    filePath = MailAttachment.localPathOf(blobId),
+                    contentId = blobId,
+                )
+                // Left unmarked: the next run tries again.
+                if (!isThere) continue
+            } else {
+                emitter.ensureContentOnRelay(
+                    targetEntityId = mailAttachmentDataId(row.attachmentId.get()),
+                    propertyId = MailAttachment.Bytes.id,
+                    filePath = MailAttachment.localPathOf(blobId),
+                    contentId = blobId,
+                )
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -183,6 +213,12 @@ internal suspend fun SessionContext.publishMailContent(
 }
 
 private val PUBLISHED = byteArrayOf(1)
+
+/**
+ * Up to this size a message the mail server holds has its pieces uploaded on mobile data as well. ⚠ Text and a small attachment, not photos:
+ * what is larger waits for Wi-Fi like every other upload, and its message stays on the mail server until then.
+ */
+internal const val MOBILE_DATA_MAIL_BYTES = 1024L * 1024
 
 /**
  * The on-demand resolver of `MailAttachment.Bytes`: this device's copy, or `null` when it has none

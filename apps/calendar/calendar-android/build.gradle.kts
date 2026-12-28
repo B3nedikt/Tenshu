@@ -14,12 +14,12 @@ kotlin {
 
 android {
     namespace = "app.tenshu.calendar.android"
-    compileSdk = 37
+    compileSdk { version = release(37) { minorApiLevel = 2 } }
 
     defaultConfig {
         applicationId = "app.tenshu.calendar.android"
         minSdk = 24
-        targetSdk = 36
+        targetSdk = 37
     }
 
     buildFeatures {
@@ -37,12 +37,6 @@ android {
             force("androidx.compose.material3:material3:${libs.versions.material3.get()}")
             force("androidx.compose.material3:material3-android:${libs.versions.material3.get()}")
         }
-    }
-
-    // ⚠ One scoped ignore, explained in the file: Calendar carries `:app-notify`'s Android
-    // presenter on its classpath but never builds one — Control posts the reminders.
-    lint {
-        lintConfig = file("lint.xml")
     }
 
     compileOptions {

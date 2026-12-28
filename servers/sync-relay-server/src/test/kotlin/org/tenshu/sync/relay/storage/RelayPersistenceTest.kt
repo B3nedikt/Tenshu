@@ -367,4 +367,37 @@ class RelayPersistenceTest {
             hlc = HybridLogicalClock.create(ctx, physicalTime, 0, deviceId),
             signature = byteArrayOf(0x01),
         )
+
+    /** Before migration 8 every repeat of a signed revocation was a row of its own, and every admission verified them all. */
+    @Test
+    fun migration8_keepsOnlyTheNewestRevocationOfEachKey() {
+        fun RelayDatabase.run(vararg sql: String) = withConnection { c -> c.createStatement().use { st -> sql.forEach(st::execute) } }
+        val device = { owner: String, id: String, at: Int, sig: Int ->
+            "INSERT INTO admission_revocation VALUES ('$owner', '$id', 1, $at, x'0$sig', x'aa')"
+        }
+        val member = { realm: String, key: String, at: Int, sig: Int ->
+            "INSERT INTO member_revocation VALUES ('$realm', x'$key', 1, $at, x'0$sig')"
+        }
+        RelayDatabase(url).use { db ->
+            db.run(
+                "DELETE FROM schema_version WHERE version >= 8",
+                "DROP INDEX admission_revocation_by_key",
+                "DROP INDEX member_revocation_by_authority",
+                "DROP INDEX pairing_offer_response_by_owner",
+                "DROP INDEX pairing_offer_announce_by_owner",
+                device("o", "d", 10, 1), device("o", "d", 30, 3), device("o", "d", 20, 2), device("o", "d", 30, 3),
+                device("o", "other", 5, 4), device("o2", "d", 5, 5),
+                member("r", "aa", 10, 1), member("r", "aa", 30, 3), member("r", "aa", 20, 2),
+                member("r", "bb", 5, 4), member("r2", "aa", 5, 5),
+            )
+        }
+        RelayDatabase(url).use { db ->
+            val devices = SqliteAdmissionRevocationStore(db)
+            assertEquals(setOf("d" to 30L, "other" to 5L), devices.revocations("o").map { it.deviceId to it.revokedAt }.toSet())
+            assertEquals(3, devices.recordCount())
+            val members = SqliteMembershipStore(db)
+            assertEquals(listOf(5L, 30L), members.revocations("r").map { it.revokedAt }.sorted())
+            assertEquals(listOf(5L), members.revocations("r2").map { it.revokedAt })
+        }
+    }
 }

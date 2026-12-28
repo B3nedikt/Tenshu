@@ -35,6 +35,12 @@ interface EntitlementTokenClient {
      * (whitelist, Phase-1 bootstrap). `null` on any non-success / blank email / transport failure.
      */
     suspend fun fetchToken(ownerId: String, email: String?): String?
+
+    /**
+     * As [fetchToken], for a caller that tells the user why there is no token: `null` means this device has no session
+     * commerce accepts, and everything else that went wrong is thrown.
+     */
+    suspend fun fetchTokenOrThrow(ownerId: String, email: String?): String? = fetchToken(ownerId, email)
 }
 
 /**
@@ -45,29 +51,47 @@ interface EntitlementTokenClient {
  * only a commerce `sessionToken`, and the service derives the tier + owner from the verified
  * account. So the [EntitlementTokenClient] interface's `ownerId`/`email` arguments are **ignored
  * here**. [sessionTokenProvider] supplies the token; a `null`/blank token short-circuits to `null`.
- * Any non-200 (401/403/5xx/transport) yields `null`. Mirrors [CommerceEntitlementMintClient].
+ * Any non-200 (401/403/5xx/transport) yields `null`; a 401 also goes to [onSessionRefused]. Mirrors [CommerceEntitlementMintClient].
  *
  * Phase 3a: the provider returns `null` (no device session flow yet) — dormant but contract-correct.
+ *
+ * [purpose] asks for a token meant for one server alone: `MailAccountKey.TOKEN_PURPOSE` for the mail server's address
+ * registry. ⚠⚠ Such a token must never go to the relay (`EntitlementTokenClaims.mailAccountKey`), so
+ * [MailAddressTokenProvider] hands it out, never [CachingEntitlementTokenProvider].
  */
 class CommerceEntitlementTokenClient(
     private val baseUrl: String,
     private val httpClient: HttpClient,
     private val sessionTokenProvider: () -> String?,
+    /** Told the session token commerce answered with `401`: `PublisherClient.onSessionRefused`. */
+    private val onSessionRefused: suspend (String) -> Unit,
+    private val purpose: String? = null,
 ) : EntitlementTokenClient {
 
-    override suspend fun fetchToken(ownerId: String, email: String?): String? {
+    override suspend fun fetchToken(ownerId: String, email: String?): String? =
+        runCatchingCancellable { fetchTokenOrThrow(ownerId, email) }.getOrNull()
+
+    override suspend fun fetchTokenOrThrow(ownerId: String, email: String?): String? {
         val sessionToken = sessionTokenProvider()?.takeIf { it.isNotBlank() } ?: return null
 
-        val response: HttpResponse = runCatchingCancellable {
-            httpClient.post("${baseUrl.trimEnd('/')}$TOKEN_PATH") {
-                contentType(ContentType.Application.Json)
-                setBody(TokenRequest(sessionToken = sessionToken))
+        val response: HttpResponse = httpClient.post("${baseUrl.trimEnd('/')}$TOKEN_PATH") {
+            contentType(ContentType.Application.Json)
+            // ⚠ Two bodies: a commerce service from before purposes refuses a field it does not know, a null one too.
+            if (purpose == null) setBody(TokenRequest(sessionToken)) else setBody(PurposeTokenRequest(sessionToken, purpose))
+        }
+        return when (response.status) {
+            // ⚠ Not rethrown: a parser's message quotes what it could not read, which here may be the token.
+            HttpStatusCode.OK ->
+                runCatchingCancellable { response.body<TokenResponse>() }.getOrNull()?.token ?: error("entitlement token unreadable")
+            HttpStatusCode.Unauthorized -> {
+                onSessionRefused(sessionToken)
+                null
             }
-        }.getOrNull() ?: return null
-
-        if (response.status != HttpStatusCode.OK) return null
-
-        return runCatchingCancellable { response.body<TokenResponse>() }.getOrNull()?.token
+            // The sign-in is fine, the account has no plan to issue a token for.
+            HttpStatusCode.Forbidden -> null
+            // ⚠ The status only: a body may hold a token.
+            else -> error("entitlement token refused: ${response.status.value}")
+        }
     }
 
     private companion object {
@@ -199,10 +223,39 @@ class CachingEntitlementTokenProvider(
     }
 }
 
+/**
+ * The token for the mail server's address registry, which names the account (`MailAccountKey`).
+ *
+ * ⚠ Fetched for every call, never kept: an address is registered or released a few times in its life, and a kept token
+ * would go on naming the previous account after the user signed in with another. [client] is null where no commerce
+ * service is configured.
+ */
+class MailAddressTokenProvider(
+    private val client: EntitlementTokenClient?,
+    private val ownerIdProvider: suspend () -> String?,
+) {
+    /**
+     * `null` with no session, and when the account has moved to another realm: this device's inbox is then not where the
+     * account's mail should go. ⚠ Throws when commerce cannot be reached or does not answer with a token, so the user
+     * reads "try again later" and not that they are signed out.
+     */
+    suspend fun token(): String? {
+        val owner = ownerIdProvider() ?: return null
+        return client?.fetchTokenOrThrow(owner, email = null)?.takeIf { peekEntitlementTokenOwnerId(it) == owner }
+    }
+}
+
 /** Token request wire shape — mirrors `:commerce-service`'s session-gated `TokenRequest` JSON. */
 @Serializable
 private data class TokenRequest(
     val sessionToken: String,
+)
+
+/** As [TokenRequest], for a token with a [purpose]. */
+@Serializable
+private data class PurposeTokenRequest(
+    val sessionToken: String,
+    val purpose: String,
 )
 
 /** Token response wire shape — mirrors `:commerce-service`'s `TokenResponse` JSON. */

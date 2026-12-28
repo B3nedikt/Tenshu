@@ -1,5 +1,6 @@
 package app.tenshu.control.bridge
 
+import app.tenshu.linux.FuseErrno
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -41,5 +42,17 @@ class LinuxDriveWritesTest {
         assertNull(LinuxDriveWrites.moved("/ab", "/a", "/b"))
         assertEquals("/x", LinuxDriveWrites.childPath("", "x"))
         assertEquals("/a/x", LinuxDriveWrites.childPath("/a", "x"))
+    }
+
+    @Test
+    fun aFullPlanIsNoSpaceAndIsNotAskedAgainByTheClock() {
+        assertEquals(FuseErrno.ENOSPC, LinuxDriveWrites.errnoOf("over_quota"))
+        assertEquals(FuseErrno.EEXIST, LinuxDriveWrites.errnoOf("already_exists"))
+        assertEquals(FuseErrno.ENOENT, LinuxDriveWrites.errnoOf("not_found"))
+        assertEquals(FuseErrno.EIO, LinuxDriveWrites.errnoOf("unavailable"))
+        assertEquals(FuseErrno.EIO, LinuxDriveWrites.errnoOf("internal"))
+        assertTrue(LinuxDriveWrites.isLastingRefusal("over_quota"))
+        assertTrue(LinuxDriveWrites.isLastingRefusal("not_found"))
+        for (code in listOf("unavailable", "internal", "already_exists")) assertFalse(LinuxDriveWrites.isLastingRefusal(code), code)
     }
 }

@@ -1,19 +1,11 @@
 package app.tenshu.ui.map
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.Dp
 import app.tenshu.basemap.boundsOf
 import app.tenshu.macos.MacMapSnapshotter
-import app.tenshu.ui.theme.spacing
 
 /**
  * Desktop `actual`: MapLibre over local tiles through [LiveOrNoBasemap], and [NoBasemapSurface] where
@@ -60,28 +52,6 @@ actual fun OfflineBasemap(
         noMapOverlay = {},
         content = content,
     )
-}
-
-/**
- * The honest desktop surface: a flat background, no invented streets or water, with the chrome
- * reading "Map not available". [data] is [BasemapData.Pending] while an elected map is on its way.
- */
-@Composable
-internal fun NoBasemapSurface(
-    modifier: Modifier,
-    height: Dp?,
-    data: BasemapData = BasemapData.NotAvailable,
-    content: @Composable BoxScope.() -> Unit,
-) {
-    Box(
-        modifier = modifier
-            .basemapSurfaceSize(height)
-            .clip(RoundedCornerShape(MaterialTheme.spacing.m))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow),
-        contentAlignment = Alignment.Center,
-    ) {
-        CompositionLocalProvider(LocalBasemapData provides data) { content() }
-    }
 }
 
 /**

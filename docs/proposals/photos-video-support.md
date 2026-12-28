@@ -1,6 +1,6 @@
 # Photos — videos: a motion preview class, a single rotating player, and the viewer
 
-**Status:** v0.4 — **M0, M1, M3, M4 and M5 shipped (M4 device-verified §14.9; M5 device-verified §15.9 — D22/D23 came out of that pass); M2 and M6–M8 open.** ⚠ Q4 is still owed. Opened 2026-09-04 from a
+**Status:** v0.4 — **M0, M1, M3, M4 and M5 shipped (M4 device-verified §14.9; M5 device-verified §15.9 — D22/D23 came out of that pass); M2 built for macOS and Android 2026-12-23 (§18; ⭐ run on a Mac and on a phone, §18.7), and for Windows 2026-12-25 (§19; ⚠ not yet run in a packaged app); M6–M8 open.** ⚠ Q4 is still owed. Opened 2026-09-04 from a
 maintainer request ("Photos should also support videos … a preview like Google Photos' looping
 thumbnail"). Decisions D1–D8 are proposed and **D1/D2/D5 are settled by the maintainer** (§7);
 D10–D17 are M4's (§14.8), D18–D21 are M5's (§15.8). ⚠⚠ **M5 (§15) is the rotation and the tile
@@ -106,10 +106,10 @@ turn.
 | **`File.DurationMs`** | `File.kt:314`, set at `UploadFileImplementation.kt:295`, registered `FileServiceCommonModule.kt:688` | ✅ **stored, synced, and already read by Photos** (`TenshuPhotosRepository.kt:1046`) |
 | **Video poster frames — Android** | `AndroidGetPreviewImplementation.extractVideoPoster` | ✅ frame ~1 s in (nearest keyframe) via `MediaMetadataRetriever` over an in-memory `MediaDataSource`, then the image scale/encode path |
 | **Video poster frames — iOS** | `IosGetPreviewImplementation.extractVideoPoster` | ✅ `AVAssetImageGenerator`, the Android twin |
-| Video poster frames — JVM/desktop | `JvmGetPreviewImplementation.kt:138` | ⚠ **cannot generate** (no frame decoder); *serves* a poster synced from a phone |
+| Video poster frames — JVM/desktop | `JvmGetPreviewImplementation` + `JvmVideoPosterExtractor` | ✅ **Windows** generates through Media Foundation (§16) and **macOS** through AVFoundation, from the stored file (§20); ⚠ Linux **cannot generate** (no frame decoder) and *serves* a poster synced from another device |
 | Thumbnail-class ladder | `GetStoredThumbnail` `CLASS_LIST`/`LARGE`/`XLARGE`; `File.Thumbnail`/`ThumbnailLarge`/`ThumbnailXLarge` | ✅ the extension point; all `dynamicProperty(Syncable(OnDemand))` on the content plane since C7 |
-| Player seam + streaming | `apps/drive/drive-shared-ui/.../VideoPlayback.kt`, `VideoPreviewScreen`, `VideoPreviewViewModel`; S1–S7 (`FileChunkDecryptor`, `StreamingContentSession`, `OpenContentStream`/`ReadContentRange`, Android proxy fd + `StreamingVideoProvider`, iOS `AVAssetResourceLoaderDelegate`, macOS `AVPlayer` over FFM) | ✅ built — ⚠⚠ **all of it inside `drive-shared-*`** (§6) |
-| Photos viewer video playback | `PhotoViewerScreen.kt:130` | ❌ its own KDoc: *"⚠ Still not here: video playback"* |
+| Player seam + streaming | `ui/ui-core/.../app/tenshu/ui/video/VideoPlayback.kt` (moved by M2, §18), Drive's `FilePreviewScreen`; S1–S7 (`FileChunkDecryptor`, `StreamingContentSession`, `OpenContentStream`/`ReadContentRange`, Android proxy fd + `StreamingVideoProvider`, iOS `AVAssetResourceLoaderDelegate`, macOS `AVPlayer` over FFM) | ✅ built — was all inside `drive-shared-*` until M2 (§6, §18) |
+| Photos viewer video playback | `PhotoViewerScreen.kt` `ViewerVideoLayer` | ✅ macOS and Android 8+ since M2 (§18); ❌ iPhone, Windows, Linux |
 
 ⚠ **A stale claim corrected.** `drive-content-preview.md` §5 says *"iOS poster generation
 (`AVAssetImageGenerator`) is deferred (no `iosMain` GetPreview yet)"*. That has not been true for
@@ -240,13 +240,15 @@ existing classes.
 |---|---|---|---|
 | **Android** | ✅ already — `MediaMetadataRetriever` | `MediaCodec` + `MediaMuxer`, framework-only | ✅ the real work; ~300 lines of a well-trodden recipe, **no new dependency** (consistent with choosing `VideoView` over Media3) |
 | **iOS** | ✅ already — `AVAssetImageGenerator` | `AVAssetExportSession` + `videoComposition` + `timeRange` | ✅ near-trivial |
-| **macOS desktop** | ❌ JVM has no frame decoder | possible via the `:macos-helpers` FFM bridge that already drives `AVPlayer` | ⚠ deferred (M7) — not on the critical path |
-| **Windows/Linux desktop** | ❌ | ❌ | ⚠ **mints nothing**; *serves* a class synced from a phone |
+| **macOS desktop** | ❌ JVM has no frame decoder | ✅ the still poster, through the bundled `image-decode-helper` (§20) | ⚠ the `MOTION` clip is still deferred (M7) |
+| **Windows desktop** | ✅ Media Foundation source reader (§16, §17) | ✅ MF sink writer — H.264 Main into an in-memory MP4 (§17) | ✅ mints the poster ladder **and** `MOTION`, the same clip a phone mints |
+| **Linux desktop** | ❌ | ❌ | ⚠ **mints nothing**; *serves* a class synced from a phone |
 
-⚠ This asymmetry is **not new and not a regression** — it is exactly the poster-frame situation
-today (`JvmGetPreviewImplementation.kt:138` serves posters it cannot generate). A video uploaded
-from a Windows desktop gets no motion class and its tile stays a static poster everywhere, which is
-the current behaviour for every video, everywhere.
+⚠ This asymmetry is **not new and not a regression** — it was the poster-frame situation on every
+desktop until §16 (macOS and Linux still serve posters they cannot generate). Since §17 a video
+uploaded from Windows gets its motion class too; one uploaded from macOS or Linux keeps a static
+poster until a device that has a renderer *and* holds the bytes backfills one (`MOTION` is
+`backfilled`). ⚠ iOS's row is the plan, not the build: there is no iOS mint yet (M6).
 
 **Playback of the class**, which is a separate question from generating it:
 
@@ -255,7 +257,8 @@ the current behaviour for every video, everywhere.
 | Android | ✅ `MediaPlayer`/`VideoView`, already wired |
 | iOS | ✅ `AVPlayer` (⚠ no `:photos-ios` yet — §8 M8) |
 | macOS desktop | ✅ `MacVideoPlayer` over FFM, already built |
-| Windows/Linux desktop | ❌ static poster, honestly |
+| Windows desktop | ✅ Media Foundation over FFM — decode once, play by the frame clock (§17.4) |
+| Linux desktop | ❌ static poster, honestly |
 | Web | ✅ `<video>` — if Photos ever ships there |
 
 ### 4.5 ⚠⚠ The constants are estimates — M0 replaced them (§12)
@@ -355,6 +358,9 @@ per-network or per-battery rule.
 
 ## 6. The viewer — reuse Drive, but it is a lift, not an import
 
+> **Built: §18.** This section is the design as proposed; the paths in it are where the code was
+> before the move.
+
 The maintainer's instinct is right and needs one correction: `photos-shared-ui` does **not** depend
 on `drive-shared-ui`, and the player seam is not free-standing —
 `apps/drive/drive-shared-ui/.../common/VideoPlayback.kt` references `app.tenshu.drive.data.StreamingContentHandle`,
@@ -405,12 +411,12 @@ spinner are wrong in a 110 px cell.
 |---|---|---|---|
 | **M0** | **Measure** — ⭐ **DONE 2026-09-05, §12.** Model settled (§12.1), D5 restated (§12.4), **cap locked at 96 KB (§12.5)**. | — | ⭐ **M3 is unblocked.** ⚠ M4 re-runs the curve on `MediaCodec` |
 | **M1** | **The `0:06` badge.** Render `File.DurationMs` on the tile beside the existing play glyph. | — | ⭐ no schema, no bytes, no encoder — the data is already there (§2) |
-| **M2** | **The viewer lift.** Move the player seam to `:ui-core` and the streaming handle beside its ops; route `FileCategory.Video` in `PhotoViewerScreen` to a Photos video branch. | — | ⚠ compile every implementor + the four test fakes (§6) |
+| **M2** | **The viewer lift.** ⭐ **BUILT 2026-12-23, §18** (macOS + Android 8+; iPhone, Windows, Linux owed). Move the player seam to `:ui-core` and the streaming handle beside its ops; route `FileCategory.Video` in `PhotoViewerScreen` to a Photos video branch. | — | ⚠ compile every implementor + the four test fakes (§6) |
 | **M3** | **The `MOTION` class — schema + read path.** ⭐ **DONE 2026-09-05, §13.** `FileService` v9→v10; ⚠ the *property-kind* baseline is the one that moved (§13.2). | M0 | HR #9 (§9.2) |
 | **M4** | **Android generation.** ⭐ **BUILT 2026-09-08, §14** — `MediaExtractor` → `MediaCodec` → `MediaMuxer` behind the `MotionThumbnailRenderer` seam, at §12.5's settings. ⭐ **Device-verified 2026-09-09 (§14.9)** on a Snapdragon 8 Gen 3 plus a software-encoder emulator. | M3 | the real engineering |
 | **M5** | **The rotation + the tile player.** ⭐ **BUILT 2026-09-09, §15** — `MotionRotation` in the feed view model, one blob in flight, `MotionTilePlayer` over `MediaPlayer` / AVFoundation, the `photos.grid.playVideos` switch. ⭐ **Device-verified 2026-09-09 (§15.9)**, which is where D22 (`AndroidView` invokes its factory once per node, so the rotation died after one clip) and D23 came from. ⚠ Did **not** need M2 (D18). | M3, M4 | D1/D2/D7 |
 | **M6** | **iOS generation.** `AVAssetExportSession`. | M3 | ⚠ macOS-only gate; `iosKotlinCheck` |
-| **M7** | **macOS desktop generation** via the `:macos-helpers` FFM bridge. | M3 | optional; desktop *plays* from M5 regardless |
+| **M7** | **macOS desktop generation.** ⭐ The still poster is built (§20, 2026-12-25); the `MOTION` clip is not. | M3 | optional; desktop *plays* from M5 regardless |
 | **M8** | **Photos on iOS.** | M6, `:photos-ios` existing | ⚠ blocked — there is no `:photos-ios` module yet |
 
 ---
@@ -1106,7 +1112,7 @@ rather than spinning through the rotation as fast as it can recompose (`PhotoTil
 both halves: not at once, and once). Independently, the shell gates the rotation on
 `isMotionPlaybackSupported()` — Android `true`, desktop `MacVideoPlayer.isAvailable` behind a
 `runCatching` (the `desktopTest` toolchain cannot load the FFM bridge; that is a `NoClassDefFoundError`,
-which is why it is `Throwable` that is caught), Windows/Linux `false` — so a platform with no player
+which is why it is `Throwable` that is caught), Windows `true` since §17.4, Linux `false` — so a platform with no player
 is never handed a turn in the first place.
 
 ### 15.5 D21 — the switch, and Q1/Q2 as built
@@ -1220,3 +1226,699 @@ turn sequence above *is* the evidence, and the smoke gate is the only automated 
 pause-resume round trip, the desktop AVFoundation actual (never run), and memory across a long
 rotation. ⚠ The desktop actual carries a D22-shaped risk of its own — its frame loop has no
 ceiling, so a session whose `durationSeconds` stays null spins without ever handing over.
+
+---
+
+## 16. Windows poster frames as-built (2026-12-13) — Media Foundation, through the existing seam
+
+The JVM still ships no frame decoder, but Windows does: **Media Foundation**, reached over FFM exactly
+as the HEIC work reaches WIC (`desktop-windows-port.md` §3.10). A video uploaded, backfilled or
+viewed on a Windows Control now gets the **same poster artefact** a phone mints — the still ladder
+(`LIST` … `XXLARGE`), stored and synced as before. No new op, no new class, no stored- or wire-shape
+change, so HR #9 is not engaged.
+
+### 16.1 What landed
+
+| Piece | Where | Verified |
+|---|---|---|
+| `MfVideoFrameExtractor` — one frame out of a video, outcomes `Decoded` / `NoCodec(fourCc)` / `Failed` | `libs/windows-helpers` | `MfVideoFrameExtractorTest` (JDK 25, real MF): seek, crop, rotation, HEVC, garbage, truncation, timeout, interrupt, STA caller |
+| `JvmVideoPosterExtractor` — the seam beside `JvmImageDecoder`; `Default` is MF, `Unavailable` elsewhere | `file-service-proxy` `jvmMain` | `JvmVideoPosterWiringTest` (fake, every OS/JDK) |
+| `JvmGetPreviewImplementation` takes the compute path for a video where the extractor is available | same | same, plus the pinned `Unavailable` cases in `JvmGetPreviewImplementationThumbnailFallbackTest` / `GenerateFreshNeverServesStoredClassesTest` |
+| `JvmThumbnailLadderRenderer` handles a video there too — **one** extraction per upload, cascaded | same | `JvmVideoPosterWiringTest.theLadderTakesOneFrameForEveryRung` |
+| End to end: an H.264 MP4 through `UploadFile` stores an upright poster taken at 1 s | same | `JvmMfVideoPosterTest` (`jvmFfmTest`, real MF) |
+| Fixtures: 64 × 40, 2 s, key frames at 0 s and 1 s, H.264 and HEVC (`hvc1`), written by MF's own sink writer | `windows-helpers` test fixtures (`Mp4Fixtures`, `Mp4FixtureWriter`) | regenerate with `TENSHU_WRITE_MP4_FIXTURES=<dir>` |
+
+### 16.2 The pipeline, and the decisions in it
+
+- **In memory, never a temp file.** The bytes are decrypted user content; they are copied once into
+  an `HGLOBAL`, wrapped as `IStream` → `IMFByteStream` (`MFCreateMFByteStreamOnStream`), and zeroed
+  before the last reference goes — A5 unchanged, like WIC. ⚠ A file or URL source was considered
+  and refused: the plaintext is not on disk where a poster is minted (the upload holds it in memory;
+  a read decrypts it through `GetData`). The cost is the one Android already pays — the whole clip
+  in memory once, plus one native copy.
+- **The source reader does the conversion.** `MFCreateSourceReaderFromByteStream` with
+  `MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING`, output RGB32; the frame is cropped to
+  `MF_MT_MINIMUM_DISPLAY_APERTURE` (a 1080p H.264 decodes 1088 rows), copied to opaque ARGB, and the
+  JVM path scales and encodes it exactly as it does an image — PNG/JPEG by the requested format, the
+  same artefact every JVM-minted still is (Android's own compute path encodes WebP; the stored rungs
+  are JPEG/PNG on every platform).
+- **D4 as Media Foundation can keep it.** The seek target is `MotionClipPlan.posterOffsetUs` — the
+  rule Android and iOS use — and the frame is the **sync frame at or before** it: MF's seek lands on
+  the preceding key frame and the first decoded picture is taken, never a decode forward. ⚠ Android's
+  `OPTION_CLOSEST_SYNC` may pick the *following* key frame when it is nearer, so a Windows poster and
+  an Android `MOTION` clip of the same file can start up to one GOP apart. A clip that yields nothing
+  from the offset is read once more from its start (Android's `getFrameAtTime()` fallback).
+- ⚠⚠ **Rotation: the header is wrong about the sign.** `MF_MT_VIDEO_ROTATION` is documented as an
+  anticlockwise rotation; the MPEG-4 source actually reports the **clockwise turn that shows the
+  frame** — an iPhone portrait clip (`tkhd` matrix "turn 90° clockwise") reads 90, as Android's
+  `METADATA_KEY_VIDEO_ROTATION` does. Reading it the documented way turned every portrait poster
+  upside down; `MfVideoFrameExtractorTest.aRotatedTrackIsTurnedUpright` pins it on patched matrices.
+- **COM and MF.** `CoIncrementMTAUsage` and `MFStartup` once per process, never released. Every
+  extraction runs on a worker of the extractor's own pool that joins the MTA itself
+  (`CoInitializeEx(COINIT_MULTITHREADED)`, balanced when the worker retires) — the caller's thread is
+  never initialised, and an STA caller (a Swing thread) is fine.
+- **Timeout and cancellation.** The caller waits at most 20 s (`DEFAULT_TIMEOUT_MS`) and gets
+  `TryLater` (as it does for an allocation failure); the worker gives up between two samples. An interrupted caller gets
+  `InterruptedException` with its interrupt status kept — never a `Failed`, and both renderers
+  rethrow it rather than declining. ⚠⚠ `TryLater` is
+  **transient**: a generation call throws `VideoPosterNotNowException`, so the mint records
+  `Render.Failed` (retried) and never `Render.Declined` (kept for good by the backfill) —
+  `JvmVideoPosterWiringTest.theBackfillDeclinesAnUnreadableClipButNotATimedOutOne`. ⚠ A native call
+  that never returns cannot be stopped: its worker keeps the clip's memory until it does.
+- **Loading.** Only a successful load is kept for the process; a failed one is retried after a
+  minute, and an interrupted one is not recorded at all. ⚠ `availability()` tells **not now** (a
+  failed or slow `MFStartup` on a cold boot) from **unavailable** (not Windows, no FFM): the JVM seam
+  treats only the second as "no decoder here", so the first answers `TryLater` and a mint retries
+  rather than declining every rung for good. The probe itself runs only once a stored class has
+  missed, so a read a stored poster answers never waits for Media Foundation to start.
+- **No read past the frame.** The 2D path locks through `IMF2DBuffer2::Lock2DSize`, which reports
+  the locked memory's extent, and every row is checked against it (the 1D `Lock` path against its
+  length); a format change of either kind re-reads the frame size before the next copy.
+- **A missing codec.** No container source → `NoCodec(null)`; no decoder for the track
+  (`MF_E_TOPO_CODEC_NOT_FOUND`) → `NoCodec("HEVC")` etc. To the thumbnail path both are "no poster
+  here": a read serves a stored class, a generation call stores nothing.
+
+### 16.3 ⚠ What is not done, and what is not verified
+
+- ⚠ **No UI names the missing HEVC extension for a video.** `ImageCodecAdvice` is shown only by the
+  image viewers (Drive's preview, Photos' viewer); a video with no poster shows the glyph. An iPhone
+  `.mov` on a PC without the *HEVC Video Extensions* (Store 9NMZLZ57R3T7 — the same package the HEIC
+  hint links) gets no poster from Windows, and the backfill's decline sentinel means installing the
+  extension later does not re-mint the hero rungs on that device.
+- ⚠ **A read of a video with no stored poster decrypts and hashes the whole clip** (`GetData`, then
+  the preview cache's key) — parity with Android's compute path. A clip whose frame could **not** be
+  taken is remembered by content id for ten minutes (`JvmGetPreviewImplementation.UnreadableVideos`),
+  so a scrolling list does not repeat that; a clip that *did* decode is served from the preview
+  cache, but only after the same read and hash. Videos uploaded from Windows before §16 (no stored
+  `LIST`/`LARGE`) pay that on every bind; no size cap is applied.
+- ⚠ **Not run on real files.** The tests use 64 × 40 synthetic clips. Owed on a Windows PC: upload
+  an iPhone HEVC `.mov` (portrait) and an H.264 `.mp4` from Drive, check the tiles and the detail
+  preview are upright and not black, on a PC with and without the HEVC extension; one 4K and one
+  10-bit HDR source (RGB32 conversion of P010 is untested).
+- **Out of scope here, built in §17:** the `MOTION` class on Windows and grid playback. ⭐ **The viewer is §19 (2026-12-25)**;
+  until then: the viewer — `isVideoPlaybackSupported()` is
+  `MacVideoPlayer.isAvailable` (`VideoPlayback.desktop.kt`), so on Windows `FilePreviewViewModel`
+  downgrades a video to `OTHER` and the file is handed to the OS's own player, and Photos' viewer
+  offers no play button (§18.5). §19 chose the media engine over this extractor's source reader,
+  because the engine brings the audio (D27).
+
+---
+
+## 17. Windows motion clips as-built (2026-12-13) — the mint and the grid player
+
+§16 gave Windows the poster; this gives it the rest of the class. A video uploaded or backfilled on
+a Windows Control now gets the **`MOTION` clip** a phone mints, and the Windows Photos grid **plays
+clips** — Windows-made and phone-made alike. No new op, class, schema, stored or wire shape (HR #9 not
+engaged): the clip rides the existing `MotionThumbnailRenderer` seam into the existing class.
+
+### 17.1 What landed
+
+| Piece | Where | Verified |
+|---|---|---|
+| `MfVideoFrameExtractor` grows a reader session: `decodeNv12` (the mint's decode) and `decodeClip` (the player's); the poster is the same session, unchanged | `libs/windows-helpers` | `MfH264Mp4WriterTest`: NV12 cropped to the 40 visible rows of a 48-row coded frame, chroma from the coded height; HEVC; stop-when-told; frame caps |
+| `MfH264Mp4Writer` — I420 frames → H.264 MP4 through the MF sink writer, in memory | same | same: `avc1`, Main (77), level 1.2 at 256 × 144, one sync sample, no `ctts`, no sound track; decodes back frame for frame at the source's times |
+| `JvmMotionThumbnailRenderer` — the Windows `MotionThumbnailRenderer`, built from the shared `MotionClipPlan` / `FrameDecimator` / `YuvPlaneScaler` | `file-service-proxy` `jvmMain` | `JvmMfMotionThumbnailTest` (`jvmFfmTest`, real MF): the clip's shape, its span, upright under a 90° `tkhd`, HEVC, decline vs not-now, and an `UploadFile` that stores the class |
+| `jvmMotionThumbnailRenderer()` — Windows only, `null` elsewhere — passed by Control's desktop module | `JvmFileServiceProxyImplementationFactory.kt`, `PlatformProxyModule` (desktop) | `MotionThumbnailRendererWiringTest` now audits the desktop module too |
+| `WindowsMotionTilePlayer` behind `MotionTilePlayer`'s desktop actual; `isMotionPlaybackSupported()` is true on Windows | `photos-shared-ui` `desktopMain` | `WindowsMotionTilePlayerTest` (`desktopFfmTest`, real MF): decode, finishes once, a failed turn finishes once, a disposed turn reports nothing |
+
+### 17.2 The mint: the phone's clip, on Windows
+
+The artefact is Android's (§14), because everything that is not a codec call is the **shared
+common code**: `MotionClipPlan.seekTargetUs` / `windowFrom` / `storesAsLoop` / `outputSize` /
+`targetBitrateBps` / `retryBitrateBps`, `FrameDecimator` and `YuvPlaneScaler`. So: an MP4 with one
+H.264 video track and no sound; ≤ 256 px on the long edge, never upscaled, both sides even; the
+track's rotation **baked into the pixels**; 12 fps decimation of the source; a 3 s window starting
+on the key frame the seek landed on (D4 — on Windows, the one the poster was taken from); the
+bitrate derived from the 96 KB cap with one proportional retry; stored and synced as `File.ThumbnailMotion`
+by the existing minter (`ThumbnailClassMinter.renderMotion`). The pipeline: `decodeNv12` → decimate
+→ scale and rotate into I420 → `MfH264Mp4Writer`.
+
+- ⚠⚠ **`SHCreateMemStream`, not `CreateStreamOnHGlobal`.** MF's `IStream` wrapper takes its
+  capabilities from the stream's `Stat` mode; an `HGLOBAL` stream reports read-only, the wrapper
+  says *readable, seekable* (5), and the MPEG-4 sink's `BeginWriting` fails `E_INVALIDARG`. A shell
+  memory stream reports writable (7). Found by probing — a file byte stream with a `NULL` URL and
+  `MF_TRANSCODE_CONTAINERTYPE` works, which cleared the container attribute. The stream is
+  overwritten with zeros before release (A5 unchanged: no clip, frame or source byte touches disk).
+- ⚠ **Constant 12 fps out.** Android muxes each kept frame at its source time; Media Foundation's
+  encoder emits a constant 12 fps, so a source slower than 12 fps comes back with repeated frames.
+  The **span is the source's** (a 10 fps second is 12 frames over the same second — pinned by
+  `JvmMfMotionThumbnailTest`), so nothing plays fast and the turn length stays honest; only
+  variable-rate timing is lost, which a 3 s loop at tile size cannot show.
+- **D4 on Windows.** The window starts on the first decoded frame — the key frame at or before the
+  poster offset, as for the Windows poster (§16.2) — so a Windows-made pair hands over from still to
+  motion with no pop. Android's `CLOSEST_SYNC` may pick the next key frame instead.
+- **Decline vs not now.** No codec (an iPhone HEVC without the *HEVC Video Extensions*), no video
+  track, a corrupt file, a window too short for a loop, over the cap after the retry, **or past the
+  budget** (30 s decode, 15 s encode — Android's, and Android declines on them too) → `null`, a
+  decline the backfill keeps. ⚠ The budget is a decline on purpose — unlike the poster, which retries
+  a timeout: a file simply too slow for this PC would otherwise spend 45 s again on every backfill
+  tick, for ever. Out of memory or MF not started → `MotionNotNowException`, which `renderMotion`
+  records as `Render.Failed` and the backfill retries. The `MotionThumbnailRenderer` KDoc now says
+  so: a throw is the one way to say *not now*. (`Decode.OutOfTime` is kept apart from `TryLater` so
+  each caller can judge a timeout its own way.)
+- **The container is named from the bytes** (`MfVideoFrameExtractor.contentTypeOf`): the seam hands
+  over no file name, and a memory stream has no extension for MF to find a WebM or Matroska handler
+  by; MP4 and QuickTime brands, EBML (WebM/Matroska), AVI and ASF are recognised.
+- **Where it runs.** Upload and replace (`UploadFile`, `ReplaceFile`), the backfill and mint-on-view —
+  every `ThumbnailClassMinter` the common factory builds, now that Control's desktop module passes
+  the renderer. ⚠ `jvmMotionThumbnailRenderer()` decides by OS, not by probing MF, so a PC whose MF
+  has not started *yet* still has a renderer and its answer is retried.
+
+### 17.3 ⭐ Will a Windows-made clip play on a phone?
+
+The stream is fixed to the shape every hardware decoder in the field takes, and the test pins the
+boxes rather than trusting the encoder's defaults (`Mp4Boxes`, `MfH264Mp4WriterTest`,
+`JvmMfMotionThumbnailTest`):
+
+- **H.264 Main profile** (`avcC` profile 77), **level 1.2** at 256 × 144 / 12 fps (asserted ≤ 3.0) —
+  far inside what phone decoders take: Android's compatibility definition lists AVC decoding as
+  required, and Android's own camera and `MediaCodec` encoders produce Main and High routinely; iOS
+  decodes Main and High in hardware. (⚠ The exact CDD profile/level floor was not re-read for this
+  change; the margin, not the floor, is the argument.)
+- **No B-frames** (`CODECAPI_AVEncMPVDefaultBPictureCount` 0, and no `ctts` box): no reordering for a
+  player to get wrong at a loop point. **One key frame** (`stss` = [1]), as Android's 10 s interval gives.
+- 8-bit 4:2:0 progressive, square pixels, `avc1` sample entry, one `vide` track, no `soun`.
+- ⚠ **What is not verified:** no Windows-made clip has played on an Android or iOS device. The
+  evidence is structural (the boxes above) plus a decode back through Media Foundation. The direct
+  check is on a phone: upload an `.mp4` from Windows, open Photos on the phone, and watch the tile
+  loop (or `adb logcat -s MediaPlayer:* MediaCodec:*` while it plays). No emulator or device was
+  available to this change.
+
+### 17.4 The grid player
+
+`WindowsMotionTilePlayer` decodes the whole clip once (`MfVideoFrameExtractor.decodeClip`, through
+`runInterruptible(Dispatchers.IO)` into the extractor's MTA worker) into bitmaps, then shows them by
+Compose's frame clock.
+
+- **Why decode-then-play.** A `MOTION` clip is ≤ 96 KB, ~36 frames at 256 px (~5 MB of pixels) and
+  silent: there is no audio clock to sync and nothing worth streaming, and decoding up front means
+  **no COM object outlives the decode** — playback is bitmaps and a clock, and a tile that leaves the
+  screen has nothing native to tear down. `IMFMediaEngine` was the alternative; it would add a
+  DXGI/Direct3D presentation path and a callback interface for no gain at this size. A live source
+  reader would keep a reader open for the turn for the same three seconds of pixels.
+- **The contract (§15.4, D20, D23).** `onFinished` exactly once per turn: after the clip's last frame
+  has had its pitch; after a nominal `MOTION_FAILED_TURN_MS` (from the turn's start) for a clip that
+  could not be decoded — no codec, not a clip, past the player's caps (48 frames, 512 px on the
+  long edge, 4 MP in all — §17.8; refused before any frame is copied; an out-of-memory in the
+  decode or the bitmap conversion, both on `Dispatchers.IO`, is a failed turn too — a clip from a
+  peer is untrusted input); and at
+  `MOTION_TURN_CEILING_MS` whatever happened. A turn the rotation takes away (hand-over, scroll,
+  the window hidden — the shell's pause, Q1) is cancelled: the decode is interrupted, nothing is
+  reported. Nothing runs on the UI thread but drawing.
+- **In memory.** The clip goes to the extractor's in-memory stream — unlike the macOS branch, which
+  hands AVFoundation a temp file.
+- `isMotionPlaybackSupported()` on Windows asks only "Windows, with FFM" — it is called while
+  composing, so it must not load Media Foundation. With it true, Photos declares `MOTION` wanted
+  (`PhotosWantedThumbnails`), so the backfill — on Windows itself and on phones that hold the bytes
+  — starts minting clips for this realm.
+
+### 17.5 ⚠ Not verified, and not done
+
+- ⚠⚠ **Owed on this PC (the maintainer's pass):** upload an `.mp4` from Windows and watch its tile
+  loop in Photos; check a phone-uploaded video's tile loops too (its clip was minted on the phone).
+  One clip at a time, ~3 s each, handing over; open the viewer and come back, minimise and restore,
+  scroll a playing tile off screen — the grid must resume and never stall. ⚠ Minimised: if the
+  desktop lifecycle does not pause the rotation there, Compose's frame clock stops, each turn ends
+  only at the 10 s ceiling, and the grid decodes a clip every 10 s while hidden — worth watching.
+- ⚠ A Windows-made clip on an Android or iOS device (§17.3) — structural evidence only.
+- ⚠ An iPhone HEVC `.mov` on a PC without the HEVC extension: the mint declines (decline sentinel —
+  installing the extension later does not re-mint; kept on purpose, §17.8), and the player fails
+  such a turn quietly — but a phone-minted clip is H.264 and plays.
+- ⚠ 4K and 10-bit sources: NV12 is asked of the decoder, and a P010 source goes through MF's
+  video processor (untested); Android declines 10-bit instead.
+- ⚠ The macOS branch is unchanged and still has no turn ceiling (§15.9's note) — out of scope.
+- iOS still mints no clip (M6); the doc's §4.4 iOS row is the plan.
+
+### 17.6 ⚠⚠ The first device pass: an already-uploaded video never looped
+
+**What was seen.** Packages built from this branch, installed over the poster-only build: an `.mp4`
+uploaded through Drive *with the previous build* kept its static poster and never moved in the
+Photos grid. No log said anything.
+
+**Why.** Its clip had never been minted, and nothing would mint it in time:
+
+- The upload ran on the poster-only build, which had no motion renderer, so no clip was minted then.
+- The only other route to a clip was the thumbnail backfill. On desktop its first tick is **20 minutes
+  after Control starts** (`THUMBNAIL_BACKFILL_INITIAL_DELAY_MS`), then once per 24 h of uptime; on a
+  phone it waits for idle and charging. Control had been restarted three minutes before the check.
+- ⚠⚠ **There was no mint on view for `MOTION` at all.** `EnsureThumbnailClass` handled still rungs
+  only (`as? ThumbnailClass.Still ?: return null`), and the rotation skipped a missed clip, so a
+  session started after an upgrade showed a static grid on every platform. That is the defect; the
+  player and the packaging were fine (the packaged Photos runs JDK 25 with
+  `--enable-native-access` and carries `:windows-helpers`, checked in the installed MSIX).
+- Not a decline: the real renderer, run on the maintainer's own file (a 30.9 s, 57.8 MB H.264
+  recording), minted a 16 KB clip in 540 ms.
+
+**The fix.**
+
+- `EnsureThumbnailClass` now mints `MOTION` too. The gates are the stills' (already here, already
+  declined, pulled from another device, relay-confirmed absent, quota, metered), and a clip is
+  minted **only from bytes this device holds**: it never fetches an original for a clip.
+- `TenshuPhotosRepository.motionClip` asks for that mint on a miss, for a video this device holds
+  (`holdsOriginal`). ~~Once per path per session~~ — ⚠ superseded by §17.8: a no is asked again after
+  a five-minute backoff. A decline is recorded proxy-side.
+- `diagnostics/motion.log` (Control, Windows): one line per mint attempt — minted, declined and why,
+  or not now — because an MSIX has no stdout.
+- Tests: `EnsureMotionClassOnViewTest` (held mints, stores and publishes; unheld never downloads; no
+  renderer mints nothing; decline recorded; failure retried; a published clip is pulled, not minted)
+  and `MotionClipMintOnViewTest` (the real repository over a real proxy mints on view once, and
+  asks once for a declined clip). The second fails on the code that shipped to the device pass.
+
+### 17.7 ⚠⚠ The second device pass: minted, and still static — the Photos-side motion log
+
+**What was seen** (packages built with §17.6's fix): Control's `motion.log` recorded the clip
+(`motion clip minted: 16391 B, 36 frames at 256x144, 623 ms`), Photos was restarted *after* the
+mint, and the tile stayed a static poster. Photos attests to Control normally, the switch defaults
+to on, and the packaged Photos runs JDK 25 with `--enable-native-access` and `:windows-helpers`.
+
+**What is ruled out, by test.** ⚠ The cause is **not yet determined**; these links hold off-device:
+
+- The player decodes and *paints* inside a Compose desktop process on JDK 25 —
+  `WindowsMotionTilePlayerTest` now reads the drawn pixels back (the fixture's red-over-blue first
+  frame), not only the node.
+- A Windows-minted clip decodes in the player's own decode (`MfH264Mp4WriterTest`,
+  `JvmMfMotionThumbnailTest` — writer → `decodeClip` round trip).
+- The real repository over a real proxy serves a minted clip as stored on the next read
+  (`MotionClipMintOnViewTest`); the proxy's read (`GetStoredThumbnailImplementation`) is a local
+  file read, so a local-only realm is not a reason for a stored clip to read as absent.
+
+What is left is the chain *between* those on the device: the visible-video set reaching the
+rotation, the switch and lifecycle gates, the IPC read of `File.ThumbnailMotion`, and the turn
+reaching the tile. None of it logged anything — a packaged app has no console.
+
+**The motion log.** `MotionTrace` (`photos-shared-logic`, `ui/screens/feed`) is one line per step,
+installed by the desktop shell into `%USERPROFILE%\.tenshu\app.tenshu.photos.desktop\diagnostics\motion.log`
+(`FileDiagnosticSink`'s format: `timestampMs\tINFO\tmotion\t\tmessage`, ring of 500, written on a
+thread of its own because most lines come from the UI thread). Android and iOS install no sink, so
+there every call is a field read. In order, a healthy turn reads:
+
+```
+Photos started (25.x), motion log at …\motion.log
+grid motion: setting on, tile player present        # App: the switch and isMotionPlaybackSupported()
+rotation: 1 video(s) eligible [clip.mp4]            # the visible-video set, after the switch/pause gate
+clip requested: clip.mp4
+clip read: clip.mp4 stored (16391 B)                # or: stored read failed: … / no stored clip (…)
+                                                    #     then mint on view answered … / original not on this device
+clip found: clip.mp4 (16391 B)                      # or: clip absent … / clip read failed: …
+turn given: clip.mp4 turn 1 (16391 B)
+player started: clip.mp4 turn 1                     # the tile composed its player
+decode ok: clip.mp4 turn 1: 36 frames in 40 ms      # or: decode failed: … (reason)
+frames shown: clip.mp4 turn 1: 36                   # … — stopped at the turn ceiling
+finished: clip.mp4 turn 1
+```
+
+**How to read a stop.** No `rotation: N>0` line: the grid never reported a video on screen (or
+`rotation idle: enabled=false|paused=true` names the gate). A `clip read` miss: the IPC read, with
+the failure's message when it failed. `turn given` with no `player started`: the turn never reached a
+composed tile. `decode failed`: Media Foundation in Photos' process, with the reason. `frames shown`
+above zero on a still tile: drawing, not decoding.
+
+- Tests: `MotionRotationTest.theTraceNamesEveryStepOfATurn` pins the rotation's lines and their
+  order; `WindowsMotionTilePlayerTest` pins what the player paints.
+- ⚠ The idle line is logged on a **transition** only, without a count (`rotation idle: enabled=false
+  paused=false, video(s) on screen`); §17.8 has why.
+
+### 17.8 Review fixes (2026-12-16) — backoff, phone safety, player caps, log cost
+
+An independent review of §17 found five things; four are fixed, one is a documented choice.
+
+- **The mint-on-view memo backs off; it no longer lasts the session.** `motionMintAsked.add(path)`
+  ran before the ask, whatever the answer, so an IPC failure, offline, quota, metered or a
+  `Render.Failed` hid the clip for the rest of a desktop session that can last days. Now any
+  no-answer waits `MOTION_MINT_RETRY_MS` (5 min, monotonic clock) before the same path is asked again;
+  a minted clip needs no memo (the next read finds it stored). ⚠ Over today's wire a recorded decline
+  and a not-now are the same empty answer, so both back off — telling them apart would reshape the
+  op's result (HR #9) for little: a decline re-asked costs Control one stat (gate 2, ahead of every
+  network call), never a render. Keyed by path: the content id is not read at that call site.
+  Tests: `MotionClipMintOnViewTest.aNotNowIsAskedAgainAfterTheBackoff`, `aDeclinedClipIsNotReRendered`.
+- **`MOTION`'s local gates come before the network ones** in `EnsureThumbnailClass`: a renderer
+  (`canCarry`), the video held here, and the size cap, all ahead of the pull and the resolvability
+  probe — iOS and macOS, which have no renderer, no longer pay two relay round trips per held video.
+  None of these records a decline. Tests: `EnsureMotionClassOnViewTest.aPlatformWithNoRendererMintsNothingAndAsksTheRelayNothing`,
+  `aVideoNotHeldAsksTheRelayNothing`.
+- **⚠⚠ A source-size cap on the on-view clip mint:** `MAX_HELD_VIDEO_BYTES_FOR_A_VIEW_CLIP`, 64 MiB.
+  The renderer's seam takes the whole video as one array, so a 1.5 GB phone recording scrolled past
+  was an `OutOfMemoryError` in Control. Above it the answer is *not now* — nothing recorded, the
+  backfill still owns the clip. (The backfill's own read is still uncapped; it runs idle-and-charging
+  on a phone, one file at a time.) Test: `EnsureMotionClassSizeCapTest` (jvmTest — a 64 MiB fixture).
+- ⚠ **Phones still transcode on view in the foreground, on battery — a known gap, not fixed.** The
+  backfill is idle-and-charging, but the file-service proxy has no charging signal to gate on: only
+  `MeteredNetworkSignal` exists, and charging lives in `:app-ingest`'s `BackupEnvironment`, which the
+  proxy does not see. Adding a `ChargingSignal` seam beside `MeteredNetworkSignal` (wired in Control's
+  Android module) is the follow-up. Bounded meanwhile: the size cap above, the five-minute backoff,
+  one ask in flight (the rotation's single fetch slot), and the case is rare on Android — a phone mints
+  its own videos' clips at upload, so on view it meets only a held video another device uploaded
+  without a clip.
+- **The Windows player's caps sit near the spec:** 48 frames, 512 px long edge, 4 MP in all
+  (`decodeClip(maxPixels = …)`) — was 120 frames, 1 024 px and the extractor's 64 MP, about half a
+  gigabyte of ARGB per turn from an untrusted peer clip. The Skia bitmaps are closed: all but the
+  frame on screen when the turn ends, the rest when the turn's composition goes. Decode and bitmap
+  conversion both run on `Dispatchers.IO`, so an out-of-memory is a refused turn, never a UI-thread
+  throw. Test: `WindowsMotionTilePlayerTest.theDecodeCapsSitNearTheClipSpec`.
+- **The motion log costs nothing on a scroll.** The idle line was built inside `combine`, before
+  `distinctUntilChanged` — a line per scroll step, each a 500-line `FileDiagnosticSink` rewrite, on an
+  unbounded executor queue. Now the combine builds a string-free gate, lines are logged on
+  transitions only, every call site uses the lazy `MotionTrace.line { … }` (no string is built where
+  no sink is installed — Android, iOS), and the desktop writer's queue holds 64 lines and drops past
+  that. Test: `MotionRotationTest.theTraceNamesEveryStepOfATurn` (scrolling while idle logs nothing).
+- **A missing codec stays a permanent decline — deliberately.** Mapping `NoCodec` to not-now would
+  let a PC that later installs the HEVC extension mint those clips, but the backfill retries a
+  `Render.Failed` on every tick by re-reading the whole video, never writes its completion marker
+  while one fails, and counts each against its 250-file budget — a library of iPhone HEVC videos
+  would re-read up to 250 originals a day for ever and starve the files it *can* mint. The client
+  backoff does not reach the backfill. A codec-qualified decline (re-asked when the decoder set
+  changes) is the shape to build if this matters.
+
+---
+
+## 18. M2 as-built (2026-12-23) — the viewer plays a video on macOS and Android
+
+Opened from a maintainer report: *"we still don't have video playback on the Mac desktop app"*, meant
+for Photos. Drive's Mac player had existed since `drive-content-preview.md` Phase 4c; Photos' viewer
+drew a video's poster and nothing else, on every platform, because M2 was never built.
+
+⭐ **Run in a packaged Photos on a Mac the same day (§18.7), which found one defect: a portrait video
+played on its side.** The phone pass (also §18.7) found none.
+
+### 18.1 What moved (the lift, §6)
+
+| What | From | To |
+|---|---|---|
+| `isVideoPlaybackSupported()`, `isStreamingPreviewSupported()`, `VideoPlayer`, `VideoPlaybackState`, `VideoSource`, and the Android / desktop actuals | `drive-shared-ui`, `app.tenshu.drive.ui.common` | `:ui-core`, `app.tenshu.ui.video` |
+| `StreamingVideoProvider` (Android `content://` proxy fd) | `drive-shared-ui` `androidMain` | `:ui-core` `androidMain`, same package as the seam |
+| `StreamingContentHandle` | `drive-shared-logic`, `app.tenshu.drive.data` | `:sync-service`, `org.tenshu.sync`, beside the ops it wraps |
+
+- ⭐ `:sync-service` gains `SyncService.openStreamingContent(entityType, entityKey, propertyId)` and
+  `streamingHandle(opening)`: the one place a `ContentStreamHandle` row becomes a handle. Drive's
+  repository and Photos' both call it, so neither wires `readContentRange` / `closeContentStream`
+  itself.
+- ⚠⚠ **Every app that plays a stream on Android declares the provider in its own manifest**
+  (`app.tenshu.ui.video.StreamingVideoProvider`, authority `${applicationId}.streaming`, not exported,
+  no URI grants). A library cannot declare it for the app: the authority is per application. An app
+  that forgets it compiles, and `VideoView` fails at `setVideoURI` on a device only. Drive and Photos
+  declare it.
+- `:ui-core` has an iOS target, so the seam gained an iOS actual that says *no player*. The iOS apps
+  are SwiftUI and never compose it.
+- `StreamingContentHandleTest` stays in Drive's `desktopTest`: `:sync-service` has no test source set.
+
+### 18.2 D24 — Play is a press, and nothing is fetched before it
+
+A video page draws its poster through the same `loadHero` ladder as a photograph, with a play
+button over it. Pressing it calls `PhotoViewerViewModel.playVideo()`.
+
+- **No autoplay in the viewer.** The pager composes a neighbour on each side, and a swipe through a
+  run of videos would open a stream for each one passed. On a Mac that is a whole-file download
+  (§18.3). The grid's loop (M5) already answers "is this the clip I want".
+- **A video belongs to its page.** `onPhotoShown` for another path, leaving the viewer and
+  `onCleared` all end in `stopVideo()`: the copy is cancelled, the stream closed, the file deleted.
+  ⚠ The viewer also stops it when its view model leaves the composition. That model is keyed by the
+  photograph at the entry's index, so a library that changes underneath swaps it for another while
+  the entry stays, and the old one would otherwise hold its stream and file until the pop.
+- **A failed video keeps its Play button**, under the sentence, and its bottom bar: the failure is
+  usually "not here yet", and the page still needs its Bin.
+- **The bottom bar steps aside** while a video is loading or playing. The Mac player draws its own
+  transport row in the same place. The top bar stays, so Back and ⋯ are always reachable.
+- **`canPlayVideo` is false wherever the device has no player**, and the page is then exactly what it
+  was before M2: a poster.
+
+### 18.3 D25 — two deliveries, chosen by the shell
+
+`ViewerVideoSupport(plays, streams, files)` is built in `photos-shared-ui`
+(`platformViewerVideoSupport()`) from the seam, and handed to the view model. The view model stays
+Compose-free and iOS-capable; its default plays nothing.
+
+| Platform | `streams` | What Play does |
+|---|---|---|
+| Android 8+ (API 26) | yes | The open `StreamingContentHandle` goes to `VideoSource.Stream`. Playback starts at once, bytes are fetched as the player asks, nothing is written to disk. |
+| macOS | yes (2026-12-25, `drive-streaming-preview.md` §9) | As Android: the open handle goes to `VideoSource.Stream`, AVFoundation asks for byte ranges, nothing is written to disk. ⚠ Until then the whole original was copied to a private file first, which is what §18.4 and §18.7 describe. |
+| Android 7 (API 24–25) | no | ⚠ **No play button.** There is no proxy fd before API 26, and Photos gives Android no file store, so `canPlay` is false. |
+| Windows (2026-12-25, §19) | no | The whole original is copied to a private file first, in 256 KiB ranged reads, then played from `VideoSource.File` through Media Foundation's media engine. The page shows the copy's progress. ⚠ No play button on an N edition without the Media Feature Pack. |
+| Linux, iPhone | n/a | No player (§18.5). |
+
+- ⭐ **The Mac copy never holds the video in memory.** Drive's preview reads a personal video with
+  `readFileContent` (the whole file as one array) before writing it. Photos' libraries are mostly
+  phone video, hundreds of megabytes each, so the viewer reads the stream in ranges instead. Peak
+  memory is one range.
+- ⚠⚠ **The open is not cancellable, and a stopped play writes nothing.** A cancellation landing as
+  the open's reply arrives would drop the only reference to a session Control holds open, and
+  nothing else closes one (`StreamingContentRegistry` has no idle eviction). So the open runs to its
+  reply, and a play that was stopped meanwhile closes what it got. Drive's `openStream` has the
+  same rule.
+- ⚠ **A short stream is a failure, not a short video.** `copyTo` returns `false` unless exactly
+  `totalSize` bytes arrived and were written, and the part-written file is deleted.
+- ⚠ **The Mac waits for the whole file.** A long video on a slow link is a long determinate ring.
+  Streaming into `AVPlayer` (an `AVAssetResourceLoaderDelegate` over the same handle, as iOS Drive
+  has) removes the wait and the file, and is the natural next step. It is not built.
+
+### 18.4 The private file (threat model A5)
+
+`DesktopViewerVideoFiles`, in `photos-shared-ui` `desktopMain`, is the twin of Drive's
+`JvmSharedFileStore`: one directory per video under `java.io.tmpdir`, closed to other local users
+before anything is written, named `photos-video-<uuid>`; the file inside keeps only the original's
+extension. Deleted when the video stops; leftovers of a killed process older than an hour are swept
+on the next Play. The amendment is in `threat-model.md` (2026-12-23, A5).
+
+### 18.5 Not built
+
+- **iPhone.** The viewer there is SwiftUI (`photos-ios`), and this phase touched no Swift. Drive's
+  iPhone player (`IosContentStreamSession` + `AVAssetResourceLoaderDelegate`) is the piece to reuse.
+- **Linux.** `isVideoPlaybackSupported()` is false: there is no player behind the seam. ⭐ **Windows
+  has one since §19** (the media engine, not §16.3's source reader).
+- **Mac streaming** (§18.3).
+- **Android 7.** A file store for Android would give API 24–25 the Mac's path. Not worth a second
+  delivery for two API levels unless someone asks.
+- **Shared-album videos.** `openOriginalStream` fills the personal `(File.ID, path, File.Data.id)`
+  triple only.
+
+### 18.6 Tests
+
+- `ViewerVideoTest` (`photos-shared-logic`): nothing is opened before Play; the copy is whole and the
+  stream closed after it; the streaming path writes no file; leaving the page deletes the file or
+  closes the stream; a failed write leaves no file; a still is never played; a failed video can be
+  played again. ⚠ Four of them hold the stream at a gate (`Held`), because the mock's stream never
+  suspends and a copy over it is finished before a test can stop it: a stop mid-copy leaves no
+  file, a stop while the stream opens closes the stream that then arrives, and a stopped play never
+  overwrites the next one.
+- `ViewerVideoLayerTest` (`photos-shared-ui`): the button appears only where the device can play and
+  only on a video; progress replaces it; the bottom bar steps aside; a neighbour page keeps its own
+  button. ⚠ The player itself is not composed in a test: it needs `java.lang.foreign` (JDK 22+) and
+  the module's tests run on 17.
+- `DesktopViewerVideoFilesTest`: a directory per file, the name never chooses the path, the sweep.
+- `PhotosCallsOffTheCallerTest` still holds: `openOriginalStream` and every read of the handle it
+  returns go through the decorator's `call`.
+- `BundledAppTablesTest`: Photos declares the three content-stream operations (§18.8).
+
+### 18.7 ⭐ The Mac pass (2026-12-23), and what is still owed
+
+Packaged, signed Photos from the build output, against the installed Control, on a 49 s portrait
+iPhone `.MOV` (57 MB):
+
+- Play showed the ring, the bottom bar stepped aside, and the copy took about 20 s. It then played,
+  with the transport row clear of the chrome. Leaving the viewer deleted `$TMPDIR/photos-video-*`.
+- ⚠⚠ **Defect, fixed: the video played rotated 90°.** `AVPlayerItemVideoOutput` hands back a track's
+  pixels as stored, and a phone stores portrait as landscape pixels plus a `preferredTransform`.
+  Nothing applied it. `MacVideoPlayer.open` now sets the asset's own `AVVideoComposition` on the
+  item, so frames arrive upright. ⭐ **This was Drive's bug too**: Drive's Mac preview has drawn every
+  portrait phone video sideways since Phase 4c, through the same player. No test can hold it (the
+  module's tests cannot reach AVFoundation), so the pass is the evidence. ⚠ The composition is set
+  only for an asset with a video track: one built from an asset without has no render size, and
+  setting it raises an Objective-C exception, which through a downcall ends the process.
+- ⚠ About 3 MB/s for the copy, with the bytes already on this Mac. Each 256 KiB range is an IPC
+  round trip; a larger range is the first thing to try if the wait matters.
+- ⚠ Not checked: sound (nothing here can hear it), HEVC against H.264 separately, a landscape
+  video, a video whose bytes are not on this device, swiping to the next page while playing.
+
+**The phone pass (same day, OnePlus, Android 16).** Play streamed and started within seconds, with
+no whole download. ⭐ **The pager swipes while a video plays**: a horizontal drag over the playing
+`VideoView` lands on the next page, which shows its own Play button. The view does not keep the
+gesture, so the player needs no touch layer. (Checked with injected swipes, after a report that
+swiping did not work; the report did not reproduce.)
+
+Still owed:
+
+1. **macOS**: the unchecked items above.
+2. **Android**: sound, a long video on a slow link, and a swipe that starts on the transport bar
+   while it is showing (the bar is a window of its own, so that drag never reaches the pager).
+3. Both: a video whose bytes are not on the relay yet shows the failure sentence, not a spinner.
+
+### 18.8 Decisions
+
+| | Decision | Status |
+|---|---|---|
+| **D24** | Play is an explicit press in the viewer; nothing is opened before it; a video ends with its page | ⭐ built (§18.2) |
+| **D25** | The shell picks the delivery: stream where the player can read one, else a bounded copy to a private file | ⭐ built (§18.3) |
+| **D26** | Photos declares `openContentStream` / `readContentRange` / `closeContentStream` in its bundled manifest, so Control's Apps screen says it can download a video. ⚠ Drive dispatches the same three and declares none: an existing gap in Drive's entry, left alone here | ⭐ built |
+
+---
+
+## 19. Windows viewer playback as-built (2026-12-25) — the media engine behind the same seam
+
+Photos' viewer and Drive's preview play a video on Windows as they do on macOS: Play, the copy's
+ring, then the picture with the same transport row (play/pause, position, a seek slider, duration)
+and the sound. Built for the next Windows release. ⚠ **Not yet run in a packaged app with a real
+phone video** (§19.5).
+
+### 19.1 What landed
+
+| Where | What |
+|---|---|
+| `:windows-helpers` `MfVideoPlayer` / `MfVideoSession` | Media Foundation's `IMFMediaEngine` in **frame-server mode**, over FFM: open a local file, play, pause, seek, position, duration, end of stream, an error diagnostic, `close` |
+| `:windows-helpers` `MfEngineNotify` | The `IMFMediaEngineNotify` the engine requires, as a 16-byte COM object whose four methods are FFM upcalls |
+| `:ui-core` `VideoPlayback.desktop.kt` | `isVideoPlaybackSupported()` = macOS **or** Windows-with-the-engine (`desktopVideoBackend`); `VideoPlayer` drives either bridge behind one session adapter, with one transport row |
+| Photos, Drive | Nothing to wire: both already ask the seam (§18.3, `FilePreviewSupport.playVideo`). On Windows Photos' viewer now shows Play, and Drive's preview no longer downgrades a video to `OTHER` |
+
+### 19.2 The engine, and the decisions in it
+
+- **D27 — `IMFMediaEngine`, not a source reader plus our own clock.** The engine owns the source,
+  the decoders, A/V sync and **audio** (it renders to the default endpoint itself), so this is the
+  Mac player's shape: the platform plays, we take pictures off it. A source reader (§16's plumbing)
+  would have meant our own audio path, and the JVM has no audio decoder (`drive-content-preview.md`
+  §5.1). No third-party native dependency.
+- **Frame-server mode, software destination.** No window is given to the engine; an output format
+  (`MF_MEDIA_ENGINE_VIDEO_OUTPUT_FORMAT` = BGRA) selects frame-server mode. Each
+  `OnVideoStreamTick` that answers a new frame goes through `TransferVideoFrame` into a **WIC
+  bitmap** (no Direct3D device, no DXGI manager), then `CopyPixels` into a byte array Compose draws.
+  ⭐ `TransferVideoFrame` scales to the destination rectangle, so a frame is delivered no longer than
+  **1920 px** on its long edge (`MfVideoPlayer.MAX_LONG_EDGE`): the per-frame copy stays bounded on
+  a 4K source.
+- ⭐ **The engine applies the track's rotation.** A portrait phone clip (a 90° `tkhd` matrix) is
+  delivered upright at its displayed size, so the Mac's §18.7 defect cannot happen here.
+  `MfVideoPlayerTest.aPortraitPhoneClipIsDeliveredUpright` pins it on the patched fixture.
+- ⚠⚠ **One thread per session owns every COM call.** The session thread joins the MTA, creates the
+  engine, pumps frames every 4 ms and runs `play`/`pause`/`seekTo` as queued commands. Compose's
+  thread only reads volatile state and takes the newest frame. `close` is a command: the thread
+  calls `Shutdown`, releases the engine, the bitmap, the WIC and class factories, leaves the MTA and
+  ends. Disposal on the UI thread never waits for COM. The test checks the thread ended **and** that
+  the engine released its notify object.
+- ⚠ **The notify object only records.** An `ERROR` event's code goes to a field the session thread
+  reads; nothing calls back into the engine from the callback (that can deadlock it). An upcall
+  never throws: an exception through a native frame ends the process.
+- **Availability (D28).** `MfVideoPlayer.isAvailable` loads `mfplat.dll` and `mfmediaengine.dll`
+  and resolves the exports, nothing more, because a screen asks while it is built. ⚠ A Windows **N**
+  edition without the Media Feature Pack has neither DLL, so the answer is `false` and the screens
+  offer no player (Drive's Save / Open, Photos' poster), exactly as before. A file the engine then
+  refuses — an HEVC `.mov` without the Store's *HEVC Video Extensions*, a corrupt file — is that
+  session's `failure` (`MF_MEDIA_ENGINE_ERR_SRC_NOT_SUPPORTED`, …), which the screen shows as its
+  failure sentence.
+- **End of stream.** The engine follows HTML media semantics: at the end it pauses, and a `play`
+  after it restarts from the beginning. The transport flips to Play at the end.
+- `MFStartup` once per process, never `MFShutdown`, as §16's extractor does.
+
+### 19.3 Delivery, and the private file (threat model A5)
+
+The Mac's D2a path, unchanged (§18.3, §18.4): Photos copies the original in 256 KiB ranged reads to
+`DesktopViewerVideoFiles`, Drive's preview to its `SharedFileStore`; the engine reads the file by a
+`file:` URL. `isStreamingPreviewSupported()` stays false on desktop.
+
+- ⚠⚠ **The delete does not wait for the player, and on Windows that had to be checked.** Both view
+  models delete the file in the same call that stops the video; the player is closed later, when
+  its composable leaves, and its own thread releases the file after that. Windows refuses to delete
+  a file opened without `FILE_SHARE_DELETE`. The media engine opens it share-delete, so the delete
+  succeeds while the engine still holds it — measured, and pinned by
+  `MfVideoPlayerTest.theFileCanBeDeletedWhileTheEngineStillHasItOpen`. If a Windows update ever
+  changed that, the delete would fail silently and the plaintext would wait for the hour-old sweep;
+  that test is the tripwire.
+- On Windows the directory has no POSIX permissions to set: it is created under the user's
+  `%TEMP%` and takes that folder's ACL (the user, SYSTEM, Administrators).
+
+### 19.4 Tests
+
+- `MfVideoPlayerTest` (`:windows-helpers`, JDK 25, the **real** media engine on the host; skipped
+  where the engine is absent), on `poster-h264.mp4` (64 × 40, 2 s, top red then green, bottom blue):
+  the duration; the first frame is the clip's first picture, upright; a seek to 1.5 s shows the
+  green second; pause holds the position; playback reaches the end and a play restarts it; a
+  portrait clip arrives upright at 40 × 64; a file that is not a video fails with a diagnostic; the
+  file deletes while the engine has it open; close ends the thread and releases the callback; the
+  long-edge fit.
+- `DesktopVideoBackendTest` (`:ui-core`): which backend answers; a probe that throws (no FFM) reads
+  as absent; on the JDK 17 test JVM the real answer is `false`, not a throw.
+- `FilePreviewViewModelTest` (Drive): with no player a video is `OTHER` and nothing is read or
+  written; with a player and no streaming it plays from a private file that `release` deletes.
+- ⚠ The composable itself is not composed in a test: `:ui-core` tests run on JDK 17 (§18.6).
+- Measured once on this host (not committed): a synthetic 1920 × 1080 30 fps H.264 clip delivered
+  all 60 frames in real time, first frame at 89 ms, on the software path.
+
+### 19.5 ⚠ Not verified, and not done
+
+- ⚠⚠ **Owed: a packaged pass with a real phone video** — sound, seeking with the slider, a portrait
+  iPhone HEVC `.MOV` with and without the HEVC extension, a landscape H.264, leaving the viewer
+  mid-play (the file in `%TEMP%\photos-video-*` must go), and Drive's preview of the same files.
+- **Software decode.** No DXGI device manager is given to the engine, so decoding is software.
+  1080p30 H.264 keeps up; 4K60 HEVC from a recent phone may not. The hardware path (a D3D11 device,
+  `MF_MEDIA_ENGINE_DXGI_MANAGER`, `TransferVideoFrame` into a texture and a staging copy) is the
+  next step if it stutters (`tech-debt.md`).
+- **No streaming** (D2b): the whole file is copied first, as on the Mac. The engine can read an
+  `IMFByteStream` (`IMFMediaEngineEx::SetSourceFromByteStream`); one over the content stream's ranged
+  reads would remove the wait and the file.
+- No volume or mute control, and the Play button's glyph does not change while playing — both as on
+  the Mac.
+- **Linux** still has no player.
+- **Manifests.** §18.1's `StreamingVideoProvider` declaration is Android-only (a `content://`
+  authority); the Windows MSIX packages need nothing new — a full-trust desktop app plays audio and
+  reads its own temp files without a capability.
+
+### 19.6 Decisions
+
+| | Decision | Status |
+|---|---|---|
+| **D27** | Windows plays through `IMFMediaEngine` in frame-server mode into a WIC bitmap, one COM thread per session; audio is the engine's | ⭐ built (§19.2) |
+| **D28** | Windows offers a player only where the media engine's DLLs load; an N edition without the Media Feature Pack offers none | ⭐ built (§19.2) |
+
+## 20. macOS poster frames as-built (2026-12-25) — AVFoundation, from the stored file
+
+### 20.1 What landed
+
+A video uploaded on a Mac, or held by one and missing its stills, gets the still rungs of the
+ladder from that Mac. Before, a Mac minted none and showed whatever another device had synced, so
+a realm of Macs and iPhones never got a poster for a video added on the Mac: the iPhone runs no
+backfill (`file-streaming-upload.md` §6c) and nothing else could take the frame.
+
+- `image-decode-helper` has a second mode, `--video-frame <path> <offset cap µs> <longest edge>`:
+  `AVAssetImageGenerator`, upright (`appliesPreferredTrackTransform`), never upscaled, PNG on
+  stdout. Kotlin side: `MacVideoFrame` (`:macos-helpers`).
+- `JvmVideoPosterExtractor.Default` picks the machine's extractor: `Mac` where the helper is
+  present, else `MediaFoundation` (Windows; unavailable on Linux).
+- `JvmFileDatabase.localPath` answers a stored file's place on disk, as the Android and iPhone
+  stores already do.
+
+### 20.2 The decisions in it
+
+| | Decision | Why |
+|---|---|---|
+| **D29** | The frame is read from the **stored file by its path** (`readsStoredFiles`, `extractStored`), never from an array | Control's store already holds the file in the clear, so nothing is copied and nothing of the video is held; AVFoundation reads the index and one key frame. A video of any size gets a poster at upload. A temp copy was rejected: a second plaintext copy the size of the video. |
+| **D30** | The existing helper binary, not a new one | Every bundled helper is listed for signing and counted in each desktop app's bundle audit (`desktop-macos-distribution.md`); a mode costs none of that. |
+| **D31** | A child process, not the in-process FFM bridge `MacVideoPlayer` uses | A decoder that crashes or hangs on a hostile file takes the helper, never Control; the wait is bounded at 20 s. |
+| **D32** | Rung by rung through `GetPreview`, not the one-decode ladder | The ladder is handed bytes and a file name, and a Mac is handed neither the bytes nor, there, the path. Each rung is one helper run bounded to that rung's edge (about 0.1 s measured on the fixtures). |
+| **D33** | The offset is `MotionClipPlan.POSTER_OFFSET_US` capped at half the length, computed in the helper | The rule of `MotionClipPlan.posterOffsetUs`, so a clip another device mints later starts on this still. ⚠ It is written twice (Kotlin, Swift): change both. |
+| **D34** | Only "this is not a video" is a decline (exit 2: no video track, or a container AVFoundation cannot parse). A failed decode, a missing decoder, a timeout, a file that is not there (in the helper and in `GetPreview`) are "not now" | A decline is kept for good by the backfill's sentinel, and a decoder can fail for a sound file: its services may be out of reach from a sandbox (§20.3). ⚠ The cost: a video in a codec this Mac truly cannot decode is tried again on every backfill run, one helper run a rung. |
+
+- A streamed upload (`UploadSourceFile`) passes `stillsFromStoredFile` for a video on a Mac, so the
+  upload does not read the movie whole for its stills
+  (`JvmSourceFileUploadTest.aMovie_whoseFrameIsReadByPath_isNotReadWhole`), and `GetPreview` reads
+  by path before its size gate and its `GetData` read
+  (`JvmMacVideoPosterTest.aPreviewReadByPath_neverReadsTheVideoWhole`).
+- On a read, the preview cache is keyed by the content id **and the stored file's size and write
+  time**: no bytes are in hand to hash, and a row can name content this device does not hold yet
+  (a peer's overwrite) or no longer. A generation call neither reads nor writes the cache.
+- A read whose frame could not be taken, for either reason, is not tried again for ten minutes
+  (`UnreadableVideos`): each try is a process, and a list binds the same row over and over.
+
+### 20.3 ⚠ What is not done, and what is not verified
+
+- ⚠⚠ **Not run in a signed, sandboxed build.** The helper carries `child-inherit` entitlements and
+  inherits Control's sandbox, which is what lets it read Control's store; whether AVFoundation's
+  decoder services are reachable from an inherited sandbox is untested. The tests run the unsigned
+  dev helper. A refused decode answers "not now" by D34, so nothing is declined for good; it has
+  not been seen what a refusal looks like, and one that surfaces as "cannot parse this file" would
+  still be a decline. Once a signed build has run, a missing decoder can become a decline again.
+- ⚠ **Not run on real files or in the running app.** The tests use `Mp4Fixtures`' 64 × 40 clips
+  (H.264, HEVC, a portrait turn) with the real helper. Owed on a Mac: an iPhone HEVC `.mov` and a
+  multi-gigabyte video uploaded from Drive.
+- ⚠ **The backfill still skips a video over 256 MiB** (`BackfillThumbnailClassesImplementation.canMint`'s
+  size gate), on a Mac as everywhere: a Mac's own upload of that size gets its stills, one another
+  device uploaded without stills does not.
+- ⚠ **No `MOTION` clip from a Mac** (`jvmMotionThumbnailRenderer` is Windows only). It needs an
+  encoder as well as a decoder.
+- Linux: no decoder is wired. The desktop thumbnailer registry (`ffmpegthumbnailer`,
+  `totem-video-thumbnailer`) or an installed `ffmpeg` could sit behind the same seam; what decodes
+  then depends on the codec packages the user installed.

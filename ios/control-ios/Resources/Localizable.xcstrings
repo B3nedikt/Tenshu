@@ -615,6 +615,17 @@
         }
       }
     },
+    "Couldn't revoke this link, so it may still work. Check your connection and try again." : {
+      "comment" : "A share link could not be revoked",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Link konnte nicht widerrufen werden und funktioniert möglicherweise noch. Prüfe deine Verbindung und versuche es erneut."
+          }
+        }
+      }
+    },
     "Data" : {
       "comment" : "Screen title / section",
       "localizations" : {
@@ -1983,6 +1994,17 @@
         }
       }
     },
+    "Sign in again" : {
+      "comment" : "Control Home: title of the notice that this device's sign-in has ended",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Melde dich erneut an"
+          }
+        }
+      }
+    },
     "Sign in or create" : {
       "comment" : "Control SignInStrings.title",
       "localizations" : {
@@ -2712,6 +2734,28 @@
         }
       }
     },
+    "Your sign-in as %@ has ended. Sign in again to keep your storage plan up to date. If you deleted this account, you can dismiss this." : {
+      "comment" : "Control Home: the notice that this device's sign-in has ended; %@ = email address",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine Anmeldung als %@ gilt nicht mehr. Melde dich erneut an, damit dein Speicherplan aktuell bleibt. Falls du dieses Konto gelöscht hast, kannst du den Hinweis ausblenden."
+          }
+        }
+      }
+    },
+    "Your sign-in on this device has ended. Sign in again to keep your storage plan up to date, unless you deleted the account." : {
+      "comment" : "Control Storage: this device's sign-in has ended",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine Anmeldung auf diesem Gerät gilt nicht mehr. Melde dich erneut an, damit dein Speicherplan aktuell bleibt, außer du hast das Konto gelöscht."
+          }
+        }
+      }
+    },
     "Your Tenshu realm is locked. Enter your unlock passphrase to continue." : {
       "comment" : "Control LockedStrings.passphraseBody",
       "localizations" : {
@@ -2875,6 +2919,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sichere die Daten dieses iPhones und nutze sie auf deinen anderen Geräten."
+          }
+        }
+      }
+    },
+    "Update this app to get everything. Some new changes from your other devices will appear after the update, and that data can't be changed on this device until then. Everything already here is safe." : {
+      "comment" : "Sync strip (ios-storage RealmStorageBanner)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktualisiere diese App, um alles zu erhalten. Einige neue Änderungen von deinen anderen Geräten erscheinen nach dem Update, und bis dahin lassen sich diese Daten auf diesem Gerät nicht ändern. Alles, was bereits hier ist, ist sicher."
+          }
+        }
+      }
+    },
+    "Update this app to keep syncing. Your other devices use a newer version of Tenshu, so their latest changes aren't arriving on this device. Everything already here is safe." : {
+      "comment" : "Sync strip (ios-storage RealmStorageBanner)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktualisiere diese App, um weiter zu synchronisieren. Deine anderen Geräte nutzen eine neuere Version von Tenshu, daher kommen ihre neuesten Änderungen auf diesem Gerät nicht an. Alles, was bereits hier ist, ist sicher."
           }
         }
       }

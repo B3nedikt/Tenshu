@@ -45,9 +45,9 @@ class AdaptivePrimaryActionTest {
         ),
     )
 
-    private fun check(widthPx: Int, showFab: Boolean = true, expectFab: Boolean) {
+    private fun check(widthPx: Int, showFab: Boolean = true, expectFab: Boolean, heightPx: Int = 800) {
         recordClicks = 0
-        runDesktopComposeUiTest(width = widthPx, height = 800, effectContext = NoMotion) {
+        runDesktopComposeUiTest(width = widthPx, height = heightPx, effectContext = NoMotion) {
             setContent {
                 TenshuTheme {
                     AdaptiveNavScaffold(navItems = items(), showPrimaryActionFab = showFab) {
@@ -115,6 +115,18 @@ class AdaptivePrimaryActionTest {
         assertTrue(withFab >= 88.dp, "clearance $withFab must cover the FAB and its inset")
         assertEquals(0.dp, clearanceAt(599), "a phone has no FAB")
         assertEquals(0.dp, clearanceAt(1280, showFab = false), "an opted-out screen has no FAB")
+    }
+
+    @Test
+    fun aPhoneInLandscape_keepsTheItemInTheBar_andDrawsNoFab() {
+        // 845 x 384: a rail width, but a short window, so the chrome is a bar and Record is in it.
+        check(widthPx = 845, heightPx = 384, expectFab = false)
+        runDesktopComposeUiTest(width = 845, height = 384, effectContext = NoMotion) {
+            setContent {
+                TenshuTheme { AdaptiveNavScaffold(navItems = items()) { Text("body") } }
+            }
+            onAllNodesWithText("Record", useUnmergedTree = true).assertCountEquals(1)
+        }
     }
 
     @Test

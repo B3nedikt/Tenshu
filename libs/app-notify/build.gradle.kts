@@ -19,8 +19,12 @@ kotlin {
 
     android {
         namespace = "app.tenshu.notify"
-        compileSdk = 37
+        compileSdk { version = release(37) { minorApiLevel = 2 } }
         minSdk = 24
+        // Robolectric hosts `AndroidHeldAlertPresenter`'s alarms, record and posts.
+        withHostTest {
+            isIncludeAndroidResources = true
+        }
     }
 
     jvm("desktop")
@@ -52,6 +56,13 @@ kotlin {
                 // inject through, so `AlertActionReceiver` resolves its handler as
                 // a `KoinComponent` — the `TenshuOperationWorker` precedent.
                 implementation(libs.koinCore)
+            }
+        }
+        getByName("androidHostTest") {
+            dependencies {
+                implementation(libs.junit)
+                implementation(libs.robolectric)
+                implementation(libs.testCoreKtx)
             }
         }
         getByName("commonTest") {

@@ -60,7 +60,7 @@ dependencies {
     // qrcodegen is a tiny dependency-free MIT-licensed encoder; `:ui-core`'s QR
     // display is a Compose painter and thus off-limits here.
     implementation("io.nayuki:qrcodegen:1.8.0")
-    implementation("org.slf4j:slf4j-simple:2.0.19")
+    implementation("org.slf4j:slf4j-simple:2.0.20")
 
     testImplementation(libs.kotlin.test)
     testImplementation(libs.kotlinx.coroutines)

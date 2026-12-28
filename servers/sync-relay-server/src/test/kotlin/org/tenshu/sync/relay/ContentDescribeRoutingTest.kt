@@ -282,6 +282,7 @@ class ContentDescribeRoutingTest {
                     contentBlobStore = ContentBlobStore(),
                     membershipStore = MembershipStore(),
                     realmEnds = org.tenshu.sync.relay.inertRealmEnds(),
+                    knownDevices = known,
                     contentEdges = null,
                     contentRefs = refs,
                 )
@@ -318,6 +319,7 @@ class ContentDescribeRoutingTest {
                     contentBlobStore = ContentBlobStore(),
                     membershipStore = MembershipStore(),
                     realmEnds = org.tenshu.sync.relay.inertRealmEnds(),
+                    knownDevices = known,
                     contentEdges = ContentEdgeStore(),
                     contentRefs = null,
                 )

@@ -89,7 +89,7 @@ kotlin {
                 implementation(libs.savedstate.compose)
                 implementation(libs.kotlinx.coroutines.swing)
                 implementation(libs.kotlinx.coroutines.test)
-                implementation("org.slf4j:slf4j-simple:2.0.19")
+                implementation("org.slf4j:slf4j-simple:2.0.20")
             }
         }
         getByName("jvmTest") {
@@ -113,7 +113,7 @@ kotlin {
 // would only reach the Gradle daemon, never the forked app — hence a `-P` the build forwards
 // explicitly.
 val qrImpl: String? = (project.findProperty("tenshu.qr.impl") as String?)?.takeIf { it.isNotBlank() }
-val desktopMarketingVersion = "1.0.7"
+val desktopMarketingVersion = "1.0.8"
 
 // Windows MSIX (desktop-windows-port.md §5.2, D1): `:drive-desktop:packageMsix`; the Store build is
 // docs/how-to/windows-store-submission.md. The identity name is Partner Center's Package/Identity/Name (Store ID

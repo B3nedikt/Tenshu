@@ -40,15 +40,30 @@ data class DevicesUiState(
 /**
  * What the user may do to one real device, and how the last attempt is going.
  *
- * [on] / [levelPercent] are what the control should *render*: the synced state
- * normally, the requested value while a command is in flight — so a switch does
- * not snap back for the seconds it takes a hub to poll, act, and publish.
+ * [on], [levelPercent] and the colour values are what the control should
+ * *render*: the synced state normally, the requested value while a command is
+ * in flight — so a switch does not snap back for the seconds it takes a hub to
+ * poll, act, and publish.
  */
 data class DeviceControls(
     val canSetPower: Boolean = false,
     val canSetLevel: Boolean = false,
+    /** The light takes a white tone ([colorTempMireds] within [colorTempRangeMireds]). */
+    val canSetColorTemp: Boolean = false,
+    /** The light takes a colour ([colorHue], [colorSaturation]). */
+    val canSetColor: Boolean = false,
     val on: Boolean? = null,
     val levelPercent: Int? = null,
+    val colorTempMireds: Int? = null,
+    /** Coolest to warmest. The light's own range, or the usual one when the hub did not learn it. */
+    val colorTempRangeMireds: IntRange = DEFAULT_COLOR_TEMP_RANGE_MIREDS,
+    val colorHue: Int? = null,
+    val colorSaturation: Int? = null,
+    /**
+     * Whether the light shows its colour rather than its white tone. It holds
+     * both at once; this says which of the two controls is the live one.
+     */
+    val showsColor: Boolean = false,
     val status: DeviceCommandStatus = DeviceCommandStatus.Idle,
 ) {
     val busy: Boolean get() = status == DeviceCommandStatus.Pending
@@ -56,6 +71,11 @@ data class DeviceControls(
     /** Whether a note about the last attempt should be shown under the row. */
     val hasNote: Boolean get() =
         status == DeviceCommandStatus.Failed || status == DeviceCommandStatus.Unconfirmed
+
+    companion object {
+        /** 6500 K to 2000 K: what a tunable white bulb usually covers. */
+        val DEFAULT_COLOR_TEMP_RANGE_MIREDS: IntRange = 153..500
+    }
 }
 
 /**
@@ -87,14 +107,15 @@ enum class DeviceCommandStatus {
  * not a mode: it starts when the user asks, it ends on its own, and while it
  * runs the newly-joined devices are named as they arrive.
  *
- * [bridgeId] is non-null exactly when a bridge advertising
- * [HomeDevice.CAP_PERMIT_JOIN] is present in the realm — i.e. when real
- * pairing is possible at all. With no hub (or a mock household) it stays
- * null and the tab keeps its plain mock add-a-device dialog: Home never
- * offers a pairing flow it cannot honour.
+ * [bridgeIds] names every bridge that advertises [HomeDevice.CAP_PERMIT_JOIN]
+ * in the realm. With no hub (or a mock household) it stays empty and the tab
+ * keeps its plain mock add-a-device dialog: Home never offers a pairing flow
+ * it cannot honour. With several hubs all of them listen: nobody knows which
+ * one a new lamp is nearest to.
  */
 data class PairingUiState(
-    val bridgeId: String? = null,
+    val bridgeIds: List<String> = emptyList(),
+    /** Their names, for the text of the dialog. */
     val bridgeName: String = "",
     /** True while the radio's admission window is (as far as we know) open. */
     val open: Boolean = false,
@@ -105,7 +126,7 @@ data class PairingUiState(
     val joinedDeviceNames: List<String> = emptyList(),
 ) {
     /** Whether the tab should offer real pairing rather than the mock dialog. */
-    val available: Boolean get() = bridgeId != null
+    val available: Boolean get() = bridgeIds.isNotEmpty()
 }
 
 /**
@@ -151,9 +172,18 @@ class DevicesViewModel(
     private data class InFlightCommand(
         val commandId: String,
         /** What the control should render until an outcome lands. */
-        val on: Boolean?,
-        val levelPercent: Int?,
+        val rendered: Rendered,
         val timeoutJob: Job,
+    )
+
+    /** What a command asked for. `null` = the command leaves that as it is. */
+    private data class Rendered(
+        val on: Boolean? = null,
+        val levelPercent: Int? = null,
+        val colorTempMireds: Int? = null,
+        val colorHue: Int? = null,
+        val colorSaturation: Int? = null,
+        val showsColor: Boolean? = null,
     )
 
     init {
@@ -179,7 +209,7 @@ class DevicesViewModel(
     private fun onSyncedDevices(devices: List<SyncedDeviceInfo>) {
         syncedDevices = devices
         resolveOutcomes(devices)
-        val bridge = devices.firstOrNull { HomeDevice.CAP_PERMIT_JOIN in it.capabilities }
+        val bridges = devices.filter { HomeDevice.CAP_PERMIT_JOIN in it.capabilities && it.bridgeId.isNotBlank() }
         _uiState.update { state ->
             val joined = if (state.pairing.open) {
                 devices.filter { it.deviceId !in pairingBaseline }
@@ -190,8 +220,8 @@ class DevicesViewModel(
             }
             state.copy(
                 pairing = state.pairing.copy(
-                    bridgeId = bridge?.bridgeId?.takeIf { it.isNotBlank() },
-                    bridgeName = bridge?.name.orEmpty(),
+                    bridgeIds = bridges.map { it.bridgeId }.distinct(),
+                    bridgeName = bridges.map { it.name }.distinct().joinToString(", "),
                     joinedDeviceNames = joined,
                 ),
                 controls = buildControls(devices),
@@ -209,7 +239,7 @@ class DevicesViewModel(
     fun setDevicePower(deviceId: String, on: Boolean) {
         val info = actuable(deviceId) ?: return
         if (!info.capabilities.contains(HomeDevice.CAP_POWER)) return
-        issue(deviceId, renderedOn = on, renderedLevel = null) { source, commandId ->
+        issue(deviceId, Rendered(on = on)) { source, commandId ->
             source.setPower(deviceId, on, commandId)
         }
     }
@@ -225,8 +255,39 @@ class DevicesViewModel(
         val bounded = percent.coerceIn(0, 100)
         // A level above zero implies on (the service documents this), so render
         // the switch accordingly rather than waiting for the state row.
-        issue(deviceId, renderedOn = bounded > 0, renderedLevel = bounded) { source, commandId ->
+        issue(deviceId, Rendered(on = bounded > 0, levelPercent = bounded)) { source, commandId ->
             source.setLevel(deviceId, bounded, commandId)
+        }
+    }
+
+    /**
+     * Set a real light's white tone, in mireds. The light then shows the white
+     * and keeps its colour for later. Issue on release, as for the level.
+     */
+    fun setDeviceColorTemp(deviceId: String, mireds: Int) {
+        val info = actuable(deviceId) ?: return
+        if (!info.capabilities.contains(HomeDevice.CAP_COLOR_TEMP)) return
+        val range = info.colorTempRangeMireds ?: DeviceControls.DEFAULT_COLOR_TEMP_RANGE_MIREDS
+        val bounded = mireds.coerceIn(range.first, range.last)
+        issue(deviceId, Rendered(colorTempMireds = bounded, showsColor = false)) { source, commandId ->
+            source.setColorTemp(deviceId, bounded, commandId)
+        }
+    }
+
+    /**
+     * Set a real light's colour: [hue] in degrees, [saturation] in percent. The
+     * light then shows the colour and keeps its white tone for later.
+     */
+    fun setDeviceColor(deviceId: String, hue: Int, saturation: Int) {
+        val info = actuable(deviceId) ?: return
+        if (!info.capabilities.contains(HomeDevice.CAP_COLOR)) return
+        val boundedHue = hue.coerceIn(0, 359)
+        val boundedSaturation = saturation.coerceIn(0, 100)
+        issue(
+            deviceId,
+            Rendered(colorHue = boundedHue, colorSaturation = boundedSaturation, showsColor = true),
+        ) { source, commandId ->
+            source.setColor(deviceId, boundedHue, boundedSaturation, commandId)
         }
     }
 
@@ -238,8 +299,7 @@ class DevicesViewModel(
 
     private fun issue(
         deviceId: String,
-        renderedOn: Boolean?,
-        renderedLevel: Int?,
+        rendered: Rendered,
         write: suspend (DeviceControlSource, String) -> Boolean,
     ) {
         val source = controlSource ?: return
@@ -258,7 +318,7 @@ class DevicesViewModel(
             commandStatus[deviceId] = DeviceCommandStatus.Unconfirmed
             _uiState.update { it.copy(controls = buildControls(syncedDevices)) }
         }
-        inFlight[deviceId] = InFlightCommand(commandId, renderedOn, renderedLevel, timeoutJob)
+        inFlight[deviceId] = InFlightCommand(commandId, rendered, timeoutJob)
         _uiState.update { it.copy(controls = buildControls(syncedDevices)) }
 
         viewModelScope.launch {
@@ -313,12 +373,25 @@ class DevicesViewModel(
             val canSetPower = HomeDevice.CAP_POWER in info.capabilities
             val canSetLevel = HomeDevice.CAP_LEVEL in info.capabilities
             if (!canSetPower && !canSetLevel) return@mapNotNull null
-            val pending = inFlight[info.deviceId]
+            val canSetColorTemp = HomeDevice.CAP_COLOR_TEMP in info.capabilities
+            val canSetColor = HomeDevice.CAP_COLOR in info.capabilities
+            val pending = inFlight[info.deviceId]?.rendered
             info.deviceId to DeviceControls(
                 canSetPower = canSetPower,
                 canSetLevel = canSetLevel,
+                canSetColorTemp = canSetColorTemp,
+                canSetColor = canSetColor,
                 on = pending?.on ?: info.powerOn,
                 levelPercent = pending?.levelPercent ?: info.levelPercent,
+                colorTempMireds = pending?.colorTempMireds ?: info.colorTempMireds,
+                colorTempRangeMireds = info.colorTempRangeMireds ?: DeviceControls.DEFAULT_COLOR_TEMP_RANGE_MIREDS,
+                colorHue = pending?.colorHue ?: info.colorHue,
+                colorSaturation = pending?.colorSaturation ?: info.colorSaturation,
+                // A light with no white tone can only be showing its colour.
+                showsColor = canSetColor && (
+                    pending?.showsColor
+                        ?: (info.colorMode == SyncedDeviceState.COLOR_MODE_COLOR || !canSetColorTemp)
+                    ),
                 status = commandStatus[info.deviceId] ?: DeviceCommandStatus.Idle,
             )
         }.toMap()
@@ -329,14 +402,14 @@ class DevicesViewModel(
      * while a window is already open (re-asking would only reset the clock).
      */
     fun startPairing(seconds: Int = DeviceCommand.PERMIT_JOIN_DEFAULT_SECONDS) {
-        val bridgeId = _uiState.value.pairing.bridgeId ?: return
+        val bridgeIds = _uiState.value.pairing.bridgeIds.ifEmpty { return }
         val source = pairingSource ?: return
         if (_uiState.value.pairing.open) return
         val bounded = seconds.coerceIn(1, DeviceCommand.PERMIT_JOIN_MAX_SECONDS)
         countdownJob?.cancel()
         countdownJob = viewModelScope.launch {
             pairingBaseline = syncedDevices.map { it.deviceId }.toSet()
-            if (!source.openPairingWindow(bridgeId, bounded)) {
+            if (bridgeIds.count { source.openPairingWindow(it, bounded) } == 0) {
                 _uiState.update {
                     it.copy(pairing = it.pairing.copy(open = false, failed = true))
                 }
@@ -375,8 +448,8 @@ class DevicesViewModel(
         // Only *close* a window we believe is open: dismissing the dialog
         // without ever opening one must not write a command row.
         val source = pairingSource ?: return
-        if (pairing.open && pairing.bridgeId != null) {
-            viewModelScope.launch { source.openPairingWindow(pairing.bridgeId, 0) }
+        if (pairing.open) {
+            viewModelScope.launch { pairing.bridgeIds.forEach { source.openPairingWindow(it, 0) } }
         }
     }
 

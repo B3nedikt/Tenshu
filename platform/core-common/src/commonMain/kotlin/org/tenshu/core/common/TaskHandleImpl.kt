@@ -20,11 +20,10 @@ class TaskHandleImpl<T : Data?>(
     override suspend fun await(): TResult<T> = deferred.await()
 
     override fun cancel() {
-        // Tell the proxy to stop first so it unwinds promptly (a no-op for an
-        // in-process runtime), then unwind the client-side wait. For the
-        // in-process case cancelling the Deferred *is* the cancel — it
-        // cooperatively unwinds LocalTaskExecutor's suspending IO loop.
-        onWireCancel()
+        // The wait first: Android answers a stopped call with nothing, which must not reach an
+        // awaiter as a reply. In-process, cancelling the Deferred *is* the cancel (it unwinds
+        // LocalTaskExecutor's suspending IO loop) and the wire cancel is a no-op.
         deferred.cancel()
+        onWireCancel()
     }
 }

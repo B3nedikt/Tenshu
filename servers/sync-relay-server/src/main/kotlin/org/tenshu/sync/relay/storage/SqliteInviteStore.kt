@@ -38,7 +38,11 @@ class SqliteInviteStore(
             ps.setLong(2, nowMs)
             ps.executeQuery().use { rs -> rs.next(); rs.getInt(1) }
         }
-        if (openCount >= maxOpenPerOwner) {
+        val stored = conn.prepareStatement("SELECT COUNT(*) FROM invite WHERE owner_id = ?").use { ps ->
+            ps.setString(1, ownerId)
+            ps.executeQuery().use { rs -> rs.next(); rs.getInt(1) }
+        }
+        if (openCount >= maxOpenPerOwner || stored >= maxOpenPerOwner.toLong() * InviteRegistry.STORED_PER_OPEN) {
             return@withConnection InviteRegistry.RegisterResult.CAP_EXCEEDED
         }
         conn.prepareStatement(

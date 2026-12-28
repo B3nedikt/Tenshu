@@ -141,6 +141,10 @@ services:
     environment:
       APEX_DOMAIN: ":80"
       ACME_EMAIL: "${ACME_EMAIL}"
+      # The incident switch (docs/how-to/server-logging.md "Incident switch"): `delete` writes no client
+      # address to any log. ⚠⚠ Set it only on the command line of the timed recreate in that runbook,
+      # never in an env file, so the next plain `up -d` turns it off again.
+      INCIDENT_IP_FILTER: "${INCIDENT_IP_FILTER:-delete}"
       # Drive on its own origin, plain HTTP behind the front Caddy like the apex. The hostname is
       # more specific than ":80", so Caddy routes drive.<domain> here and everything else to the
       # apex. Build the image with DRIVE_ORIGIN=https://drive.<domain> (ship-dev-stack.sh does).

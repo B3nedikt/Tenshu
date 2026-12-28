@@ -9,7 +9,9 @@ import kotlin.test.assertTrue
 
 /**
  * Mia's three photo refusals on iOS (`ios-on-device-inference.md` §1.8, §14.18.16 item 4): they
- * name Photos, where the model and the index live, and never "this device" or Control.
+ * name Tenshu Photos, where the model and the index live, and never "this device" or Control.
+ * ⚠⚠ And never as if Photos were installed: Mia alone on a phone is a shipping case (App Store
+ * guideline 5.6, `docs/how-to/ios-5-6-audit.md` M6).
  */
 class MiaPhotoSearchHomeTest {
 
@@ -27,6 +29,11 @@ class MiaPhotoSearchHomeTest {
             assertFalse("this device" in line, "$reason still says this device: $line")
             assertFalse("Control" in line, "$reason names Control, which Control-on-iOS does not have: $line")
             assertTrue(line != semanticUnavailableText(reason, MiaPhotoSearchHome.THIS_DEVICE), "$reason has one wording for both")
+            // ⚠⚠ Mia cannot see which apps are installed, so the pointer is conditional, and the
+            // line opens with what Mia could not do: a refusal, not an empty result (§14.1).
+            assertTrue("If you have Tenshu Photos installed" in line, "$reason sends the user to an app that may not be there: $line")
+            assertTrue(line.startsWith("I can't search your photos"), "$reason does not read as a refusal: $line")
+            assertFalse(Regex("""(?<!Tenshu )Photos""").containsMatchIn(line), "$reason says a bare Photos, which is Apple's app on an iPhone: $line")
             // ⚠ Public copy: no em dashes.
             assertFalse('—' in line, "$reason carries an em dash: $line")
         }

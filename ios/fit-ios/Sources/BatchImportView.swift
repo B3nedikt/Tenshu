@@ -22,7 +22,7 @@ struct BatchImportView: View {
                 Button {
                     showingImporter = true
                 } label: {
-                    Label("Import again", systemImage: "square.and.arrow.down")
+                    Label(model.state?.history.isEmpty ?? true ? "Choose a file" : "Import again", systemImage: "square.and.arrow.down")
                 }
                 .disabled(model.importing)
 
@@ -40,7 +40,7 @@ struct BatchImportView: View {
                 if model.state?.history.isEmpty ?? true {
                     // ⚠ "No imports yet", never "no data" — the user has imported nothing, which
                     // is a fact about their actions rather than about their health.
-                    Text("No imports yet. Pick a Google Takeout export and its history lands here.")
+                    Text("No imports yet. Pick a file and its history lands here.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -52,7 +52,7 @@ struct BatchImportView: View {
                 }
             }
         }
-        .navigationTitle("Google Takeout")
+        .navigationTitle("Import a file")
         .navigationBarTitleDisplayMode(.inline)
         // `.item` rather than a tight UTType list: providers label a Takeout export
         // inconsistently (some report octet-stream), and a filter that misses it hides the file

@@ -18,7 +18,9 @@ import org.tenshu.sync.proxy.pendingTombstoneCount
 import org.tenshu.sync.proxy.purgeOutboundQueues
 import org.tenshu.sync.RevokeDevice
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 /**
  * `ForgetThisDevice` — discard this device's realm identity (see the op's KDoc for why).
@@ -65,6 +67,18 @@ internal class ForgetThisDeviceImplementation(
      * `{ false }` where no scheduler is reachable, which keeps the bounded wait as the only exit.
      */
     private val relayRefusesThisDevice: () -> Boolean = { false },
+    /**
+     * Runs its block with no sync cycle in flight (`SyncScheduler.whileQuiet`). Runs it as it is
+     * where no scheduler is reachable: then there is no cycle to keep out. ⚠ No default: a wiring
+     * that forgot it would wipe the store under a running cycle, and look right.
+     */
+    private val whileSyncIsQuiet: suspend (suspend () -> Data) -> Data,
+    /**
+     * Drops the saves and content held in memory while the realm was locked, returning how many
+     * (`SyncScheduler.discardHeldWork`). `{ 0 }` where no scheduler is reachable. ⚠ No default: a
+     * wiring that forgot it would replay the wiped store's held saves into the next realm paired.
+     */
+    private val discardHeldWork: () -> Int,
 ) : AsyncOperationImplementation {
 
     override suspend fun <T : Data?> execute(
@@ -91,10 +105,24 @@ internal class ForgetThisDeviceImplementation(
         val retirement = runCatchingCancellable { retireThisDeviceRow(sessionContext, implementationFactory) }
             .getOrElse { LEFTOVER_ROW }
 
+        // ⚠⚠ From here to the new identity no sync cycle runs (`SyncScheduler.whileQuiet`): one that ran
+        // across the wipe would judge a store whose folders are gone and delete their files realm-wide.
+        // After the retirement, which needs the cycles to push it.
+        // ⚠⚠ And it is not cancellable once the row is retired: stopped half-way, cycles would resume on
+        // an emptied store under the identity being discarded.
+        return withContext(NonCancellable) {
+            whileSyncIsQuiet { discard(sessionContext, retirement) as Data } as T
+        }
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private suspend fun <T : Data?> discard(sessionContext: SessionContext, retirement: String): T {
+        // Read now: the new identity has none, and the second purge below needs the realm being left.
+        val leavingOwnerId = syncManager.residentOwnerId
         // 2 — drop what this device staged to send; it is addressed to a realm it is leaving.
         // ⚠ The realm being left, so the owner-scoped rekey retry journal is cleared too.
         val queued = runCatching {
-            sessionContext.purgeOutboundQueues(syncManager.residentOwnerId)
+            sessionContext.purgeOutboundQueues(leavingOwnerId)
         }.getOrNull()
 
         // 2b — stop every shared realm. ⚠⚠ Each runtime holds its own copy of the identity being
@@ -137,6 +165,15 @@ internal class ForgetThisDeviceImplementation(
             return TStringDto("⚠ not finished — $retirement; $queueNote; the local store's wipe did not finish, try again") as T
         }
 
+        // 3b — what was held in memory while the realm was locked is the wiped store's. ⚠⚠ Left, the
+        // next unlock edge replays it into whichever realm is paired next, another person's included.
+        // Before the identity, so no edge can come between; saves made from here on are the new store's.
+        val heldDropped = runCatching(discardHeldWork).getOrElse {
+            println("forgetThisDevice -> the work held for the unlock edge could not be dropped: $it")
+            0
+        }
+        if (heldDropped > 0) println("forgetThisDevice -> $heldDropped held save(s) and content emit(s) dropped")
+
         // 4 — the identity itself (its cursor reset tolerates a fenced handle, B.14 (192)).
         // ⚠ Reported, never assumed. `WipeableObjectStore` is an optional capability, so a store that
         // cannot wipe says so here rather than leaving a silent half reset behind.
@@ -155,6 +192,10 @@ internal class ForgetThisDeviceImplementation(
             println("forgetThisDevice -> the new device key could not be saved: $failure")
             "⚠ $NEW_KEY_NOT_SAVED"
         }
+        // ⚠⚠ Again, now that nothing can be sealed under the old identity: an app that saved or deleted
+        // something after the first purge queued it for the realm just left, and pairing back into that
+        // realm would send it.
+        runCatching { sessionContext.purgeOutboundQueues(leavingOwnerId) }
         val tail = listOfNotNull(storeNote, keyNote).joinToString("; ")
         return TStringDto("forgotten — $retirement; $queueNote; $tail") as T
     }

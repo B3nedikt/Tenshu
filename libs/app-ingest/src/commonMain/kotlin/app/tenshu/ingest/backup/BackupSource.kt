@@ -50,6 +50,33 @@ class BackupSource(
      * about a folder they just added themselves.
      */
     val announcesNewBuckets: Boolean = false,
+    /**
+     * The largest video this source's upload path can take, or `null` for no limit. A video
+     * known to be larger is skipped without being read, and its watermark moves past it
+     * ([BackupState.JustFinished.tooLarge]). ⚠ A video of **unknown** size is attempted: the
+     * source's own read is then what has to refuse it.
+     */
+    val maxVideoBytes: Long? = null,
+    /**
+     * A lower [maxVideoBytes] this source once had, or `null` for none. Videos larger than it were left out
+     * with their watermark moved past them, so they are offered once more, whatever the watermark says
+     * ([BackupPreferences.videoLimitOffered]).
+     */
+    val formerMaxVideoBytes: Long? = null,
+    /**
+     * Whether this source's read of the video at a URI gave up because it turned out larger
+     * than [maxVideoBytes]: the case its size was not known beforehand. Asked after a read
+     * came back empty, so the video is left out like one known to be too large, not retried
+     * (and read up to the limit again) by every drain.
+     */
+    val foundTooLarge: (uri: String) -> Boolean = { false },
+    /**
+     * Whether this source's last attempt at the item at a URI was refused because **this
+     * device** has no room to make it ready for upload. Asked after an upload failed, so the
+     * summary can say so ([BackupFailureKind.NOT_ENOUGH_DEVICE_SPACE]). ⚠ The item is still a
+     * failure and is tried again by the next drain: the user may have made room.
+     */
+    val shortOfDeviceSpace: (uri: String) -> Boolean = { false },
 )
 
 /** Stable registry id for Drive's gallery ingest source (§3.1). */
@@ -66,14 +93,29 @@ const val GALLERY_DISPLAY_NAME = "Photos & Videos"
 fun galleryBackupSource(
     provider: MediaSourceProvider,
     preferences: BackupPreferences,
+    maxVideoBytes: Long? = null,
+    formerMaxVideoBytes: Long? = null,
+    foundTooLarge: (uri: String) -> Boolean = { false },
+    shortOfDeviceSpace: (uri: String) -> Boolean = { false },
+    /**
+     * What is drained for a stored selection, where that is not the selection itself: on iPhone
+     * under limited photo access the albums are not visible, so the allowed photos are drained.
+     * ⚠ Asked on each one-shot read, which is what a drain uses; the observed selection applies
+     * it only when the stored row moves.
+     */
+    drained: (selected: Set<String>) -> Set<String> = { it },
 ): BackupSource = BackupSource(
+    maxVideoBytes = maxVideoBytes,
+    formerMaxVideoBytes = formerMaxVideoBytes,
+    foundTooLarge = foundTooLarge,
+    shortOfDeviceSpace = shortOfDeviceSpace,
     sourceId = GALLERY_SOURCE_ID,
     displayName = GALLERY_DISPLAY_NAME,
     sourceKind = IngestSource.KIND_GALLERY,
     provider = provider,
-    selectedBuckets = preferences.observeSelectedBuckets().map { it.toSet() },
+    selectedBuckets = preferences.observeSelectedBuckets().map { drained(it.toSet()) },
     includeVideo = preferences.observeVideos(),
-    readSelectedBuckets = { preferences.readSelectedBuckets().toSet() },
+    readSelectedBuckets = { drained(preferences.readSelectedBuckets().toSet()) },
     readIncludeVideo = { preferences.readVideos() },
     announcesNewBuckets = true,
 )

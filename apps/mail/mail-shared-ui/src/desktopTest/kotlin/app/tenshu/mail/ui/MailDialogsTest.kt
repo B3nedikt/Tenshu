@@ -16,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.v2.runComposeUiTest
@@ -338,7 +339,7 @@ class MailDialogsTest {
         val repository = FakeMailRepository(listOf(message("m1", MailFolder.INBOX, "Lunch on Friday")))
         mailScreenTest(repository) {
             awaitText("Lunch on Friday")
-            onNodeWithContentDescription("New label").performClick()
+            onNodeWithTag("mail-create-label").performScrollTo().performClick()
             awaitTag("label-editor")
             // A new label has nothing to move or delete, and no notification switch.
             assertTrue(onAllNodesWithTag("label-editor-delete").fetchSemanticsNodes().isEmpty())
@@ -362,7 +363,7 @@ class MailDialogsTest {
         val repository = FakeMailRepository(labels = folders.take(1))
         mailScreenTest(repository) {
             awaitText("Projects")
-            onNodeWithContentDescription("New folder").performClick()
+            onNodeWithTag("mail-create-folder").performScrollTo().performClick()
             awaitTag("label-editor")
             inEditor("Nothing (top level)").assertExists()
             inEditor("Projects").performClick()
@@ -381,7 +382,7 @@ class MailDialogsTest {
         val repository = FakeMailRepository(labels = folders.take(1))
         mailScreenTest(repository) {
             awaitText("Projects")
-            onNodeWithContentDescription("Edit Projects").performClick()
+            onNodeWithContentDescription("Edit Projects").performScrollTo().performClick()
             awaitTag("label-editor")
             inEditor("Edit Projects").assertExists()
             // An existing one cannot change its parent here.
@@ -404,7 +405,7 @@ class MailDialogsTest {
         val repository = FakeMailRepository(labels = labels)
         mailScreenTest(repository) {
             awaitText("Beta")
-            onNodeWithContentDescription("Edit Beta").performClick()
+            onNodeWithContentDescription("Edit Beta").performScrollTo().performClick()
             awaitTag("label-editor")
             inEditor("Move up").performClick()
             waitUntil(timeoutMillis = 5_000) { repository.reorders.size == 1 }
@@ -424,7 +425,7 @@ class MailDialogsTest {
         val repository = FakeMailRepository(listOf(message("m1", MailFolder.INBOX, "Lunch on Friday", labels = setOf("l-work"))), listOf(label("l-work", "Work")))
         mailScreenTest(repository) {
             awaitText("Work")
-            onNodeWithContentDescription("Edit Work").performClick()
+            onNodeWithContentDescription("Edit Work").performScrollTo().performClick()
             awaitTag("label-editor")
             onNodeWithTag("label-editor-delete").performClick()
             awaitText("Delete Work?")
@@ -453,7 +454,7 @@ class MailDialogsTest {
         val repository = FakeMailRepository(labels = folders.take(1))
         mailScreenTest(repository) {
             awaitText("Projects")
-            onNodeWithContentDescription("Edit Projects").performClick()
+            onNodeWithContentDescription("Edit Projects").performScrollTo().performClick()
             awaitTag("label-editor")
             onNodeWithTag("label-editor-delete").performClick()
             awaitText("Delete Projects?")

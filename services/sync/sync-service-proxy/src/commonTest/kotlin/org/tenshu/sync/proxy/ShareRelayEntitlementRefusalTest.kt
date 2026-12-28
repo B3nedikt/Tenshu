@@ -59,6 +59,20 @@ class ShareRelayEntitlementRefusalTest {
         assertIs<NoStorageError>(assertIs<TResult.Failure<*>>(chunk).error)
     }
 
+    /** The relay serves nothing under an id it does not know, so there is nothing left to revoke. */
+    @Test
+    fun revokingALinkTheRelayDoesNotHave_isDone() = runTest {
+        assertIs<TResult.Success<*>>(relay(HttpStatusCode.NotFound, "Share not found").deleteShare(descriptor.shareId))
+    }
+
+    /** ⚠ A 404 from anything else in the way says nothing about the link. */
+    @Test
+    fun revokeAnsweredByAnythingElse_isAFailure() = runTest {
+        assertIs<TResult.Failure<*>>(relay(HttpStatusCode.NotFound, "<html>not here</html>").deleteShare(descriptor.shareId))
+        assertIs<TResult.Failure<*>>(relay(HttpStatusCode.Unauthorized, "").deleteShare(descriptor.shareId))
+        assertIs<TResult.Failure<*>>(relay(HttpStatusCode.Forbidden, "").deleteShare(descriptor.shareId))
+    }
+
     @Test
     fun anyOtherRefusalStaysInternal() = runTest {
         val created = relay(HttpStatusCode.Forbidden).createShare(descriptor)

@@ -107,9 +107,61 @@ class FirstPartySigningTest {
         )
     }
 
+    /**
+     * An unlisted app (Mail, internal) has no Play key: the side-channel key or Control's own signer
+     * admits it, and nothing else is asked about.
+     */
+    @Test
+    fun anUnlistedPackageIsAdmittedOnlyByTheSideChannelKeyOrTheAskingAppsSigner() {
+        val asked = mutableListOf<String>()
+        assertFalse(
+            FirstPartySigning.isFirstParty(
+                MAIL,
+                hasPinnedCertificate = { asked += it.toHex(); false },
+                sharesSignerWithSelf = { false },
+                sideChannelDigest = SIDE_CHANNEL_DIGEST,
+            ),
+        )
+        assertEquals(listOf(SIDE_CHANNEL.toHex()), asked, "no Play key is asked about")
+        assertTrue(FirstPartySigning.isFirstParty(MAIL, hasPinnedCertificate = { false }, sharesSignerWithSelf = { true }))
+        assertTrue(
+            FirstPartySigning.isFirstParty(
+                MAIL,
+                hasPinnedCertificate = { it.toHex() == SIDE_CHANNEL.toHex() },
+                sharesSignerWithSelf = { false },
+                sideChannelDigest = SIDE_CHANNEL_DIGEST,
+            ),
+        )
+    }
+
+    /** ⚠⚠ With no side-channel key pinned, an unlisted app has only the asking app's signer to pass. */
+    @Test
+    fun anUnlistedPackageWithNoSideChannelKeyAndAnotherSignerFails() {
+        val asked = mutableListOf<String>()
+        assertFalse(
+            FirstPartySigning.isFirstParty(
+                MAIL,
+                hasPinnedCertificate = { asked += it.toHex(); true },
+                sharesSignerWithSelf = { false },
+                sideChannelDigest = null,
+            ),
+        )
+        assertEquals(emptyList(), asked, "no key at all is asked about")
+    }
+
+    /** ⚠ A package is listed or unlisted, never both: a Play-listed app keeps its Play pin. */
+    @Test
+    fun theUnlistedSetIsApartFromThePlayTable() {
+        assertTrue(FirstPartySigning.UNLISTED_PACKAGES.none { it in FirstPartySigning.PLAY_SIGNING_CERT_SHA256 })
+        FirstPartySigning.UNLISTED_PACKAGES.forEach { pkg ->
+            assertTrue(pkg.startsWith("app.tenshu.") && pkg.endsWith(".android"), pkg)
+        }
+        assertEquals(FirstPartySigning.PLAY_SIGNING_CERT_SHA256.keys + FirstPartySigning.UNLISTED_PACKAGES, FirstPartySigning.PACKAGES)
+    }
+
     @Test
     fun theTableHoldsTheTenAppsWithWellFormedDigests() {
-        assertEquals(10, FirstPartySigning.PACKAGES.size)
+        assertEquals(10, FirstPartySigning.PLAY_SIGNING_CERT_SHA256.size)
         FirstPartySigning.PLAY_SIGNING_CERT_SHA256.forEach { (pkg, digest) ->
             assertTrue(pkg.startsWith("app.tenshu.") && pkg.endsWith(".android"), pkg)
             assertEquals(32, FirstPartySigning.digestBytes(digest).size, pkg)
@@ -159,6 +211,7 @@ class FirstPartySigningTest {
 
     private companion object {
         const val DRIVE = "app.tenshu.drive.android"
+        const val MAIL = "app.tenshu.mail.android"
         const val DRIVE_DIGEST =
             "3D:9E:B2:4D:B3:51:25:A3:73:08:60:63:4A:75:4A:CA:83:AE:F0:3D:D2:76:89:EB:80:40:A0:D9:13:70:F1:39"
 

@@ -54,12 +54,12 @@ PUSHED_APPS = ("control", "drive", "fit", "calendar", "contacts", "photos", "tim
 # The listing copy only (docs/how-to/store-listings.md §2): the pipeline files are checked when present.
 # ⚠ Photos' listing.json takes its App Store set (ios/iphone69, ios/ipad13) — never its landing page's
 # captures (ios/iphone69landing), which are not App Store screenshots.
-COPY_ONLY_APPS = ("maps",)
+COPY_ONLY_APPS = ("maps", "home")
 # Pipeline files a pushed app must have; the secondary category is optional (App Store Connect's is).
 PIPELINE_FILES = ("listing.json", "age_rating.json", "primary_category.txt", "review/notes.txt")
 APPS = PUSHED_APPS + COPY_ONLY_APPS
 # Google Play: every Android app has a listing (store/<app>/play/), Home and Mia included.
-PLAY_APPS = APPS + ("home",)
+PLAY_APPS = APPS
 # Play Console's limits (2026-10): characters, not bytes.
 PLAY_LOCALIZED = {"title": 30, "short_description": 80, "full_description": 4000}
 PLAY_PACKAGE = re.compile(r"^app\.tenshu\.[a-z]+\.android$")

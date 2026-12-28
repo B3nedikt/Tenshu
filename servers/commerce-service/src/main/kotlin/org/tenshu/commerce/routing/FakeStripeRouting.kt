@@ -138,6 +138,7 @@ internal fun fakeCheckoutCompletedEvent(
          "type":"checkout.session.completed",
          "data":{"object":{
            "id":"${checkout.sessionId}",
+           "created":${checkout.startedAtMs / 1000},
            "customer":"$customerId",
            "customer_email":"$email",
            "customer_details":{"email":"$email","address":{"country":"DE"}},
@@ -189,6 +190,7 @@ internal fun fakeInvoicePaidEvent(
            "customer_email":"$email",
            "customer_details":{"email":"$email","address":{"country":"DE"}},
            "amount_paid":$gross,
+           "status_transitions":{"paid_at":${nowMs / 1000}},
            "currency":"eur",
            "tax":$vat,
            "metadata":{},

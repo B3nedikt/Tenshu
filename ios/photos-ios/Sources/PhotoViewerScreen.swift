@@ -318,7 +318,15 @@ struct PhotoViewerScreen: View {
                 set: { if !$0 { model.viewModel?.setInfoOpen(open: false) } }
             )) {
                 if let state = model.state {
-                    AboutSheetView(content: PhotosSurface.shared.aboutSheet(state: state), capturedAtMs: state.photo.capturedAtMs)
+                    AboutSheetView(
+                        content: PhotosSurface.shared.aboutSheet(state: state),
+                        capturedAtMs: state.photo.capturedAtMs,
+                        // ⚠ The photo the sheet describes now, captured here: Save writes to it even if the
+                        // pager moves before it is pressed.
+                        onSaveCaption: { [photo = state.photo] text, done in
+                            model.viewModel?.saveCaption(photo: photo, text: text) { ok in done(ok.boolValue) }
+                        }
+                    )
                         .presentationDetents([.medium, .large])
                 }
             }
@@ -429,6 +437,27 @@ struct PhotoViewerScreen: View {
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
             .background(Color.black.ignoresSafeArea())
+            // CAP-D5: the page's caption over the bottom of the photo, above the bottom bar. ⚠ Gone with
+            // the chrome, and while About is open: About shows the same caption.
+            .overlay(alignment: .bottom) {
+                if let state = model.state, state.captionsShown, state.chromeVisible, !state.infoOpen,
+                   let caption = state.pageCaption {
+                    Text(caption)
+                        .font(.subheadline)
+                        .foregroundStyle(.white)
+                        .lineLimit(2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(Color.black.opacity(0.45), in: RoundedRectangle(cornerRadius: 8))
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 8)
+                        // ⚠ Touches pass through: a filled overlay otherwise takes the swipe from the
+                        // pager and the tap that hides the chrome, over the band it covers.
+                        .allowsHitTesting(false)
+                        .accessibilityIdentifier("viewerCaption")
+                }
+            }
         }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -459,6 +488,15 @@ struct PhotoViewerScreen: View {
                     Button { model.viewModel?.setInfoOpen(open: true) } label: {
                         Label("About", systemImage: "info.circle")
                     }
+                    // CAP-D5: the caption over the photo, off until switched on, remembered per device.
+                    Button { model.viewModel?.toggleCaptions() } label: {
+                        if model.state?.captionsShown == true {
+                            Label("Hide Captions", systemImage: "captions.bubble.fill")
+                        } else {
+                            Label("Show Captions", systemImage: "captions.bubble")
+                        }
+                    }
+                    .accessibilityIdentifier("viewerCaptions")
                     // ED-3: only on an edited photo, so the item always does something.
                     if model.state?.photo.isEdited == true {
                         Button { confirmingRevert = true } label: {

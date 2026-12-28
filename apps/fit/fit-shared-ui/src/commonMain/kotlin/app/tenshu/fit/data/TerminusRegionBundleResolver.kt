@@ -34,7 +34,8 @@ class TerminusRegionBundleResolver(
 
     /**
      * The D10 streamed source for the [route]: asks the terminus for the covering region as a lazy
-     * `streamRegionRange`-backed handle (no whole-region drain) and re-wraps it in the neutral
+     * `streamRegionRange`-backed handle (no whole-region drain; on the desktop with no catalog, the installed
+     * region read in place, `maps-region-delivery.md` §7.2) and re-wraps it in the neutral
      * [RouteRegionStream] the VM holds. The catalog fetch is light, so no `Dispatchers.Default` hop
      * is needed here (the heavy per-tile fetches happen later, in `:ui-map`'s sparse-file builder).
      */

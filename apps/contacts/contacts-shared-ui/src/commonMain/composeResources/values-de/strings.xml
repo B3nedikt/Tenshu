@@ -27,6 +27,10 @@
     <string name="contacts_fenced_update_this_app">Contacts ist auf diesem Gerät älter als auf deinen anderen Geräten, deshalb werden deine Kontakte nicht mehr aktualisiert. Alles, was bereits hier ist, bleibt erhalten.</string>
     <string name="contacts_fenced_update_both">Dieses Gerät ist älter als deine anderen Geräte, deshalb werden deine Kontakte nicht mehr aktualisiert. Alles, was bereits hier ist, bleibt erhalten.</string>
     <string name="contacts_fenced_update_unknown">Dieses Gerät ist älter als deine anderen Geräte, deshalb werden deine Kontakte nicht mehr aktualisiert. Ein Update von Tenshu auf diesem Gerät behebt das. Alles, was bereits hier ist, bleibt erhalten.</string>
+    <string name="contacts_held_update_both">Aktualisiere Contacts und Tenshu Control, um neue Kontakte zu erhalten. Neue Kontakte von deinen anderen Geräten erscheinen nach dem Update, und bis dahin lassen sich Kontakte auf diesem Gerät nicht ändern. Alles, was bereits hier ist, bleibt erhalten.</string>
+    <string name="contacts_held_update_control">Aktualisiere Tenshu Control, um neue Kontakte zu erhalten. Neue Kontakte von deinen anderen Geräten erscheinen nach dem Update, und bis dahin lassen sich Kontakte auf diesem Gerät nicht ändern. Alles, was bereits hier ist, bleibt erhalten.</string>
+    <string name="contacts_held_update_this_app">Aktualisiere Contacts, um neue Kontakte zu erhalten. Neue Kontakte von deinen anderen Geräten erscheinen nach dem Update, und bis dahin lassen sich Kontakte auf diesem Gerät nicht ändern. Alles, was bereits hier ist, bleibt erhalten.</string>
+    <string name="contacts_held_update_unknown">Aktualisiere Tenshu auf diesem Gerät, um neue Kontakte zu erhalten. Neue Kontakte von deinen anderen Geräten erscheinen nach dem Update, und bis dahin lassen sich Kontakte auf diesem Gerät nicht ändern. Alles, was bereits hier ist, bleibt erhalten.</string>
 
     <string name="contacts_add_actions_description">Kontakt hinzufügen</string>
     <string name="contacts_list_empty_title">Noch keine Kontakte</string>

@@ -21,7 +21,7 @@ import kotlinx.coroutines.flow.Flow
  *
  * ⚠⚠ **Drive still owns the drain, and Photos does not have one.** The only
  * production `SyncedFolderController` constructions are Drive's
- * `FilesRepositoryModule` and iOS's `DriveBackupSurface`; Photos' Android module
+ * `FilesRepositoryModule` and iOS's `PhotoBackupSurface`; Photos' Android module
  * binds this interface and `BackupPreferences` and nothing else. So Photos
  * configures **selection rows that Drive's drain consumes** — see
  * `IngestSourceRegistry`, which says the same from the reader's side. Deciding
@@ -39,7 +39,7 @@ interface MediaSourceProvider {
      *
      * ⚠⚠ `false` by default because the wrong answer uploads private files without being asked:
      * a desktop bucket is a real directory, so "every bucket" is the user's whole Pictures folder.
-     * ⚠ iOS answers `false` too, and still defaults on: `DriveBackupSurface.setEnabled` selects
+     * ⚠ iOS answers `false` too, and still defaults on: `PhotoBackupSurface.setEnabled` selects
      * the user library alone, because selecting its albums as well would upload each member twice.
      */
     val selectsAllBucketsByDefault: Boolean get() = false
@@ -84,6 +84,19 @@ interface MediaSourceProvider {
         sinceCursor: String?,
         includeVideo: Boolean = false,
     ): List<MediaItem>
+
+    /**
+     * The **videos** in [bucketId] strictly newer than [sinceCursor], oldest-first: the read
+     * behind a bucket's video watermark ([VideoWatermarks]). The drain asks for a bucket's
+     * photos with `listNewItems(…, includeVideo = false)` and for its videos here, each against
+     * its own watermark, so a video older than the newest photo is still offered.
+     *
+     * ⚠ A cursor means the same in both reads: an item's cursor from one may bound the other.
+     * The default filters the combined listing, which is right for any provider and reads the
+     * photos' rows too; a provider with a cheaper video-only query overrides it.
+     */
+    suspend fun listNewVideos(bucketId: String, sinceCursor: String?): List<MediaItem> =
+        listNewItems(bucketId, sinceCursor, includeVideo = true).filter { it.type == MediaType.VIDEO }
 }
 
 /** What kind of media an item is. Drives the images-default-on / video-opt-in

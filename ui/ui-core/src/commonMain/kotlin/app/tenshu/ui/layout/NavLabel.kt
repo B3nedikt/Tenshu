@@ -20,8 +20,8 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 
 /**
- * A navigation destination's label that **fits its item in every language** — the rail's fixed
- * 96 dp and the bottom bar's fifth of a phone.
+ * A label that **fits its item in every language** — a navigation destination in the rail's fixed
+ * 96 dp or the bottom bar's fifth of a phone, or one segment of a segmented button row.
  *
  * The ladder, in order of preference:
  * 1. the theme's size on one line;
@@ -42,7 +42,7 @@ import androidx.compose.ui.unit.sp
  * `Text` reads them), so selection colours and the theme's label typography still apply.
  */
 @Composable
-internal fun NavLabel(text: String, maxLines: Int, group: NavLabelGroup) {
+fun NavLabel(text: String, maxLines: Int, group: NavLabelGroup) {
     val style = LocalTextStyle.current
     val maxSize = style.fontSize.takeIf { it != TextUnit.Unspecified } ?: 12.sp
     // A fresh key per call site, so two items with the same text still count separately.
@@ -78,23 +78,23 @@ internal fun NavLabel(text: String, maxLines: Int, group: NavLabelGroup) {
  * is stable.
  */
 @Stable
-internal class NavLabelGroup {
+class NavLabelGroup internal constructor() {
     private val fits = mutableStateMapOf<Any, Float>()
 
     /** The size every label in the group renders at; `null` until one has measured. */
-    val shared: Float? get() = fits.values.minOrNull()
+    internal val shared: Float? get() = fits.values.minOrNull()
 
-    fun record(key: Any, size: Float) {
+    internal fun record(key: Any, size: Float) {
         if (fits[key] != size) fits[key] = size
     }
 
-    fun forget(key: Any) {
+    internal fun forget(key: Any) {
         fits.remove(key)
     }
 }
 
 @Composable
-internal fun rememberNavLabelGroup(): NavLabelGroup = remember { NavLabelGroup() }
+fun rememberNavLabelGroup(): NavLabelGroup = remember { NavLabelGroup() }
 
 /**
  * The floor [NavLabel] will shrink to before it ellipsizes. Material's smallest type-scale entry

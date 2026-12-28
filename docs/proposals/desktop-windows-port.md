@@ -485,7 +485,7 @@ default-app hand-off; the app lock (`DesktopAppLock`) is a pass-through (Windows
 `UserConsentVerifier` = masterkeystore Phase 3); `DesktopControlPresence` answers `null` (correct per ADR
 0025); launching another app (`open -b`) returns `not_found` (Windows: the Start-menu AUMID, or
 `shell:AppsFolder\<AUMID>` under MSIX). Explorer integration (Cloud Files API) is its own track — §7.
-HEIC and the other formats neither AWT nor Skia reads go through WIC — §3.10.
+HEIC and the other formats neither AWT nor Skia reads go through WIC — §3.10; camera raw too — §3.13.
 
 ### 3.10 Image decode through WIC (as built, 2026-12-13)
 
@@ -538,6 +538,86 @@ codec, and only macOS had a fallback (`drive-content-preview.md` §3.1).
 - Measured on this port's dev PC (HEIF 1.2.70, HEVC 2.5.48): the probe answers `OK`, the 16×16 HEIC fixture
   decodes, and an `irot` quarter turn comes back already turned. ⚠ `MISSING_HEVC` has not been seen on a real PC
   without the HEVC extension.
+
+### 3.11 Video poster frames through Media Foundation (as built, 2026-12-13)
+
+The video twin of §3.10: `MfVideoFrameExtractor` (`:windows-helpers`) takes one frame out of a video through
+Media Foundation's source reader, and `JvmVideoPosterExtractor` puts it behind `GetPreview` and the ladder
+renderer, so a video uploaded from Windows gets the poster ladder a phone mints. Design, rotation rule and
+what is unverified: `photos-video-support.md` §16. ⚠ HEVC (every iPhone video) needs the same *HEVC Video
+Extensions* as HEIC.
+
+### 3.12 Video motion clips and the grid player through Media Foundation (as built, 2026-12-13)
+
+The rest of the `MOTION` class: `MfH264Mp4Writer` (`:windows-helpers`) encodes H.264 Main into an in-memory MP4
+through the sink writer, `JvmMotionThumbnailRenderer` mints the phone's clip from the shared `MotionClipPlan`, and
+`WindowsMotionTilePlayer` plays clips in the Photos grid. Design and what is unverified:
+`photos-video-support.md` §17. ⚠⚠ The sink writes to a `SHCreateMemStream` stream — MF's wrapper reads an
+`HGLOBAL` stream as read-only and the MPEG-4 sink refuses it (`E_INVALIDARG` at `BeginWriting`).
+
+### 3.13 Camera raw through WIC (as built, 2026-12-18)
+
+The raw twin of §3.10. Before it a camera raw (DNG, CR2, CR3, NEF, ARW, …) was `FileCategory.Other` on every
+platform: no Photos feed, no thumbnail, no index pass.
+
+- **Raw is an `Image` now, realm-wide.** `CAMERA_RAW_EXTENSIONS` / `isCameraRawName` (`:file-service`,
+  beside `fileCategoryForName`) — the formats Windows' raw decoder lists, less `.raw`, which names too much that
+  is not a photograph. The category is derived from the name at read time, so nothing stored or on the wire
+  changes (HR #9 untouched). `:ui-core` keeps a copy for its advice (`CameraRawListsAgreeTest` holds them
+  together).
+- **The codec is the Store's *Raw Image Extension*** (product 9NCTDW2W1BH8, free, LibRaw-based; the id checked
+  with `winget show --source msstore`). ⚠ Windows registers `Microsoft Raw Image Decoder`
+  (`GUID_ContainerFormatRaw`, in `windowscodecs.dll`) whether or not the extension is installed: it is a shim
+  that activates the extension (the extension's manifest names that CLSID as its input). So a registered
+  decoder proves nothing, and `rawSupport()` **decodes** a 32×32 Bayer DNG written on the spot
+  (`RawProbeSample`; 16×16 is refused by the decoder) through the raw decoder, asked for by container —
+  `OK` / `MISSING_RAW_EXTENSION`, cached like `heifSupport()`. `ImageCodecAdvice.INSTALL_RAW_EXTENSION` and
+  Drive's preview gate follow it.
+- ⚠⚠ **A raw never reaches `javax.imageio`.** Most raws are TIFFs whose IFD 0 is the camera's small thumbnail
+  (160 × 120 in a NEF), which ImageIO reads without complaint as the photograph — a blurred stamp minted into
+  every rung and synced to every peer. `JvmImageDecoder.decode(bytes, fileName)` sends a raw name to the Mac
+  bridge or to `WicImageDecoder.decodeCameraRaw` only. The index pass never decodes a raw's original at all:
+  `controlMediaSource` hands it no bytes, so it is indexed from its preview rung (minted by a desktop with a
+  raw codec), or waits unindexed — never from a stamp, on any platform.
+- ⚠⚠ **Nor is a raw left to WIC's sniff.** WIC's TIFF decoder and Windows' in-box DNG decoder
+  (`GUID_ContainerFormatAdng`) match a raw's TIFF header too and read only IFD 0. Measured: a 400 × 300 DNG
+  with a 160 × 120 IFD 0 preview came back 160 × 120. `decodeCameraRaw` uses the raw decoder alone; the
+  nameless `decode` offers every TIFF to the raw decoder first, sends a plain TIFF it refuses on to the
+  sniff, and refuses a DNG it refuses.
+- **No codec, no read.** Where nothing reads raw (Linux; Windows without the extension:
+  `JvmImageDecoder.decodesCameraRaw()`), `GetPreview` serves stored classes without reading the file, and the
+  ladder declines unread — not 25–60 MB decrypted and hashed per list bind only to fail.
+- **The embedded preview when it covers the bound.** Developing a raw is expensive — measured on this port's
+  dev PC: a 50 MP raw through the Fant scaler to 2048 px took 1.2–2 s and drove the process's peak working set
+  from ~140 MB to ~1.15 GB — while nearly every camera stores its own full-size JPEG rendering. For a raw
+  container `WicImageDecoder` reads `IWICBitmapDecoder::GetPreview` instead whenever that preview is at least
+  the size asked for (or the whole frame) and has the frame's shape (±2 % aspect, same orientation — the
+  frame's EXIF orientation is what the caller turns by). Otherwise it develops the raw. Thumbnails (top rung
+  2048 px), index passes and most viewer renders are therefore a JPEG decode.
+- **Caps.** `JvmImageDecoder.RAW_DECODE_CEILING` = 4096 (the viewer's `MAX_HERO_PX`; HEIC keeps 8192), so a
+  developed 50 MP raw is never 200 MB of pixels on the heap. Client decodes keep `MAX_DECODE_EDGE` / `maxEdge`.
+- **Orientation**: WIC reports a raw's EXIF orientation and applies none (as for a JPEG), so every caller
+  turns by `Image.orientation` — the §3.10 rule holds unchanged.
+- **Phones keep their behaviour.** Android's and iOS's `GetPreview` never decode a raw — their read is a
+  whole-image decode (`BitmapFactory` unsampled, `UIImage`) and a raw is routinely 45–60 MP — so a phone shows
+  the classes a desktop minted, and Android Drive keeps the open-in-another-app route for a raw. Their index
+  pass, like every one, reads a raw's preview rung only. ⚠ The iOS guard was written on Windows and is not
+  compiled by any lane here.
+- **Maintainer decisions (2026-12-23).** (1) Raw files show in Photos **on every platform**, as built above.
+  ⚠ A camera shooting RAW+JPEG shows each photograph twice until PH-G12 (`photos-app.md`) models the pair;
+  that is accepted, not a bug to patch here. (2) **Backup folders back up raw files too** — no per-folder
+  switch and no new setting: raw shooters are mostly professionals who expect their raws kept, and the
+  storage is theirs to spend. Both desktop backup walks (`FolderScanner`, `DesktopMediaSourceProvider`)
+  take every name `isCameraRawName` (never a second list) accepts, and both halves of a RAW+JPEG pair upload (the content
+  dedup compares bytes, so the pair is two files). Per-platform reach: `drive-synced-folders.md` §4.1.
+  ⚠ Like a HEIC, a raw whose mint
+  was declined on a PC without the extension is not re-minted once it is installed (the decline sentinel
+  stands until `MINT_FORMAT` moves).
+- Measured on this port's dev PC (Windows 11 26H2, Raw Image Extension 2.5.49): the probe answers `OK`, and
+  generated DNGs decode, turn, use or skip their preview as above (`WicRawDecodeTest`, `JvmWicFallbackTest`,
+  `WicRawDecodeDesktopTest`). ⚠ No camera's own CR2/CR3/NEF/ARW was decoded — the repo carries none and
+  personal photos are out of bounds — and `MISSING_RAW_EXTENSION` has not been seen on a PC without the
+  extension.
 
 ---
 
@@ -716,6 +796,25 @@ package Control from the jpackage app-image, side-load it locally, then submit.
 >   Partner Center values, and their generated anchors hold only the Store id; the side-load build still signs.
 >   ⚠ **Not run:** the Windows App Certification Kit (not installed here — it needs the full Windows SDK, an
 >   elevated install), and nothing has run on Windows 10. Both are in the runbook.
+
+> **As built (W5, 2026-12-18) — Calendar.** `:calendar-desktop` applies `gradle/desktop-msix.gradle.kts` with
+> Partner Center's reserved identity `62647B3nedikt.TenshuCalendar` (Store ID `9NPQ42J9X7DS`,
+> `tenshu.msix.identityReserved = true`), pinned in `BundledAppCatalogue` (`ClientBinding.WindowsPackage`) and
+> `WINDOWS_STORE_IDS`, plus the `tenshu.jpackageJavaHome` override; it joins the release script's app set
+> (`windows_publish.py` `APPS`, `windows-release.ps1`, `windowsDownload.ts`) and has its Store listing in
+> `store/calendar/windows/`. Side-loaded and run on the maintainer's PC; nothing submitted yet.
+> - **`.ics` association.** jpackage's `fileAssociation(...)` does not carry over into an MSIX, so the script
+>   learned `tenshu.msix.fileTypes` (`"<extension>|<MIME type>|<display name>"`), which emits one
+>   `windows.fileTypeAssociation` per entry. Calendar declares `ics|text/calendar|iCalendar file`: Open with offers
+>   Tenshu Calendar, and Windows passes the file's path as the first argument, which `IcsDocumentOpens` reads.
+> - **Reminders go through Control's tray agent** (§3.9 T2), never Calendar: Control plans them, the agent arms
+>   them as scheduled toasts, so they fire with Calendar closed (and Control quit) and a click raises Control.
+>   Calendar's package declares no toast activator and posts nothing itself.
+> - ⚠⚠ **Control must be live at the version that binds Calendar (1.0.8) before Calendar goes live**, or in the same
+>   certification window. Control's peer gate admits Calendar only through the `WindowsPackage` binding compiled
+>   into it, which arrived after the 1.0.7 cut, so a Store Control without it refuses the Store Calendar with
+>   nothing failing at build or upload. The build files are still at 1.0.7: the suite bump to 1.0.8 comes first
+>   (`how-to/windows-store-submission.md`, the **Order** rule).
 
 What MSIX changes, all *not verified* until the W4 spike:
 
@@ -987,7 +1086,8 @@ plain files in the profile until freed, and while Control is not running another
   sending bytes of a different length than Windows expects.
 - **Hydration**: `FETCH_DATA` is handed off at once to four Control threads, which read the realm's content
   stream in 1 MiB ranges and `CfExecute` each. A file with no stream yet (not synced, so its bytes are only
-  local) is read whole, once per request. Cancels are honoured between chunks.
+  local) is read whole, once per request; one larger than an array is copied out by range and checked against the
+  row's hash first (`file-streaming-upload.md` §6m). Cancels are honoured between chunks.
 - ⚠⚠ **Only our placeholders are ever touched.** Until X3 nothing local is uploaded, so the user's own file in
   the folder is the only copy: the mirror never removes or replaces one, and a realm row whose path it occupies
   is not shown. "Ours" is decided by `CfGetPlaceholderInfo` on a handle that opens links as themselves — an entry
@@ -1123,6 +1223,9 @@ file and renaming it over the original: what is left is an *ordinary* file that 
 ⚠⚠ Every read that decides an upload, and every conversion or delete that follows one, goes through **one unshared
 handle** (§7.9's rule): what is uploaded is exactly what was checked, and a conflict's local file is replaced by the
 realm's version only after its bytes are safely in the realm, on a handle that proves they did not change since.
+⚠ Since 2026-12-25 that is **two** holds, not one across the upload: the bytes are copied out (hashed) under the
+first, the copy is uploaded by name with the file free, and the second hold finishes only if the file still hashes to
+what went up (`file-streaming-upload.md` §6m, where the reasoning and what an edit made meanwhile does are).
 Skipped: hidden or system files, editor temp files (`~$*`, `*.tmp`, `.~lock.*`, `*.crdownload`, `desktop.ini`,
 `Thumbs.db`), files modified in the last 3 s, files another process holds open, and files over the upload limit.
 
@@ -1254,8 +1357,8 @@ published after every pass (`ExplorerStatusTest`):
 The switch's description is corrected too: it said "read-only for now", which has been wrong since X3.
 
 **Not done, deliberately:**
-- **Upload progress per file.** `CfReportProviderProgress` needs a byte count. `uploadFile` takes the bytes whole and
-  reports nothing, so there is no number to show. Explorer's "sync pending" arrows plus the Settings count stand in.
+- **Upload progress per file.** `CfReportProviderProgress` needs a byte count. The by-name upload (§6m of
+  `file-streaming-upload.md`) reports nothing, so there is no number to show. Explorer's "sync pending" arrows plus the Settings count stand in.
 - **Custom state icons** (the `CustomStateHandler` the manifest declares with a null CLSID) for "can't upload". This
   is a WinRT `StorageProviderItemProperties` call per item, worth it only if the Settings line proves too hidden.
 - ⚠ *Open, cosmetic:* an **adopted folder** still reads "Sync pending" (§7.9).

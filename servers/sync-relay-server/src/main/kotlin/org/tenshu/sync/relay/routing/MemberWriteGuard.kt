@@ -3,6 +3,7 @@ package org.tenshu.sync.relay.routing
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.response.respond
+import org.tenshu.sync.relay.auth.DeviceRegistry
 import org.tenshu.sync.relay.mailbox.MembershipRegistry
 
 /** The `error` of a write refused because it came from a member device of a shared realm. */
@@ -43,6 +44,40 @@ internal suspend fun refuseRealmWrite(
     membership: MembershipRegistry,
     realmEnds: org.tenshu.sync.relay.RealmEnds,
 ): Boolean = refuseMemberWrite(call, ownerId, membership) || refuseStoppedRealm(call, ownerId, realmEnds)
+
+/** Why a write that passed its guards must not commit after all ([writerLostStanding]). */
+internal enum class LostStanding { UNREGISTERED, MEMBER, STOPPED }
+
+/**
+ * [refuseRealmWrite] again, plus the registration itself, for **inside** the transaction that commits a write.
+ *
+ * ⚠⚠ The guards run before the body is read, and the sender decides how long that read takes. A member removed
+ * meanwhile has no admission row left, so it no longer reads as a member: on `/push-tombstone` it would commit as an
+ * **owner** device (T-GR-10). Its registration is gone too, and a revocation deletes that **first**, so asking for both
+ * here leaves no order of the two in which a removed device still writes.
+ *
+ * [registered] is false only for a dev-mode `X-Dev-Owner` fixture, which never had a registration to lose.
+ */
+internal fun writerLostStanding(
+    ownerId: String,
+    deviceId: String?,
+    registered: Boolean,
+    devices: DeviceRegistry,
+    membership: MembershipRegistry,
+    realmEnds: org.tenshu.sync.relay.RealmEnds,
+): LostStanding? = when {
+    registered && (deviceId == null || devices.getPublicKey(ownerId, deviceId) == null) -> LostStanding.UNREGISTERED
+    deviceId != null && membership.isMemberDevice(ownerId, deviceId) -> LostStanding.MEMBER
+    realmEnds.isHolding(ownerId) -> LostStanding.STOPPED
+    else -> null
+}
+
+/** Answers a [LostStanding] exactly as the guard that runs before the body would have. */
+internal suspend fun respondLostStanding(call: ApplicationCall, lost: LostStanding) = when (lost) {
+    LostStanding.UNREGISTERED -> call.respond(HttpStatusCode.Unauthorized, "Unknown device")
+    LostStanding.MEMBER -> respondMemberWriteRefused(call)
+    LostStanding.STOPPED -> respondRealmStopped(call)
+}
 
 /** The refusal itself, for a route that has to look at the request before deciding. */
 internal suspend fun respondMemberWriteRefused(call: ApplicationCall) =

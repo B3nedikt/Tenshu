@@ -18,8 +18,8 @@ class MailFolderTest {
 
     @Test
     fun eachKindOfMessageHasItsOwnSetOfFolders() {
-        assertEquals(setOf(MailFolder.INBOX, MailFolder.ARCHIVE, MailFolder.TRASH), allowed(received))
-        assertEquals(setOf(MailFolder.SENT, MailFolder.ARCHIVE, MailFolder.TRASH), allowed(sent))
+        assertEquals(setOf(MailFolder.INBOX, MailFolder.ARCHIVE, MailFolder.SPAM, MailFolder.TRASH), allowed(received))
+        assertEquals(setOf(MailFolder.SENT, MailFolder.ARCHIVE, MailFolder.SPAM, MailFolder.TRASH), allowed(sent))
         assertEquals(setOf(MailFolder.DRAFTS, MailFolder.TRASH), allowed(draft))
     }
 
@@ -40,7 +40,7 @@ class MailFolderTest {
      */
     @Test
     fun anUnknownFolderIsKept_whereverArchiveWouldBe() {
-        for (folder in listOf("SPAM", "CATEGORY_SOCIAL", "4f1c2a9e-label-id")) {
+        for (folder in listOf("PROMOTIONS", "CATEGORY_SOCIAL", "4f1c2a9e-label-id")) {
             assertTrue(MailFolder.isAllowed(received.first, received.second, folder), folder)
             assertTrue(MailFolder.isAllowed(sent.first, sent.second, folder), folder)
             assertFalse(MailFolder.isAllowed(draft.first, draft.second, folder), "a draft left Drafts: $folder")

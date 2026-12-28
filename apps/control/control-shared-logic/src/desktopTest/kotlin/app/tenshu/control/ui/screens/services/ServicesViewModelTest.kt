@@ -1,6 +1,7 @@
 package app.tenshu.control.ui.screens.services
 
 import app.tenshu.control.data.CommerceProducts
+import app.tenshu.control.data.EndedSignIn
 import app.tenshu.control.data.PublisherAccount
 import app.tenshu.control.data.PublisherClient
 import kotlinx.coroutines.Dispatchers
@@ -231,5 +232,13 @@ class ServicesViewModelTest {
             PublisherClient.CheckoutResult.CompletedLocally
         override suspend fun openBillingPortal() = portalResult
         override suspend fun disconnect() {}
+    }
+
+    @Test
+    fun anEndedSignInIsSaidSo_untilSignedInAgain() {
+        val ended = EndedSignIn("b@example.com", noticeDismissed = true)
+        assertEquals(true, servicesCardState(account = null, status = null, endedSignIn = ended).signInEnded)
+        assertEquals(false, servicesCardState(account = null, status = null).signInEnded)
+        assertEquals(false, servicesCardState(account = freeAccount(), status = null, endedSignIn = ended).signInEnded)
     }
 }

@@ -24,6 +24,7 @@ import java.util.Base64
 fun Route.configureMintRouting(
     minter: EntitlementMinter,
     store: CommerceStore,
+    sessionTtlMs: Long,
     now: () -> Long = System::currentTimeMillis,
 ) {
     post("/commerce/entitlement/mint") {
@@ -35,7 +36,7 @@ fun Route.configureMintRouting(
         }
 
         val nowMs = now()
-        when (val gate = store.gateBySession(request.sessionToken, nowMs)) {
+        when (val gate = store.gateBySession(request.sessionToken, nowMs, sessionTtlMs)) {
             SessionGateResult.NoSession ->
                 call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "unauthorized"))
             SessionGateResult.NoEntitlement ->

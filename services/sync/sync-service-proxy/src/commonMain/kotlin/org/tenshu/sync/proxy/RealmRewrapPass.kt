@@ -3,6 +3,7 @@ package org.tenshu.sync.proxy
 import org.tenshu.core.Data
 import org.tenshu.core.TBoolean
 import org.tenshu.core.TResult
+import org.tenshu.core.messageOrNull
 import org.tenshu.core.TString
 import org.tenshu.core.collection.list.TList
 import org.tenshu.core.collection.list.toList
@@ -16,9 +17,14 @@ import org.tenshu.core.entity.Entity
 import org.tenshu.core.file.shared.SharedFile
 import org.tenshu.core.file.shared.SharedFileThumbnails
 import org.tenshu.core.security.SyncCryptoManager
+import org.tenshu.core.common.content.contentSegmentBytes
+import org.tenshu.core.common.content.segmentContentId
 import org.tenshu.sync.FileContentManifestPayload
+import org.tenshu.sync.FileSegmentIndexPayload
 import org.tenshu.sync.common.BlockPayloadEnvelope
+import org.tenshu.sync.common.BlockStampScope
 import org.tenshu.sync.common.ContentBlobStore
+import org.tenshu.sync.common.RecordedVersionCap
 import org.tenshu.sync.common.keyScopedManifestRefOf
 import org.tenshu.sync.common.manifestKeyTag
 
@@ -50,13 +56,15 @@ internal class RealmRewrapPass(
     private val cryptoManager: SyncCryptoManager,
     /** Waits until every row this pass saved is sealed into an outbound block, under the key at that moment. */
     private val awaitSealed: suspend () -> Boolean,
+    /** What this runtime stamps below its declared version, so a copy is stamped as the row it copies was. */
+    private val versionCaps: List<RecordedVersionCap>,
     /** Test seam ([RealmRegistry.rewrapCheckpoint]): called before each leaf, so a test can interrupt a pass. */
     private val checkpoint: (realmId: String) -> Unit = {},
     /** The realm row version guard (`shared-realm-lifecycle.md` §10.2, SL-5); null where no live folder is wired. */
     private val publications: SharePublications? = null,
 ) {
 
-    private val manifests = KeyScopedManifests(sessionContext, cryptoManager)
+    private val manifests = KeyScopedManifests(sessionContext, cryptoManager, versionCaps)
 
     enum class Outcome {
         /** Every live row and manifest is readable under the current key. */
@@ -219,6 +227,8 @@ internal class RealmRewrapPass(
 internal class KeyScopedManifests(
     private val sessionContext: SessionContext,
     private val cryptoManager: SyncCryptoManager,
+    /** What this runtime stamps below its declared version, so a copy is stamped as the row it copies was. */
+    private val versionCaps: List<RecordedVersionCap>,
 ) {
     enum class Result { COPIED, NOT_NEEDED, FAILED }
 
@@ -233,19 +243,50 @@ internal class KeyScopedManifests(
         current: SyncCryptoManager.DerivedKeys,
         retired: List<SyncCryptoManager.DerivedKeys>,
         store: ContentBlobStore,
+        /** Told why the copy's `PUT` was refused. */
+        onPutRefused: (String?) -> Unit = {},
     ): Result {
         val target = keyScopedManifestRefOf(contentId, manifestKeyTag(current.sharedIdentityKey))
-        // Resume: a copy another pass already wrote.
-        fetch(store, target)?.let { if (open(it, contentId, current) != null) return Result.NOT_NEEDED }
+        val cut = sessionContext.context.contentSegmentBytes()
+        // Resume: a copy another pass already wrote. ⚠ An index's copy is written after its segments', so one that is
+        // there says they are; they are asked again all the same, since a relay may have lost one.
+        fetch(store, target)?.let { there ->
+            openIndex(there, contentId, current, cut)?.let { return ensureSegments(it, current, retired, store, onPutRefused) }
+        }
+        val original = fetch(store, manifestContentRef(contentId))
+        if (original != null) {
+            openIndex(original, contentId, current, cut)?.let { return ensureSegments(it, current, retired, store, onPutRefused) }
+            retired.firstNotNullOfOrNull { openIndex(original, contentId, it, cut) }?.let { index ->
+                return ensureIndexCopy(index, target, current, retired, store, onPutRefused)
+            }
+        }
+        return ensureManifestCopy(contentId, current, retired, store, onPutRefused) { true }
+    }
+
+    /**
+     * [ensureCopy] for content that is one object. [agrees] is asked of whichever manifest would serve a reader on
+     * [current]; one it refuses fails the content, since its readers would refuse it too.
+     */
+    private suspend fun ensureManifestCopy(
+        contentId: String,
+        current: SyncCryptoManager.DerivedKeys,
+        retired: List<SyncCryptoManager.DerivedKeys>,
+        store: ContentBlobStore,
+        onPutRefused: (String?) -> Unit,
+        agrees: (FileContentManifestPayload) -> Boolean,
+    ): Result {
+        val target = keyScopedManifestRefOf(contentId, manifestKeyTag(current.sharedIdentityKey))
+        fetch(store, target)?.let { there ->
+            open(there, contentId, current)?.let { return if (agrees(it)) Result.NOT_NEEDED else Result.FAILED }
+        }
 
         val original = fetch(store, manifestContentRef(contentId))
-        if (original != null && open(original, contentId, current) != null) {
-            // Written since the rotation: its readers open the original.
-            return Result.NOT_NEEDED
-        }
+        // Written since the rotation: its readers open the original.
+        original?.let { open(it, contentId, current) }?.let { return if (agrees(it)) Result.NOT_NEEDED else Result.FAILED }
         // The realm's own manifest, under whichever older key opens it. ⚠ Absent or unopenable fails this leaf: the
         // relay chose that answer, and the pass retries rather than guessing.
         val source = original?.let { cipher -> retired.firstNotNullOfOrNull { open(cipher, contentId, it) } }
+            ?.takeIf(agrees)
             ?: return Result.FAILED
 
         val cek = unwrapCek(source.wrappedCek.get(), contentId, retired.map { it.sharedVolumeKey })
@@ -261,15 +302,75 @@ internal class KeyScopedManifests(
             wrappedCek = cryptoManager.encryptWithAad(cek, current.sharedVolumeKey, cekWrapAad(contentId)),
         )
         val sealed = cryptoManager.encrypt(
-            BlockPayloadEnvelope.seal(BinarySerializer().serialize(copy), stamp),
+            BlockPayloadEnvelope.seal(BinarySerializer().serialize(copy), stampScope.stampFor(copy)),
             current.sharedIdentityKey,
         )
-        return if (store.putChunk(target, sealed) is TResult.Success) Result.COPIED else Result.FAILED
+        val put = store.putChunk(target, sealed)
+        if (put is TResult.Success) return Result.COPIED
+        onPutRefused((put as? TResult.Failure)?.error?.messageOrNull())
+        return Result.FAILED
     }
 
-    private val stamp: ByteArray by lazy {
-        BlockPayloadEnvelope.stampOf(sessionContext.schemaProvider, sessionContext.context)
+    /**
+     * The copy of each segment of [index]'s content (`file-large-file-segments.md` §11.13), every one a content
+     * object with a manifest of its own. Stops at the first that fails.
+     * ⚠ Like a manifest's, the copy carries what the retired key opened: a member's forgery travels with it (T-R-09).
+     */
+    private suspend fun ensureSegments(
+        index: FileSegmentIndexPayload,
+        current: SyncCryptoManager.DerivedKeys,
+        retired: List<SyncCryptoManager.DerivedKeys>,
+        store: ContentBlobStore,
+        onPutRefused: (String?) -> Unit,
+    ): Result {
+        var copied = false
+        for (k in index.segments.toList().indices) {
+            // ⚠ A segment is one object, held to the index as a reader holds it: an index at a segment's id, or a
+            // manifest that disagrees, fails the content rather than being copied for readers who would refuse it.
+            val copy = ensureManifestCopy(segmentContentId(index.fileId.get(), k), current, retired, store, onPutRefused) {
+                index.ifSegment(k, it) != null
+            }
+            when (copy) {
+                Result.COPIED -> copied = true
+                Result.NOT_NEEDED -> Unit
+                Result.FAILED -> return Result.FAILED
+            }
+        }
+        return if (copied) Result.COPIED else Result.NOT_NEEDED
     }
+
+    /**
+     * The key-scoped copy of [index], which a retired key opened: its segments' copies first, then the index sealed
+     * under [current] at [target]. ⚠ In that order: a reader that finds the index opens every segment.
+     */
+    private suspend fun ensureIndexCopy(
+        index: FileSegmentIndexPayload,
+        target: String,
+        current: SyncCryptoManager.DerivedKeys,
+        retired: List<SyncCryptoManager.DerivedKeys>,
+        store: ContentBlobStore,
+        onPutRefused: (String?) -> Unit,
+    ): Result {
+        if (ensureSegments(index, current, retired, store, onPutRefused) == Result.FAILED) return Result.FAILED
+        val copy = FileSegmentIndexPayload.create(
+            context = sessionContext.context,
+            fileId = index.fileId.get(),
+            propertyId = index.propertyId.get(),
+            totalSize = index.totalSize.get(),
+            wholeFileHash = index.wholeFileHash.get(),
+            segments = index.segments.toList(),
+        )
+        val sealed = cryptoManager.encrypt(
+            BlockPayloadEnvelope.seal(BinarySerializer().serialize(copy), stampScope.stampFor(copy)),
+            current.sharedIdentityKey,
+        )
+        val put = store.putChunk(target, sealed)
+        if (put is TResult.Success) return Result.COPIED
+        onPutRefused((put as? TResult.Failure)?.error?.messageOrNull())
+        return Result.FAILED
+    }
+
+    private val stampScope by lazy { BlockStampScope(sessionContext.schemaProvider, sessionContext.context, versionCaps) }
 
     private val parser by lazy {
         BinaryParser(sessionContext.schemaProvider, sessionContext.context.dataFactory())
@@ -285,6 +386,14 @@ internal class KeyScopedManifests(
             val opened = BlockPayloadEnvelope.open(plain) ?: return null
             parser.parse<Data>(opened.payloadBytes) as? FileContentManifestPayload
         }.getOrNull()?.takeIf { it.fileId.get() == contentId }
+
+    /** [cipher] opened under [keys] alone as the index of [contentId]'s segments, else `null`. */
+    fun openIndex(cipher: ByteArray, contentId: String, keys: SyncCryptoManager.DerivedKeys, segmentBytes: Long): FileSegmentIndexPayload? =
+        runCatching {
+            val plain = cryptoManager.decrypt(cipher, keys.sharedIdentityKey)
+            val opened = BlockPayloadEnvelope.open(plain) ?: return null
+            parser.parse<Data>(opened.payloadBytes) as? FileSegmentIndexPayload
+        }.getOrNull()?.ifIndexOf(contentId, segmentBytes)
 
     private fun unwrapCek(wrappedCek: ByteArray, contentId: String, volumeKeys: List<ByteArray>): ByteArray? {
         if (wrappedCek.isEmpty()) return null

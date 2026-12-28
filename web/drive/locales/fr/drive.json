@@ -233,7 +233,7 @@
   },
   "shares": {
     "empty": "Vous n’avez encore rien partagé.",
-    "revokeFailed": "Impossible de révoquer ce lien.",
+    "revokeFailed": "Impossible de révoquer ce lien : il fonctionne peut-être encore. Vérifiez votre connexion et réessayez.",
     "revokeTitle": "Révoquer le lien",
     "revoke": "Révoquer",
     "revokeMessage": "Révoquer le lien de partage de « {name} » ? Toute personne disposant du lien perdra l’accès.",

@@ -129,6 +129,11 @@ targets:
         # standard updates, which capture deliberately does not use.
         NSLocationWhenInUseUsageDescription: Timeline records the places you visit and the trips between them — end-to-end encrypted, only on your own devices.
         NSLocationAlwaysAndWhenInUseUsageDescription: Allowing background access lets Timeline record places and trips while the app is closed. Everything stays end-to-end encrypted on your own devices.
+        # Whether Settings offers "Recognise places by Wi-Fi". ⚠⚠ `true` only together with the
+        # `com.apple.developer.networking.wifi-info` entitlement in Timeline.device.entitlements:
+        # without it iOS reports no network on a phone that is on Wi-Fi, and the switch does
+        # nothing (docs/how-to/ios-5-6-audit.md T5).
+        TenshuWifiRecognition: false
         # Route-1 (ios-first-party-route-1-migration.md P3): the effective shared Keychain group
         # RealmKeyMaterialBridge reads Control's route-1 key material from (bare on the sim,
         # Team-prefixed on device — set per-sdk in settings.base below).

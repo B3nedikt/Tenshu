@@ -42,6 +42,7 @@ const { ensureRuntime, calendar, unsubscribe } = vi.hoisted(() => {
       setCalendarVisible: vi.fn(async (_id: string, _v: boolean) => ({ ok: true, changed: true })),
       defaultCalendar: vi.fn(async () => ({ ok: true, calendarId: 'personal' })),
       observeDefaultCalendar: observe(),
+      observeHeld: observe(),
       setDefaultCalendar: vi.fn(async (_id: string) => ok),
       saveCalendar: vi.fn(async (_id: string, _n: string, _c: number, _s: boolean) => ({ ok: true, calendarId: 'cal-1' })),
       deleteCalendar: vi.fn(async (_id: string) => ok),
@@ -143,6 +144,7 @@ describe('proxyGateway — calendar', () => {
     ])
     expect(Object.keys(subscriptions).filter((m) => m.startsWith('calendar.')).sort()).toEqual([
       'calendar.default.observe',
+      'calendar.held.observe',
       'calendar.hidden.observe',
       'calendar.list.observe',
       'calendar.occurrences.observe',
@@ -255,6 +257,8 @@ describe('proxyGateway — calendar', () => {
     expect(calendar.observeHiddenCalendars).toHaveBeenCalledWith(expect.any(Function), fail)
     subscription('calendar.default.observe')(undefined, emit, fail)
     expect(calendar.observeDefaultCalendar).toHaveBeenCalledWith(expect.any(Function), fail)
+    subscription('calendar.held.observe')(undefined, emit, fail)
+    expect(calendar.observeHeld).toHaveBeenCalledWith(expect.any(Function), fail)
     subscription('calendar.subscriptions.observe')(undefined, emit, fail)
     expect(calendar.observeSubscriptions).toHaveBeenCalledWith(expect.any(Function), fail)
   })

@@ -47,12 +47,12 @@ under the repo root; a bare file name is in `ios/fit-ios/Sources/`.
 | Claim | Evidence |
 |---|---|
 | Works on its own; sync needs Tenshu Control | `ios/fit-ios/Sources/FitIosApp.swift` (`ControlSetUpGate(setUpHere:)`); `ios/ios-onboarding/Sources/ConnectToControlView.swift`, `SetUpHere.swift` (recovery phrase); `docs/proposals/ios-standalone-first-launch.md` §4.5, §9.6, §9.7 |
-| Record run, walk, ride, strength; time, distance, pace, steps; GPS route | `ios/fit-ios/Sources/RecordView.swift`; `IosRecordingEngine.kt` (CoreLocation, CMPedometer) |
+| Record run, walk, ride, strength; time, distance, pace; GPS route | `ios/fit-ios/Sources/RecordView.swift`; `IosRecordingEngine.kt` (CoreLocation, CMPedometer) |
 | Bluetooth heart rate strap | `IosRecordingEngine.kt` (GATT Heart Rate 0x180D/0x2A37); `RecordView.swift` Connect |
 | Recorded workouts added to Apple Health | `apps/fit/fit-shared-data/.../IosHealthKitWorkoutWriter.kt` (type, start, end only) |
 | Last 30 days from Apple Health; listed types; imports again on open | `apps/fit/fit-shared-data/.../HealthKitImporter.kt` (types, `historyDays = 30`); the first import is the user's tap on *Import from Apple Health* (`HomeView.swift` empty state, `ProfileView.swift` Data sources) — `autoRefreshReady` keeps the launch/foreground refresh (`FitIosApp.swift`, `FitBackgroundRefresh.swift`) off until that request has been answered |
 | Google Takeout .zip, .gpx, .tcx | `BatchImportView.swift`; `ios/tenshu-sdk-ios-fit/.../FitSurface.kt` `importPickedFile` |
-| History with route, laps, heart rate; simple trends | `HistoryView.swift`, `WorkoutDetailView.swift`, `WorkoutRouteMapView.swift`, `SampleTrend.swift` |
+| History with route, heart rate; simple trends | `HistoryView.swift`, `WorkoutDetailView.swift`, `WorkoutRouteMapView.swift`, `SampleTrend.swift` |
 | Daily active-minutes goal | `HomeView.swift`, `ProfileEditors.swift` |
 | Not a medical device | Guideline 5.1.3 wording; no diagnosis or score logic in `ios/fit-ios/Sources` |
 | Apple Health on iPad needs iPadOS 17 | HealthKit availability; without it `HealthKitImporter.kt` offers no source and Home says "Apple Health isn't available on this device" |
@@ -61,7 +61,7 @@ under the repo root; a bare file name is in `ios/fit-ios/Sources/`.
 **Left out on purpose — the iOS app does not do it today:** the **Medical** card (medications, immunizations, allergies, conditions): nothing fills it on iOS — HealthKit
 `medicalRecords` is empty — and it invites a 5.1.3 / medical-claim reading; Health Records (FHIR); workout routes
 from Apple Health and writing routes, heart rate, energy or distance back; full-history import (30 days only on
-iOS); automatic activity detection (the toggle only stores a preference); Apple Watch; `.fit` files (no decoder
+iOS); automatic activity detection (no switch on iOS); Apple Watch; `.fit` files (no decoder
 on iOS); calorie figures (a rough estimate); QR pairing (DEV_HARNESS only).
 
 ## Google Play only (store/fit/play/) — Health Connect

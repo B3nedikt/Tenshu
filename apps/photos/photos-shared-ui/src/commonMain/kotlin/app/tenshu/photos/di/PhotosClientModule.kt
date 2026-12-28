@@ -1,14 +1,13 @@
 package app.tenshu.photos.di
 
+import org.tenshu.core.file.FileService
+import org.tenshu.photo.PhotoService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.koin.core.qualifier.named
 import org.koin.dsl.module
-import app.tenshu.photos.ui.setup.ClientFeatureOfferSource
 import app.tenshu.photos.ui.setup.ClientModelOfferSource
 import app.tenshu.photos.ui.setup.ControlModelOffer
-import app.tenshu.photos.ui.setup.FeatureOfferSource
-import app.tenshu.photos.ui.setup.FeatureOfferState
 import org.tenshu.core.common.TenshuClient
 import app.tenshu.reachability.MutableSchemaSkewSource
 import kotlinx.coroutines.flow.map
@@ -16,6 +15,7 @@ import org.tenshu.core.common.app.wireSchemaAnnounce
 import app.tenshu.photos.ui.components.isMotionPlaybackSupported
 import app.tenshu.photos.data.declarePhotosWantedThumbnailClasses
 import org.tenshu.sync.client.runtimeIdentity
+import org.tenshu.sync.client.heldServices
 import org.tenshu.sync.client.schemaFence
 import org.tenshu.sync.client.syncService
 import org.tenshu.sync.fencedServices
@@ -120,8 +120,38 @@ val photosClientModule = module {
     }
 
     // ST-3: the first-run feature offer's reads and its answer (control-settings-topics.md §7).
-    single<FeatureOfferSource> { ClientFeatureOfferSource(get()) }
-    single { FeatureOfferState(get()) }
+    // The first-run sheet, Settings → On-device recognition and the strip (`photos-feature-onboarding.md` §4, OB-3).
+    // ⚠ Backup only where Photos backs up (Android binds the preferences); elsewhere no Back up rows.
+    single<app.tenshu.photos.ui.setup.SetupSheetSource> {
+        app.tenshu.photos.ui.setup.ClientSetupSheetSource(
+            client = get(),
+            backup = getOrNull(),
+            media = getOrNull(),
+            places = getOrNull(),
+            mapOnline = getOrNull(),
+            searchOnline = getOrNull(),
+            // *Apple Maps* for the places map (§21): bound on macOS only, and then the Places page draws its row.
+            appleMaps = getOrNull(),
+        )
+    }
+    // The places map's online switch (OB-D8): the map, the sheet's Places page and Settings share it.
+    single<app.tenshu.photos.settings.PlacesMapOnlineSettings> { app.tenshu.photos.settings.PlacesMapOnlineStore(get()) }
+    // ⚠ The Places page only where Photos draws a places map: regions with no map to show them would
+    // be a download for nothing.
+    if (app.tenshu.photos.ui.placesMapHere) {
+        // *Find places by name online* (`photos-feature-onboarding.md` §19): the switch and the lookup
+        // through Control's map-region service. ⚠ Only where this app reaches that service: unbound,
+        // search never asks and never offers to.
+        single<app.tenshu.photos.settings.PlaceSearchOnlineSettings> { app.tenshu.photos.settings.PlaceSearchOnlineStore(get()) }
+        single<app.tenshu.photos.model.OnlinePlaceLookup> { app.tenshu.photos.data.MapRegionOnlinePlaceLookup(get()) }
+        single<app.tenshu.photos.ui.setup.PlacesSetupSource> {
+            TerminusPlacesSetup(
+                terminus = app.tenshu.mapregion.app.RegionTerminus(get(), stager = null),
+                repository = { getOrNull<app.tenshu.photos.data.PhotosRepository>() },
+            )
+        }
+    }
+    single { app.tenshu.photos.ui.setup.SetupSheetState(get()) }
     // ⚠ What the Control beside this build can offer, so People never asks an older one for a download
     // it has not got (`ControlModelOffer`).
     single { ControlModelOffer(ClientModelOfferSource(get())) }
@@ -157,6 +187,11 @@ val photosClientModule = module {
             )
             get<MutableSchemaSkewSource>().bindFence(
                 client.syncService.schemaFence().map { it?.fencedServices() ?: emptyList() },
+                get<CoroutineScope>(),
+            )
+            get<MutableSchemaSkewSource>().bindHold(
+                // The services this app's banner speaks for, not every one it reads.
+                client.syncService.heldServices(listOf(PhotoService.ID, FileService.ID)),
                 get<CoroutineScope>(),
             )
             // Say which rungs this app draws, at launch (`drive-synced-thumbnails.md` §15.11). The

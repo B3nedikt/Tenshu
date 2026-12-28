@@ -20,5 +20,6 @@ export const readStorageStatus = async (): Promise<StorageStatusSnapshot | null>
     hasStorage: status.hasStorage,
     usedBytes: status.usedBytes,
     limitBytes: status.limitBytes,
+    provisional: status.provisional === true,
   }
 }

@@ -1,17 +1,33 @@
 package app.tenshu.ingest
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.transform
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import org.tenshu.core.common.TenshuClient
 import org.tenshu.core.getOrNull
+import org.tenshu.sync.client.syncHealth
 import org.tenshu.sync.client.syncService
 import org.tenshu.sync.getSyncStatus
 
 /**
- * This device's sync identity, resolved from the proxy and cached — the key every per-device row
+ * This device's sync identity, resolved from the proxy — the key every per-device row
  * is stored under: Drive's display / offline / sync-rules / backup preferences and its ingest
  * registry, and (since PH-4) Photos' view of that registry.
  *
@@ -31,15 +47,38 @@ import org.tenshu.sync.getSyncStatus
  * [await] instead suspends until the id is available, so a flow built on it emits its seed
  * immediately and switches to the real rows the moment identity lands. Cancellation is the
  * exit: when the collector goes away, so does the retry.
+ *
+ * ⚠⚠ **The id is not constant for the process's life.** *Forget this device* in Control mints a new one
+ * while the apps beside it keep running, so every read asks again, and a long-lived stream is built on
+ * [ids] or [observe], never on one [await]: rows read under the old id are another device's.
+ *
+ * @param changes a cue that the id may have moved; each emission makes [ids] ask again.
  */
-class DeviceIdentity(private val resolve: suspend () -> String?) {
+class DeviceIdentity(
+    private val changes: Flow<*> = emptyFlow<Unit>(),
+    private val resolve: suspend () -> String?,
+) {
 
-    constructor(client: TenshuClient) : this({
-        client.syncService.getSyncStatus().getOrNull()?.deviceId?.get()?.takeIf { it.isNotBlank() }
-    })
+    constructor(client: TenshuClient) : this(
+        // ⚠ Reached on collection, not here: a holder may be built before the client is connected.
+        // ⚠ Not connectivity alone: a forget and a new pairing can both read `online`. The first sync with
+        // the new realm moves the time.
+        changes = flow {
+            emitAll(
+                client.syncService.syncHealth()
+                    .map { it?.connectivity?.get() to it?.lastSyncedAtMillis?.get() }
+                    .distinctUntilChanged()
+            )
+        },
+        resolve = {
+            client.syncService.getSyncStatus().getOrNull()?.deviceId?.get()?.takeIf { it.isNotBlank() }
+        },
+    )
 
     private val mutex = Mutex()
-    private var cached: String? = null
+
+    /** The last id the proxy gave: what [ids] follows, and what stands in while the proxy does not answer. */
+    private val seen = MutableStateFlow<String?>(null)
 
     /**
      * Suspends until this device's id is known, polling the proxy on a backoff. Never
@@ -64,19 +103,52 @@ class DeviceIdentity(private val resolve: suspend () -> String?) {
         withTimeoutOrNull(timeoutMs) { await() }
 
     /**
+     * This device's id, then the new one whenever it moves: on a cue from [changes], and at once when any
+     * read or write through this holder meets a new id. Never completes.
+     */
+    fun ids(): Flow<String> = flow {
+        await()
+        // ⚠ A cue stream that fails (Control restarting) ends the cues, never the reader's stream.
+        val asked = changes.map { }.catch { e -> if (e is CancellationException) throw e }
+            .conflate()
+            .transform<Unit, String> { await() }
+        emitAll(merge(seen.filterNotNull(), asked))
+    }
+
+    /**
+     * A screen's stream over this device's own rows: [seed] at once, then [read] for the current id. A
+     * new id starts from [seed] again: its rows may not exist yet, and a relation with no row is silent.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun <T> observe(seed: T, read: (deviceId: String) -> Flow<T>): Flow<T> = flow {
+        emit(seed)
+        var current: String? = null
+        emitAll(
+            ids().flatMapLatest { id ->
+                val moved = current != null
+                current = id
+                if (moved) read(id).onStart { emit(seed) } else read(id)
+            }
+        )
+    }
+
+    /**
      * One resolution attempt. A throw means the proxy is unreachable *right now* (no Control
      * paired yet, IPC not up) — which is the state to retry through, not to propagate into the
-     * collector's flow, so it counts as "unresolved".
+     * collector's flow, so it counts as "unresolved", and the last id [seen] stands in.
      * ⚠ [CancellationException] must not be swallowed: it is how the retry loop exits.
+     * ⚠ One at a time: an older answer landing after a newer one would put [seen] back.
      */
     private suspend fun resolveOnce(): String? = mutex.withLock {
-        cached ?: try {
-            resolve()?.also { cached = it }
+        val now = try {
+            resolve()
         } catch (e: CancellationException) {
             throw e
         } catch (_: Throwable) {
             null
         }
+        if (now != null) seen.value = now
+        now ?: seen.value
     }
 
     private companion object {

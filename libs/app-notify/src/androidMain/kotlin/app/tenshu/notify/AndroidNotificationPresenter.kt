@@ -84,11 +84,11 @@ class AndroidNotificationPresenter(
     /**
      * Opens the alert's app, carrying the payload.
      *
-     * ⚠⚠ **[AppAlert.targetApp] first, this package second.** On Android the
-     * process that owns the alarm is what posts — Control — so resolving the
-     * launcher of `context.packageName` unconditionally sent every Calendar
-     * reminder into Control, which has no idea what an occurrence is. The alert
-     * names its own app; blank keeps the old behaviour.
+     * ⚠⚠ **[AppAlert.targetApp] first, this package second.** The process that
+     * posts need not be the app the alert belongs to: Control posts a Calendar
+     * reminder that Calendar is not holding, and the launcher of
+     * `context.packageName` would open Control, which has no idea what an
+     * occurrence is. The alert names its own app; blank means this one.
      *
      * ⚠ Resolved through the **package launcher** rather than a class reference,
      * so this module stays app-agnostic — the `AndroidPendingRequestNotifier`
@@ -124,9 +124,9 @@ class AndroidNotificationPresenter(
      * The broadcast one action button sends.
      *
      * ⚠⚠ **Handled in *this* process, not the target app's.** An action's whole
-     * value is that it resolves without opening anything, and only the posting
-     * process (which hosts the proxy) can write without a round trip through a
-     * cold app.
+     * value is that it resolves without opening anything. The posting process
+     * binds the [AlertActionHandler]: the proxy writes directly, an app that
+     * posts its own alerts sends the press to the proxy.
      *
      * ⚠ The identity of a `PendingIntent` ignores extras, so alert and action id
      * ride in the **data URI** — otherwise Snooze and Dismiss on the same alert
@@ -148,7 +148,8 @@ class AndroidNotificationPresenter(
         )
     }
 
-    private fun ensureChannel(channel: AlertChannel) {
+    /** Creates [channel] if this instance has not yet. Also called by a holder, before any post. */
+    internal fun ensureChannel(channel: AlertChannel) {
         if (!createdChannels.add(channel.id)) return
         manager.createNotificationChannel(
             NotificationChannelCompat.Builder(channel.id, channel.importance.toImportance())

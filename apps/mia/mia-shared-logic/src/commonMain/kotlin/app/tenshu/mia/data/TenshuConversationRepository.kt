@@ -10,7 +10,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withTimeoutOrNull
 import org.tenshu.sync.client.schemaFence
+import org.tenshu.sync.client.schemaHold
 import org.tenshu.sync.client.syncService
+import org.tenshu.sync.heldServices
 import kotlinx.datetime.TimeZone
 import org.tenshu.core.TByteArray
 import org.tenshu.core.TResult
@@ -55,6 +57,10 @@ import kotlin.time.Clock
  *   where one proxy serves the app (Control on Android and desktop). ⚠⚠ iOS route 1 passes its own
  *   runtime's verdict instead (`MiaLocalRuntime`): there every app writes that one row, so it is a
  *   sibling's as often as Mia's.
+ * @param partlyBehind whether any service on this device is held, waiting for an update
+ *   (`core-schema-fence-relaxation.md` §4.6), `false` when unknown. Read like [deviceFenced], and
+ *   passed by iOS route 1 for the same reason. ⚠ Any service, not the one an answer read: an
+ *   empty answer names no service on this side, so the note says "some of your data".
  */
 class TenshuConversationRepository(
     private val client: TenshuClient,
@@ -62,6 +68,7 @@ class TenshuConversationRepository(
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
     private val timeZoneId: () -> String = { TimeZone.currentSystemDefault().id },
     private val deviceFenced: suspend () -> Boolean = { client.readDeviceFenced() },
+    private val partlyBehind: suspend () -> Boolean = { client.readAnyServiceHeld() },
 ) : ConversationRepository {
 
     private val messagesFlow = MutableStateFlow<List<MiaMessage>>(emptyList())
@@ -276,13 +283,18 @@ class TenshuConversationRepository(
             // an answered verdict, the one that claims to have looked.
             MiaAnswer.VERDICT_ANSWERED -> {
                 val behind = deviceFenced()
+                // A held service's rows stop at the last block this build could read, so its
+                // answers are behind in the same way. The fence says more and goes first.
+                val partly = !behind && partlyBehind()
                 // The sentences appended below bring their own full stop; web trims the same way
                 // (`web/mia/src/components/Answer.tsx`). A bare caption keeps the planner's text.
                 val explanation = answer.explanation.get()
                 val sentence = explanation.trim().trimEnd('.')
                 when {
                     hits.isEmpty() && behind -> MessageBody.Text("$sentence. Nothing matched here, but $FENCED_NOTE")
+                    hits.isEmpty() && partly -> MessageBody.Text("$sentence. Nothing matched here, but $HELD_NOTE")
                     hits.isEmpty() -> MessageBody.Text("$sentence. Nothing matched.")
+                    partly -> MessageBody.Citations(caption = "$sentence. $HELD_NOTE_WITH_HITS", hits = hits)
                     behind -> MessageBody.Citations(caption = "$sentence. $FENCED_NOTE_WITH_HITS", hits = hits)
                     else -> MessageBody.Citations(caption = explanation, hits = hits)
                 }
@@ -357,6 +369,13 @@ class TenshuConversationRepository(
         const val FENCED_NOTE_WITH_HITS =
             "This device has stopped receiving changes until it's updated, so newer items may be missing."
 
+        /** ⚠ "Some": a hold is of one kind of data, and which one an answer read is not known here. */
+        const val HELD_NOTE =
+            "some of your data on this device is waiting for an update, so it may not have it yet."
+
+        const val HELD_NOTE_WITH_HITS =
+            "Some of your data on this device is waiting for an update, so newer items may be missing."
+
         /** `File.ID`, spelled here as the glyph switch spells type ids: Mia's client links no file service. */
         internal const val FILE_TYPE_ID = "tenshu/file"
 
@@ -377,4 +396,16 @@ internal suspend fun TenshuClient.readDeviceFenced(): Boolean =
         withTimeoutOrNull(TenshuConversationRepository.FENCE_READ_TIMEOUT_MS) {
             syncService.schemaFence().first()
         }?.fenced?.get() == true
+    }.getOrDefault(false)
+
+/**
+ * Whether the proxy holds any service, from its `SchemaHoldStatus` row. `false` for "not known",
+ * as [readDeviceFenced] and for its reason. ⚠ Every held service on the device, not only those
+ * Mia's client declares: the planner reads services this app links no client for.
+ */
+internal suspend fun TenshuClient.readAnyServiceHeld(): Boolean =
+    runCatchingCancellable {
+        withTimeoutOrNull(TenshuConversationRepository.FENCE_READ_TIMEOUT_MS) {
+            syncService.schemaHold().first()
+        }?.heldServices().orEmpty().isNotEmpty()
     }.getOrDefault(false)

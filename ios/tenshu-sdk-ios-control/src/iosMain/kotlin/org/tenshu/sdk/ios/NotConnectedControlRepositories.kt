@@ -154,7 +154,7 @@ class NotConnectedShareManager : ShareManager {
     override fun sharedFolders(): Flow<List<SharedFolderSummary>> = flowOf(emptyList())
     override fun members(realmId: String): Flow<List<SharedRealmMember>> = flowOf(emptyList())
 
-    override suspend fun revoke(shareId: String): Unit = throw NotConnectedToControl()
+    override suspend fun revoke(shareId: String): Boolean = throw NotConnectedToControl()
     override suspend fun removeMember(realmId: String, memberId: String): Unit = throw NotConnectedToControl()
 }
 

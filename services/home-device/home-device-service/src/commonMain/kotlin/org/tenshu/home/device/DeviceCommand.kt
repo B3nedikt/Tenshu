@@ -89,6 +89,48 @@ interface DeviceCommand : Composite {
         const val VERB_SET_LEVEL = "setLevel"
 
         /**
+         * Set a light's white tone; arg = the colour temperature in mireds,
+         * a whole number ([MIN_COLOR_TEMP_MIREDS]..[MAX_COLOR_TEMP_MIREDS];
+         * low is cool, high is warm). The device keeps to its own range
+         * ([HomeDevice.colorTempRangeMireds]). Power stays as it is, and so
+         * does brightness ([VERB_SET_LEVEL]).
+         */
+        const val VERB_SET_COLOR_TEMP = "setColorTemp"
+
+        /**
+         * Set a light's colour; arg = [colorArg]. Power stays as it is, and
+         * so does brightness ([VERB_SET_LEVEL]).
+         */
+        const val VERB_SET_COLOR = "setColor"
+
+        /** 20 000 K: cooler than any lamp. */
+        const val MIN_COLOR_TEMP_MIREDS = 50
+
+        /** 1 000 K: warmer than any lamp. */
+        const val MAX_COLOR_TEMP_MIREDS = 1000
+
+        /**
+         * [VERB_SET_COLOR]'s argument: `"<hue>,<saturation>"`, the hue in
+         * degrees (`0`..`359`, red at 0) and the saturation in percent
+         * (`0` = white .. `100` = the pure colour).
+         */
+        fun colorArg(hue: Int, saturation: Int): String = "${hue.mod(360)},${saturation.coerceIn(0, 100)}"
+
+        /** [colorArg] read back as hue to saturation; `null` when [argValue] is not one. */
+        fun parseColorArg(argValue: String): Pair<Int, Int>? {
+            val parts = argValue.split(',')
+            if (parts.size != 2) return null
+            val hue = parts[0].trim().toIntOrNull() ?: return null
+            val saturation = parts[1].trim().toIntOrNull() ?: return null
+            if (hue !in 0..360 || saturation !in 0..100) return null
+            return hue.mod(360) to saturation
+        }
+
+        /** [VERB_SET_COLOR_TEMP]'s argument read back; `null` when [argValue] is not one. */
+        fun parseColorTempArg(argValue: String): Int? =
+            argValue.trim().toIntOrNull()?.takeIf { it in MIN_COLOR_TEMP_MIREDS..MAX_COLOR_TEMP_MIREDS }
+
+        /**
          * Open a bridge's pairing window (HD-2, HD-D7's admission gate).
          * ⚠ Addressed to a **bridge row** ([HomeDevice.CAP_PERMIT_JOIN]),
          * not to a device; arg = seconds (`"0"` closes it).

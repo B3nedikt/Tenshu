@@ -1,5 +1,10 @@
 package app.tenshu.calendar.ui.screens
 
+import app.tenshu.ui.layout.NavLabel
+import app.tenshu.ui.layout.rememberNavLabelGroup
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -209,7 +214,7 @@ private fun CalendarHeader(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f).padding(start = 8.dp),
             )
-            ViewSwitcher(state, onSelectView)
+            ViewSwitcher(state.view, onSelectView)
         }
         return
     }
@@ -226,26 +231,27 @@ private fun CalendarHeader(
             TextButton(onToday) { Text(stringResource(Res.string.calendar_today)) }
         }
 
-        ViewSwitcher(state, onSelectView, Modifier.fillMaxWidth().padding(vertical = 4.dp))
+        ViewSwitcher(state.view, onSelectView, Modifier.fillMaxWidth().padding(vertical = 4.dp))
     }
 }
 
 @Composable
-private fun ViewSwitcher(
-    state: CalendarUiState,
+internal fun ViewSwitcher(
+    selected: CalendarView,
     onSelectView: (CalendarView) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val labels = rememberNavLabelGroup()
     SingleChoiceSegmentedButtonRow(modifier) {
         CalendarView.entries.forEachIndexed { index, view ->
             SegmentedButton(
-                selected = state.view == view,
+                selected = selected == view,
                 onClick = { onSelectView(view) },
                 shape = SegmentedButtonDefaults.itemShape(
                     index = index,
                     count = CalendarView.entries.size,
                 ),
-            ) { Text(view.label()) }
+            ) { NavLabel(view.label(), maxLines = 1, group = labels) }
         }
     }
 }
@@ -302,17 +308,29 @@ private fun MonthPane(
         return
     }
 
-    Column(Modifier.fillMaxSize()) {
-        monthGrid(Modifier.padding(horizontal = 4.dp))
-        HorizontalDivider(Modifier.padding(vertical = 8.dp))
-        SelectedDayPane(
-            state = state,
-            onOpen = onOpen,
-            showDayHeader = false,
-            modifier = Modifier.fillMaxSize(),
-        )
+    // The grid takes what it needs and leaves the day's events at least one row: with large text its
+    // cells grow taller, and it scrolls rather than pushing the events off the screen.
+    val dayListMin = DAY_LIST_MIN_HEIGHT * LocalDensity.current.fontScale.coerceAtLeast(1f)
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val gridMax = maxOf(maxHeight - dayListMin, maxHeight * STACKED_GRID_MIN_FRACTION)
+        Column(Modifier.fillMaxSize()) {
+            monthGrid(Modifier.heightIn(max = gridMax).padding(horizontal = 4.dp))
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            SelectedDayPane(
+                state = state,
+                onOpen = onOpen,
+                showDayHeader = false,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
     }
 }
+
+/** What a stacked month screen keeps for the day's events, divider included, at normal text size. */
+private val DAY_LIST_MIN_HEIGHT = 64.dp
+
+/** The part of a stacked month screen the grid gets however little height there is. */
+private const val STACKED_GRID_MIN_FRACTION = 0.6f
 
 /** The selected day's events — the lower half on a phone, the trailing pane on a desktop. */
 @Composable

@@ -252,4 +252,20 @@ class ServicesScreenTest {
 
         composeTestRule.onNodeWithText("Delete account").assertDoesNotExist()
     }
+
+    @Test
+    fun aDeviceWhoseSignInEnded_isNotToldItNeverSignedIn() {
+        composeTestRule.setContent {
+            ServicesScreenContent(
+                cardState = ServicesCardState(storage = storage(), identity = null, signInEnded = true),
+                onSignUp = {},
+                onGetMoreStorage = {},
+                onChangeIdentityMethod = {},
+                onDisconnect = {},
+            )
+        }
+
+        composeTestRule.onNodeWithText("Your sign-in on this device has ended", substring = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText("You haven't signed in", substring = true).assertDoesNotExist()
+    }
 }

@@ -11,7 +11,16 @@
     <string name="manual_index_starting">Indexing photos…</string>
     <string name="manual_index_progress">Indexing photos — %1$s of %2$s</string>
     <string name="manual_index_stop">Stop</string>
+    <!-- A model download as a user-initiated job (photos-feature-onboarding.md §12.4). -->
+    <string name="model_download_channel">Model downloads</string>
+    <string name="model_download_running">Downloading a model</string>
+    <string name="model_download_progress">%1$s of %2$s</string>
+    <string name="model_download_stop">Stop</string>
     <string name="schema_fence_channel">Sync problems</string>
     <string name="schema_fence_title">Update Control to keep syncing</string>
     <string name="schema_fence_body">Tenshu Control on this device is older than your other devices, so new changes aren\'t arriving for any app. Your files here are safe.</string>
+    <string name="feature_setup_channel">Features turned on</string>
+    <string name="feature_setup_title">%1$s turned on features</string>
+    <string name="feature_setup_body">They are set up on this device. Open Control to see them or turn them off.</string>
+    <string name="feature_setup_turn_off">Turn off</string>
 </resources>

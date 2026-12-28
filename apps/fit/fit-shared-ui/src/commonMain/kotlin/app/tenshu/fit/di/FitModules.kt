@@ -106,6 +106,7 @@ fun realDataModule(): Module = module {
             schemaSkew = get<MutableSchemaSkewSource>().flow,
             // SK-3: the realm pull fence — a device that is behind its own realm.
             schemaFence = get<MutableSchemaSkewSource>().fence,
+            schemaHold = get<MutableSchemaSkewSource>().hold,
             // SK-2: which binary to name when fenced — published by the proxy, not assumed here.
             proxyHost = get<MutableSchemaSkewSource>().host,
             // Fit's own detection setting — the Tenshu Health row's status (DS-6). Bound here

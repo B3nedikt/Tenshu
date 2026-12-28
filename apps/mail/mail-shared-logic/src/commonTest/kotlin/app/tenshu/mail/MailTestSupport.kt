@@ -1,6 +1,12 @@
 package app.tenshu.mail
 
 import app.tenshu.mail.data.TenshuMailRepository
+import app.tenshu.mail.model.MailConversation
+import app.tenshu.mail.ui.MailboxListBinding
+import app.tenshu.mail.ui.MailboxViewModel
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.StateFlow
 import org.tenshu.contact.Person
 import org.tenshu.contact.client.contactServiceClientModule
 import org.tenshu.contact.proxy.initContactService
@@ -26,3 +32,12 @@ fun MailTestUser.repository(): TenshuMailRepository {
 fun MailTestUser.namePerson(of: MailTestUser, displayName: String) {
     proxy.sessionContext.saveData(Person.create(proxy.sessionContext.context, "person-${of.fingerprint}", displayName))
 }
+
+/**
+ * The mailbox's rows as a shell sees them: [MailboxViewModel.conversations], a page at a time
+ * through the same presenter the iOS shell draws ([MailboxListBinding]), collected in [scope].
+ * ⚠ Only the pages a reader has touched are loaded: [MailboxListBinding.touch] asks for more.
+ */
+fun MailboxViewModel.rows(scope: CoroutineScope): StateFlow<List<MailConversation>> = binding(scope).rows
+
+fun MailboxViewModel.binding(scope: CoroutineScope): MailboxListBinding = MailboxListBinding(this, scope, Dispatchers.Main)

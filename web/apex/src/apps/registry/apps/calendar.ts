@@ -30,6 +30,7 @@ const METHODS: ProxyMethodAllowlist = [
   'calendar.setVisible',
   'calendar.default',
   'calendar.default.observe',
+  'calendar.held.observe',
   'calendar.setDefault',
   'calendar.save',
   'calendar.delete',

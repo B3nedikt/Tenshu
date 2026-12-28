@@ -15,6 +15,7 @@ import org.tenshu.core.entity.DataId
 import org.tenshu.mail.ApplyMailLabel
 import org.tenshu.mail.CreateMailLabel
 import org.tenshu.mail.DeleteMailLabel
+import org.tenshu.mail.MailAccountChange
 import org.tenshu.mail.MailLabel
 import org.tenshu.mail.MailLabelEntry
 import org.tenshu.mail.MailLabelEntryValues
@@ -341,6 +342,10 @@ internal class ApplyMailLabelImplementation(
         val existing = sessionContext.labelEntry(messageId, labelId)
         // An automatic row is written over as the user's, so the user's choice is what a concurrent removal is weighed against.
         if (existing != null && existing.applied.get() && existing.byUser.get()) return null as T
+        // Starred is the server's `\Flagged` on an account's message (§3.11 *Mail's changes on the server*).
+        if (labelId == MailLabel.STARRED && existing?.applied?.get() != true) {
+            sessionContext.queueAccountChange(listOf(message), MailAccountChange.Kind.STAR, nowEpochMs())
+        }
         sessionContext.saveData(
             MailLabelEntry.create(
                 sessionContext.context,
@@ -382,6 +387,9 @@ internal class RemoveMailLabelImplementation(
         }
         val existing = sessionContext.labelEntry(messageId, labelId) ?: return null as T
         if (!existing.applied.get()) return null as T
+        if (labelId == MailLabel.STARRED) {
+            sessionContext.mailMessageById(messageId)?.let { sessionContext.queueAccountChange(listOf(it), MailAccountChange.Kind.UNSTAR, nowEpochMs()) }
+        }
         val values = existing.values()
         sessionContext.saveData(
             MailLabelEntry.create(

@@ -11,7 +11,7 @@ import app.tenshu.drive.data.SHARED_FILE_READ_BYTES
 import app.tenshu.drive.data.SharedFileKind
 import app.tenshu.drive.data.SharedFileStore
 import app.tenshu.drive.data.SharedFileWriter
-import app.tenshu.drive.data.StreamingContentHandle
+import org.tenshu.sync.StreamingContentHandle
 import app.tenshu.drive.data.copyKey
 import app.tenshu.drive.data.copyTo
 import app.tenshu.drive.data.isInertSharedFile

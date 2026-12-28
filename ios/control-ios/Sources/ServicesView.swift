@@ -67,6 +67,7 @@ final class ServicesModel: ObservableObject {
         // iOS-only user: with StorageSyncGate shut, their realm never syncs and there is no second
         // device to be rescued from (ios-services-status-and-purchase.md §3.5). S2-pre gives this
         // device its own way out; the copy names it rather than pointing off-device.
+        case "signInEnded": return String(localized: "Your sign-in on this device has ended. Sign in again to keep your storage plan up to date, unless you deleted the account.")
         case "none": return "No storage plan yet. Sign in to your Tenshu account, or create a free one, to start syncing this device."
         // ⚠⚠ Signed in, but nothing funds this realm. `servicesStatusSnapshot` reports
         // `localAccount` the moment a `PublisherAccount` exists locally, independently of whether
@@ -89,7 +90,9 @@ final class ServicesModel: ObservableObject {
     ///
     /// Still silent where it should be: `syncedRealm` and a local account with a plan both carry a
     /// funded `planKey`, so neither offers sign-in.
-    var canSignIn: Bool { isUnfunded }
+    /// ⚠ `signInEnded` is the exception: the plan is still funded for a few days, and signing in again is
+    /// what keeps it so.
+    var canSignIn: Bool { isUnfunded || sourceKey == "signInEnded" }
 
     /// No funded storage was read for this realm. `planKey` is `"none"` exactly when
     /// `servicesStatusSnapshot` found no entitlement — every funded tier maps to its own key.

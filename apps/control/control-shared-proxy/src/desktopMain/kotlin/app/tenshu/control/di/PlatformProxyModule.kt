@@ -1,6 +1,8 @@
 package app.tenshu.control.di
 
 import app.tenshu.control.inference.installNewArrivalsIndexing
+import org.tenshu.core.common.security.MailAccountKey
+import org.tenshu.file.proxy.OfflineKeeperReport
 import org.tenshu.inference.proxy.runArrivalsBatch
 import org.tenshu.core.entity.getDataIdHash
 import org.tenshu.core.common.app.proxy.desktopTargetDelivery
@@ -19,6 +21,7 @@ import app.tenshu.control.data.CommerceEntitlementTokenClient
 import app.tenshu.control.data.ConstraintSyncGate
 import app.tenshu.control.data.EntitlementMinterSelection
 import app.tenshu.control.data.EntitlementTokenClient
+import app.tenshu.control.data.MailAddressTokenProvider
 import app.tenshu.control.data.CommercePublisherClient
 import app.tenshu.control.data.MockPublisherClient
 import app.tenshu.control.data.PublisherAccount
@@ -117,6 +120,7 @@ import org.tenshu.inference.proxy.registerDocumentIndexSchedule
 import org.tenshu.inference.proxy.registerMediaIndexSchedule
 import org.tenshu.file.proxy.jvmFileServiceProxyImplementationFactory
 import org.tenshu.file.proxy.jvmThumbnailLadderRenderer
+import org.tenshu.file.proxy.jvmMotionThumbnailRenderer
 import org.tenshu.identity.proxy.identityProxyImplementationFactory
 import org.tenshu.identity.proxy.initIdentityService
 import org.tenshu.core.common.app.proxy.initAppService
@@ -144,6 +148,7 @@ import org.tenshu.home.device.proxy.homeDeviceServiceProxyImplementationFactory
 import org.tenshu.home.device.proxy.initHomeDeviceService
 import org.tenshu.routine.proxy.RoutineExecution
 import org.tenshu.routine.proxy.initRoutineService
+import org.tenshu.routine.proxy.startRoutineClock
 import org.tenshu.routine.proxy.routineServiceProxyImplementationFactory
 import org.tenshu.hub.management.proxy.hubManagementServiceProxyImplementationFactory
 import org.tenshu.hub.management.proxy.initHubManagementService
@@ -158,6 +163,12 @@ import org.tenshu.contact.proxy.registerContactPhotoSweepSchedule
 import app.tenshu.notify.PendingAlertSchedule
 import kotlinx.datetime.TimeZone
 import org.tenshu.calendar.proxy.calendarServiceProxyImplementationFactory
+import org.tenshu.calendar.proxy.InMemoryReminderDeliveryLedger
+import org.tenshu.calendar.proxy.NoReminderHolder
+import org.tenshu.calendar.proxy.NoReminderPlanSignal
+import org.tenshu.calendar.proxy.ReminderHolderState
+import org.tenshu.calendar.proxy.ReminderPlanSignal
+import org.tenshu.calendar.proxy.ReminderDeliveryLedger
 import org.tenshu.calendar.proxy.initCalendarService
 import org.tenshu.photo.proxy.initPhotoService
 import org.tenshu.photo.proxy.photoServiceProxyImplementationFactory
@@ -166,11 +177,15 @@ import org.tenshu.contact.proxy.initContactService
 import org.tenshu.mail.proxy.MailLabelEntryMerger
 import org.tenshu.mail.proxy.MailLabelMerger
 import org.tenshu.mail.proxy.MailMessageMerger
+import org.tenshu.mail.proxy.MailAccountComponents
+import org.tenshu.mail.proxy.MailAccountTick
 import org.tenshu.mail.proxy.MailSyncGate
 import org.tenshu.mail.proxy.MailSyncTick
 import org.tenshu.mail.proxy.initMailService
 import org.tenshu.mail.proxy.mailProxyComponents
 import org.tenshu.mail.proxy.mailServiceProxyImplementationFactory
+import org.tenshu.mail.proxy.imap.JvmImapConnector
+import org.tenshu.mail.proxy.JvmMailServerLookup
 import org.tenshu.preference.proxy.preferenceServiceProxyImplementationFactory
 import org.tenshu.identity.EntitlementSignature
 import org.tenshu.storage.proxy.DevSeedEntitlementMintClient
@@ -244,6 +259,8 @@ val platformProxyModule = buildPlatformProxyModule()
  * `:hub` runtime and its tests — must build fresh instances through this.
  */
 fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
+    // OB-D6: `setUpFeatures` is refused for a caller known not to be in front (T-C-22 (c)'s check).
+    single<org.tenshu.inference.proxy.CallerInFront> { org.tenshu.inference.proxy.CallerInFront { callerIsFrontmostOnMac(it) } }
     single(named("platformPackageName")) { "app.tenshu.control.desktop" }
 
     // The picker must run in Control: this is the process that creates, stores and later
@@ -270,6 +287,11 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
     // Where the proxy parks the reminders the tray hands to macOS. A singleton because the op
     // writes it and the native bridge reads it.
     single { PendingAlertSchedule() }
+    // Not read here: `PendingAlertSchedule` hands the schedule to the OS, which shows each alert once.
+    single<ReminderDeliveryLedger> { InMemoryReminderDeliveryLedger() }
+    // No other app holds alerts here: the OS holds the schedule itself.
+    single<ReminderHolderState> { NoReminderHolder }
+    single<ReminderPlanSignal> { NoReminderPlanSignal }
 
     // Desktop backing for AppRegistration.verified (`desktop-ipc-client-identity.md`): a
     // client counts as attested when its connection satisfied the peer-credential gate.
@@ -534,6 +556,9 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
     // One per runtime: every client session's mail tick and every `SyncMail` share it, so the
     // exchange runs one at a time however many apps are bound (`MailSyncGate`).
     single { MailSyncGate() }
+    // The mirror of accounts at other providers has its own (`mail-private-email-service.md` §3.11):
+    // a slow provider must never hold up the Tenshu exchange.
+    single(named(MAIL_ACCOUNT_GATE)) { MailSyncGate() }
 
     single<SemanticMergerRegistry> {
         SemanticMergerRegistry().apply {
@@ -582,6 +607,7 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
                 get(),
                 get<BuildVariant>().isRelease,
                 sessionTokenProvider = { publisherClient.currentSessionToken() },
+                onSessionRefused = publisherClient::onSessionRefused,
             ),
             ownerIdProvider = { syncManager.currentOwnerId },
             emailProvider = {
@@ -591,6 +617,22 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
             // The tier the SYNCED record reports, so an upgrade invalidates a cached
             // token that still says the old one (it would otherwise stand for 72 h).
             recordTierProvider = { get<EntitlementRecordCredentialProvider>().currentTier },
+        )
+    }
+
+    // ⚠⚠ Apart from the provider above: this token names the account, and the relay must never see it.
+    single {
+        val syncManager: SyncManager = get()
+        val publisherClient: PublisherClient = get()
+        MailAddressTokenProvider(
+            client = desktopEntitlementTokenClient(
+                get(),
+                get<BuildVariant>().isRelease,
+                sessionTokenProvider = { publisherClient.currentSessionToken() },
+                onSessionRefused = publisherClient::onSessionRefused,
+                purpose = MailAccountKey.TOKEN_PURPOSE,
+            ),
+            ownerIdProvider = { syncManager.currentOwnerId },
         )
     }
 
@@ -610,6 +652,7 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
                     cryptoManager = get(),
                     sessionTokenProvider = { publisherClient.currentSessionToken() },
                     nowMs = { System.currentTimeMillis() },
+                    onSessionRefused = publisherClient::onSessionRefused,
                 )
             },
             nowMs = { System.currentTimeMillis() },
@@ -841,6 +884,51 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
     // the `onnx+vision` entries serve, run over `AwtFaceImageDecoder` below; and the YuNet face pair's
     // (`DesktopFaces`, `photos-ai-windows.md` §3), so each host declares exactly one face runtime.
     single<Set<String>>(named("supportedModelRuntimes")) { desktopSupportedModelRuntimes() }
+    // OB-1 (`photos-feature-onboarding.md`): a model downloads through the journalled downloader, one
+    // resumable fetch per artifact in this process, started again from its partial at the next
+    // launch. ⚠ A desktop has no network that costs money to tell apart, so the mobile-data choice
+    // changes nothing here. ⚠⚠ Binding the factory is what retires the in-process
+    // `DefaultModelDownloader`: absent, `modelDeliveryComponents` falls back to it.
+    single { org.tenshu.inference.proxy.catalog.CurrentModelDownloader() }
+    // OB-D6 on desktop (`photos-feature-onboarding.md` §20, §25): the macOS and Windows tray agents poll
+    // these over the bridge, and the Linux tray reads them in-process; each posts the notice.
+    single { app.tenshu.control.notifications.FeatureSetupNoticeBoard(now = { System.currentTimeMillis() }) }
+    single<org.tenshu.inference.proxy.FeatureSetupNotifier> {
+        val board = get<app.tenshu.control.notifications.FeatureSetupNoticeBoard>()
+        org.tenshu.inference.proxy.FeatureSetupNotifier { callerId, capabilities ->
+            board.turnedOn(callerId, capabilities.map { it.name })
+        }
+    }
+    single { org.tenshu.inference.proxy.catalog.ModelTransferRunner(get(), get(named(INFERENCE_FILE_DATABASE))) }
+    single {
+        val current = get<org.tenshu.inference.proxy.catalog.CurrentModelDownloader>()
+        org.tenshu.inference.proxy.catalog.ModelTransferAttempts(get(), { current.current })
+    }
+    single<org.tenshu.inference.proxy.catalog.ModelTransferPort> {
+        org.tenshu.inference.proxy.catalog.InProcessModelTransferPort(
+            attempts = get(),
+            runner = get(),
+            scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default),
+            liveness = get<org.tenshu.core.common.proxy.BackgroundLiveness>(),
+        )
+    }
+    single<org.tenshu.inference.proxy.catalog.ModelDownloaderFactory> {
+        val koin = getKoin()
+        val files: FileDatabase = get(named(INFERENCE_FILE_DATABASE))
+        // ⚠ An in-memory store (a test harness) lists nothing: `null`, never another directory's names.
+        val downloads = (files as? JvmFileDatabase)?.rootDirectory
+            ?.let { File(it, org.tenshu.inference.proxy.catalog.BackgroundModelDownloader.DEFAULT_DOWNLOADS_DIR) }
+        org.tenshu.inference.proxy.catalog.backgroundModelDownloaderFactory(
+            files = files,
+            current = get(),
+            transport = { koin.getOrNull<org.tenshu.inference.proxy.catalog.ModelTransferPort>() },
+            deliveredRefs = {
+                downloads?.let { dir ->
+                    org.tenshu.inference.proxy.catalog.deliveredRefsAmong(if (dir.exists()) dir.list()?.toList() else emptyList())
+                }
+            },
+        )
+    }
     // §32 — on AC power, no low-battery warning, five minutes without input, each read from the
     // machine (`desktopIndexingConditions`). ⚠ A fact the machine does not offer is unknown, and
     // unknown never indexes: idle time on a Linux desktop that is not GNOME.
@@ -948,6 +1036,15 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
     single { StorageCapacityHolder() }
     single { org.tenshu.sync.common.TombstoneEmitterHolder() }
     single { org.tenshu.sync.common.SyncBlockEmitterHolder() }
+    // ⚠ One for the proxy: the Finder bridge offers a staged file here and the upload op opens it.
+    // ⚠ And where the other apps of this machine stage theirs (`AppUploadStaging`): without it Drive's
+    // every upload is refused, as a name nothing is offered under.
+    single { org.tenshu.core.common.storage.AppUploadStaging.shared() }
+    single { org.tenshu.file.proxy.OfferedSourceFiles(staged = get<org.tenshu.core.common.storage.AppUploadStaging>()) }
+    // ⚠⚠ Control's own client calls the upload-by-name ops, and their client half pushes the source
+    // to the proxy first. The proxy is in this process and opens the offered file itself: nothing
+    // to push. With no binding at all the client half throws before the op is ever sent.
+    single<org.tenshu.core.FileUploader> { NothingToPush }
     single { org.tenshu.sync.proxy.SyncProcessorHolder() }
     single { org.tenshu.sync.proxy.RealmRegistryHolder() }
     // ⚠⚠ The live scheduler, for the head-less ops built long before it exists
@@ -972,13 +1069,19 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
         // One registered component, fanned out per service (the dispatcher's
         // single stable lookup point): file bytes + workout stream blobs.
         org.tenshu.core.common.proxy.DelegatingExternalPropertyWriter(
-            org.tenshu.file.proxy.FileBytesPropertyWriter(fileDatabase = get()),
+            org.tenshu.file.proxy.FileBytesPropertyWriter(fileDatabase = get(), emitterHolder = get()),
             org.tenshu.health.proxy.WorkoutStreamsPropertyWriter(fileDatabase = get()),
             // Mail content pieces (`mail-private-email-service.md` §3.8): bodies and attachments.
             org.tenshu.mail.proxy.MailAttachmentBytesPropertyWriter(fileDatabase = get()),
             // `contacts-app.md` §9.10: a card's relocated PHOTO lines.
             org.tenshu.contact.proxy.ContactPhotosPropertyWriter(fileDatabase = get()),
         )
+    }
+
+    // A desktop's upload reads its source from disk and publishes content as segments, so it takes any file a
+    // row can name (`file-large-file-segments.md` §11.17).
+    single<org.tenshu.core.core.TComponent>(named(org.tenshu.core.common.content.LargestUpload.ID)) {
+        org.tenshu.core.common.content.LargestUpload(org.tenshu.core.common.content.LargestSegmentedContentBytes)
     }
 
     // Joiner snapshots (`sync-device-catch-up.md` §5.7): the services that can project a
@@ -1006,6 +1109,14 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
     // its statements, in order.
     single<SessionContext.() -> Unit>(named(PROXY_PROCESS_INITIALIZATION)) {
         val init: SessionContext.() -> Unit = {
+            // OB-1 (`photos-feature-onboarding.md`): the downloads the journal names start again,
+            // each from its partial; what it no longer names is cancelled and swept.
+            sessionScope.launch {
+                runCatching {
+                    (get<org.tenshu.inference.proxy.catalog.ModelDeliveryComponents>().downloader
+                        as? org.tenshu.inference.proxy.catalog.BackgroundModelDownloader)?.resume()
+                }.onFailure { println("Model downloads -> resume failed: $it") }
+            }
             get<org.tenshu.sync.proxy.SharedRealmEntitlements>().bind(this)
             val syncManager = get<SyncManager>()
             val cryptoManager = get<SyncCryptoManager>()
@@ -1035,6 +1146,7 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
                 emitterHolder,
                 get<FileDatabase>(),
                 get<ObjectStore>(),
+                replacedCopies = org.tenshu.file.proxy.ReplacedCopiesWiring(blockEmitterHolder) { syncManager.currentDeviceId },
                 orphanedBytesRecorder = orphanedBytesSweep?.let {
                     orphanedBytesRecorderFactory(
                         sessionContext = this,
@@ -1085,6 +1197,12 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
             initHubManagementService()
             initHomeDeviceService()
             initRoutineService()
+            startRoutineClock(
+                implementationFactory = implementationFactory,
+                nowEpochMs = { System.currentTimeMillis() },
+                thisDeviceId = { syncManager.currentOwnerId?.let { syncManager.currentDeviceId } },
+                lastSyncedAtEpochMs = { get<SyncHealthHolder>().caughtUpAtMillis },
+            )
             initContactService { get<FileDatabase>() }
             initMailService { get<FileDatabase>() }
             // `contacts-app.md` §9.10: the daily sweep of superseded photo blobs. ⚠ Best-effort like its
@@ -1138,6 +1256,7 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
                     get(),
                     get<BuildVariant>().isRelease,
                     sessionTokenProvider = { publisherClient.currentSessionToken() },
+                    onSessionRefused = publisherClient::onSessionRefused,
                 ),
                 // §2.3: persist redeemed (commerce-signed) grants — no session to mint through.
                 redeemedFlow = publisherClient.redeemedEntitlements,
@@ -1260,6 +1379,8 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
                 // enumerate, so this wiring sweeps. iOS/JS omit it and self-refuse.
                 objectStore = get<ObjectStore>(),
                 syncGate = syncGate,
+                // ⚠ The pause is part of `syncGate` above, where a small piece of mail passes the network rule.
+                smallContentGate = org.tenshu.sync.common.SyncGate { pauseState?.isPaused() != true },
                 // Targeted entitlement fetch (sync-device-catch-up.md §5.3): the scheduler
                 // asks the relay for the entitlement row directly when the local one is missing or
                 // expired, instead of waiting for the bulk replay to reach it. Same relay the
@@ -1322,6 +1443,14 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
                 val mailTick = MailSyncTick(this, gate = get(), nowMs = { System.currentTimeMillis() }, scope = sessionScope)
                 components.scheduler.addSyncCycleHook { mailTick.onSyncCycle() }
             }
+            // Accounts at other providers (§3.11): mirrored with or without a Tenshu mail server.
+            val accountTick = MailAccountTick(
+                this,
+                gate = get(named(MAIL_ACCOUNT_GATE)),
+                nowMs = { System.currentTimeMillis() },
+                scope = sessionScope,
+            )
+            components.scheduler.addSyncCycleHook { accountTick.onSyncCycle() }
             // Orphaned-file sweep (`core-local-store-orphan-gc.md`). Rides the same hook as
             // the invite pickup: self-refusing, self-terminating, one bounded page per tick, and
             // isolated by the hook runner so cleanup can never break a sync cycle.
@@ -1432,6 +1561,17 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
             }
 
         val mapRegionComps: org.tenshu.mapregion.proxy.MapRegionProxyComponents = get()
+        // ⚠ ONE per Control, like `miaActions`: it holds the transit-stop memo, the running lookups
+        // and the saved names (`timeline-home-load-performance.md` §6). Per lookup it would forget
+        // every answer and re-send every leg's endpoints on every re-projection.
+        val transitStops = org.tenshu.timeline.proxy.transit.TransitStopResolver(store = org.tenshu.timeline.proxy.transit.TransitStopNameStore(
+            app.tenshu.outbox.FileOutboxStore(java.io.File(org.tenshu.core.common.storage.DesktopAppPaths.dataDir(get(named("platformPackageName"))), "transit-stop-names")).let { files ->
+                object : org.tenshu.timeline.proxy.transit.TransitStopNameBackend {
+                    override fun payloads() = files.entries().map { it.payload }
+                    override fun put(id: String, payload: String) = files.append(id, payload)
+                }
+            },
+        ))
 
         // ⚠ ONE registry per proxy: it is the state that spans the two calls of a confirmed
         // action (MQ-D7), so a fresh one per operation would make every tap find it empty.
@@ -1464,7 +1604,19 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
                     laneEmitter = { get<org.tenshu.sync.common.SyncBlockEmitterHolder>().emitter },
                 )
                 ?: identityProxyImplementationFactory(operationType)
-                ?: jvmFileServiceProxyImplementationFactory(operationType, fileDatabase, previewCache)
+                ?: jvmFileServiceProxyImplementationFactory(
+                    operationType, fileDatabase, previewCache,
+                    // `file-streaming-upload.md` D5: an upload by name, of a file the Finder bridge
+                    // offers. ⚠ The five below are the upload's own, as the common factory gets them.
+                    offeredSourceFiles = get<org.tenshu.file.proxy.OfferedSourceFiles>(),
+                    syncBlockEmitterHolder = blockEmitterHolder,
+                    deviceId = syncManager.currentDeviceId,
+                    storageCapacityHolder = storageCapacityHolder,
+                    motionThumbnailRenderer = jvmMotionThumbnailRenderer(
+                        log = motionDiagnostics(get(named("platformPackageName"))),
+                    ),
+                    thumbnailLadderRenderer = jvmThumbnailLadderRenderer(),
+                )
                 ?: fileServiceProxyImplementationFactory(
                     operationType,
                     fileDatabase,
@@ -1478,9 +1630,18 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
                     // whole still ladder. ⚠ Omitting it still mints every rung, each from its own full
                     // decode, so nothing fails — `ThumbnailLadderRendererWiringTest` audits it.
                     thumbnailLadderRenderer = jvmThumbnailLadderRenderer(),
+                    // `photos-video-support.md` §17: Windows mints the `MOTION` clip through Media
+                    // Foundation (null on macOS/Linux). ⚠ Omitting it mints nothing, silently —
+                    // `MotionThumbnailRendererWiringTest` audits it.
+                    motionThumbnailRenderer = jvmMotionThumbnailRenderer(
+                        log = motionDiagnostics(get(named("platformPackageName"))),
+                    ),
                     // The thumbnail backfill enumerates File rows and every device's
                     // wanted-classes row from the store. ⚠ Null makes the pass a silent no-op.
                     objectStore = get<ObjectStore>(),
+                    // No video decoder on macOS or Linux: the backfill's repair of a missing default
+                    // thumbnail does not ask after a video's there (`file-streaming-upload.md` §6g).
+                    videoStills = { org.tenshu.file.proxy.jvmRendersVideoStills() },
                     // `drive-xxlarge-thumbnail-rung.md` §4.6: mint-on-view's metered refusal.
                     // ⚠ Only Windows and a Linux with NetworkManager can answer METERED here (a
                     // hotspot, a connection marked metered); macOS reports UNMETERED, so there this
@@ -1507,9 +1668,11 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
                     largePreviewBackfill = controlLargePreviewBackfill(
                         getOrNull<String>(named("hostAppId")) ?: RuntimeIdentity.CONTROL_APP_ID,
                     ),
+                    // Bound by the hub, which shows when its backup was last complete.
+                    keeperReport = getOrNull<OfflineKeeperReport>(),
                 )
                 ?: notificationServiceProxyImplementationFactory(operationType)
-                ?: timelineServiceProxyImplementationFactory(operationType)
+                ?: timelineServiceProxyImplementationFactory(operationType, transitStops)
                 ?: healthServiceProxyImplementationFactory(
                     operationType,
                     // Content-plane Workout.Streams (read-scaling option B): the blob
@@ -1535,6 +1698,12 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
                     // `timeline-movement-capture.md` §33.3 — without this the `linesServing` op
                     // exists and always answers "".
                     transitLines = mapRegionComps.transitLines,
+                    // `photos-feature-onboarding.md` §19.3: `forwardGeocode` answers only Photos,
+                    // and only while this device's *Find places by name online* row is on.
+                    placeSearchAllowed = photosPlaceSearchSwitch(
+                        identity = { get<org.tenshu.core.app.AppIdentityResolver>() },
+                        currentDeviceId = { syncManager.currentDeviceId },
+                    ),
                 )
                 ?: ingestServiceProxyImplementationFactory(
                     id = operationType,
@@ -1596,6 +1765,8 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
                     contentSearch = contentSearchIfIndexedHere(),
                     // The scheduled document pass (`drive-content-search.md` §14), over the same index.
                     documentPass = documentPassIfIndexedHere(),
+                    // OB-2: an app's *Turn on* (`photos-feature-onboarding.md` §5).
+                    featureSetup = get(),
                 )
                 // Cross-app open (control-cross-app-open.md). ⭐ Unlike Android, Control
                 // launches AND raises here: macOS has no background-activity-launch rule and the
@@ -1648,6 +1819,8 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
                     execution = RoutineExecution.EXECUTES,
                     // Without it a routine delete never leaves this device (`SyncObserver.onDataDeleted` is a no-op).
                     tombstoneEmitter = emitterHolder.emitter,
+                    lastSyncedAtEpochMs = { get<SyncHealthHolder>().caughtUpAtMillis },
+                    syncNow = { get<org.tenshu.sync.proxy.SyncSchedulerHolder>().scheduler?.drainNow() },
                 )
                 ?: contactServiceProxyImplementationFactory(operationType, contactComponents)
                 ?: mailServiceProxyImplementationFactory(operationType) {
@@ -1660,6 +1833,7 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
                         cryptoManager = cryptoManager,
                         identityKeyPair = { syncManager.getRealmEncryptionKeyPair() },
                         entitlementTokenProvider = { get<CachingEntitlementTokenProvider>().token() },
+                        addressTokenProvider = { get<MailAddressTokenProvider>().token() },
                         fileDatabase = get<FileDatabase>(),
                         // Attachments travel over the relay's share plane (§3.8).
                         shareRelayClient = shareRelayClient,
@@ -1667,6 +1841,15 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
                         syncGate = get(),
                         // Publishes content pieces to the realm's content plane.
                         blockEmitterHolder = get(),
+                        // Accounts at other providers (§3.11): the login in this device's secret store.
+                        accounts = MailAccountComponents(
+                            connector = JvmImapConnector(),
+                            secrets = get(),
+                            deviceId = { syncManager.currentDeviceId.takeIf { it.isNotBlank() } },
+                            gate = get(named(MAIL_ACCOUNT_GATE)),
+                            // Finding an address's servers: its domain's MX, autoconfig and SRV.
+                            lookup = JvmMailServerLookup(),
+                        ),
                     )
                 }
                 ?: photoServiceProxyImplementationFactory(
@@ -1684,6 +1867,9 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
                     // whole forward set over and arms no alarm of its own — the
                     // OS holds the schedule (§4.6(a)).
                     presenter = get<PendingAlertSchedule>(),
+                    reminderDeliveryLedger = get(),
+                    reminderHolderState = get(),
+                    reminderPlanSignal = get(),
                     nowEpochMs = { kotlin.time.Clock.System.now().toEpochMilliseconds() },
                     zoneId = { TimeZone.currentSystemDefault().id },
                     // ⚠⚠ *Stop syncing*'s tombstone. Without it the stop is device-local and the
@@ -1791,6 +1977,7 @@ private fun desktopEntitlementMintClient(
     httpClient: HttpClient,
     isRelease: Boolean,
     sessionTokenProvider: () -> String?,
+    onSessionRefused: suspend (String) -> Unit,
 ): EntitlementMintClient {
     val billingMock = System.getenv("TENSHU_BILLING_MOCK")?.toBooleanStrictOrNull()
         ?: System.getProperty("tenshu.billingMock")?.toBooleanStrictOrNull()
@@ -1803,14 +1990,13 @@ private fun desktopEntitlementMintClient(
             now = { System.currentTimeMillis() },
         )
     }
-    val commerceUrl = System.getenv("TENSHU_COMMERCE_URL")?.takeIf { it.isNotBlank() }
-        ?: System.getProperty("tenshu.commerceUrl")?.takeIf { it.isNotBlank() }
-        ?: RelayConfig.COMMERCE_URL
+    val commerceUrl = desktopCommerceOrigin()
     // [sessionTokenProvider] is the bound account's commerce session (PublisherClient).
     return CommerceEntitlementMintClient(
         baseUrl = commerceUrl,
         httpClient = httpClient,
         sessionTokenProvider = sessionTokenProvider,
+        onSessionRefused = onSessionRefused,
     )
 }
 
@@ -1834,9 +2020,7 @@ private fun desktopPublisherClient(
     if (EntitlementMinterSelection.useDevSeed(billingMock, isRelease)) {
         return MockPublisherClient(storageDelegate)
     }
-    val commerceUrl = System.getenv("TENSHU_COMMERCE_URL")?.takeIf { it.isNotBlank() }
-        ?: System.getProperty("tenshu.commerceUrl")?.takeIf { it.isNotBlank() }
-        ?: RelayConfig.COMMERCE_URL
+    val commerceUrl = desktopCommerceOrigin()
     return CommercePublisherClient(
         baseUrl = commerceUrl,
         httpClient = httpClient,
@@ -1858,6 +2042,8 @@ private fun desktopEntitlementTokenClient(
     httpClient: HttpClient,
     isRelease: Boolean,
     sessionTokenProvider: () -> String?,
+    onSessionRefused: suspend (String) -> Unit,
+    purpose: String? = null,
 ): EntitlementTokenClient? {
     val commerceUrl = desktopCommerceUrl(isRelease) ?: return null
     // [sessionTokenProvider] is the bound account's commerce session (PublisherClient).
@@ -1865,8 +2051,16 @@ private fun desktopEntitlementTokenClient(
         baseUrl = commerceUrl,
         httpClient = httpClient,
         sessionTokenProvider = sessionTokenProvider,
+        onSessionRefused = onSessionRefused,
+        purpose = purpose,
     )
 }
+
+/** The commerce origin every desktop client uses: env, then system property, then the build's default. Blank is unset. */
+internal fun desktopCommerceOrigin(): String =
+    System.getenv("TENSHU_COMMERCE_URL")?.takeIf { it.isNotBlank() }
+        ?: System.getProperty("tenshu.commerceUrl")?.takeIf { it.isNotBlank() }
+        ?: RelayConfig.COMMERCE_URL
 
 /** The commerce origin, or `null` under mock billing, where no plane exists to ask. */
 private fun desktopCommerceUrl(isRelease: Boolean): String? {
@@ -1874,9 +2068,7 @@ private fun desktopCommerceUrl(isRelease: Boolean): String? {
         ?: System.getProperty("tenshu.billingMock")?.toBooleanStrictOrNull()
         ?: RelayConfig.BILLING_MOCK
     if (EntitlementMinterSelection.useDevSeed(billingMock, isRelease)) return null
-    return System.getenv("TENSHU_COMMERCE_URL")?.takeIf { it.isNotBlank() }
-        ?: System.getProperty("tenshu.commerceUrl")?.takeIf { it.isNotBlank() }
-        ?: RelayConfig.COMMERCE_URL
+    return desktopCommerceOrigin()
 }
 
 /**
@@ -1933,3 +2125,29 @@ internal fun callerIsFrontmostOnMac(
 
 /** The system property PDFBox reads for the directory of its font cache file. */
 private const val PDFBOX_FONT_CACHE = "pdfbox.fontcache"
+
+/**
+ * `diagnostics/motion.log` — the Windows motion mint's one line per attempt (`photos-video-support.md`
+ * §17.6). ⚠ An MSIX has no stdout, so without this a clip that is never minted is invisible. One sink
+ * per data directory: `FileDiagnosticSink` rewrites its file to enforce the cap, and two on one file
+ * would race (Control's `Main.kt` says the same of `ipc-gate.log`).
+ */
+private val motionDiagnosticSinks = java.util.concurrent.ConcurrentHashMap<String, app.tenshu.diagnostics.FileDiagnosticSink>()
+
+internal fun motionDiagnostics(platformPackageName: String): (String) -> Unit {
+    val sink = motionDiagnosticSinks.computeIfAbsent(platformPackageName) {
+        app.tenshu.diagnostics.FileDiagnosticSink(java.io.File(DesktopAppPaths.dataDir(it), "diagnostics/motion.log"))
+    }
+    return { line ->
+        println(line)
+        sink.append(app.tenshu.diagnostics.LogLevel.INFO, "motion", line, null)
+    }
+}
+
+/** The Koin name of the mail account mirror's own `MailSyncGate`. */
+private const val MAIL_ACCOUNT_GATE = "mailAccountGate"
+
+/** The [org.tenshu.core.FileUploader] of a client in the proxy's own process. */
+private object NothingToPush : org.tenshu.core.FileUploader {
+    override fun upload(uri: String) = Unit
+}

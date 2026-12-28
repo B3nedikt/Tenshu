@@ -64,6 +64,7 @@ object MiaLocalRuntime {
         FirstPartyLocalRuntime.Config(
             clientId = MIA_CLIENT_ID,
             secureStorageService = SECURE_STORAGE_SERVICE,
+            heldServicesShown = null,
         ),
     )
 
@@ -132,6 +133,8 @@ object MiaLocalRuntime {
                 // older Mia is still behind. The holder is fed by this process's `SchemaPullFence`;
                 // `null` (no tick yet, a locked realm) is unknown, read as not fenced.
                 deviceFenced = { base.ownSchemaFence().first().isNotEmpty() },
+                // The hold is this runtime's own verdict too: the row is shared the same way.
+                partlyBehind = { base.ownSchemaHold().first().isNotEmpty() },
             ),
         )
     }

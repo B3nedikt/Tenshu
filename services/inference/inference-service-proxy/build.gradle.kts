@@ -122,7 +122,7 @@ kotlin {
 
     android {
         namespace = "org.tenshu.inference.proxy"
-        compileSdk = 37
+        compileSdk { version = release(37) { minorApiLevel = 2 } }
         minSdk = 24
 
         // IN-3m: the measurement runs as an instrumented test on real hardware (§15.2), copying

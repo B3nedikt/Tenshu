@@ -46,6 +46,13 @@ data class MirrorSyncResult(
  */
 interface CalendarMirrorRepository {
 
+    /**
+     * Whether this device holds Calendar, so its rows wait for an update and every write is
+     * refused (`core-schema-fence-relaxation.md` §8.7). A refresh nobody asked for skips its run
+     * on `true`.
+     */
+    suspend fun calendarHeld(): Boolean
+
     fun observeMirrors(): Flow<List<CalendarMirrorSummary>>
 
     suspend fun mirrors(): List<CalendarMirrorSummary>

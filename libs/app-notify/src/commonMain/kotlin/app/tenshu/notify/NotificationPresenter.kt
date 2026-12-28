@@ -54,8 +54,9 @@ interface NotificationPresenter {
  * `calendar-app.md` §4.6: *Android wakes and decides; Apple platforms pre-arm.*
  * On iOS and macOS a `UNCalendarNotificationTrigger` fires whether or not our
  * process is alive, so the right move is to hand the OS the next N alerts. On
- * Android nothing holds a notification for us — an alarm wakes us and *then* we
- * post.
+ * Android nothing holds a notification for us: an alarm wakes a process and
+ * *then* it posts. `AndroidHeldAlertPresenter` implements this interface over
+ * exactly that, one exact alarm per alert, for an app that holds its own alerts.
  *
  * ⚠⚠ Modelled as a **sub-interface rather than a `deliverAt` field**, so
  * "schedule this for Tuesday" is unrepresentable against a presenter that cannot

@@ -70,9 +70,11 @@ class ForgetThisDeviceOutcomeMarkerTest {
     private suspend fun outcomeOf(stripFails: Boolean): String {
         var ticks = 0L
         val impl = ForgetThisDeviceImplementation(
+            whileSyncIsQuiet = { it() },
             syncManager = syncManager,
             revokeDevice = { onStripFailed -> FakeRevoke(onStripFailed, stripFails) },
             nowMs = { ticks += 150L; ticks },
+            discardHeldWork = { 0 },
         )
         return impl.execute<TString>(
             sessionContext = testProxy.sessionContext,
@@ -132,9 +134,11 @@ class ForgetThisDeviceOutcomeMarkerTest {
         manager.currentDeviceId
         failing.fail = true
         val outcome = ForgetThisDeviceImplementation(
+            whileSyncIsQuiet = { it() },
             syncManager = manager,
             revokeDevice = { onStripFailed -> FakeRevoke(onStripFailed, stripFails = false) },
             nowMs = { 0L },
+            discardHeldWork = { 0 },
         ).execute<TString>(testProxy.sessionContext, null, testProxy.sessionContext.implementationFactory, null, null)
             .get().orEmpty()
 

@@ -1,5 +1,7 @@
 package app.tenshu.fit.ui.screens.record
 
+import app.tenshu.fit.ui.components.StatGridCell
+import app.tenshu.fit.ui.components.StatGrid
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -295,17 +297,7 @@ fun RecordSummaryScreen(
             )
             Spacer(Modifier.height(24.dp))
             Eyebrow(stringResource(Res.string.fit_record_activity_eyebrow), Modifier.padding(bottom = 8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                RECORD_ACTIVITIES.forEach { (type, labelRes) ->
-                    ActivityChip(
-                        type = type,
-                        labelRes = labelRes,
-                        selected = selectedActivity == type,
-                        onClick = { viewModel.setDraftActivity(type) },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
+            ActivityChips(selected = selectedActivity, onSelect = viewModel::setDraftActivity)
             Spacer(Modifier.height(16.dp))
         }
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -394,40 +386,14 @@ private fun SummaryStatGrid(workout: Workout) {
     val energy = energyValueUnit(workout.activeEnergyKj)
     val bpm = stringResource(Res.string.fit_bpm)
     val cells = listOfNotNull(
-        SummaryCell(durationClock(workout.durationSec), null, stringResource(Res.string.fit_workout_stat_duration)),
-        SummaryCell(distance?.value ?: "—", distance?.unit, stringResource(Res.string.fit_workout_stat_distance)),
-        SummaryCell(pace.value, pace.unit, stringResource(Res.string.fit_workout_stat_pace)),
-        SummaryCell(energy.value, energy.unit, stringResource(Res.string.fit_workout_stat_energy)),
-        SummaryCell(intOrDash(workout.avgHr), bpm, stringResource(Res.string.fit_workout_stat_avg_hr)),
-        SummaryCell(intOrDash(workout.maxHr), bpm, stringResource(Res.string.fit_workout_stat_max_hr)),
-        workout.steps?.let { SummaryCell(groupThousands(it), null, stringResource(Res.string.fit_record_steps)) },
+        StatGridCell(durationClock(workout.durationSec), null, stringResource(Res.string.fit_workout_stat_duration)),
+        StatGridCell(distance?.value ?: "—", distance?.unit, stringResource(Res.string.fit_workout_stat_distance)),
+        StatGridCell(pace.value, pace.unit, stringResource(Res.string.fit_workout_stat_pace)),
+        StatGridCell(energy.value, energy.unit, stringResource(Res.string.fit_workout_stat_energy)),
+        StatGridCell(intOrDash(workout.avgHr), bpm, stringResource(Res.string.fit_workout_stat_avg_hr)),
+        StatGridCell(intOrDash(workout.maxHr), bpm, stringResource(Res.string.fit_workout_stat_max_hr)),
+        workout.steps?.let { StatGridCell(groupThousands(it), null, stringResource(Res.string.fit_record_steps)) },
     )
-    Surface(
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.outlineVariant,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            cells.chunked(3).forEach { rowCells ->
-                Row(horizontalArrangement = Arrangement.spacedBy(1.dp)) {
-                    rowCells.forEach { cell ->
-                        Surface(
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Box(Modifier.padding(horizontal = 8.dp, vertical = 12.dp)) {
-                                StatCell(value = cell.value, unit = cell.unit, label = cell.label)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
+    StatGrid(cells)
 }
 
-private data class SummaryCell(
-    val value: String,
-    val unit: String?,
-    val label: String,
-)

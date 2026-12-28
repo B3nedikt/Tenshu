@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import app.tenshu.mail.data.MailRepository
 import app.tenshu.mail.model.MailSearch
 import app.tenshu.mail.model.MailSearchEntry
+import app.tenshu.mail.model.MailSearchFilter
 import app.tenshu.mail.model.MailSearchResult
 import app.tenshu.mail.model.MailThreads
 import kotlin.coroutines.CoroutineContext
@@ -46,6 +47,17 @@ data class MailSearchUiState(
     val results: List<MailSearchResult> = emptyList(),
     /** The query, trimmed, that [results] answer; `null` before the first answer. */
     val answeredQuery: String? = null,
+    /** The chips chosen under the field. They narrow a query and never search on their own. */
+    val filters: Set<MailSearchFilter> = emptySet(),
+    /** The chips [results] answer. */
+    val answeredFilters: Set<MailSearchFilter> = emptySet(),
+    /**
+     * Whether the search screen is open: on a phone it covers the list, from the moment the
+     * field is tapped, before anything is typed. It stays open while a result is read.
+     */
+    val expanded: Boolean = false,
+    /** This device's recent searches, newest first, offered while the field is empty. */
+    val recent: List<String> = emptyList(),
 ) {
     /** Whether the screen shows results (or their absence) in place of the folder. */
     val active: Boolean get() = query.isNotBlank()
@@ -53,7 +65,7 @@ data class MailSearchUiState(
     val phase: MailSearchPhase
         get() = when {
             !active -> MailSearchPhase.IDLE
-            answeredQuery == query.trim() -> MailSearchPhase.ANSWERED
+            answeredQuery == query.trim() && answeredFilters == filters -> MailSearchPhase.ANSWERED
             else -> MailSearchPhase.SEARCHING
         }
 }
@@ -69,6 +81,11 @@ data class MailSearchUiState(
  * A result's people leave out the user's own addresses ([MailRepository.ownAddresses],
  * [MailThreads.withoutUser]), as the list's rows do.
  *
+ * The chips ([MailSearchFilter]) narrow the query, and changing them is a new question like a
+ * changed query. [recent] keeps what was searched, on this device only ([MailRecentSearches]): a
+ * search is remembered when it is submitted ([onSearch]) or one of its results is opened
+ * ([onResultOpened]), never per keystroke.
+ *
  * ⚠ Device-local: [MailRepository.searchable] reads the user's own rows through Control, and the
  * matching ([MailSearch]) runs here, on [compute]. Nothing is sent anywhere.
  */
@@ -76,9 +93,10 @@ class MailSearchViewModel(
     private val repository: MailRepository,
     /** Where the matching runs: it folds every message, so not on the UI thread. */
     private val compute: CoroutineContext = Dispatchers.Default,
+    private val recent: MailRecentSearches = InMemoryMailRecentSearches(),
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(MailSearchUiState())
+    private val _uiState = MutableStateFlow(MailSearchUiState(recent = recent.recent.value))
     val uiState: StateFlow<MailSearchUiState> = _uiState.asStateFlow()
 
     /**
@@ -89,13 +107,13 @@ class MailSearchViewModel(
      * and retyped to the same text inside the debounce window would otherwise be de-duplicated
      * and stay empty (`drive-content-search.md` §11.3 found this in Drive).
      */
-    private val key = MutableStateFlow(Key(0, ""))
+    private val key = MutableStateFlow(Key(0, "", emptySet()))
 
     init {
         @OptIn(FlowPreview::class)
         val debounced = key.debounce(DEBOUNCE_MS)
             .map { it.copy(text = it.text.trim()) }
-            .stateIn(viewModelScope, SharingStarted.Eagerly, Key(0, ""))
+            .stateIn(viewModelScope, SharingStarted.Eagerly, Key(0, "", emptySet()))
 
         @OptIn(ExperimentalCoroutinesApi::class)
         val mailbox = debounced.map { it.text.isNotEmpty() }
@@ -108,7 +126,7 @@ class MailSearchViewModel(
         combine(debounced, mailbox, own) { key, entries, own -> if (entries == null || key.text.isEmpty()) null else Question(key, entries, own) }
             .filterNotNull()
             .map { (key, entries, own) ->
-                val results = MailSearch.results(entries, key.text)
+                val results = MailSearch.results(entries, key.text, key.filters)
                     .map { it.copy(conversation = MailThreads.withoutUser(it.conversation, own)) }
                 Answer(key, results)
             }
@@ -119,10 +137,14 @@ class MailSearchViewModel(
                 // re-emit in that window.
                 val now = key.value
                 if (now.generation == answer.key.generation && now.text.isNotBlank()) {
-                    _uiState.update { it.copy(results = answer.results, answeredQuery = answer.key.text) }
+                    _uiState.update {
+                        it.copy(results = answer.results, answeredQuery = answer.key.text, answeredFilters = answer.key.filters)
+                    }
                 }
             }
             .launchIn(viewModelScope)
+
+        recent.recent.onEach { list -> _uiState.update { it.copy(recent = list) } }.launchIn(viewModelScope)
     }
 
     /**
@@ -135,18 +157,67 @@ class MailSearchViewModel(
             return
         }
         key.update { it.copy(text = query) }
-        _uiState.update { it.copy(query = query) }
+        // Typing is searching: the search screen is open from the first character.
+        _uiState.update { it.copy(query = query, expanded = true) }
     }
 
-    /** Empties the field and the results at once. */
-    fun clear() = clear("")
-
-    private fun clear(query: String) {
-        key.update { Key(it.generation + 1, "") }
-        _uiState.value = MailSearchUiState(query = query)
+    /** Turns [filter] on, or off if it is on. */
+    fun toggleFilter(filter: MailSearchFilter) {
+        val filters = _uiState.value.filters.let { if (filter in it) it - filter else it + filter }
+        key.update { it.copy(filters = filters) }
+        _uiState.update { it.copy(filters = filters) }
     }
 
-    private data class Key(val generation: Int, val text: String)
+    /** Opens the search screen, or closes it, which also empties the field. */
+    fun setExpanded(expanded: Boolean) {
+        if (expanded) _uiState.update { it.copy(expanded = true) } else clear()
+    }
+
+    /**
+     * Closes the docked search's panel and leaves a typed search standing, its results in the
+     * list. With the field empty it is [clear].
+     */
+    fun collapse() {
+        if (_uiState.value.query.isEmpty()) clear() else _uiState.update { it.copy(expanded = false) }
+    }
+
+    /** The user submitted the field (the keyboard's search key): it is remembered. */
+    fun onSearch() = recent.add(_uiState.value.query)
+
+    /** A result was opened: the search that found it is remembered. */
+    fun onResultOpened() = recent.add(_uiState.value.query)
+
+    /** Runs a recent search again. */
+    fun searchAgain(query: String) {
+        onQueryChanged(query)
+        recent.add(query)
+    }
+
+    /** Takes [query] off the recent searches. */
+    fun forgetRecent(query: String) = recent.remove(query)
+
+    /** Empties the recent searches. */
+    fun clearRecent() = recent.clear()
+
+    /** Empties the field, the chips and the results at once, and closes the search screen. */
+    fun clear() = reset(query = "", keepScreen = false)
+
+    /** The field was typed empty: the results go, the screen and its chips stay. */
+    private fun clear(query: String) = reset(query, keepScreen = true)
+
+    private fun reset(query: String, keepScreen: Boolean) {
+        val previous = _uiState.value
+        val filters = if (keepScreen) previous.filters else emptySet()
+        key.update { Key(it.generation + 1, "", filters) }
+        _uiState.value = MailSearchUiState(
+            query = query,
+            filters = filters,
+            expanded = keepScreen && previous.expanded,
+            recent = previous.recent,
+        )
+    }
+
+    private data class Key(val generation: Int, val text: String, val filters: Set<MailSearchFilter>)
 
     private data class Question(val key: Key, val entries: List<MailSearchEntry>, val own: Set<String>)
 

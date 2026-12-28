@@ -17,6 +17,12 @@ import org.tenshu.preference.PreferenceScope
 object FileSyncPreferences {
 
     /**
+     * The files the user keeps offline one by one on this device. Drive owns the setting (`DrivePreferences.OfflineFiles`);
+     * its id is here because the proxy must not take such a file for cache ([SyncRuleSet.withPinnedPaths]).
+     */
+    const val PINNED_FILES_ID = "drive.offline.files"
+
+    /**
      * This device's **default** sync policy (§4.2.1). Defaults to
      * [SyncPolicy.ONLINE_ONLY] — the §4.9 baseline, "online-only unless pinned". Stored as the self-describing
      * [SyncPolicy] constant itself (a `TConstant` in the polymorphic
@@ -79,7 +85,8 @@ object FileSyncPreferences {
      * floor of D6, and the half that is **on by default**. When the volume backing
      * the content cache drops below this, the keeper evicts coldest-first
      * (excluding pinned content) until it is satisfied, whatever [MaxLocalBytes]
-     * says.
+     * says. Pinned content is not evicted, but no more of it is fetched either
+     * once it would take the floor and eviction cannot make that up.
      *
      * ⚠ The floor is about the *device*, not about us: it fires even when our own
      * cache is small, because the correct response to a nearly-full disk is for a

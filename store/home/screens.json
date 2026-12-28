@@ -1,5 +1,5 @@
 {
-  "about": "Every screen name scripts/store-screenshots-android.sh home captures for Tenshu Home — Android only: Home has no App Store listing and no iOS walk, so `captured` (the iOS list) is empty and `android.captured` is the list. The devices come from a desktop Tenshu Hub the run starts with its simulated devices under ordinary names, paired through Control; both automations are made in Home's own editor (docs/how-to/store-screenshots.md §8.2). Adding a capture means adding it here.",
+  "about": "Every screen name scripts/store-screenshots-android.sh home captures for Tenshu Home — Android only: Home has App Store copy (store/home/en-US, de-DE) but no listing.json and no iOS walk, so `captured` (the iOS list) is empty and `android.captured` is the list; `planned` names the iPhone captures that are owed (docs/how-to/ios-5-6-audit.md, Home). The devices come from a desktop Tenshu Hub the run starts with its simulated devices under ordinary names, paired through Control; both automations are made in Home's own editor (docs/how-to/store-screenshots.md §8.2). Adding a capture means adding it here.",
   "version": 1,
   "platform": "android",
   "appearances": [
@@ -22,5 +22,42 @@
       }
     }
   },
-  "planned": {}
+  "planned": {
+    "ios-01-automation-editor": {
+      "shows": "OWED, one iPhone with no Hub: the automation editor with a name and a time, and the Do section saying an action needs a device",
+      "platforms": [
+        "ios"
+      ]
+    },
+    "ios-02-automations-empty": {
+      "shows": "OWED, one iPhone with no Hub: Automations with No automations yet and the New automation button",
+      "platforms": [
+        "ios"
+      ]
+    },
+    "ios-03-devices-empty": {
+      "shows": "OWED, one iPhone with no Hub: Home with No devices yet and where devices come from",
+      "platforms": [
+        "ios"
+      ]
+    },
+    "ios-04-devices": {
+      "shows": "OWED, needs the demo realm with a reporting Hub: the Hub, its storage, a lamp and a sensor with their last reported state",
+      "platforms": [
+        "ios"
+      ]
+    },
+    "ios-05-automations": {
+      "shows": "OWED, needs the demo realm with a reporting Hub: two automations with their switches",
+      "platforms": [
+        "ios"
+      ]
+    },
+    "ios-06-activity": {
+      "shows": "OWED, needs the demo realm with a reporting Hub: Activity with the runs of an automation",
+      "platforms": [
+        "ios"
+      ]
+    }
+  }
 }

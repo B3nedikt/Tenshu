@@ -1757,20 +1757,31 @@ internal fun semanticUnavailableText(reason: String, home: MiaPhotoSearchHome): 
 /**
  * ⚠⚠ iOS (§1.8): Mia's process binds no backend, so [SemanticSearchUnavailable.Reasons.NO_BACKEND]
  * is what it always meets there, and "this device" was wrong — Photos may hold a model and a
- * full index. Each line names Photos, and the place in it that changes the answer.
+ * full index. Each line names Tenshu Photos, and the place in it that changes the answer.
+ *
+ * ⚠⚠ **"If you have Tenshu Photos installed", never a bare "Search in Photos".** Mia cannot see
+ * which Tenshu apps are on the phone, and on a phone with Mia alone a bare instruction would send
+ * the user into an app that is not there (App Store guideline 5.6, `docs/how-to/ios-5-6-audit.md` M6).
+ * ⚠ The full name, because "Photos" alone is Apple's app on an iPhone. Each line still opens with
+ * what Mia could not do, so it reads as a refusal and never as an empty result (§14.1).
  */
 private fun inPhotos(reason: String): String = when (reason) {
     SemanticSearchUnavailable.Reasons.NO_CONSENT ->
-        "Letting a model look at your photos is switched off. That is a separate permission from " +
-            "Mia's own. Turn on \"Search photos by description\" in Photos, under Settings → Models."
+        "I can't search your photos by what is in them: letting a model look at them is switched " +
+            "off. That is a separate permission from Mia's own, and it belongs to the Tenshu Photos " +
+            "app. If you have Tenshu Photos installed, turn on \"Search photos by description\" " +
+            "there, under Settings → Models."
     // ⚠⚠ True whether or not Photos holds the model: Mia's process cannot read Photos' private
     // stores (PIO-D10), so a line that told a user who has the model to download it was wrong
     // for exactly the user it reached (seen on the iPhone 17e, 2026-11-26).
     SemanticSearchUnavailable.Reasons.NO_BACKEND ->
-        "Photos searches your photos by what is in them, not me. Search in Photos. " +
-            "If it finds nothing, look under Settings → Models in Photos."
+        "I can't search your photos by what is in them. The Tenshu Photos app does that. If you " +
+            "have Tenshu Photos installed, search there, and if it finds nothing, look under " +
+            "Settings → Models in Tenshu Photos."
     SemanticSearchUnavailable.Reasons.NOT_INDEXED ->
-        "Photos hasn't looked through your photos yet. Open Photos and choose Index now, under Settings → Models."
+        "I can't search your photos by what is in them yet: they haven't been looked through. " +
+            "The Tenshu Photos app does that. If you have Tenshu Photos installed, open it and " +
+            "choose Index now, under Settings → Models."
     else -> onThisDevice(reason)
 }
 

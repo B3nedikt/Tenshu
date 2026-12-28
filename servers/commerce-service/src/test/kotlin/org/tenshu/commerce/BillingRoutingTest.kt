@@ -18,6 +18,7 @@ import org.tenshu.commerce.store.InMemoryCommerceStore
 import org.tenshu.commerce.store.Rail
 import org.tenshu.commerce.stripe.BillingSubscription
 import org.tenshu.commerce.stripe.ChargeRefund
+import org.tenshu.commerce.stripe.CheckoutSession
 import org.tenshu.commerce.stripe.CheckoutSessionRequest
 import org.tenshu.commerce.stripe.InvoicePaymentEvidence
 import org.tenshu.commerce.stripe.StripeClient
@@ -35,10 +36,10 @@ class BillingRoutingTest {
     private val store = InMemoryCommerceStore()
 
     private object NoStripe : StripeClient {
-        override suspend fun createCheckoutSession(request: CheckoutSessionRequest): String? = "https://checkout.example/cs"
+        override suspend fun createCheckoutSession(request: CheckoutSessionRequest): CheckoutSession? = CheckoutSession("cs_1", "https://checkout.example/cs")
         override suspend fun createPortalSession(customerId: String, returnUrl: String): String? = null
         override suspend fun billingSubscriptions(customerId: String): List<BillingSubscription>? = emptyList()
-        override suspend fun refundsForCharge(chargeId: String): List<ChargeRefund>? = emptyList()
+        override suspend fun refundsForCharge(paymentRef: String): List<ChargeRefund>? = emptyList()
         override suspend fun invoicePaymentEvidence(invoiceId: String): InvoicePaymentEvidence? = null
         override suspend fun cancelActiveSubscriptions(customerId: String): Int = 0
     }

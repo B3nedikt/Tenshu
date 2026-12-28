@@ -13,11 +13,14 @@ WHAT YOU CAN DO
 - Find exact duplicates, choose the copy to keep, and move the rest to the trash.
 - Move photos to the trash, restore them, or delete them for good.
 - Search your photos by file name, or by what is in them: download the search model and turn it on in Tenshu Control (Settings > Models), and search runs on your PC.
+- See your photos grouped by people, and your cats and dogs too: download the face and pet models and turn on "Group photos by people" and "Recognise your pets" in Tenshu Control (Settings > Models). Faces and pets are found on this PC, and you name them.
+- Open HEIC photos, such as those from an iPhone. Windows needs the HEIF Image Extension and the HEVC Video Extensions from the Microsoft Store; Photos tells you if one is missing.
+- Open RAW photos from your camera. Windows needs Microsoft's free Raw Image Extension from the Microsoft Store; Photos tells you if it is missing.
 
 HOW PHOTOS KEEPS YOUR PHOTOS PRIVATE
 - Your photos are encrypted on your device before they are uploaded. Tenshu's servers store only encrypted data, and they don't have the keys to read it.
 - Your albums and favorites are encrypted too. The server can still see some facts it needs to sync: how much you store, how many devices you have, and when they sync.
-- The AI features run on your device: the model that recognises what is in your photos is downloaded once and runs locally on your PC. Your photos are never sent to a server to be analysed.
+- The AI features run on your device: the models that recognise what is in your photos, the faces in them and your pets are downloaded once and run locally on your PC. Your photos are never sent to a server to be analysed. Face and pet data never leave your PC; only the names you type sync, encrypted. Grouping by people and pets stays off until you turn it on.
 - Without a storage plan, nothing leaves your PC. Your photos only go to Tenshu's servers, encrypted, once you pick a storage plan in Tenshu Control.
 
 REQUIREMENTS

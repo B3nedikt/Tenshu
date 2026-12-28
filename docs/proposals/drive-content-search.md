@@ -1624,6 +1624,14 @@ counts in Mia's spend question. macOS only, as CS-5a (CS5-D1).
   reads an image again to put the row back, and the reconcile finds an orphan only by its row. A
   receipt switched off on one device and then deleted would otherwise keep its synced amounts in
   the realm for good.
+  ⚠⚠ **Amended 2026-12-14 (`photos-embedded-captions.md` CAP-D4, §9): a plain extractor now claims
+  images.** `EmbeddedCaptionTextExtractor` is in `TextExtractors.Default` and reads a photo's own
+  caption as its text layer, with no model and no pixels. So a walk without the switch **does** list
+  every image, at one 256 KiB prefix read each, once, then stamped. With the switch on, the image OCR
+  reader takes the photo, wrapped by `CaptionedImageOcrExtractor` in `controlDocumentSource` so it
+  carries the caption too. The paragraph above is still the rule for **pixels**: no reader outside
+  OCR reads them, and `forgetContents` still empties a row rather than dropping it, which costs
+  nothing now that the walk lists images and the reconcile sees them as live documents.
 - **CS5-D15 — Bounded before it is decoded.** Images are parsed from files the user did not
   author, in the proxy. A file over 32 MiB is refused, and so is an image whose header declares
   more than 60 megapixels, before any decode. HEIC has no ImageIO reader to ask, so macOS decodes
@@ -1821,7 +1829,9 @@ and Drive's Settings holds the switch since §22.
   the version and source id only, so the flag changes nothing it checks; the index tests on the
   simulator are what show the trigram tokenizer is there. ⚠ Only `iosArm64` and
   `iosSimulatorArm64` link the vendored build: `iosX64` binds no index and answers `noIndex`.
-- **CS3-D3 — Drive owns the index.** On route 1 every app runs its own proxy graph, and an index
+- **CS3-D3 — Drive owns the index.** ⚠ Since 2026-12-19 Photos owns a second one, of its photos
+  only, under its own stores' custody (`photos-ios-text-search.md`); each index is still a file one
+  app holds. On route 1 every app runs its own proxy graph, and an index
   is a file one app holds. Drive's search is what reads it, so `ownedTextIndexModule` binds it and
   only `DriveLocalRuntime` installs that module, as Photos alone installs the media stores
   (`OwnedInferenceStores`). Its root is `<Application Support>/drive-private`, Drive's own
@@ -2876,7 +2886,8 @@ desktops offers it. Measured on
 synthetic material (§26.5). ⭐ **Phase 2 built (§26.7): Android reads them too**, with the detector
 capped at 1024 px: about 0.8 s and 0.2 GB a page on a flagship phone (§26.8); ⚠ a mid-range
 phone's are still owed (§26.3). A page on its side is turned and read again (§26.9); ⭐ **one upside
-down too (§26.11), once the catalog carries version 2 with its orientation classifier.**
+down too (§26.11), with version 2 of the catalog entry and its orientation classifier (published
+2026-12-15).**
 Since CS5-D22 (§24.13) they already find what a Mac or an iPhone read, so this engine matters most
 to an account with no Apple device in it.
 
@@ -3375,11 +3386,15 @@ document on it again for the same text, and once more when version 2 lands.
   `aClassifierOfAnotherInterface_refusesTheEngine`, and every earlier case, upright and sideways,
   read with the classifier. All 8 ran, with `OCR-REAL` readings. Thirteen mutants, one per guard,
   all killed.
-- ⚠⚠ **The catalog is not changed here.** `deploy/models/models.json` still lists version 1, as
-  published. Version 2 is a local, signed step the maintainer runs: all four files under
-  `ppocr-v5-mobile-latin/2/`, the three of version 1 byte-identical, and the classifier as in the
-  table above, role `textOrientation`. Until then every device reads as before, and reads nothing
-  again.
+- ⭐ **Version 2 is published (2026-12-15)**: all four files under `ppocr-v5-mobile-latin/2/`, the
+  three of version 1 byte-identical, and the classifier as in the table above, role
+  `textOrientation`. ⚠ `artifactVersion` stays **1**: it is the artifact *format*, and a client
+  drops an entry above the one it supports (`usableModels`), so a 2 there hid the entry from every
+  device until `TextRecognitionCatalogEntryTest` caught it before signing.
+  ⚠⚠ **A build before this one reads only version 1** (its locator returns nothing for another
+  installed version), so a Linux machine still on 1.0.6 that downloads version 2 reads no scan
+  until it updates. Every 1.0.7 build reads either version; Android had no OCR before 1.0.7. A Windows build
+  from before `c5ecc3cf2` would be in the Linux 1.0.6 case.
 - ⚠ **A damaged classifier stops a version 2 device reading scans** until its files change: the
   locator checks sizes only, so a corrupt file of the right size fails at open, and the engine is
   refused whole, like a damaged detector (CS5-D9: NotNow, nothing stamped). It does not fall back to

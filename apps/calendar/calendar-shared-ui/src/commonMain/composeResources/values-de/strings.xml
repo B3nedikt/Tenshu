@@ -18,6 +18,10 @@
     <string name="calendar_control_fenced_update_app">Dieses Gerät hinkt dem Rest deines Realms hinterher und empfängt keine Termine mehr. Aktualisiere Calendar, um aufzuholen.</string>
     <string name="calendar_control_fenced_update_both">Dieses Gerät hinkt dem Rest deines Realms hinterher und empfängt keine Termine mehr. Aktualisiere Calendar und Tenshu Control, um aufzuholen.</string>
     <string name="calendar_control_fenced_update_unknown">Dieses Gerät hinkt dem Rest deines Realms hinterher und empfängt keine Termine mehr. Aktualisiere Tenshu auf diesem Gerät, um aufzuholen.</string>
+    <string name="calendar_control_held_update_app">Aktualisiere Calendar, um neue Termine zu erhalten. Neue Termine von deinen anderen Geräten erscheinen nach dem Update, und bis dahin lassen sich Termine auf diesem Gerät nicht ändern. Alles, was bereits hier ist, bleibt erhalten.</string>
+    <string name="calendar_control_held_update_both">Aktualisiere Calendar und Tenshu Control, um neue Termine zu erhalten. Neue Termine von deinen anderen Geräten erscheinen nach dem Update, und bis dahin lassen sich Termine auf diesem Gerät nicht ändern. Alles, was bereits hier ist, bleibt erhalten.</string>
+    <string name="calendar_control_held_update_control">Aktualisiere Tenshu Control, um neue Termine zu erhalten. Neue Termine von deinen anderen Geräten erscheinen nach dem Update, und bis dahin lassen sich Termine auf diesem Gerät nicht ändern. Alles, was bereits hier ist, bleibt erhalten.</string>
+    <string name="calendar_control_held_update_unknown">Aktualisiere Tenshu auf diesem Gerät, um neue Termine zu erhalten. Neue Termine von deinen anderen Geräten erscheinen nach dem Update, und bis dahin lassen sich Termine auf diesem Gerät nicht ändern. Alles, was bereits hier ist, bleibt erhalten.</string>
     <string name="calendar_cancel">Abbrechen</string>
     <string name="calendar_done">Fertig</string>
     <string name="calendar_save">Speichern</string>
@@ -44,6 +48,7 @@
     <string name="calendar_view_agenda">Agenda</string>
     <string name="calendar_nothing_coming_up">Keine anstehenden Termine</string>
     <string name="calendar_all_day">Ganztägig</string>
+    <string name="calendar_show_on_device">%1$s auf diesem Gerät anzeigen</string>
     <string name="calendar_pick_a_day">Wähle einen Tag</string>
     <string name="calendar_no_events">Keine Termine</string>
     <string name="calendar_subscribe_title">Kalender abonnieren</string>
@@ -209,6 +214,7 @@
     <string name="calendar_problem_delete">Löschen fehlgeschlagen</string>
     <string name="calendar_problem_subscribe">Abonnieren fehlgeschlagen</string>
     <string name="calendar_problem_unsubscribe">Abo konnte nicht beendet werden</string>
+    <string name="calendar_problem_refresh">Aktualisieren fehlgeschlagen</string>
     <string name="calendar_problem_stop_syncing">Synchronisierung konnte nicht beendet werden</string>
     <string name="calendar_problem_with_detail">%1$s: %2$s</string>
     <string name="calendar_problem_name_missing">Gib dem Kalender einen Namen</string>

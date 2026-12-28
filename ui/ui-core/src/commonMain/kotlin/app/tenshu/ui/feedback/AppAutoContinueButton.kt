@@ -52,8 +52,8 @@ import org.jetbrains.compose.resources.stringResource
 
 /**
  * How long an armed [AppAutoContinueButton] waits before it continues by itself. One constant per
- * platform, and all three agree: the SwiftUI twin (`AutoContinueButton.swift`, control-ios) and the
- * web twin (`AutoContinueButton.tsx`, web/apex) both spell 3000 ms. `control-pairing-ux.md` §9.
+ * platform, and both agree: the SwiftUI twin (`AutoContinueButton.swift`, control-ios) also spells
+ * 3000 ms. `control-pairing-ux.md` §9.
  */
 const val AUTO_CONTINUE_DURATION_MS: Long = 3_000L
 

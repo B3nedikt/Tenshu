@@ -1,5 +1,8 @@
 package app.tenshu.drive.ui.screens.settings
 
+import androidx.compose.material3.ListItem
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -83,6 +86,7 @@ import app.tenshu.drive.shared.resources.synced_folders_status_finished_all_held
 import app.tenshu.drive.shared.resources.synced_folders_status_finished_some_held
 import app.tenshu.drive.shared.resources.synced_folders_status_finished_with_failures
 import app.tenshu.drive.shared.resources.synced_folders_status_finished_could_not_check
+import app.tenshu.drive.shared.resources.synced_folders_status_finished_device_space
 import app.tenshu.drive.shared.resources.synced_folders_status_finished_with_reason
 import app.tenshu.drive.shared.resources.synced_folders_status_paused_charging
 import app.tenshu.drive.shared.resources.synced_folders_status_paused_metered
@@ -201,24 +205,23 @@ fun SyncedFoldersScreen(
                 .verticalScroll(rememberScrollState())
         ) {
             // Master toggle — disabled when there is no storage to back up to (§3.6).
-            AppListItem(
-                headline = stringResource(Res.string.synced_folders_master_title),
-                supportingText = stringResource(Res.string.synced_folders_master_body),
-                trailingContent = {
-                    Switch(
-                        checked = uiState.enabled,
-                        onCheckedChange = { checked ->
-                            viewModel.setEnabled(checked)
-                            // Turning backup on is the moment the grant is actually
-                            // needed, so that is where the dialog belongs — not at
-                            // app start, where it would be an unexplained prompt.
-                            if (checked && uiState.mediaAccess != MediaAccess.FULL) {
-                                onRequestMediaAccess?.invoke()
-                            }
-                        },
-                        enabled = uiState.hasStorage,
-                    )
-                }
+            ListItem(
+                headlineContent = { Text(stringResource(Res.string.synced_folders_master_title)) },
+                supportingContent = { Text(stringResource(Res.string.synced_folders_master_body)) },
+                trailingContent = { Switch(checked = uiState.enabled, onCheckedChange = null, enabled = uiState.hasStorage) },
+                modifier = Modifier.toggleable(
+                    value = uiState.enabled,
+                    enabled = uiState.hasStorage,
+                    role = Role.Switch,
+                    onValueChange = { checked ->
+                        viewModel.setEnabled(checked)
+                        // Turning backup on is the moment the grant is actually needed, so that
+                        // is where the dialog belongs, not at app start, unexplained.
+                        if (checked && uiState.mediaAccess != MediaAccess.FULL) {
+                            onRequestMediaAccess?.invoke()
+                        }
+                    },
+                ),
             )
 
             if (!uiState.hasStorage) {
@@ -273,43 +276,48 @@ fun SyncedFoldersScreen(
 
             if (uiState.enabled) {
                 HorizontalDivider()
-                AppListItem(
-                    headline = stringResource(Res.string.synced_folders_wifi_title),
-                    supportingText = stringResource(Res.string.synced_folders_wifi_body),
-                    trailingContent = {
-                        Switch(checked = uiState.wifiOnly, onCheckedChange = viewModel::setWifiOnly)
-                    }
+                ListItem(
+                    headlineContent = { Text(stringResource(Res.string.synced_folders_wifi_title)) },
+                    supportingContent = { Text(stringResource(Res.string.synced_folders_wifi_body)) },
+                    trailingContent = { Switch(checked = uiState.wifiOnly, onCheckedChange = null) },
+                    modifier = Modifier.toggleable(
+                        value = uiState.wifiOnly,
+                        role = Role.Switch,
+                        onValueChange = viewModel::setWifiOnly,
+                    ),
                 )
-                AppListItem(
-                    headline = stringResource(Res.string.synced_folders_charging_title),
-                    supportingText = stringResource(Res.string.synced_folders_charging_body),
-                    trailingContent = {
-                        Switch(
-                            checked = uiState.chargingOnly,
-                            onCheckedChange = viewModel::setChargingOnly,
-                        )
-                    }
+                ListItem(
+                    headlineContent = { Text(stringResource(Res.string.synced_folders_charging_title)) },
+                    supportingContent = { Text(stringResource(Res.string.synced_folders_charging_body)) },
+                    trailingContent = { Switch(checked = uiState.chargingOnly, onCheckedChange = null) },
+                    modifier = Modifier.toggleable(
+                        value = uiState.chargingOnly,
+                        role = Role.Switch,
+                        onValueChange = viewModel::setChargingOnly,
+                    ),
                 )
-                AppListItem(
-                    headline = stringResource(Res.string.synced_folders_videos_title),
-                    supportingText = stringResource(Res.string.synced_folders_videos_body),
-                    trailingContent = {
-                        Switch(checked = uiState.videos, onCheckedChange = viewModel::setVideos)
-                    }
+                ListItem(
+                    headlineContent = { Text(stringResource(Res.string.synced_folders_videos_title)) },
+                    supportingContent = { Text(stringResource(Res.string.synced_folders_videos_body)) },
+                    trailingContent = { Switch(checked = uiState.videos, onCheckedChange = null) },
+                    modifier = Modifier.toggleable(
+                        value = uiState.videos,
+                        role = Role.Switch,
+                        onValueChange = viewModel::setVideos,
+                    ),
                 )
-                AppListItem(
-                    headline = stringResource(Res.string.synced_folders_new_folders_title),
-                    supportingText = stringResource(Res.string.synced_folders_new_folders_body),
-                    trailingContent = {
-                        Switch(
-                            checked = uiState.backupNewFolders,
-                            onCheckedChange = viewModel::setBackupNewFolders,
-                            // Without full access the prompt stands down (the
-                            // controller gates it), so an active-looking switch
-                            // would be promising something that cannot happen.
-                            enabled = uiState.mediaAccess == MediaAccess.FULL,
-                        )
-                    }
+                // Without full access the prompt stands down (the controller gates it), so an
+                // active-looking switch would be promising something that cannot happen.
+                ListItem(
+                    headlineContent = { Text(stringResource(Res.string.synced_folders_new_folders_title)) },
+                    supportingContent = { Text(stringResource(Res.string.synced_folders_new_folders_body)) },
+                    trailingContent = { Switch(checked = uiState.backupNewFolders, onCheckedChange = null, enabled = uiState.mediaAccess == MediaAccess.FULL) },
+                    modifier = Modifier.toggleable(
+                        value = uiState.backupNewFolders,
+                        enabled = uiState.mediaAccess == MediaAccess.FULL,
+                        role = Role.Switch,
+                        onValueChange = viewModel::setBackupNewFolders,
+                    ),
                 )
 
                 HorizontalDivider()
@@ -320,18 +328,32 @@ fun SyncedFoldersScreen(
                     )
                 } else {
                     uiState.buckets.forEach { bucket ->
-                        AppListItem(
-                            headline = bucket.name,
-                            supportingText = if (bucket.itemCountKnown) {
-                                stringResource(Res.string.synced_folders_item_count, bucket.itemCount)
+                        val selectable = bucket.id !in uiState.grantedBucketIds
+                        ListItem(
+                            headlineContent = { Text(bucket.name) },
+                            // A gallery folder is chosen by tapping its row, one Role.Switch whose
+                            // name is the folder's; the switch only shows the state.
+                            modifier = if (selectable) {
+                                Modifier.toggleable(value = bucket.selected, role = Role.Switch) { checked ->
+                                    viewModel.setBucketSelected(bucket.id, checked)
+                                }
                             } else {
-                                stringResource(Res.string.synced_folders_item_count_unknown)
+                                Modifier
+                            },
+                            supportingContent = {
+                                Text(
+                                    if (bucket.itemCountKnown) {
+                                        stringResource(Res.string.synced_folders_item_count, bucket.itemCount)
+                                    } else {
+                                        stringResource(Res.string.synced_folders_item_count_unknown)
+                                    },
+                                )
                             },
                             leadingContent = {
                                 Icon(Icons.Default.PhotoLibrary, contentDescription = null)
                             },
                             trailingContent = {
-                                if (bucket.id in uiState.grantedBucketIds) {
+                                if (!selectable) {
                                     IconButton(onClick = { viewModel.removeGrantedBucket(bucket.id) }) {
                                         Icon(
                                             Icons.Default.Delete,
@@ -341,12 +363,7 @@ fun SyncedFoldersScreen(
                                         )
                                     }
                                 } else {
-                                    Switch(
-                                        checked = bucket.selected,
-                                        onCheckedChange = { checked ->
-                                            viewModel.setBucketSelected(bucket.id, checked)
-                                        },
-                                    )
+                                    Switch(checked = bucket.selected, onCheckedChange = null)
                                 }
                             }
                         )
@@ -565,6 +582,9 @@ private fun backupStatusText(state: BackupState): String = when (state) {
             when (state.failureKind) {
                 BackupFailureKind.COULD_NOT_CHECK_REALM -> stringResource(
                     Res.string.synced_folders_status_finished_could_not_check, state.uploaded, state.failed,
+                )
+                BackupFailureKind.NOT_ENOUGH_DEVICE_SPACE -> stringResource(
+                    Res.string.synced_folders_status_finished_device_space, state.uploaded, state.failed,
                 )
                 null -> if (reason != null) {
                     stringResource(

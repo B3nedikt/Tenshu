@@ -1,5 +1,6 @@
 package org.tenshu.file.client
 
+import org.tenshu.core.number.toTInteger
 import org.tenshu.core.Data
 import org.tenshu.core.common.impl.OperationDto
 import org.tenshu.core.common.impl.OperationRo
@@ -21,17 +22,19 @@ internal class ReplaceSourceFileRo(
     override fun replaceFile(
         parentPath: String,
         fileName: String,
-        contentUri: String
+        contentUri: String,
+        sourceModifiedAt: Long?,
     ): RequestObject {
         context.fileUploader().upload(contentUri)
 
         val nextChain = requestChain.addArray(
             OperationDto(
-                params = mapOf(
-                    ReplaceSourceFile.Params.PARENT_PATH to FilePath.create(context, parentPath),
-                    ReplaceSourceFile.Params.FILE_NAME to FilePath.create(context, fileName),
-                    ReplaceSourceFile.Params.URI to contentUri.toTString(context)
-                ),
+                params = buildMap {
+                    put(ReplaceSourceFile.Params.PARENT_PATH, FilePath.create(context, parentPath))
+                    put(ReplaceSourceFile.Params.FILE_NAME, FilePath.create(context, fileName))
+                    put(ReplaceSourceFile.Params.URI, contentUri.toTString(context))
+                    sourceModifiedAt?.let { put(ReplaceSourceFile.Params.SOURCE_MODIFIED_AT, it.toTInteger(context)) }
+                },
                 schema = schema
             )
         )

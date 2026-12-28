@@ -4,8 +4,9 @@
 // device pairing). This slice asserts the chooser-level dispatch, that no step
 // asks for a device name (the browser is named for what it is), the new-user
 // happy path (no in-flow phrase ceremony), and the §8.1/§8.2 intent routing:
-// signup → get the apps → plan step → the chosen plan's page; try-mode → get
-// the apps → control home; joiner → control home. No path shows a browser-sync screen.
+// signup → plan step → the chosen plan's page; try-mode → overview; joiner →
+// overview. The native apps come after the plan (addDevice/).
+// No path shows a browser-sync screen.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -40,10 +41,9 @@ function renderFlow(sdk: OnboardingSdk = EMPTY_SDK) {
 const CHROME_ON_MAC =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
 
-// Walk a new-user run from the chooser through passkey to the "get the apps"
-// screen. jsdom has no WebAuthn, so the passkey screen
+// Walk a new-user run from the chooser through passkey. jsdom has no WebAuthn, so the passkey screen
 // renders its passphrase fallback throughout.
-async function walkNewUserToGetApps(
+async function walkNewUserThroughPasskey(
   user: ReturnType<typeof userEvent.setup>,
   chooserCta: RegExp,
 ) {
@@ -51,7 +51,6 @@ async function walkNewUserToGetApps(
   // generate (~1.2s) → commit → passkey fallback
   await screen.findByRole('heading', { name: 'Set up a passphrase' }, { timeout: 2500 })
   await user.click(screen.getByRole('button', { name: 'Use recovery phrase only' }))
-  await screen.findByRole('heading', { name: 'Get Tenshu on your devices' })
 }
 
 function newUserSdk() {
@@ -98,26 +97,11 @@ describe('OnboardingFlow', () => {
     expect(screen.queryByRole('heading', { name: 'Save your recovery phrase' })).toBeNull()
   })
 
-  it('the apps screen links the Play Store listing and the Mac download page', async () => {
-    const user = userEvent.setup()
-    renderFlow(newUserSdk())
-    await walkNewUserToGetApps(user, /Create an account/)
-    expect(screen.getByRole('link', { name: /Get it on Google Play/ })).toHaveAttribute(
-      'href',
-      'https://play.google.com/store/apps/details?id=app.tenshu.control.android',
-    )
-    expect(screen.getByRole('link', { name: /Download for Mac/ })).toHaveAttribute(
-      'href',
-      'https://tenshu.app/apps/control/download/macos',
-    )
-  })
-
-  it('signup intent ends on the in-flow plan step, and choosing Free goes to its signup', async () => {
+  it('signup goes from the passkey straight to the plan, and choosing Free goes to its signup', async () => {
     const user = userEvent.setup()
     const sdk = newUserSdk()
     renderFlow(sdk)
-    await walkNewUserToGetApps(user, /Create an account/)
-    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    await walkNewUserThroughPasskey(user, /Create an account/)
     expect(await screen.findByRole('heading', { name: 'Choose a plan' })).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Sign up free' }))
     expect(await screen.findByText('FREE SIGNUP')).toBeInTheDocument()
@@ -127,8 +111,7 @@ describe('OnboardingFlow', () => {
   it('"Not now" on the plan step lands on the control home', async () => {
     const user = userEvent.setup()
     renderFlow(newUserSdk())
-    await walkNewUserToGetApps(user, /Create an account/)
-    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    await walkNewUserThroughPasskey(user, /Create an account/)
     await user.click(await screen.findByRole('button', { name: 'Not now' }))
     expect(await screen.findByText('HOME')).toBeInTheDocument()
   })
@@ -136,8 +119,7 @@ describe('OnboardingFlow', () => {
   it('try-mode skips the plan step and lands on the control home', async () => {
     const user = userEvent.setup()
     renderFlow(newUserSdk())
-    await walkNewUserToGetApps(user, /Use without an account/)
-    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    await walkNewUserThroughPasskey(user, /Use without an account/)
     expect(await screen.findByText('HOME')).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Choose a plan' })).toBeNull()
   })
@@ -179,7 +161,7 @@ describe('OnboardingFlow', () => {
     await waitFor(() => expect(submit).toHaveBeenCalled())
     await user.click(await screen.findByRole('button', { name: 'Set up passkey' }))
     await user.click(await screen.findByRole('button', { name: 'Use recovery phrase only' }))
-    // A joiner already has the apps and an account: no apps or plan step.
+    // A joiner already has an account: no plan step.
     expect(await screen.findByText('HOME')).toBeInTheDocument()
   })
 })

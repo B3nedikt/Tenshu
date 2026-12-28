@@ -14,6 +14,7 @@ import app.tenshu.ui.resources.error_operation_invalid_parameter
 import app.tenshu.ui.resources.error_index_pass_refused
 import app.tenshu.ui.resources.error_internal
 import app.tenshu.ui.resources.error_invite_code_not_shown
+import app.tenshu.ui.resources.error_service_held
 import app.tenshu.ui.resources.error_share_content_uploading
 import app.tenshu.ui.resources.error_invite_response_changed
 import app.tenshu.ui.resources.error_generic
@@ -35,6 +36,7 @@ import app.tenshu.ui.resources.error_already_exists
 import app.tenshu.ui.resources.error_insufficient
 import app.tenshu.ui.resources.error_no_storage
 import app.tenshu.ui.resources.error_metered_network_refused
+import app.tenshu.ui.resources.error_read_needs_update
 import app.tenshu.ui.resources.error_unexpected
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
@@ -127,4 +129,6 @@ internal val CATALOGUE: Map<String, StringResource> = mapOf(
     "error_insufficient" to Res.string.error_insufficient,
     "error_no_storage" to Res.string.error_no_storage,
     "error_metered_network_refused" to Res.string.error_metered_network_refused,
+    "error_service_held" to Res.string.error_service_held,
+    "error_read_needs_update" to Res.string.error_read_needs_update,
 )

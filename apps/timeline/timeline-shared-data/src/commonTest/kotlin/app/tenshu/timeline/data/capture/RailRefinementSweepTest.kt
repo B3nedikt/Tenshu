@@ -75,24 +75,25 @@ class RailRefinementSweepTest {
         fixes: List<CapturedFix>,
         mode: String = MovementMode.DRIVE,
         steps: Long = -1,
+        id: String = "1",
     ) {
         val encoded = MovementTracePolyline.encode(fixes)
         TimelineImportWriter(client, proxy.tContext, beforeEachWrite = app.tenshu.reachability.OPEN_REALM_GATE).write(
             ImportedTimeline(
                 moments = listOf(
                     app.tenshu.timeline.data.ImportedMoment(
-                        momentId = "cap-move:1",
+                        momentId = "cap-move:$id",
                         timestampMs = fixes.first().timestampMs,
                         kind = Moment.MomentKind.MOVEMENT,
                         title = MovementMapper.moveTitle(mode, 1_000),
                         subjectKind = SubjectKind.TRACE,
-                        subjectId = "cap-trace:1",
+                        subjectId = "cap-trace:$id",
                         durationSec = 600,
                     ),
                 ),
                 traces = listOf(
                     ImportedMovementTrace(
-                        traceId = "cap-trace:1",
+                        traceId = "cap-trace:$id",
                         mode = mode,
                         distanceM = 1_000,
                         startMs = fixes.first().timestampMs,
@@ -131,6 +132,160 @@ class RailRefinementSweepTest {
             .select { fields(Moment.Fields.MOMENT_ID, Moment.Fields.TITLE, Moment.Fields.SUBJECT) }
             .flow().first().fold(onSuccess = { it.toList() }, onFailure = { emptyList() })
             .single().getFieldValue<TString>(Moment.Fields.TITLE).get()
+
+    // ── the mark (timeline-home-load-performance.md §8.3) ──────────────────────────────────────
+
+    private class MemoryMark(var mark: RailSweepMark.Mark? = null) : RailSweepMark {
+        override fun read() = mark
+        override fun write(mark: RailSweepMark.Mark) { this.mark = mark }
+    }
+
+    private val day = 24L * 60 * 60 * 1000
+
+    /** [path] shifted by [dayOffset] days, so traces can end at different times. */
+    private fun pathOn(dayOffset: Int, n: Int = 20) = path(n).map { it.copy(timestampMs = it.timestampMs + dayOffset * day) }
+
+    private fun sweepWith(client: TenshuClient, proxy: TestProxy, mark: RailSweepMark, nowMs: Long) =
+        RailRefinementSweep(client, proxy.tContext, beforeEachWrite = app.tenshu.reachability.OPEN_REALM_GATE, mark = mark, nowMs = { nowMs })
+
+    @Test
+    fun aWaitingCandidateHoldsTheMarkSoTheNextPassStillReadsIt() = runTest {
+        // No rail evidence: the trace stays un-stamped. ⚠ The mark must not move past it, or the
+        // next pass (the one after the region is downloaded) would never see it again.
+        val fixes = pathOn(0)
+        val proxy = stackProxy(this, railLines = emptyList())
+        val client = clientOf(proxy)
+        seedDriveTrace(client, proxy, fixes)
+        // A later trace the pass reads and turns away: the mark must still stop at the waiting one.
+        seedDriveTrace(client, proxy, pathOn(10), mode = MovementMode.WALK, id = "walk")
+        val mark = MemoryMark()
+        val now = fixes.last().timestampMs + 30 * day
+
+        assertEquals(1, sweepWith(client, proxy, mark, now).sweep().unavailable)
+        assertEquals(fixes.last().timestampMs, mark.mark!!.fromEndMs)
+        assertEquals(1, sweepWith(client, proxy, mark, now + day).sweep().examined)
+    }
+
+    @Test
+    fun aCandidateOverTheLimitHoldsTheMarkAtItsEnd() = runTest {
+        // ⚠ Further apart than the late-arrival margin, so a mark at the later end would truly hide
+        // the earlier one: the test pins "the waiting one", not "either one".
+        val early = pathOn(0)
+        val late = pathOn(10)
+        val proxy = stackProxy(this, railLines = early.map(::lonLat))
+        val client = clientOf(proxy)
+        seedDriveTrace(client, proxy, early, id = "early")
+        seedDriveTrace(client, proxy, late, id = "late")
+        val mark = MemoryMark()
+        val now = late.last().timestampMs + 30 * day
+
+        assertEquals(1, sweepWith(client, proxy, mark, now).sweep(limit = 1).refined)
+        val waiting = traceVersions(client).filterValues { it < MOVEMENT_CLASSIFIER_VERSION_RAIL_REFINED }.keys.single()
+        val waitingEnd = (if (waiting == "cap-trace:early") early else late).last().timestampMs
+        assertEquals(waitingEnd, mark.mark!!.fromEndMs, "the mark sits at the waiting candidate's end")
+        assertEquals(1, sweepWith(client, proxy, mark, now + day).sweep().refined)
+    }
+
+    private suspend fun traceVersions(client: TenshuClient): Map<String, Long> =
+        client.timelineService.traces
+            .select { fields(MovementTrace.Fields.TRACE_ID, MovementTrace.Fields.CLASSIFIER_VERSION) }
+            .flow().first().fold(onSuccess = { it.toList() }, onFailure = { emptyList() })
+            .associate {
+                it.getFieldValue<TString>(MovementTrace.Fields.TRACE_ID).get() to
+                    it.getFieldValue<TInteger>(MovementTrace.Fields.CLASSIFIER_VERSION).get()
+            }
+
+    @Test
+    fun aTraceDatedInTheFutureDoesNotCarryTheMarkPastNow() = runTest {
+        // A walk from a device with a bad clock: read, turned away, never stamped, so it stays in
+        // every read. ⚠ Without the cap the mark would sit at its end and hide every real new trace.
+        val walk = pathOn(0)
+        val proxy = stackProxy(this, railLines = emptyList())
+        val client = clientOf(proxy)
+        seedDriveTrace(client, proxy, walk, mode = MovementMode.WALK)
+        val mark = MemoryMark()
+        val now = walk.first().timestampMs - 30 * day
+
+        sweepWith(client, proxy, mark, now).sweep()
+        assertEquals(now, mark.mark!!.fromEndMs)
+    }
+
+    @Test
+    fun aLastFullPassInTheFutureIsNotTrusted() = runTest {
+        // The clock moved back: "the last full pass was recent" cannot be believed.
+        val fixes = pathOn(0)
+        val proxy = stackProxy(this, railLines = emptyList())
+        val client = clientOf(proxy)
+        seedDriveTrace(client, proxy, fixes)
+        val end = fixes.last().timestampMs
+        val beyond = end + RailRefinementSweep.LATE_ARRIVAL_MARGIN_MS + day
+        val now = beyond + day
+        val mark = MemoryMark(RailSweepMark.Mark(RailRefinementSweep.CANDIDACY_GENERATION, beyond, lastFullPassMs = now + day))
+
+        assertEquals(1, sweepWith(client, proxy, mark, now).sweep().examined)
+    }
+
+    @Test
+    fun withNothingWaitingTheMarkMovesToTheLatestTraceRead() = runTest {
+        // A walk with ordinary speed and no blind middle: read, turned away, never stamped. This is
+        // the row the mark exists for: without it every pass re-read its polyline.
+        val walk = pathOn(0)
+        val proxy = stackProxy(this, railLines = emptyList())
+        val client = clientOf(proxy)
+        seedDriveTrace(client, proxy, walk, mode = MovementMode.WALK)
+        val mark = MemoryMark()
+
+        assertEquals(0, sweepWith(client, proxy, mark, walk.last().timestampMs + day).sweep().examined)
+        assertEquals(walk.last().timestampMs, mark.mark!!.fromEndMs)
+    }
+
+    @Test
+    fun aFreshMarkSkipsTracesThatEndedBeforeItButNewRulesReadThemAgain() = runTest {
+        val fixes = pathOn(0)
+        val proxy = stackProxy(this, railLines = fixes.map(::lonLat))
+        val client = clientOf(proxy)
+        seedDriveTrace(client, proxy, fixes)
+        val end = fixes.last().timestampMs
+        // A mark beyond the trace's end by more than the late-arrival margin.
+        val beyond = end + RailRefinementSweep.LATE_ARRIVAL_MARGIN_MS + day
+        val now = beyond + day
+
+        fun mark(generation: Int = RailRefinementSweep.CANDIDACY_GENERATION, lastFull: Long = now) =
+            MemoryMark(RailSweepMark.Mark(generation, fromEndMs = beyond, lastFullPassMs = lastFull))
+
+        assertEquals(0, sweepWith(client, proxy, mark(), now).sweep().examined)
+        // Rules changed: a full pass.
+        assertEquals(1, sweepWith(client, proxy, mark(generation = 0), now).sweep().examined)
+        // A new refined stamp moves the generation by itself (§39 re-refined history that way).
+        assertTrue(RailRefinementSweep.CANDIDACY_GENERATION % 1_000 == MOVEMENT_CLASSIFIER_VERSION_RAIL_REFINED)
+    }
+
+    @Test
+    fun anOldFullPassMakesTheNextPassReadEverything() = runTest {
+        val fixes = pathOn(0)
+        val proxy = stackProxy(this, railLines = emptyList())
+        val client = clientOf(proxy)
+        seedDriveTrace(client, proxy, fixes)
+        val end = fixes.last().timestampMs
+        val beyond = end + RailRefinementSweep.LATE_ARRIVAL_MARGIN_MS + day
+        val now = beyond + RailRefinementSweep.FULL_PASS_EVERY_MS
+        val mark = MemoryMark(RailSweepMark.Mark(RailRefinementSweep.CANDIDACY_GENERATION, beyond, lastFullPassMs = beyond - 1))
+
+        assertEquals(1, sweepWith(client, proxy, mark, now).sweep().examined)
+        assertEquals(now, mark.mark!!.lastFullPassMs)
+    }
+
+    @Test
+    fun aTraceArrivingLateBySyncWithinTheMarginIsStillRead() = runTest {
+        // Ends a day before the mark: another device's trace, synced in after this device's pass.
+        val fixes = pathOn(0)
+        val proxy = stackProxy(this, railLines = emptyList())
+        val client = clientOf(proxy)
+        seedDriveTrace(client, proxy, fixes)
+        val mark = MemoryMark(RailSweepMark.Mark(RailRefinementSweep.CANDIDACY_GENERATION, fixes.last().timestampMs + day, lastFullPassMs = fixes.last().timestampMs + day))
+
+        assertEquals(1, sweepWith(client, proxy, mark, fixes.last().timestampMs + 2 * day).sweep().examined)
+    }
 
     @Test
     fun aDriveAlongTrackBecomesTransitAndItsTitleFollows() = runTest {

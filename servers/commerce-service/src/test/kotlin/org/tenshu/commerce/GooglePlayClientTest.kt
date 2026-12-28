@@ -86,6 +86,24 @@ class GooglePlayClientTest {
         assertEquals(PlayLookup.Failed, client.subscription("bad"))
     }
 
+    /** The answer as Google documents it for a purchase made in the Play Store's own subscription screen. */
+    @Test
+    fun aPurchaseMadeOutsideTheApp_saysWhatItContinues() = runBlocking {
+        val engine = MockEngine { request ->
+            if (request.url.host == "oauth2.test") return@MockEngine respond("""{"access_token":"t","expires_in":3600}""", HttpStatusCode.OK, json)
+            respond(
+                """{"subscriptionState":"SUBSCRIPTION_STATE_ACTIVE","outOfAppPurchaseContext":{"expiredPurchaseToken":"old-tok",
+                    "expiredExternalAccountIdentifiers":{"obfuscatedExternalAccountId":"acc-1"}},
+                    "lineItems":[{"productId":"tenshu.drive.basic","expiryTime":"2026-11-23T10:00:00Z"}]}""",
+                HttpStatusCode.OK, json,
+            )
+        }
+        val found = assertIs<PlayLookup.Found>(
+            RealGooglePlayClient(HttpClient(engine), serviceAccount, "p", "https://play.test").subscription("tok"),
+        ).subscription
+        assertEquals(listOf(null, "acc-1", "old-tok"), listOf(found.obfuscatedAccountId, found.lapsedAccountId, found.lapsedPurchaseToken))
+    }
+
     @Test
     fun pathSegmentsAreEncoded_theLinkedTokenIsRead_andCancelStopsRenewalsForGood() = runBlocking {
         val paths = mutableListOf<String>()

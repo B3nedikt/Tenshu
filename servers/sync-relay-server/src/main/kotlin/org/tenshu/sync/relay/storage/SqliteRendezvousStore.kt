@@ -1,5 +1,6 @@
 package org.tenshu.sync.relay.storage
 
+import org.tenshu.sync.relay.mailbox.MAX_RENDEZVOUS_PAGE_BYTES
 import org.tenshu.sync.relay.mailbox.RendezvousRegistry
 
 /**
@@ -123,7 +124,12 @@ class SqliteRendezvousStore(private val db: RelayDatabase) : RendezvousRegistry 
             ps.setLong(3, sinceSeq)
             ps.executeQuery().use { rs ->
                 val out = ArrayList<RendezvousRegistry.Frame>()
-                while (rs.next()) out.add(RendezvousRegistry.Frame(rs.getLong(1), rs.getBytes(2)))
+                var bytes = 0
+                while (bytes < MAX_RENDEZVOUS_PAGE_BYTES && rs.next()) {
+                    val payload = rs.getBytes(2)
+                    bytes += payload.size
+                    out.add(RendezvousRegistry.Frame(rs.getLong(1), payload))
+                }
                 out
             }
         }

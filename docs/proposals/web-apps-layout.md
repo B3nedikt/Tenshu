@@ -236,8 +236,8 @@ Each phase is one PR; L1 can be split per app.
   F2 renames, ⌫ deletes. Right-click also selects the row it points at (a selected set is kept).
   The checkbox stays (keyboard and touch), shown on hover or while anything is selected.
 - **Item menu:** one `MenuEntry[]` feeds both the right-click menu (`ContextMenu` in
-  `@tenshu/web-tokens/ui`, Radix `react-context-menu@2.3.7` — pinned to the release on the same
-  `react-menu` 2.1.24 as the dropdown) and the row's ⋯ dropdown, so the two cannot disagree.
+  `@tenshu/web-tokens/ui`, Radix `react-context-menu`, kept on the same `react-menu` as the dropdown:
+  `how-to/update-dependencies.md`) and the row's ⋯ dropdown, so the two cannot disagree.
 - **Selection bar** shows for two or more items, or one picked as a set (checkbox, ⌘, Shift) — a
   plain click never flashes it. Download (files only, one save each), Move, Delete.
 - **+ New** (`NewMenu`) in the sidebar: New folder / Upload files / Upload folder, into the open

@@ -2,14 +2,14 @@ import SwiftUI
 import TenshuSdk
 
 // Photos' Settings (ios-on-device-inference.md §14.18, M1): behind the Library's toolbar button, and
-// today two rows, Models and the privacy policy. PIO-5's rows (sources, the album picker,
+// On-device recognition (with Models), Places and the legal entries. PIO-5's rows (sources, the album picker,
 // skip-duplicates, play-videos) join this list.
 //
 // ⚠⚠ The Models row exists only in a build with on-device AI (`PhotosSettings.modelsOffered`). The
 // screen itself is in every build since the privacy-policy row joined it (App Store guideline
 // 5.1.1(i) wants the policy reachable in-app) — before that, a build without AI had no button and
 // no screen, because a Settings list with nothing in it is a dead screen.
-// ⚠ Every word is `PhotosModelsCopy`'s. *Settings → Models* is the path the search bar's consent
+// ⚠ The Models row's words are `PhotosModelsCopy`'s. *Settings → Models* is the path the search bar's consent
 // line names (`ModelsSwitchHome.THIS_APP`): renaming either row here makes that sentence wrong.
 
 @MainActor
@@ -26,6 +26,9 @@ enum PhotosSettings {
 
 struct PhotosSettingsScreen: View {
     @State private var showModels = PhotosSettingsScreen.opensModels
+    @ObservedObject private var setup = PhotosSetupModel.shared
+    /// The system picker is up (*Add Photos*).
+    @State private var addingPhotos = false
 
     private static var opensModels: Bool {
         #if DEV_HARNESS
@@ -37,13 +40,14 @@ struct PhotosSettingsScreen: View {
 
     var body: some View {
         List {
-            if PhotosSettings.modelsOffered {
-                Button { showModels = true } label: {
-                    PushRow(title: PhotosModelsCopy.shared.MODELS, status: PhotosModelsCopy.shared.MODELS_ROW_DETAIL, detail: nil)
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("settings-models")
-            }
+            // Where photos come from: *Add Photos*, or Drive once it is installed.
+            AddPhotosSettingsSection(picking: $addingPhotos)
+            // The photo-library backup: Photos' own while Drive is not on this iPhone (§6.6).
+            PhotoBackupSettingsSection()
+            // The first-run sheet's rows and the models they use (`photos-feature-onboarding.md` §4, §22).
+            PhotosRecognitionSection(model: setup, openModels: { showModels = true })
+            // This device's two places switches (§19.9, §21).
+            PlacesSettingsSection()
             // In-app privacy policy (App Store guideline 5.1.1(i)); ios/ios-release/Sources.
             PrivacyPolicyLink()
             // The open-source notices (docs/oss-licences.md). Photos shows no third-party data.
@@ -52,6 +56,12 @@ struct PhotosSettingsScreen: View {
         .navigationTitle(PhotosWords.say(PhotosModelsCopy.shared.SETTINGS))
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(isPresented: $showModels) { ModelsScreen() }
+        .addPhotosFlow(picking: $addingPhotos)
+        .onAppear {
+            setup.observe()
+            PhotosSetup.shared.refresh()
+            DriveOnThisDevice.shared.refresh()
+        }
     }
 }
 
@@ -67,8 +77,8 @@ struct PushRow: View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(PhotosWords.say(title)).font(.body).foregroundStyle(.primary)
-                if let status { Text(PhotosWords.say(status)).font(.subheadline).foregroundStyle(.secondary) }
-                if let detail { Text(PhotosWords.say(detail)).font(.footnote).foregroundStyle(.secondary) }
+                if let status { Text(PhotosWords.say(status)).font(.subheadline).foregroundStyle(PhotosListColors.detail) }
+                if let detail { Text(PhotosWords.say(detail)).font(.footnote).foregroundStyle(PhotosListColors.detail) }
             }
             // ⚠ The sentences wrap, at every text size: nothing here is one line.
             .frame(maxWidth: .infinity, alignment: .leading)

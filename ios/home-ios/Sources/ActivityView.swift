@@ -3,16 +3,15 @@ import SwiftUI
 import TenshuSdk
 import UIKit
 
-// The Activity tab (home-and-mia-apps.md §3): the chronological feed with a kind filter and day
-// grouping. Filtering is view-local (the same events stream the shared VM exposes); rows format
+// The Activity tab (home-and-mia-apps.md §3): the chronological feed, grouped by day; rows format
 // their time via Foundation from the message's epoch instant.
 //
 // ⚠ The feed is automation run history (`RoutineRun` receipts) only — device events have no store
-// and voice has no pipeline (`SyncedHomeActivityRepository`), and the empty state says so per
-// filter rather than implying a quiet home.
+// and voice has no pipeline (`SyncedHomeActivityRepository`). ⚠⚠ So there is NO kind filter: one
+// that offers "Devices" and "Voice" only to answer "not available yet" is a control with nothing
+// behind it (guideline 5.6). It returns with the first second kind that has a source.
 struct ActivityView: View {
     @StateObject private var model = ActivityModel()
-    @State private var filter: ActivityKind? = nil
     @State private var clock = ActivityClock.now
 
     var body: some View {
@@ -22,7 +21,11 @@ struct ActivityView: View {
             } else {
                 let groups = groupedByDay()
                 if groups.isEmpty {
-                    HomeEmptyState(symbol: "clock.arrow.circlepath", title: "No activity", message: emptyMessage)
+                    HomeEmptyState(
+                        symbol: "clock.arrow.circlepath",
+                        title: "No activity yet",
+                        message: "Each time an automation runs, it is listed here with its result. Automations run on your Tenshu Hub, or on a computer or Android phone with Tenshu Control, so this list fills once one of them is in your realm. You set automations up in the Automations tab."
+                    )
                 } else {
                     List {
                         ForEach(groups, id: \.day) { group in
@@ -37,31 +40,11 @@ struct ActivityView: View {
             }
         }
         .navigationTitle("Activity")
-        .toolbar {
-            Picker("Filter", selection: $filter) {
-                Text("All").tag(ActivityKind?.none)
-                Text("Devices").tag(ActivityKind?.some(.device))
-                Text("Automations").tag(ActivityKind?.some(.automation))
-                Text("Voice").tag(ActivityKind?.some(.voice))
-            }
-            .pickerStyle(.menu)
-        }
         .onReceive(ActivityClock.changes) { _ in clock = .now }
         .task {
             clock = .now
             await model.observe()
         }
-    }
-
-    /// The same three sentences the Compose screen uses.
-    private var emptyMessage: String {
-        if filter == .device {
-            return "Device events aren't recorded yet, so nothing from your devices appears here."
-        }
-        if filter == .voice {
-            return "Voice isn't available yet, so nothing from Mia appears here."
-        }
-        return "Nothing here yet — automation runs will show up in this feed."
     }
 
     private struct DayGroup {
@@ -71,7 +54,7 @@ struct ActivityView: View {
     }
 
     private func groupedByDay() -> [DayGroup] {
-        let events = (model.state?.events ?? []).filter { filter == nil || $0.kind == filter }
+        let events = model.state?.events ?? []
         let calendar = Calendar.current
         let yesterday = calendar.date(byAdding: .day, value: -1, to: clock.day)
         var groups: [DayGroup] = []
@@ -81,8 +64,8 @@ struct ActivityView: View {
             let key = ISO8601DateFormatter().string(from: day)
             // ⚠ Against `clock`, not `isDateInToday`: only a stored value makes SwiftUI redraw
             // these labels when the date changes under an open screen.
-            let label: String = calendar.isDate(date, inSameDayAs: clock.day) ? "Today"
-                : yesterday.map { calendar.isDate(date, inSameDayAs: $0) } == true ? "Yesterday"
+            let label: String = calendar.isDate(date, inSameDayAs: clock.day) ? String(localized: "Today")
+                : yesterday.map { calendar.isDate(date, inSameDayAs: $0) } == true ? String(localized: "Yesterday")
                 : date.formatted(date: .abbreviated, time: .omitted)
             if groups.last?.day == key {
                 groups[groups.count - 1] = DayGroup(day: key, label: label, events: groups.last!.events + [event])

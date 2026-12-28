@@ -89,7 +89,7 @@ secrets, and says so.
     (needs glibc 2.17). ⚠ It links `libGL.so.1`, `libX11.so.6` and `libfontconfig.so.1`, which a minimal
     install does not have: the `.deb` must depend on them (L3).
   - There are no others to load: MapLibre's native renderer resolves for macOS arm64 only, so Linux has
-    no live map, and HEIC decoding goes through a macOS helper with no Linux backend (*Read*).
+    no live map (since changed: its OpenGL runtime, §14.4), and HEIC decoding goes through a macOS helper with no Linux backend (*Read*).
 
   arm64 is answered in §8 and §10.1; there are no codecs to load (§10.2). ⚠ Still *not verified*:
   Ubuntu 26.04.
@@ -628,8 +628,9 @@ VM, with Drive started by `:drive-desktop:run` on the same `TENSHU_DATA_DIR` and
   match the window to a `.desktop` file. L3 has to set the AWT application class name and a matching
   `StartupWMClass`. Done: §13.4.
 - ⚠ **Skiko cannot create a GL context** (`RenderException: Cannot create Linux GL context`, on Wayland
-  and on Xorg) and falls back to its next renderer. *Not verified* whether that is this VM's virtual GPU
-  or Linux arm64 in general; check on real hardware and on x86-64 before reading anything into it.
+  and on Xorg) and falls back to its next renderer. **Explained 2026-12-15:** the VM's only OpenGL is
+  Mesa's `llvmpipe`, and Skiko refuses `llvmpipe` and `virgl` by name with that same message. GLX hands
+  out contexts there. A machine with a real GPU driver gets OpenGL (`photos-places-map.md` §6.1).
 - ⚠ **A developer-mode `run` points at the production relay** unless `TENSHU_RELAY_URL` or
   `-Dtenshu.relayUrl` is set (`PlatformProxyModule`, desktop). Not Linux-specific, but an L0 run that
   presses *Start fresh* without the local stack registers a device there. Use
@@ -985,7 +986,7 @@ in this run; *Read* means it was taken from the code and not run.
 |---|---|---|
 | ⚠⚠ **Scheduled indexing never runs** (**since built**, §11) | *Seen*: the Models screen says *Runs when this device is idle and charging.* *Read*: `desktopIndexingConditions` supplies a probe on Windows only; Linux keeps the default, which is the macOS probe and answers *unknown* there, and unknown is no. `allowArrivalIndexing` needs a known battery state too, so a new photo is not indexed on arrival either. Only *Index now* indexes. | A Linux `DesktopIndexingConditions.Probe`: power and battery from UPower, idle time from the session. Both are D-Bus services and `dbus-java` is already in `:control-shared-proxy` (§9.1). *Not verified*: which idle interface holds across GNOME and KDE. Until it exists the sentence on the Models screen is a promise the machine does not keep, the same kind of defect as §8's onboarding text. |
 | ⚠ **People and Pets** | *Seen*: no face or pet model is offered in Models, Collections has no People row, and Photos logs `no backend claims faceClustering on this device` and the same for `petRecognition`. Nothing is offered that cannot run, which is the intended behaviour. *Read*: People's detector is Apple Vision (`MacFaces`). Pets detect on ONNX Runtime but decode through macOS ImageIO, and both are gated on `MacFaces.runsHere`. No desktop, macOS included, is offered a pet model from the catalogue. | For People, a detector that is not Vision. For Pets, an upright decoder, which overlaps the HEIC row. Windows has the same gaps, so each is one piece of work for both. Not part of the Linux port. |
-| ⚠ **The live map** | *Read*: `MapLibreDesktopBasemap.isAvailable()` is true on macOS arm64 only; everywhere else `LiveOrNoBasemap` draws `NoBasemapSurface`. ⚠ *Not seen*: the test realm has no place, so no screen that would hold a map was reached. | *Read*: `:ui-map-maplibre` ships only MapLibre's Metal runtime for macOS arm64, and the presenter accepts only a Metal window. A Linux map needs a GL or Vulkan runtime and a presenter for it, or the plain surface as the accepted Linux answer. Windows has the same gap. *Not verified*: whether maplibre-compose publishes a Linux runtime. §8's failed GL context matters here and is still unexplained. |
+| ⚠ **The live map** (renderer **since built**, `photos-places-map.md` §6.1) | *Seen* 2026-12-15: MapLibre's OpenGL runtime draws, pans and zooms an interactive route in a Compose window in this VM, through a VM-only shim over Skiko's `llvmpipe` refusal. Without it the window is drawn in software and the map says "Map not available". | Fit, Maps, Timeline and Photos carry it in their packages, natives staged into the image; a packaged x86-64 build loads all three from `/opt` (§14.4). ⚠ The GL stack is opened by name, so those packages depend on it by hand. *Not verified*: a map drawn on real GPU hardware, on x86-64 or from a package, Wayland, the arm64 packages. Windows still has the gap. |
 | ⚠ **HEIC** | *Read, not run*: Skia and `javax.imageio` carry no HEIF codec, and the thumbnail and viewer fallback (`MacImageDecoder`) is macOS only. A HEIC uploaded from Linux gets no thumbnail, and the viewer cannot show a HEIC original. An iPhone upload carries a transcoded preview, so its thumbnail is not affected. The indexer (`AwtImageDecoder`) has no fallback on any desktop, macOS included, and reads the original whenever it is on the device, so a HEIC original that has synced here is indexed as unreadable, an iPhone's too. | A HEIF decoder for Linux and Windows, wired into the indexer on every desktop. *Not verified*: which one, and its licence. |
 | ⚠ **Video** | *Read, not run*: `isVideoPlaybackSupported()` is true on macOS only (AVFoundation). The JVM ships no video decoder, so there are no "video codecs" to load on Linux (§2, §8). The file is handed to the desktop's own player through `Desktop.open`. | First: try the hand-off on GNOME. An in-app player would be a project of its own. |
 | **Photos has no route to Models** | *Read*: `ModelSetupOpener` is bound on macOS only, so Photos on Linux offers no button that opens Control's Models screen and never shows the first-run offer for the feature either (`FeatureOfferCard`). The user has to know to go to Control's settings. | Control on Linux routing a settings topic. Windows has the same gap. |
@@ -1299,10 +1300,16 @@ app.
 | AndroidX SQLite (bundled driver) | `native/sqlite/libsqliteJni.so` | `-Dandroidx.sqlite.driver.bundled.path` |
 | ONNX Runtime (Control only) | `native/onnxruntime/libonnxruntime.so`, `libonnxruntime4j_jni.so` | `-Donnxruntime.native.path` |
 | Skiko | `libskiko-linux-<arch>.so`, put there by the Compose plugin | `-Dskiko.library.path` |
+| LWJGL, for the live map (Fit, Maps, Timeline, Photos; §14.4) | `native/lwjgl/liblwjgl.so`, `liblwjgl_opengl.so`, from two jars | `-Dorg.lwjgl.librarypath` |
+| MapLibre's engine (the same four) | `native/maplibre/libmaplibre-native-c.so` | `-Dtenshu.maplibre.library` (`-Dorg.maplibre.nativeffi.library.path` before maplibre-compose 0.22, `desktop-basemap-renderer.md` §10), ⚠ the file, not its directory |
 
 - **The jar loses the whole native tree**, the other platforms' with it. With a wrong path the first
   database open or model load then fails. Neither loader falls back to unpacking (read in the
-  sources of `sqlite-bundled` 2.7.1 and ONNX Runtime 1.22.0).
+  sources of `sqlite-bundled` 2.7.1 and ONNX Runtime 1.22.0). ⚠ MapLibre's engine falls back to
+  unpacking into `/tmp` only when its property is absent. ⚠⚠ LWJGL prefers a copy **on the classpath**,
+  which it unpacks, over its property: it is safe only because the jar no longer holds anything to
+  unpack, so an LWJGL natives jar must never be kept whole (LWJGL 3.4.2's `SharedLibraryLoader`, and `NativeLibrary` of `maplibre-native-ffi` 0.202610.0 read
+  in its bytecode; §14.4).
 - **It fails on native code it does not know**: an ELF, Mach-O or PE file by its first bytes, or a
   library by its suffix, in a jar or in an archive nested in one, and a host library beside the staged
   ones that the table does not list. A new dependency that brings a library has to be added to the
@@ -1760,6 +1767,79 @@ never set up: Drive's window draws *Set up Tenshu Control*, the only one looked 
 - A device that is set up or paired, and any relay.
 - The refusals of §12.4's table, and an app started with no Control running.
 - Any other distribution or release: the packages were built and installed on the same Ubuntu 24.04.
+
+### 14.4 The live map in the packages (x86-64, measured 2026-12-15)
+
+Fit, Maps, Timeline and Photos now depend on `:ui-map-maplibre` on Linux too (`photos-places-map.md`
+§6.1; Photos since PM-3 made it a map app), which brings MapLibre's OpenGL runtime and its native code into their images.
+
+**What the runtime brings**, read from the resolved runtime classpath of `maps-desktop` on x86-64 and
+from the arm64 module metadata on Maven Central (`maplibre-compose-runtime-opengl-linux-{x64,arm64}`
+0.20.0): three jars carry native code, `lwjgl` and `lwjgl-opengl` 3.4.2 `natives-linux[-arm64]`, and
+`maplibre-native-ffi-runtime-opengl-jvm` 0.202610.0 `natives-linux-{x64,arm64}` (the engine, 14.6 MB
+unpacked on x86-64). The LWJGL EGL, GLES and Vulkan bindings carry none: they open the system's
+libraries. `location-runtime-linux` and `dbus-java` carry none either.
+
+**How each finds its library**, and so what the launcher is given (§13.1's table):
+
+- ⚠⚠ LWJGL's `Library.loadSystem` looks on the **classpath first** and unpacks a copy it finds there
+  into `/tmp`, whether `org.lwjgl.librarypath` is set or not; only with no classpath copy does it try
+  the property's directory (`<dir>/org/lwjgl/opengl/liblwjgl_opengl.so`, then the bare name). Staging
+  works because it empties the jar. Both its libraries go to `native/lwjgl/`, flat, though the opengl
+  one sits a directory deeper in its jar; `Library` refuses two staged files of one name.
+- The engine's loader (`org.maplibre.nativeffi.internal.loader.NativeLibrary`) reads
+  `org.maplibre.nativeffi.library.path` first, then `MAPLIBRE_NATIVE_FFI_LIBRARY_PATH`, then unpacks
+  from the classpath. ⚠⚠ **True of 0.20 only**: since maplibre-compose 0.22 (runtime
+  `maplibre-compose-runtime-linux-*`, engine `maplibre-native-ffi-runtime-jvm` `natives-linux-*`) the loader
+  reads neither, and the launcher passes Tenshu's `tenshu.maplibre.library` instead
+  (`desktop-basemap-renderer.md` §10). ⚠ The property names **the library file itself**. `linux_stage_natives.py` grew
+  a `names_file` for it, and a library may now be spread over several jars: its files are required
+  over the image, each from exactly one jar (`test_linux_stage_natives.py`).
+
+**What the libraries need.** The engine, `liblwjgl.so` and `liblwjgl_opengl.so` link only libc, libm,
+libpthread and libdl, so `depends_of` adds nothing for them. ⚠⚠ They open the GL stack by name when a
+map starts: LWJGL's EGL `libEGL.so.1`, its GL `libGLX.so.0`, and the engine, whose strings name
+`libOpenGL.so.0`, `libGL.so.1`, `libEGL.so.1` and `libGLESv2.so.2`. `linux-package.sh` therefore adds
+`libegl1, libglx0, libopengl0 | libgl1` to any package whose launcher names the engine. *Read, not
+measured*: which of `libOpenGL.so.0` and `libGL.so.1` the engine takes. It does not open
+`libGLESv2.so.2` on Linux: maplibre-compose 0.20.0's `DesktopEglContext` binds the GLES API only for a
+Metal device, and desktop GL otherwise. Those are glvnd's dispatchers only; the driver behind them (Mesa's, a vendor's) is
+the machine's and is not declared.
+
+*Measured* in a cloud sandbox as in §14.3: Ubuntu 24.04.5 x86-64, 4 cores, Xvfb, a bare
+`dbus-run-session`, no GPU, root.
+
+| Case | Result |
+|---|---|
+| `scripts/linux-package.sh` | Built all ten from source and packaged them. ⚠ It first failed in `depends_of`: this sandbox's `libfreetype.so.6.20.1` is under a **local** diversion, whose `local diversion from/to:` lines `dpkg-query -S` prints before the owner. The script skipped only `diversion by` lines; it now skips both. |
+| Staged | `native/lwjgl` and `native/maplibre/libmaplibre-native-c.so` in Fit, Maps and Timeline (Photos was wired after this run; arm64 below), beside `native/sqlite` |
+| Shared (§14) | The runtime and 87 files, as before. MapLibre's jars and natives are in three apps, not ten, so each of the three keeps its own copy. |
+| Depends, the three map apps | `tenshu-control (= 1.0.7), libc6 (>= 2.39), libgcc-s1 (>= 14.2.0), libstdc++6 (>= 14.2.0), libegl1, libglx0, libopengl0 \| libgl1`. The other seven are unchanged. |
+| Size | Maps 28 MB, Fit 27 MB, Timeline 30 MB to download; 40 to 43 MB each installed. `/opt/tenshu` with all ten: 428 MB (324 MB in §14.3). ⚠ About 30 MB of each map app is the same MapLibre, three times over. |
+| Native entries left in a jar | None in all 600 installed jars. All 48 `.so` files are ELF64 x86-64. |
+| The natives, loaded from the installed package | A probe class run by a copy of the `TenshuMaps` launcher, with the installed `.cfg` (its `$APPDIR` spelled out) and only the main class changed, so the packaged runtime and the launcher's own options: LWJGL's debug loader says *Loaded from org.lwjgl.librarypath: /opt/tenshu/maps/lib/app/native/lwjgl/liblwjgl.so*, and the same for `liblwjgl_opengl.so`; MapLibre's loader reports `/opt/tenshu/maps/lib/app/native/maplibre/libmaplibre-native-c.so (org.maplibre.nativeffi.library.path)`, render backends `[OPENGL]`, GL context providers `[EGL]`. An EGL 1.5 display came up on Mesa. No library mapped from a temporary directory, and nothing new in `/tmp` but Xvfb's own lock files. |
+| Fit, Maps and Timeline from `/opt` | Started against Control as in §14.3, 25 s each: *peer attested* for each, `admitted=true`, a window drawn. Skiko logs *Cannot create Linux GL context* and falls back to software, the `llvmpipe` refusal of `photos-places-map.md` §6.1. Every library mapped is from `/opt` or `/usr`. No `UnsatisfiedLinkError` or `NoClassDefFoundError`. |
+
+**arm64, the four map apps** (measured 2026-12-15 in the Lima VM, Ubuntu 24.04.5 arm64, the
+branch with Photos wired):
+
+| Case | Result |
+|---|---|
+| `scripts/linux-package.sh` | Built and packaged all ten. `native/lwjgl` and `native/maplibre/libmaplibre-native-c.so` staged in Fit, Maps, Timeline and Photos, and only those four declare `libegl1, libglx0, libopengl0 \| libgl1`. |
+| Size | Fit 27 MB, Maps 28 MB, Photos 29 MB, Timeline 30 MB to download; 40 to 43 MB each installed. `/opt/tenshu` with all ten: 456 MB. ⚠ The same MapLibre four times over. |
+| Native entries left in a jar | None in all 635 installed jars. All 50 `.so` files are ELF64 aarch64. |
+| Installed over a 1.0.5 suite, started from `/opt` | Control, Photos and Maps started; Control logged *peer attested* for Photos and Maps (`/opt/tenshu/<app>/bin/…`, pinned by pidfd) and each was `admitted=true`. Skiko fell back to software (*Cannot create Linux GL context*), so no map screen and no engine load; the device was not set up (the login keyring stayed locked), so each app stopped at *Set up Tenshu Control*. Nothing of LWJGL or MapLibre appeared in `/tmp`. |
+
+**Not seen**
+
+- ⚠⚠ **A map drawn by a packaged build, on any machine.** With no GPU, Skiko draws in software and
+  `MapLibreDesktopHost` refuses the map before any engine class loads, so the running apps never
+  mapped the MapLibre natives: only the probe did. And the device was never set up, so each app
+  stopped at *Set up Tenshu Control*; "Map not available" was not on screen either.
+- That the engine creates a context and renders on EGL from `/opt`: the probe stopped at loading it.
+- The arm64 packages: staged by the same table, whose arm64 paths were read from Maven Central's jars,
+  but not built.
+- Real GPU hardware, Wayland, a desktop session, a normal user (§14.3's list applies).
 
 ---
 

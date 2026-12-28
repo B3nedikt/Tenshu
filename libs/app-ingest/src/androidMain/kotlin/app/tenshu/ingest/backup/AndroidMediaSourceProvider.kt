@@ -21,7 +21,7 @@ import kotlinx.coroutines.withContext
  * (+ `READ_MEDIA_VIDEO`) and **no** SAF tree grant (§3.2), held by the **Drive**
  * process. Bucket id = `BUCKET_ID`; item cursor = `_ID` (monotonic, so a strict
  * `_ID > cursor` window is exactly "new since last drain", §3.5). Item uris are
- * `content://` strings the existing `uploadSourceFileBackground` path opens.
+ * `content://` strings the `uploadSourceFile` path opens.
  *
  * Not locally compilable in the headless build env (no Android SDK); correctness
  * is by construction + Studio verification, like `AndroidFilesRepositoryPlatformDelegate`.
@@ -70,6 +70,14 @@ class AndroidMediaSourceProvider(
             queryNewItems(collection, bucketId, since)
         }.sortedBy { it.cursor.toLongOrNull() ?: 0L }
     }
+
+    /** ⚠ `_ID` is one sequence across images and videos (both are views of MediaStore's `files`
+     *  table), which is what lets a photo's cursor bound this read. */
+    override suspend fun listNewVideos(bucketId: String, sinceCursor: String?): List<MediaItem> =
+        withContext(Dispatchers.IO) {
+            val since = sinceCursor?.toLongOrNull() ?: -1L
+            queryNewItems(Collection(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, MediaType.VIDEO), bucketId, since)
+        }
 
     private data class Collection(val uri: Uri, val type: MediaType)
 

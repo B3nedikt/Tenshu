@@ -12,6 +12,10 @@ struct SharedView: View {
     var onShowInFiles: (String) -> Void
 
     @StateObject private var model = SharedModel()
+    /// Whether the realm has a plan: without one the tab says why it is empty (`SyncAvailability`).
+    @ObservedObject private var sync = SyncAvailability.shared
+    /// Read once per appearance of the tab, as Settings reads it.
+    private let controlInstalled = RealmStorageSurface.shared.canOpenControl()
     @State private var tab: SharedTab = .mine
     @State private var showRedeemSheet = false
 
@@ -32,6 +36,7 @@ struct SharedView: View {
             List {
                 if model.state.hasRedeemedInvites { redeemedBanner }
                 if tab == .mine { myShares } else { sharedWithMe }
+                if !sync.available { needsSyncNote }
             }
             .listStyle(.insetGrouped)
         }
@@ -125,6 +130,18 @@ struct SharedView: View {
         return Text("Leave this folder?")
     }
 
+    /// Why this tab stays empty on a realm with no plan: shown, never left for the user to guess.
+    @ViewBuilder private var needsSyncNote: some View {
+        Section {
+        } footer: {
+            if controlInstalled {
+                Text("Sharing needs sync, because the people you share with get the files from an encrypted copy kept on Tenshu's server. Open Tenshu Control and set up storage.")
+            } else {
+                Text("Sharing needs sync, because the people you share with get the files from an encrypted copy kept on Tenshu's server. Sync is optional and comes with Tenshu Control, a free app.")
+            }
+        }
+    }
+
     // A redeemed invite is waiting for the inviter to confirm (handshake §2.3).
     @ViewBuilder private var redeemedBanner: some View {
         Section {
@@ -147,6 +164,14 @@ struct SharedView: View {
         if model.state.myShares.isEmpty && model.state.sharedFolders.isEmpty {
             Text("You haven't shared anything yet.").foregroundStyle(.secondary)
         } else {
+            if model.state.revokeFailed {
+                Section {
+                    Text("Couldn't revoke this link, so it may still work. Check your connection and try again.")
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                        .accessibilityIdentifier("share-revoke-failed")
+                }
+            }
             if !model.state.myShares.isEmpty {
                 Section("Links") {
                     ForEach(model.state.myShares, id: \.shareId) { row in

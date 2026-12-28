@@ -10,7 +10,7 @@ import app.tenshu.drive.data.SHARED_FILE_READ_BYTES
 import app.tenshu.drive.data.SharedFileKind
 import app.tenshu.drive.data.SharedFileStore
 import app.tenshu.drive.data.SharedFileWriter
-import app.tenshu.drive.data.StreamingContentHandle
+import org.tenshu.sync.StreamingContentHandle
 import app.tenshu.drive.data.isInertSharedFile
 import app.tenshu.drive.data.safeSharedFileName
 import app.tenshu.drive.data.sharedFileKindFor
@@ -401,6 +401,40 @@ class FilePreviewViewModelTest {
 
         assertEquals(SharedFileKind.OTHER, vm.uiState.value.kind)
         assertTrue(streams.reads.isEmpty())
+    }
+
+    /** A desktop with no player (Linux; a Windows N without the Media Feature Pack): Save and Open, nothing read. */
+    @Test
+    fun aVideoWithNoPlayerHereFallsBackToSaveAndOpen() = vmTest { vms ->
+        val streams = Streams(bytes(10))
+        val store = MemoryStore()
+        val vm = viewModel(vms, "clip.mp4", streams, store, FilePreviewSupport(playVideo = { false }))
+        advanceUntilIdle()
+
+        assertEquals(SharedFileKind.OTHER, vm.uiState.value.kind)
+        assertTrue(streams.reads.isEmpty())
+        assertTrue(store.files.isEmpty(), "no plaintext copy for a viewer that does not exist")
+    }
+
+    /**
+     * Where the desktop has a player (macOS, and Windows with the media engine) and does not stream, a
+     * video stays a video and plays from a private file — the D2a path `photos-video-support.md` §18.6
+     * puts the Windows player on.
+     */
+    @Test
+    fun aVideoWithAPlayerButNoStreamPlaysFromAPrivateFile() = vmTest { vms ->
+        val streams = Streams(bytes(SHARED_FILE_READ_BYTES * 2))
+        val store = MemoryStore()
+        val vm = viewModel(vms, "clip.mp4", streams, store, FilePreviewSupport(streamVideo = false, playVideo = { true }))
+        advanceUntilIdle()
+
+        assertEquals(SharedFileKind.VIDEO, vm.uiState.value.kind)
+        assertNull(vm.uiState.value.videoStream)
+        val path = assertNotNull(vm.uiState.value.localPath)
+        assertTrue(path in store.files, "the whole file, in the store the ViewModel deletes from")
+
+        vm.release()
+        assertTrue(store.files.isEmpty(), "released with the screen")
     }
 
     /** The image gate can block on desktop (a first WIC probe), so building the ViewModel never asks it. */

@@ -34,8 +34,8 @@ import java.util.concurrent.ConcurrentHashMap
  * has decrypted the key) finds its registration, and a response that expires undelivered leaves
  * nothing behind. A relay restart loses both together, which is the same consistent outcome.
  *
- * ⚠ The posting route is JWT-authenticated (a registered realm device), so the number of live
- * entries is bounded by what realm devices post; expiry, not a cap, is the bound that matters.
+ * ⚠ The posting route is JWT-authenticated, but realm creation is open and the hash is the poster's to make up, so a
+ * realm holds at most [MAX_LIVE_RESPONSES_PER_OWNER] live responses, oldest dropped first.
  * Sweeps run on the write path at most once per [PairingRequestInbox.SWEEP_INTERVAL_MS], for the
  * reason [PairingRequestInbox] gives.
  */
@@ -111,9 +111,17 @@ class PairingResponseInbox(
         synchronized(transition) {
             if (isConsumed(pairingSecretHash)) return PostResult.CONSUMED
             afterConsumedCheck?.invoke()
+            registration?.let { dropOldestOver(it.ownerId, except = pairingSecretHash) }
             live[pairingSecretHash] = Live(encryptedKey, registration, now)
         }
         return PostResult.STORED
+    }
+
+    /** Makes room for one more response of [ownerId]. ⚠ Held under [transition], like the insert it precedes. */
+    private fun dropOldestOver(ownerId: String, except: String) {
+        val ofOwner = live.entries.filter { it.value.registration?.ownerId == ownerId && it.key != except }
+        val excess = ofOwner.size - (MAX_LIVE_RESPONSES_PER_OWNER - 1)
+        if (excess > 0) ofOwner.sortedBy { it.value.storedAtMs }.take(excess).forEach { live.remove(it.key) }
     }
 
     /**
@@ -201,5 +209,10 @@ class PairingResponseInbox(
             lastSweepMs = now
             sweep(now)
         }
+    }
+
+    companion object {
+        /** Live responses one realm may hold: the same figure as the requests they answer. */
+        const val MAX_LIVE_RESPONSES_PER_OWNER: Int = MAX_PENDING_PAIRING_REQUESTS_PER_OWNER
     }
 }

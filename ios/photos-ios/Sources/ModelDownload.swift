@@ -257,6 +257,13 @@ final class PhotosAppDelegate: NSObject, UIApplicationDelegate {
         // place, whether this is a process iOS started for the events (no runtime is installed
         // for it) or a suspended Photos it woke (nothing is settled in the background:
         // `modelTransfersSettleNow`). It is verified and installed at the next foreground.
+        // The backup's uploads (`PhotoBackup.swift`): a session of its own, re-attached so its
+        // completions reach the upload journal.
+        if identifier == PhotoBackupUpload.sessionId {
+            PhotoBackupUpload.shared.backgroundCompletionHandler = completionHandler
+            PhotoBackupUpload.shared.reattach()
+            return
+        }
         guard identifier == ModelDownload.sessionId else {
             completionHandler()
             return

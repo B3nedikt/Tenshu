@@ -3,16 +3,22 @@ package app.tenshu.mail.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.tenshu.mail.data.MailRepository
+import app.tenshu.mail.model.MailAccountInfo
+import app.tenshu.mail.model.MailAccountSetups
 import app.tenshu.mail.model.MailAttachmentInfo
 import app.tenshu.mail.model.MailContactOption
+import app.tenshu.mail.model.MailMessageDetail
 import app.tenshu.mail.model.MailResult
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -22,8 +28,15 @@ import org.tenshu.mail.MailBodyFormat
 data class ComposeUiState(
     /** Every contact mail can go to; the picker's choices. */
     val contacts: List<MailContactOption> = emptyList(),
-    /** Recipient fingerprints, in the order chosen. */
+    /**
+     * Recipients in the order chosen: contacts by fingerprint, internet addresses (with `@`) as
+     * written. ⚠ Contacts take Tenshu mail ([from] `null`), addresses mail from an account.
+     */
     val recipients: List<String> = emptyList(),
+    /** The accounts that can send (§3.11 *Sending from an account*): the From picker's choices. */
+    val senders: List<MailAccountInfo> = emptyList(),
+    /** The account the message goes from, or `null` for Tenshu mail. */
+    val from: String? = null,
     val subject: String = "",
     val body: String = "",
     val attachments: List<MailAttachmentInfo> = emptyList(),
@@ -79,13 +92,19 @@ class ComposeViewModel(
     /** What a new message answers, or `null`. Ignored with [draftId]. */
     private val reply: MailReply? = null,
     private val autosaveDelayMs: Long = 1_500,
+    /**
+     * Where the last save runs once this view model is cleared, since [viewModelScope] is
+     * cancelled by then. It outlives the composer on purpose; it runs one save and ends.
+     */
+    private val flushScope: CoroutineScope = CoroutineScope(SupervisorJob()),
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
         ComposeUiState(
             loading = draftId != null,
-            recipients = if (draftId == null) reply?.recipientFingerprints.orEmpty() else emptyList(),
+            recipients = if (draftId == null) reply?.recipients.orEmpty() else emptyList(),
             subject = if (draftId == null) reply?.subject.orEmpty() else "",
+            from = if (draftId == null) reply?.fromAccountId else null,
         )
     )
     val uiState: StateFlow<ComposeUiState> = _uiState.asStateFlow()
@@ -104,13 +123,23 @@ class ComposeViewModel(
     private val writes = Mutex()
     private var autosave: Job? = null
 
-    private data class Content(val recipients: List<String>, val subject: String, val body: String)
+    private data class Content(val recipients: List<String>, val subject: String, val body: String, val from: String? = null)
+
+    /** Every account as last read, so a draft's sender is found by its address; `null` until read. */
+    private val accounts = MutableStateFlow<List<MailAccountInfo>?>(null)
 
     init {
         viewModelScope.launch { repository.contacts().collect { contacts -> _uiState.update { it.copy(contacts = contacts) } } }
         viewModelScope.launch {
-            repository.messages()
-                .map { messages -> messages.firstOrNull { it.messageId == messageId } }
+            repository.accounts().collect { all ->
+                accounts.value = all
+                _uiState.update { state -> state.copy(senders = all.filter { it.sending != null }.sortedBy { it.address.lowercase() }) }
+            }
+        }
+        viewModelScope.launch {
+            // ⚠ Its own row only (`messageId equalTo`), never the whole mailbox
+            // (`mail-mailbox-thread-index.md` §5.4).
+            repository.watchMessage(messageId)
                 .distinctUntilChanged()
                 .collect { listed -> follow(listed != null) }
         }
@@ -132,16 +161,13 @@ class ComposeViewModel(
                     _uiState.update { it.copy(loading = false, done = ComposeDone.BODY_NOT_HERE) }
                     return@launch
                 }
-                val content = Content(
-                    recipients = draft.summary.recipients.map { person -> person.fingerprint }.filter { fp -> fp.isNotEmpty() },
-                    subject = draft.summary.subject,
-                    body = draft.body,
-                )
+                val content = resolved(draft)
                 saved = content
                 _uiState.update {
                     it.copy(
                         loading = false,
                         recipients = content.recipients,
+                        from = content.from,
                         subject = content.subject,
                         body = content.body,
                         attachments = draft.attachments,
@@ -155,7 +181,18 @@ class ComposeViewModel(
         if (fingerprint in it.recipients) it else it.copy(recipients = it.recipients + fingerprint, problem = null)
     }
 
+    /** Adds an internet address as a recipient, for mail from an account. False if it is no address. */
+    fun addAddress(address: String): Boolean {
+        val trimmed = address.trim()
+        if (!MailAccountSetups.isAddress(trimmed)) return false
+        edit { if (it.recipients.any { r -> r.equals(trimmed, ignoreCase = true) }) it else it.copy(recipients = it.recipients + trimmed, problem = null) }
+        return true
+    }
+
     fun removeRecipient(fingerprint: String) = edit { it.copy(recipients = it.recipients - fingerprint) }
+
+    /** Sends from [accountId], or as Tenshu mail for `null`. */
+    fun setFrom(accountId: String?) = edit { it.copy(from = accountId, problem = null) }
 
     fun setSubject(subject: String) = edit { it.copy(subject = subject) }
 
@@ -185,7 +222,10 @@ class ComposeViewModel(
      * screen starts next, which outlives this composer.
      */
     fun send() = write {
-        if (_uiState.value.recipients.isEmpty()) return@write MailProblem.NoRecipient
+        val state = _uiState.value
+        if (state.recipients.isEmpty()) return@write MailProblem.NoRecipient
+        // Tenshu mail goes to contacts, an account's to addresses: never one sent as the other.
+        if (state.recipients.any { ('@' in it) != (state.from != null) }) return@write MailProblem.RecipientsDoNotFitSender
         val problem = save()
         if (problem != null) return@write problem
         when (val sent = repository.send(messageId)) {
@@ -216,11 +256,37 @@ class ComposeViewModel(
 
     fun dismissProblem() = _uiState.update { it.copy(problem = null) }
 
-    private fun content(): Content = _uiState.value.let { Content(it.recipients, it.subject, it.body) }
+    /**
+     * The composer went away without a close: its screen was finished or recreated. The pending
+     * autosave was cancelled with [viewModelScope], so what it would have written is saved here.
+     */
+    override fun onCleared() {
+        val state = _uiState.value
+        if (state.done != null || state.loading || untouched()) return
+        if (written && content() == saved) return
+        flushScope.launch { writes.withLock { save() } }
+    }
+
+    private fun content(): Content = _uiState.value.let { Content(it.recipients, it.subject, it.body, it.from) }
+
+    /**
+     * What a stored draft holds, as this composer keeps it. ⚠⚠ A draft from an account waits for the
+     * accounts to be read: read as from nobody, its next save would make it Tenshu mail.
+     */
+    private suspend fun resolved(draft: MailMessageDetail): Content {
+        val sender = draft.summary.sender?.address.orEmpty()
+        val known = if (sender.isEmpty()) emptyList() else accounts.filterNotNull().first()
+        return Content(
+            recipients = draft.summary.recipients.map { person -> person.fingerprint.ifEmpty { person.address } }.filter { it.isNotEmpty() },
+            subject = draft.summary.subject,
+            body = draft.body,
+            from = if (sender.isEmpty()) null else known.firstOrNull { it.address.equals(sender, ignoreCase = true) }?.accountId,
+        )
+    }
 
     /** A new message nobody has changed: there is nothing to keep. */
     private fun untouched(): Boolean =
-        !written && content() == Content(reply?.recipientFingerprints.orEmpty(), reply?.subject.orEmpty(), "")
+        !written && content() == Content(reply?.recipients.orEmpty(), reply?.subject.orEmpty(), "", reply?.fromAccountId)
 
     private fun edit(change: (ComposeUiState) -> ComposeUiState) {
         if (_uiState.value.loading || _uiState.value.done != null) return
@@ -238,7 +304,13 @@ class ComposeViewModel(
     private suspend fun save(): MailProblem? {
         val content = content()
         if (written && content == saved) return null
-        return when (val result = repository.saveDraft(messageId, content.recipients, content.subject, content.body, reply?.threadId)) {
+        return when (
+            val result = repository.saveDraft(
+                messageId, content.recipients, content.subject, content.body, reply?.threadId,
+                fromAccountId = content.from,
+                replyToMessageId = reply?.replyToMessageId,
+            )
+        ) {
             is MailResult.Failure -> MailProblem.of(MailAction.SAVE_DRAFT, result)
             is MailResult.Success -> {
                 written = true
@@ -271,21 +343,17 @@ class ComposeViewModel(
         }
         // Another device wrote a body this one cannot read yet: keep what is shown, which is saved.
         if (!stored.wholeBody) return@withLock
-        val content = Content(
-            recipients = stored.summary.recipients.map { person -> person.fingerprint }.filter { fp -> fp.isNotEmpty() },
-            subject = stored.summary.subject,
-            body = stored.body,
-        )
+        val content = resolved(stored)
         // ⚠⚠ Checked again, on the state being replaced: `edit` does not wait for [writes], so the
         // user may have typed while the row was being read. Their text stays, and `saved` with it,
         // so the next save still writes it.
         val before = saved
         _uiState.update {
-            if (Content(it.recipients, it.subject, it.body) != before) {
+            if (Content(it.recipients, it.subject, it.body, it.from) != before) {
                 it
             } else {
                 saved = content
-                it.copy(recipients = content.recipients, subject = content.subject, body = content.body, attachments = stored.attachments)
+                it.copy(recipients = content.recipients, subject = content.subject, body = content.body, from = content.from, attachments = stored.attachments)
             }
         }
     }

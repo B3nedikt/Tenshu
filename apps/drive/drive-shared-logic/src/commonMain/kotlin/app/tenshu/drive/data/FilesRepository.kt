@@ -1,5 +1,7 @@
 package app.tenshu.drive.data
 
+import org.tenshu.sync.StreamingContentHandle
+
 import org.tenshu.sync.SyncHealthStatus
 import org.tenshu.core.common.util.TimestampUtil
 import org.tenshu.core.common.util.formatTimestamp
@@ -213,7 +215,7 @@ interface FilesRepository : BackupDataPlane {
      * Headless single-file upload for Synced-Folders auto-backup
      * (`docs/proposals/drive-synced-folders.md` §3.3/§3.5). Uploads the file at
      * [uriString] as [fileName] into [parentPath] through the **existing** per-file
-     * `uploadPlatformFileCancellable` data plane (N invocations of the shipped op
+     * `uploadPlatformFile` data plane (N invocations of the shipped op
      * — no new upload/sync surface, §6). The caller ensures the destination chain
      * first via [ensureBackupDestination].
      *
@@ -618,6 +620,16 @@ data class SyncHealthStatusModel(
 data class SchemaFenceModel(
     val fenced: Boolean,
     val serviceIds: List<String> = emptyList(),
+)
+
+/**
+ * How far this device is behind the realm's schema, as Drive's banner reads it: the realm-wide
+ * [fence] (`null` until the proxy has judged), and the services Drive speaks for that are
+ * [held] alone while the rest of the realm keeps syncing.
+ */
+data class SchemaBehind(
+    val fence: SchemaFenceModel?,
+    val held: List<String>,
 )
 
 /**

@@ -33,7 +33,7 @@ struct DriveIosApp: App {
         // surface Kotlin posts through. Authorization is requested later, when the user
         // turns backup on — see NewFolderPrompt.requestAuthorizationIfNeeded.
         NewFolderPrompt.registerCategory()
-        DriveBackupSurface.shared.installNewFolderPromptBridge(bridge: NewFolderPrompt.shared)
+        PhotoBackupSurface.shared.installNewFolderPromptBridge(bridge: NewFolderPrompt.shared)
         // Cross-app open (§5i): install the sink BEFORE the runtime can drain into it. A URL that
         // arrived at launch is decoded the moment the graph exists — see `PendingOpenUrl`.
         PendingOpenUrl.shared.setSink { target in

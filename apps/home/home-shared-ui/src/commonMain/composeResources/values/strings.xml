@@ -36,6 +36,12 @@
          copy keeps them apart — a durable command row may still be acted on later. -->
     <string name="home_device_power">Power</string>
     <string name="home_device_brightness">Brightness</string>
+    <!-- A light that does both shows one of them: a white of some tone, or a colour. -->
+    <string name="home_device_light_white">White</string>
+    <string name="home_device_light_color">Colour</string>
+    <string name="home_device_white_tone">White tone, warm to cool</string>
+    <string name="home_device_color_hue">Colour</string>
+    <string name="home_device_color_saturation">Colour strength</string>
     <string name="home_device_command_failed">That didn't work — the device may be unreachable.</string>
     <string name="home_device_command_unconfirmed">No answer from the hub yet. It may still happen.</string>
     <string name="home_device_command_dismiss">Dismiss</string>

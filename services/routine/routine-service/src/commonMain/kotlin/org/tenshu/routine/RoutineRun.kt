@@ -185,7 +185,7 @@ interface RoutineRun : Composite {
                 string(Fields.CONDITION_CITATIONS)
                 string(Fields.ACTION_OUTCOMES)
                 int(Fields.COALESCED_COUNT)
-                genericData(Fields.EXTRAS, isOptional = true)
+                genericData(Fields.EXTRAS, of = TString.Schema, isOptional = true)
             }
         )
 

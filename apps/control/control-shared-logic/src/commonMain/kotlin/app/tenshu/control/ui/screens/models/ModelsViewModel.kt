@@ -23,6 +23,7 @@ import kotlinx.coroutines.sync.withLock
 import org.tenshu.core.common.util.bestEffort
 import org.tenshu.core.common.util.runCatchingCancellable
 import org.tenshu.inference.InferenceCapability
+import org.tenshu.inference.prerequisite
 
 /**
  * Transient user-facing signal, mapped to text by the UI (ADR 0016).
@@ -192,6 +193,8 @@ data class ModelsUiState(
      * read. ⚠ `false` is said by a screen that can, and its switch then writes nothing (§9.2).
      */
     val thisDeviceKnown: Boolean? = null,
+    /** @see ModelsRepository.onUnmeteredNetwork */
+    val onUnmeteredNetwork: Boolean? = null,
     /**
      * A feature whose model has just landed here and which is not on for this device (§38.3) — the
      * screen asks once whether to switch it on. ⚠ Without the question a downloaded model does
@@ -242,6 +245,30 @@ data class ModelsUiState(
      */
     fun alsoTurnsOn(capability: InferenceCapability): InferenceCapability? = featurePrerequisite(capability)
         ?.takeIf { needed -> consents.any { it.capability == needed && !(it.realm && it.device) } }
+
+    /**
+     * The listed models that serve [capability] on this device, as the catalog says
+     * (`photos-feature-onboarding.md` OB-0). ⚠ Empty until the catalog was read ([serves]): then
+     * nothing is claimed about what the feature needs, and no download is offered for it.
+     */
+    fun modelsFor(capability: InferenceCapability): List<ModelRow> =
+        models.filter { capability.id in serves[it.modelId].orEmpty() }
+
+    /**
+     * What a feature page's *download* would fetch for [capability]: each of its models that is absent
+     * here and that a press could start now. ⚠ Not one this device has already answered (it would be
+     * refused at once), and not one already pressed, queued or being removed.
+     */
+    fun toDownloadFor(capability: InferenceCapability): List<ModelRow> =
+        if (storeReadOnly != null) emptyList() else modelsFor(capability).filter { row ->
+            val setup = row.setup
+            setup is ModelSetup.Absent && setup.answered == null && setup.pressed == null &&
+                row.modelId !in starting && row.modelId !in queued && row.modelId !in removing
+        }
+
+    /** The bytes [toDownloadFor] would fetch. */
+    fun downloadBytesFor(capability: InferenceCapability): Long =
+        toDownloadFor(capability).sumOf { (it.setup as ModelSetup.Absent).model.downloadBytes }
 }
 
 /**
@@ -249,10 +276,7 @@ data class ModelsUiState(
  * index and found from it, so *Read text in scans and images* with *Search inside documents* off here
  * reads nothing (`drive-content-search.md` §26.6).
  */
-fun featurePrerequisite(capability: InferenceCapability): InferenceCapability? = when (capability) {
-    InferenceCapability.TEXT_IN_IMAGES -> InferenceCapability.TEXT_IN_DOCUMENTS
-    else -> null
-}
+fun featurePrerequisite(capability: InferenceCapability): InferenceCapability? = capability.prerequisite
 
 /**
  * What a removal's answer says to the user: the same sentence whether the call's own caller hears
@@ -316,8 +340,25 @@ internal data class ModelsNews(
  * there: what a screen opens on is a state, and only what it watched happen is news.
  * ⚠ Per row and by model id, so nothing is said under a row it was not about.
  */
-internal fun newsBetween(before: ModelsState?, now: ModelsState): ModelsNews {
+/** The failure this row newly says, if it ended a download badly since [old]; `null` otherwise. */
+private fun ModelSetup.failureSince(old: ModelSetup): ModelsMessage? {
+    if (download != null || (old.download == null && old.lastSaid() == lastSaid())) return null
+    val said = lastSaid() as? ModelSetup.DownloadSaid.Failed ?: return null
+    return if (said.integrity) ModelsMessage.IntegrityFailed else ModelsMessage.DownloadFailed
+}
+
+internal fun newsBetween(before: ModelsState?, now: ModelsState, failuresOf: Set<String>? = null): ModelsNews {
     if (before == null) return ModelsNews()
+    // ⚠ A feature's page: only a failed download of the models in [failuresOf], and nothing else.
+    if (failuresOf != null) {
+        val was = (before.availability as? ModelsAvailability.Listed)?.models?.associateBy { it.modelId } ?: return ModelsNews()
+        val rows = (now.availability as? ModelsAvailability.Listed)?.models ?: return ModelsNews()
+        val failed = rows.firstNotNullOfOrNull { row ->
+            val old = was[row.modelId]?.setup ?: return@firstNotNullOfOrNull null
+            row.takeIf { it.modelId in failuresOf }?.setup?.failureSince(old)
+        }
+        return ModelsNews(failed)
+    }
     // ⚠ Whatever the list is, and whatever else the emission says: the ending is the call's
     // answer, not a reading of the list, and an emission that drops it never says it again.
     val removalsEnded = (before.removing - now.removing).associateWith { modelId -> now.removalEndings[modelId] }
@@ -338,12 +379,8 @@ internal fun newsBetween(before: ModelsState?, now: ModelsState): ModelsNews {
                 message = message ?: ModelsMessage.UpdatedSpacePending
             // ⚠ *Says something it did not say before* as well as *was being fetched*: two
             // emissions can straddle a fetch that was too short to be seen.
-            new.download == null && (old.download != null || old.lastSaid() != new.lastSaid()) -> {
-                val said = new.lastSaid()
-                if (said is ModelSetup.DownloadSaid.Failed) {
-                    message = message ?: if (said.integrity) ModelsMessage.IntegrityFailed else ModelsMessage.DownloadFailed
-                }
-            }
+            new.download == null && (old.download != null || old.lastSaid() != new.lastSaid()) ->
+                message = message ?: new.failureSince(old)
         }
     }
     return ModelsNews(message, installedFirst, removalsEnded)
@@ -364,9 +401,10 @@ internal fun newsBetween(before: ModelsState?, now: ModelsState): ModelsNews {
 class ModelsViewModel(
     private val repository: ModelsRepository,
     /**
-     * `false` for the feature screen's instance, which shows the consents and nothing of the
-     * models. ⚠ It then says nothing a model did (no message, no feature question: nothing on
-     * that screen would show or consume them) and asks for no read of the list.
+     * `false` for a feature's page, which shows the consents and only the models that feature
+     * needs (OB-0). ⚠ It asks no feature question and tells no removal's end; its only news is the
+     * failure of a download pressed on that page ([downloadsPressedHere]), so a download the Models
+     * screen started is said there and only there. The page asks for the list's read itself.
      */
     private val forTheModelsScreen: Boolean = true,
 ) : ViewModel() {
@@ -382,6 +420,8 @@ class ModelsViewModel(
 
     /** Removals this screen pressed and has no answer for yet, and the ones the repository reports. */
     private var pressedRemovals = emptySet<String>()
+    /** A feature page's own download presses: the only downloads whose failure it says ([forTheModelsScreen]). */
+    private var downloadsPressedHere = emptySet<String>()
     private var reportedRemovals = emptySet<String>()
 
     /**
@@ -430,6 +470,16 @@ class ModelsViewModel(
         if (repository.capabilities.otherDevices) observeOtherDevices()
         // ⚠ Not asked where no switch is offered: nothing would be written under the id.
         if (repository.capabilities.features.isNotEmpty()) observeThisDevice()
+        // ⚠ Only where a download can be held to Wi-Fi: elsewhere there is nothing to wait for.
+        if (repository.capabilities.cellularChoice) observeNetwork()
+    }
+
+    private fun observeNetwork() {
+        viewModelScope.launch {
+            bestEffort("Models -> observing the network") {
+                repository.onUnmeteredNetwork().collect { unmetered -> _uiState.update { it.copy(onUnmeteredNetwork = unmetered) } }
+            }
+        }
     }
 
     private fun observeThisDevice() {
@@ -494,7 +544,7 @@ class ModelsViewModel(
             bestEffort("Models -> observing the models") {
                 var before: ModelsState? = null
                 repository.models().collect { now ->
-                    val news = if (forTheModelsScreen) newsBetween(before, now) else ModelsNews()
+                    val news = if (forTheModelsScreen) newsBetween(before, now) else newsBetween(before, now, failuresOf = downloadsPressedHere)
                     before = now
                     // ⚠ A first install only: an update changes nothing about what is switched on.
                     val offer = news.installedFirst?.takeUnless { it in seenUsable }
@@ -743,6 +793,23 @@ class ModelsViewModel(
         }
     }
 
+    /**
+     * One press on a feature's page (`photos-feature-onboarding.md` OB-0): [turnOn] it here, and fetch
+     * what it needs that this device does not hold ([ModelsUiState.toDownloadFor]). ⚠⚠ Without the
+     * download a switched-on feature does nothing, and the button that fixes it was on another
+     * screen. ⚠ The page states the size before the press (IN-D10).
+     */
+    fun turnOnAndDownload(capability: InferenceCapability) {
+        if (!_uiState.value.consentsRead) return
+        turnOn(capability)
+        downloadFor(capability)
+    }
+
+    /** Fetches every model [capability] still needs here; each is queued behind a running one. */
+    fun downloadFor(capability: InferenceCapability) {
+        _uiState.value.toDownloadFor(capability).forEach { download(it.modelId) }
+    }
+
     /** The features [turnOn] is switching on after their prerequisite. */
     private val turningOn = mutableSetOf<InferenceCapability>()
 
@@ -906,6 +973,7 @@ class ModelsViewModel(
         if (modelId in state.queued) return
 
         _uiState.update { it.copy(starting = it.starting + modelId) }
+        if (!forTheModelsScreen) downloadsPressedHere = downloadsPressedHere + modelId
         viewModelScope.launch {
             // ⚠ A throw is a refusal nobody named, and must not strand the row starting.
             val said: ModelsMessage? = refusalOf { repository.download(modelId, allowsCellular) }?.message()

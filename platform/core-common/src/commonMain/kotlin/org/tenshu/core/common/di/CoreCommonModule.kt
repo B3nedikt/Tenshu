@@ -1,8 +1,10 @@
 package org.tenshu.core.common.di
 
+import org.koin.core.annotation.KoinInternalApi
 import org.koin.core.module.Module
 import org.koin.core.qualifier.named
 import org.koin.dsl.module
+import org.tenshu.core.common.proxy.ProxyGraphClosedException
 import org.tenshu.core.FileUploader
 import org.tenshu.core.InteractorProvider
 import org.tenshu.core.ProxyConnectivity
@@ -81,7 +83,37 @@ fun coreCommonModule(): Module = module {
                 override fun containsKey(key: String): Boolean = keys.contains(key)
                 override fun containsValue(value: TComponent): Boolean = false
 
+                /**
+                 * ⚠⚠ A lookup on a **closed** graph ends the caller's work as a cancellation
+                 * ([ProxyGraphClosedException]), never a null: every core accessor casts what it
+                 * gets (`components[RoProvider.COMPONENT_ID] as RoProvider`), so a null from a
+                 * closed Koin was a `NullPointerException` in whatever still ran on the old graph. On
+                 * iOS route 1 that is an app abort, because the store's host closes a graph and builds
+                 * a new one while the old graph's screens are still mounted under the storage cover
+                 * (`ios-shared-store-sqlite.md` Q39): a feed's page load or the sync pill's heartbeat
+                 * tick reached the closed graph between the close and the screens' re-creation. The
+                 * result path does the same (`LocalTaskExecutor.buildResult`). A live graph's unbound
+                 * component is still a plain null.
+                 */
                 override fun get(key: String): TComponent? {
+                    val found = lookup(key)
+                    if (found == null && graphClosed()) {
+                        // Once per graph: a leftover loop is still a leak to find, not a crash.
+                        if (!closedReported) {
+                            closedReported = true
+                            println("[graph] work still ran on a closed graph (first lookup: $key); it ends as a cancellation")
+                        }
+                        throw ProxyGraphClosedException(null)
+                    }
+                    return found
+                }
+
+                private var closedReported = false
+
+                @OptIn(KoinInternalApi::class)
+                private fun graphClosed(): Boolean = koin.scopeRegistry.rootScope.closed
+
+                private fun lookup(key: String): TComponent? {
                     return when (key) {
                         DataFactory.COMPONENT_ID,
                         SchemaProvider.COMPONENT_ID,

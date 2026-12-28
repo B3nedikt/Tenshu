@@ -53,10 +53,20 @@ data class PlaySubscription(
      * null when it is not cancelled.
      */
     val cancelledBy: String? = null,
+    /**
+     * Set when it was bought in the Play Store's own subscription screen after the previous one had ended: the account and
+     * the token of that previous one. ⚠ Play names no account of ours for such a purchase, and drops these once it is
+     * acknowledged.
+     */
+    val lapsedAccountId: String? = null,
+    val lapsedPurchaseToken: String? = null,
 ) {
     /** Paid and still within its period: active, in grace, or cancelled but not yet expired. */
     fun entitlesAt(nowMs: Long): Boolean =
         state in ENTITLING_STATES && (expiryMs ?: 0) > nowMs
+
+    /** It will bill again: entitling, and not cancelled. */
+    fun renewsAt(nowMs: Long): Boolean = entitlesAt(nowMs) && state != "SUBSCRIPTION_STATE_CANCELED"
 
     /**
      * Still this account's subscription for "never a second one" purposes: entitling, or on hold /
@@ -158,6 +168,7 @@ class RealGooglePlayClient(
         if (!response.status.isSuccess()) return PlayLookup.Failed
         val body = runCatching { json.parseToJsonElement(response.bodyAsText()).jsonObject }.getOrNull()
             ?: return PlayLookup.Failed
+        val outOfApp = body["outOfAppPurchaseContext"] as? JsonObject
         val line = (body["lineItems"] as? JsonArray)?.firstOrNull() as? JsonObject
         return PlayLookup.Found(
             PlaySubscription(
@@ -170,6 +181,9 @@ class RealGooglePlayClient(
                 cancelledBy = (body["canceledStateContext"] as? JsonObject)?.keys?.firstNotNullOfOrNull {
                     CANCELLED_BY[it]
                 },
+                lapsedAccountId = (outOfApp?.get("expiredExternalAccountIdentifiers") as? JsonObject)
+                    ?.string("obfuscatedExternalAccountId"),
+                lapsedPurchaseToken = outOfApp?.string("expiredPurchaseToken"),
             ),
         )
     }

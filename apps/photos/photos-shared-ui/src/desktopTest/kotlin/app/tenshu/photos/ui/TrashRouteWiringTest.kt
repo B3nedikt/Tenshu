@@ -48,4 +48,19 @@ class TrashRouteWiringTest {
         assertEquals(1, changed, "the restore told the route, which re-reads Collections")
         koin.close()
     }
+
+    /** The shell's `parametersOf(false)` reaches the module: its view model lists nothing. */
+    @Test
+    fun theShellsViewModelListsNothing() = runTest(dispatcher) {
+        val koin = koinApplication { modules(mockPhotosRepositoryModule(), viewModelsModule()) }.koin
+        koin.get<PhotosRepository>().trash(Photo("/p1.jpg", 1L, isVideo = false, contentId = "c1"))
+
+        val shell = koin.get<TrashViewModel> { parametersOf(false) }
+        val route = koin.get<TrashViewModel> { parametersOf({}) }
+        testScheduler.advanceUntilIdle()
+
+        assertEquals(emptyList(), shell.state.value.items.map { it.contentId }, "the shell's never read")
+        assertEquals(listOf("c1"), route.state.value.items.map { it.contentId }, "the route's did")
+        koin.close()
+    }
 }

@@ -56,6 +56,9 @@ class PhotosLibraryContractTest : SdkRuntimeTest() {
 
     private suspend fun folder(): String {
         JsRuntime.awaitReady()
+        // A browser that has caught up. An earlier suite can leave a locked realm whose history never
+        // finished, and a row written then is refused a move (`ProvisionalRowProbe`), so a trash too.
+        JsRuntime.syncManager.backfillCursor = 0L
         val path = "/photos-test-${stamp()}"
         val made = JsRuntime.tenshuClient.fileService.defaultFileSystem.createFolder(path)
         assertTrue(made is TResult.Success<*>, "createFolder($path) failed: $made")
@@ -604,40 +607,44 @@ class PhotosLibraryContractTest : SdkRuntimeTest() {
 
     @Test
     fun deleteForeverRemovesTheFileAndTheRecord() = runTest {
-        val dir = folder()
-        val path = seed(dir, "bye.jpg", window())
-        val id = photoAt(path).contentId as String
-        ok(Photos.trash(path), "trash")
+        inARealm {
+            val dir = folder()
+            val path = seed(dir, "bye.jpg", window())
+            val id = photoAt(path).contentId as String
+            ok(Photos.trash(path), "trash")
 
-        ok(Photos.deleteForever(id), "deleteForever")
-        assertTrue(id !in trashedIds())
-        assertEquals(null, photoAt("/Trash/$id-bye.jpg"), "the trashed file is gone")
-        assertEquals("error_photos_not_in_trash", failureKind(Photos.deleteForever(id), "twice"))
+            ok(Photos.deleteForever(id), "deleteForever")
+            assertTrue(id !in trashedIds())
+            assertEquals(null, photoAt("/Trash/$id-bye.jpg"), "the trashed file is gone")
+            assertEquals("error_photos_not_in_trash", failureKind(Photos.deleteForever(id), "twice"))
+        }
     }
 
     @Test
     fun aFailedDeleteForever_keepsTheRecord_soTheFileStaysListedAndARetryWorks() = runTest {
-        val dir = folder()
-        val path = seed(dir, "stuck.jpg", window())
-        val id = photoAt(path).contentId as String
-        ok(Photos.trash(path), "trash")
-        val trashPath = "/Trash/$id-stuck.jpg"
+        inARealm {
+            val dir = folder()
+            val path = seed(dir, "stuck.jpg", window())
+            val id = photoAt(path).contentId as String
+            ok(Photos.trash(path), "trash")
+            val trashPath = "/Trash/$id-stuck.jpg"
 
-        val real = Photos.deleteFile
-        Photos.deleteFile = {
-            TResult.Failure.create<Data?>(JsRuntime.tContext, GenericError.create(JsRuntime.tContext, "store refused"))
-        }
-        try {
-            assertEquals("error_generic", failureKind(Photos.deleteForever(id), "a delete the store refuses"))
-        } finally {
-            Photos.deleteFile = real
-        }
-        assertTrue(id in trashedIds(), "the record survives a failed delete, so the trash still lists it")
-        val stillThere: Any? = photoAt(trashPath)
-        assertNotNull(stillThere, "the file was not deleted")
+            val real = Photos.deleteFile
+            Photos.deleteFile = {
+                TResult.Failure.create<Data?>(JsRuntime.tContext, GenericError.create(JsRuntime.tContext, "store refused"))
+            }
+            try {
+                assertEquals("error_generic", failureKind(Photos.deleteForever(id), "a delete the store refuses"))
+            } finally {
+                Photos.deleteFile = real
+            }
+            assertTrue(id in trashedIds(), "the record survives a failed delete, so the trash still lists it")
+            val stillThere: Any? = photoAt(trashPath)
+            assertNotNull(stillThere, "the file was not deleted")
 
-        ok(Photos.deleteForever(id), "the retry")
-        assertTrue(id !in trashedIds())
+            ok(Photos.deleteForever(id), "the retry")
+            assertTrue(id !in trashedIds())
+        }
     }
 
     @Test

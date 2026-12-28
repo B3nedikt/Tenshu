@@ -29,6 +29,8 @@ import org.tenshu.core.common.TestProxy
 import org.tenshu.core.get
 import org.tenshu.calendar.test.calendarRow
 import org.tenshu.calendar.test.environmentFor
+import org.tenshu.core.GenericError
+import org.tenshu.core.TenshuException
 
 /**
  * Subscription refresh, end to end through storage (CA-7).
@@ -323,6 +325,58 @@ class SubscriptionRefreshTest {
 
         assertTrue(titles(proxy, "broken").isEmpty())
         assertEquals(listOf("Neujahr"), titles(proxy, "good"))
+    }
+
+
+    /** Refuses every Calendar write, as the device does while it holds the service. */
+    private fun hold(proxy: TestProxy) {
+        proxy.sessionContext.proxy.localWriteGate = { typeId ->
+            if (typeId.startsWith("tenshu/calendar/")) {
+                throw TenshuException(GenericError.create(proxy.tContext, "held"))
+            }
+        }
+    }
+
+    /**
+     * While the device holds Calendar the refresh does not run: nothing is fetched, nothing is
+     * swept, and the run is not a failure (`core-schema-fence-relaxation.md` §8.7). The feed here
+     * has dropped an event, which a refresh would delete from rows that no longer follow the realm.
+     */
+    @Test
+    fun a_held_calendar_is_not_refreshed() = runTest {
+        val fetcher = RecordingFetcher(IcsFetchOutcome.Fetched(feed("Neujahr", "Ostern")))
+        val proxy = proxy(fetcher)
+        subscribe(proxy)
+        service(proxy).refreshSubscriptions()
+        val stamped = subscriptions(proxy).single().lastFetchedEpochMs.get()
+        fetcher.calls.clear()
+        fetcher.outcome = IcsFetchOutcome.Fetched(feed("Neujahr"))
+
+        hold(proxy)
+        val held = service(proxy).refreshSubscriptions()
+
+        assertTrue(held is TResult.Success, "a skipped run is not a failure: $held")
+        assertTrue(fetcher.calls.isEmpty(), "nothing is fetched for a held service")
+        proxy.sessionContext.proxy.localWriteGate = null
+        assertEquals(listOf("Neujahr", "Ostern"), titles(proxy).sorted())
+        assertEquals(stamped, subscriptions(proxy).single().lastFetchedEpochMs.get())
+
+        // Released: the next run is an ordinary one.
+        service(proxy).refreshSubscriptions()
+        assertEquals(listOf("Neujahr"), titles(proxy))
+    }
+
+    /** The question a writer asks is about one type, and only a typed refusal answers it. */
+    @Test
+    fun the_gate_is_asked_per_type() = runTest {
+        val proxy = proxy(RecordingFetcher())
+        val context = proxy.sessionContext.proxy
+        assertFalse(context.refusesLocalWrite(CalendarSubscription.ID), "no gate refuses nothing")
+
+        hold(proxy)
+
+        assertTrue(context.refusesLocalWrite(CalendarSubscription.ID))
+        assertFalse(context.refusesLocalWrite("tenshu/preference/realmSetting"))
     }
 
     /** ⚠ A paused subscription must not reach the network at all. */

@@ -34,6 +34,7 @@ import org.tenshu.viewmodel.test.OwnedViewModels
 import org.tenshu.viewmodel.test.vmTest
 import kotlin.coroutines.CoroutineContext
 import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -51,6 +52,12 @@ import kotlin.test.assertTrue
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class PhotosCallsOffTheCallerTest {
+
+    // ⚠ The country table built before any search (PS-2): the view model's own load runs on another
+    // thread, which `runCurrent` does not wait for, and this class may be the first in its process.
+    @BeforeTest fun loadTheCountryTable() {
+        app.tenshu.photos.model.CountryTable.Bundled.loadNow()
+    }
 
     @AfterTest fun tearDown() = Dispatchers.resetMain()
 
@@ -138,7 +145,7 @@ class PhotosCallsOffTheCallerTest {
             { it.restore(photo.contentId) }, { it.deleteForever(photo.contentId) }, { it.trashed() }, { it.duplicates() },
             { it.deletePermanently(photos[4]) }, { it.holdsContent(photo.path, "x") }, { it.details(photo.path) },
             { it.photographicSettings(photo.path) }, { it.searchByName("p") }, { it.searchByLabel("p") },
-            { it.searchByNameRead("p") }, { it.searchByLabelRead("p") }, { it.searchSemantic("p", 3) }, { it.allPhotos() },
+            { it.searchByNameRead("p") }, { it.searchByLabelRead("p") }, { it.searchSemantic("p", 3) }, { it.searchText("p", 3) }, { it.searchUserCaptions("p", 3) }, { it.photosAtPlaces(emptyList(), emptyList(), 3) }, { it.photosInCountries(emptySet(), app.tenshu.photos.model.CountryTable.Bundled.loadNow(), 3) }, { it.photosInBoxes(emptyList(), 3) }, { it.syncedCaption(photo.path) }, { it.showsCaptionsInViewer() }, { it.setShowsCaptionsInViewer(true) }, { it.userCaption("c") }, { it.setUserCaption("c", "x") }, { it.allPhotos() },
             { it.allPhotosRead() }, { it.allLabels() }, { it.allLabelsRead() }, { it.faceGroups(5) },
             { it.nameFaceGroup(listOf(photo.path), "Ada") },
         )
@@ -152,7 +159,7 @@ class PhotosCallsOffTheCallerTest {
 
         assertEquals(every.size, finished)
         assertEquals(emptyList(), recording.inTheCaller, "calls that ran in the caller")
-        assertEquals(39, recording.names.toSet().size, "every member reached the repository, under its own name: ${recording.names}")
+        assertEquals(49, recording.names.toSet().size, "every member reached the repository, under its own name: ${recording.names}")
     }
 
     /** The contrast everything below is measured against: undecorated, the caller does the reading. */

@@ -22,6 +22,13 @@ import org.tenshu.photo.AlbumEntry
 import org.tenshu.photo.AlbumEntryDataIdProvider
 import org.tenshu.photo.DeleteAlbum
 import org.tenshu.photo.ClearPhotoEdit
+import org.tenshu.photo.common.impl.PhotoCaptionDataIdProviderImpl
+import org.tenshu.photo.common.impl.PhotoCaptionRo
+import org.tenshu.photo.common.impl.PhotoCaptionDto
+import org.tenshu.photo.ClearPhotoCaption
+import org.tenshu.photo.SetPhotoCaption
+import org.tenshu.photo.PhotoCaptionDataIdProvider
+import org.tenshu.photo.PhotoCaption
 import org.tenshu.photo.PhotoEdit
 import org.tenshu.photo.PhotoEditDataIdProvider
 import org.tenshu.photo.PhotoFlags
@@ -152,6 +159,24 @@ val photoServiceCommonModule = tModule {
         }
     )
 
+    // CAP-5a (`photos-embedded-captions.md` §13): the caption the user wrote, one row per photo.
+    composite(
+        interfaceClass = PhotoCaption::class,
+        dataSchema = PhotoCaption.Schema,
+        dtoFactory = ::PhotoCaptionDto,
+        roFactory = { chain, ctx ->
+            PhotoCaptionRo(requestChain = chain, context = ctx, schema = PhotoCaption.Schema)
+        }
+    )
+
+    trait(
+        dataSchema = PhotoCaption.Schema,
+        traitSchema = PhotoCaptionDataIdProvider.Schema,
+        traitFactory = { context, schema ->
+            PhotoCaptionDataIdProviderImpl(context, schema as StringDataIdProviderSchema)
+        }
+    )
+
     // SS-4c (`suite-sync-status.md` §14.2): the preview backfill's per-writer figures. Local-only,
     // written by the proxy directly, so the relation is registered here rather than maintained.
     composite(
@@ -194,6 +219,10 @@ val photoServiceCommonModule = tModule {
     // ⚠ Never delete it.
     schemaMigration(schemaMigration(PhotoService.ID, fromVersion = 2) {})
 
+    // HR #9: v4 (CAP-5a, `photos-embedded-captions.md` §13) — the `PhotoCaption` type and the
+    // `photoCaptions` relation. Empty for v2's reason: additive, nothing moved. ⚠ Never delete it.
+    schemaMigration(schemaMigration(PhotoService.ID, fromVersion = 3) {})
+
     operation(SaveAlbum.Schema)
     operation(DeleteAlbum.Schema)
     operation(AddToAlbum.Schema)
@@ -203,4 +232,6 @@ val photoServiceCommonModule = tModule {
     operation(ClearTrashedPhoto.Schema)
     operation(SetPhotoEdit.Schema)
     operation(ClearPhotoEdit.Schema)
+    operation(SetPhotoCaption.Schema)
+    operation(ClearPhotoCaption.Schema)
 }

@@ -12,9 +12,7 @@ import TenshuSdk
 ///
 /// The fixture is one vCard file (`store/fixtures/contacts/generate_contacts.py` → `contacts.vcf`),
 /// handed to the shared repository's `importVcards` — the op Tenshu Contacts' *Import contacts*
-/// calls on Android and desktop. The iOS app has no import screen of its own (its contacts arrive
-/// through the realm from the user's other devices), so this is the one place the records can
-/// come from that is also a user's: the rows it writes are exactly the ones an import elsewhere
+/// calls on Android and desktop. The app's own *Import a .vcf file* calls the same op, so the rows it writes are exactly the ones an import elsewhere
 /// syncs in, raw vCard included.
 ///
 /// ⚠ DEBUG-only (the `Debug` configuration the screenshot scheme builds): a Release build does not

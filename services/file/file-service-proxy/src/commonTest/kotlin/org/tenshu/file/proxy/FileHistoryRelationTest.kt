@@ -15,10 +15,13 @@ import org.tenshu.core.common.TenshuEnvironment
 import org.tenshu.core.common.TestProxy
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
 import org.tenshu.core.common.proxy.LocalTaskExecutor
+import org.tenshu.core.common.proxy.db.InMemoryObjectStore
+import org.tenshu.core.common.proxy.db.ObjectStore
 import org.tenshu.core.common.relation.relationReference
 import org.tenshu.core.common.request.LocalRequestChain
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.entity.Entity
+import org.tenshu.core.entity.getDataIdHash
 import org.tenshu.core.entity.get
 import org.tenshu.core.equalTo
 import org.tenshu.core.file.CreatedFileModification
@@ -182,6 +185,68 @@ class FileHistoryRelationTest {
             "the per-file array is capped via the realm-wide trim's delete fan-out",
         )
         assertEquals(1, history.count { it.typeId() == CreatedFileModification.ID }, "Created is never trimmed")
+    }
+
+    // --- The delete cascade's cost: one rewrite of each array, not one per history row ---
+
+    /** Counts the writes of each store row, so a test can tell how often an array row was rewritten. */
+    private class CountingStore(
+        private val delegate: ObjectStore = InMemoryObjectStore(),
+    ) : ObjectStore by delegate {
+        val writes = mutableListOf<Long>()
+
+        override fun storeObject(dbEntry: ObjectStore.DbEntry) {
+            writes += dbEntry.dataIdHash
+            delegate.storeObject(dbEntry)
+        }
+    }
+
+    private fun historyArrayOf(proxy: TestProxy, filePath: String) = DataId.EntityPropertyDataId.create(
+        context = proxy.tContext,
+        type = TList.ID,
+        parentEntity = DataId.StringDataId.create(proxy.tContext, File.ID, filePath),
+        propertyId = File.FileHistory.id,
+    )
+
+    /**
+     * ⚠⚠ The cost the iOS replica's `HOLD_MAX` sees. Each history row's delete used to take it out
+     * of the realm-wide `MODIFICATIONS` list on its own, rewriting the whole list per row, so a file
+     * at [FileModification.RETENTION_CAP] paid 50 rewrites of the realm's largest array inside one
+     * transaction (about 1 s on the debug simulator). The cascade is now one batch.
+     */
+    @Test
+    fun deletingAFileAtTheHistoryCap_rewritesTheRealmWideLogOnce() = runTest {
+        val clock = FakeClock(initial = 1_000L)
+        val store = CountingStore()
+        val proxy = createFileProxy(backgroundScope, deviceId = deviceId, clock = clock, objectStore = store)
+        val env = env(proxy)
+
+        clock.advance(1); env.upload("/", "other.txt")
+        clock.advance(1); env.upload("/", "a.txt")
+        repeat(FileModification.RETENTION_CAP - 1) {
+            clock.advance(1)
+            env.replace("/", "a.txt", bytes = byteArrayOf(4, 5, 6, 7, it.toByte()))
+        }
+        assertEquals(FileModification.RETENTION_CAP, env.history("/a.txt").size)
+        val log = proxy.sessionContext.relationReference(FileService.Relations.MODIFICATIONS)
+        val logHash = log.arrayId.getDataIdHash()
+        val historyHash = historyArrayOf(proxy, "/a.txt").getDataIdHash()
+
+        store.writes.clear()
+        clock.advance(1); env.delete("/a.txt")
+
+        assertTrue(env.history("/a.txt").isEmpty(), "every history row went")
+        assertEquals(
+            listOf("/other.txt"),
+            proxy.sessionContext.getArrayData(log)?.toList().orEmpty().fileIds(),
+            "and only that file's rows left the realm-wide log",
+        )
+        assertEquals(
+            1,
+            store.writes.count { it == logHash },
+            "MODIFICATIONS is rewritten once for the file's 50 rows (it was 50 rewrites)",
+        )
+        assertEquals(1, store.writes.count { it == historyHash }, "and so is the file's own history array")
     }
 
     // --- The policies read the file's own array, never the realm-wide log ---

@@ -20,7 +20,13 @@ data class FaceRejection(
     val topPerMille: Int,
     val rightPerMille: Int,
     val bottomPerMille: Int,
-)
+) {
+    /**
+     * The pair's other endpoint, when this record is a PT-5a cannot-link ([PetPairs]) — `null` for an
+     * ordinary *"not [name]"*. ⚠⚠ What [FaceRejections.forget] reads, so a pair leaves with EITHER photograph.
+     */
+    val pairedPath: String? get() = PetPairs.otherEndpoint(this)?.filePath
+}
 
 /**
  * The device-local rejections a [FaceTemplateStore] keeps beside its templates.
@@ -101,8 +107,11 @@ class FaceRejections(
             erase()
             return@withLock
         }
-        if (current.none { it.filePath in gone }) return@withLock
-        persist(current.filterNot { it.filePath in gone })
+        // ⚠⚠ Either endpoint (`photos-pets.md` §11.4): a cannot-link carries its second path inside
+        // its key, and matching `filePath` alone would keep a deleted photograph's path and box on disk.
+        fun leaving(record: FaceRejection) = record.filePath in gone || record.pairedPath?.let { it in gone } == true
+        if (current.none(::leaving)) return@withLock
+        persist(current.filterNot(::leaving))
     }
 
     /**

@@ -16,6 +16,9 @@
 
 tenshu/app/service/appGrants|tenshu/app/service|CHILD_ROW
 tenshu/app/service/appRegistrations|tenshu/app/service|CHILD_ROW
+tenshu/calendar/event/endDay|tenshu/calendar/event|CHILD_ROW
+tenshu/calendar/event/oneOff|tenshu/calendar/event|CHILD_ROW
+tenshu/calendar/event/startDay|tenshu/calendar/event|CHILD_ROW
 tenshu/calendar/service/calendars|tenshu/calendar/service|CHILD_ROW
 tenshu/calendar/service/eventOverrides|tenshu/calendar/service|CHILD_ROW
 tenshu/calendar/service/eventSources|tenshu/calendar/service|CHILD_ROW
@@ -105,15 +108,23 @@ tenshu/identity/signedDeviceRecords|tenshu/identity|CHILD_ROW
 tenshu/identity/signedMembershipRecords|tenshu/identity|CHILD_ROW
 tenshu/mail/attachment/bytes|tenshu/mail/attachment|CHILD_ROW
 tenshu/mail/attachment/contentRef|tenshu/mail/attachment|INLINE
+tenshu/mail/service/accountChanges|tenshu/mail/service|CHILD_ROW
+tenshu/mail/service/accounts|tenshu/mail/service|CHILD_ROW
 tenshu/mail/service/attachments|tenshu/mail/service|CHILD_ROW
+tenshu/mail/service/inboxKeys|tenshu/mail/service|CHILD_ROW
 tenshu/mail/service/labelEntries|tenshu/mail/service|CHILD_ROW
 tenshu/mail/service/labels|tenshu/mail/service|CHILD_ROW
 tenshu/mail/service/messages|tenshu/mail/service|CHILD_ROW
 tenshu/mail/service/outbox|tenshu/mail/service|CHILD_ROW
+tenshu/mail/service/threadDigests|tenshu/mail/service|CHILD_ROW
+tenshu/mail/service/threadIndexState|tenshu/mail/service|CHILD_ROW
+tenshu/mail/service/viewTotals|tenshu/mail/service|CHILD_ROW
+tenshu/mail/service/views|tenshu/mail/service|CHILD_ROW
 tenshu/notification/service/dismissedRequests|tenshu/notification/service|CHILD_ROW
 tenshu/notification/service/notifications|tenshu/notification/service|CHILD_ROW
 tenshu/photo/service/albumEntries|tenshu/photo/service|CHILD_ROW
 tenshu/photo/service/albums|tenshu/photo/service|CHILD_ROW
+tenshu/photo/service/photoCaptions|tenshu/photo/service|CHILD_ROW
 tenshu/photo/service/photoEdits|tenshu/photo/service|CHILD_ROW
 tenshu/photo/service/photoFlags|tenshu/photo/service|CHILD_ROW
 tenshu/photo/service/previewBackfill|tenshu/photo/service|CHILD_ROW
@@ -129,4 +140,5 @@ tenshu/sync/service/contentTransfer|tenshu/sync/service|CHILD_ROW
 tenshu/sync/service/contentUploadProgress|tenshu/sync/service|CHILD_ROW
 tenshu/sync/service/runtimeIdentity|tenshu/sync/service|CHILD_ROW
 tenshu/sync/service/schemaFence|tenshu/sync/service|CHILD_ROW
+tenshu/sync/service/schemaHold|tenshu/sync/service|CHILD_ROW
 tenshu/sync/service/syncHealth|tenshu/sync/service|CHILD_ROW

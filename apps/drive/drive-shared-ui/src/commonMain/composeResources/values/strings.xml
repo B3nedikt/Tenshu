@@ -32,10 +32,12 @@
     <string name="multi_select_share_link">Share link</string>
     <string name="multi_select_delete">Delete</string>
     <string name="multi_select_make_offline">Make available offline</string>
+    <string name="multi_select_close">Close</string>
     <string name="multi_select_move">Move</string>
 
     <!-- Horizontal file item (drive-shared/.../common/HorizontalFileItem.kt) -->
-    <string name="file_item_toggle_selection">Toggle selection</string>
+    <string name="file_item_selected">Selected</string>
+    <string name="file_item_not_selected">Not selected</string>
     <string name="file_item_preview_description">File preview</string>
     <string name="file_item_icon_description">File icon</string>
     <string name="file_item_more_actions">More actions for %1$s</string>
@@ -313,6 +315,7 @@
     <string name="sync_banner_device_unrecognized_text">This device isn't being accepted by your account, so nothing syncs here. Your files on it are safe. Open Control and add this device again: it will show a code for one of your other devices to approve. Don't use Forget this device first, or anything still waiting to upload would be lost.</string>
     <string name="sync_banner_device_unrecognized_action">Open Control</string>
     <string name="sync_banner_needs_update_text">Update needed. Your other devices are using a newer version of Tenshu, so their latest changes aren't downloading here. Your files on this device are safe and still upload.</string>
+    <string name="sync_banner_update_pending_text">Update needed for new files. Your other devices use a newer version of Tenshu, so new files from them will appear here after you update, and files can't be changed on this device until then. Everything already here is safe.</string>
     <string name="sync_banner_needs_app_update_control">Drive is newer than Tenshu Control on this device. Update Control to see your files again.</string>
     <string name="sync_banner_needs_app_update_this_app">Tenshu Control is newer than Drive on this device. Update Drive to see your files again.</string>
     <string name="sync_banner_needs_app_update_both">Drive and Tenshu Control disagree on a data version. Update both to see your files again.</string>
@@ -377,6 +380,7 @@
     <string name="my_shares_empty_body">Use “Link” on any file to generate a share link.</string>
     <string name="my_shares_copy_id">Copy ID</string>
     <string name="my_shares_revoke">Revoke</string>
+    <string name="my_shares_revoke_failed">Couldn't revoke this link, so it may still work. Check your connection and try again.</string>
     <string name="shared_folders_section">Shared folders</string>
     <string name="shared_folders_links_section">Links</string>
 
@@ -474,6 +478,8 @@
     <!-- The "already backed up?" check could not read the realm, so these were held back (neither
          uploaded twice nor dropped) and the next backup asks again (photos-app.md §40). -->
     <string name="synced_folders_status_finished_could_not_check">Backed up %1$d files · %2$d waiting. Couldn't check whether they're already backed up. Will retry.</string>
+    <!-- The device itself, not the plan's storage, has no room to prepare the waiting items for upload. -->
+    <string name="synced_folders_status_finished_device_space">Backed up %1$d files · %2$d waiting. Not enough free space on this device.</string>
     <string name="synced_folders_status_paused_storage">Paused: no storage</string>
     <string name="synced_folders_status_paused_space">Paused: out of space</string>
     <string name="synced_folders_status_paused_metered">Paused: on mobile data</string>

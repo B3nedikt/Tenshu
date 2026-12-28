@@ -20,9 +20,11 @@
     <string name="multi_select_share_link">Link teilen</string>
     <string name="multi_select_delete">Löschen</string>
     <string name="multi_select_make_offline">Offline verfügbar machen</string>
+    <string name="multi_select_close">Schließen</string>
     <string name="multi_select_move">Verschieben</string>
 
-    <string name="file_item_toggle_selection">Auswahl umschalten</string>
+    <string name="file_item_selected">Ausgewählt</string>
+    <string name="file_item_not_selected">Nicht ausgewählt</string>
     <string name="file_item_preview_description">Dateivorschau</string>
     <string name="file_item_icon_description">Dateisymbol</string>
     <string name="file_item_more_actions">Weitere Aktionen für %1$s</string>
@@ -235,6 +237,7 @@
     <string name="sync_banner_device_unrecognized_text">Dieses Gerät wird von deinem Konto nicht akzeptiert, daher wird hier nichts synchronisiert. Deine Dateien darauf sind sicher. Öffne Control und füge dieses Gerät erneut hinzu: Es zeigt einen Code an, den eines deiner anderen Geräte bestätigen muss. Verwende nicht zuerst „Dieses Gerät vergessen“, sonst ginge alles verloren, was noch auf den Upload wartet.</string>
     <string name="sync_banner_device_unrecognized_action">Control öffnen</string>
     <string name="sync_banner_needs_update_text">Update erforderlich. Deine anderen Geräte nutzen eine neuere Version von Tenshu, daher werden ihre neuesten Änderungen hier nicht heruntergeladen. Deine Dateien auf diesem Gerät sind sicher und werden weiterhin hochgeladen.</string>
+    <string name="sync_banner_update_pending_text">Update für neue Dateien erforderlich. Deine anderen Geräte nutzen eine neuere Version von Tenshu. Neue Dateien von ihnen erscheinen hier nach dem Update, und bis dahin lassen sich Dateien auf diesem Gerät nicht ändern. Alles, was bereits hier ist, bleibt erhalten.</string>
     <string name="sync_banner_needs_app_update_control">Drive ist auf diesem Gerät neuer als Tenshu Control. Aktualisiere Control, um deine Dateien wieder zu sehen.</string>
     <string name="sync_banner_needs_app_update_this_app">Tenshu Control ist auf diesem Gerät neuer als Drive. Aktualisiere Drive, um deine Dateien wieder zu sehen.</string>
     <string name="sync_banner_needs_app_update_both">Drive und Tenshu Control verwenden unterschiedliche Datenversionen. Aktualisiere beide, um deine Dateien wieder zu sehen.</string>
@@ -284,6 +287,7 @@
     <string name="my_shares_empty_body">Tippe bei einer Datei auf „Link“, um einen Freigabelink zu erstellen.</string>
     <string name="my_shares_copy_id">ID kopieren</string>
     <string name="my_shares_revoke">Widerrufen</string>
+    <string name="my_shares_revoke_failed">Dieser Link konnte nicht widerrufen werden und funktioniert möglicherweise noch. Prüfe deine Verbindung und versuche es erneut.</string>
     <string name="shared_folders_section">Freigegebene Ordner</string>
     <string name="shared_folders_links_section">Links</string>
 
@@ -359,6 +363,7 @@
     <string name="synced_folders_status_folder_unreadable">Ein gewählter Ordner lässt sich nicht öffnen. Entferne ihn und füge ihn erneut hinzu.</string>
     <string name="synced_folders_status_finished_with_reason">%1$d Dateien gesichert · %2$d konnten nicht hochgeladen werden: %3$s</string>
     <string name="synced_folders_status_finished_could_not_check">%1$d Dateien gesichert · %2$d warten. Ob sie bereits gesichert sind, ließ sich nicht prüfen. Neuer Versuch folgt.</string>
+    <string name="synced_folders_status_finished_device_space">%1$d Dateien gesichert · %2$d warten. Auf diesem Gerät ist nicht genug Speicherplatz frei.</string>
     <string name="synced_folders_status_paused_storage">Pausiert: kein Speicher</string>
     <string name="synced_folders_status_paused_space">Pausiert: kein Platz mehr</string>
     <string name="synced_folders_status_paused_metered">Pausiert: mobile Daten</string>

@@ -121,6 +121,16 @@ class FileContentReadPathTest {
             targetEntityId: DataId,
             propertyId: String
         ): String? = paths[targetEntityId.getDataIdHash().toString()]
+
+        var mayReplace = true
+        override suspend fun replacing(
+            sessionContext: SessionContext,
+            targetEntityId: DataId,
+            propertyId: String,
+            contentId: String,
+            path: String,
+            promote: suspend () -> Boolean,
+        ): Boolean = mayReplace && promote()
     }
 
     @BeforeTest
@@ -603,6 +613,43 @@ class FileContentReadPathTest {
 
         assertNull(receiverFiles.readBytes("/refused.jpg"), "nothing surfaces")
         assertNull(receiverFiles.readBytes("/refused.jpg.tenshu-partial"), "no plaintext partial left")
+    }
+
+    /** ⚠⚠ The user wrote a version of their own while the file was being fetched. */
+    @Test
+    fun aDownloadLeavesBytesAloneThatMayNotBeReplaced() = runTest {
+        val manifest = manifestFor("/mine.txt", "theirs".encodeToByteArray())
+        val mine = "mine".encodeToByteArray()
+        receiverFiles.writeRawByteArray("/mine.txt", mine)
+
+        pathWriter.mayReplace = false
+        processorOver(receiverFiles).processSyncBlockAsync(deliverEntityAndManifest("/mine.txt", manifest))
+        assertContentEquals(mine, receiverFiles.readBytes("/mine.txt")?.get())
+        assertNull(receiverFiles.readBytes("/mine.txt.tenshu-partial"))
+
+        pathWriter.mayReplace = true
+        processorOver(receiverFiles).processSyncBlockAsync(deliverEntityAndManifest("/mine.txt", manifest))
+        assertContentEquals("theirs".encodeToByteArray(), receiverFiles.readBytes("/mine.txt")?.get())
+    }
+
+    /** ⚠ Nothing else removes it, and on a full disk it is what keeps the disk full. */
+    @Test
+    fun aDownloadTheDiskHasNoRoomFor_leavesNoPartial() = runTest {
+        val manifest = manifestFor("/no-room.jpg", ByteArray(chunkSize + 17) { it.toByte() })
+        val full = object : FileDatabase by receiverFiles {
+            override fun writeBytesRange(filePath: String, offset: Long, bytes: ByteArray) {
+                if (offset > 0L) throw IllegalStateException("No space left on device")
+                receiverFiles.writeBytesRange(filePath, offset, bytes)
+            }
+        }
+
+        val failed = runCatching {
+            processorOver(full).processSyncBlockAsync(deliverEntityAndManifest("/no-room.jpg", manifest))
+        }
+
+        assertTrue(failed.isFailure, "the failure still reaches whoever asked")
+        assertNull(receiverFiles.readBytes("/no-room.jpg"))
+        assertNull(receiverFiles.readBytes("/no-room.jpg.tenshu-partial"))
     }
 
     @Test

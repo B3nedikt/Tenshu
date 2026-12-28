@@ -24,6 +24,8 @@ export const KNOWN_ERROR_KINDS = [
   'error_invalid_caller',
   'error_unannounced_session',
   'error_unsupported_operation',
+  'error_service_held',
+  'error_read_needs_update',
   'error_timeline_invalid_zone',
   'error_timeline_place_not_found',
   'error_timeline_blank_name',

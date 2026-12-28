@@ -542,4 +542,81 @@ class OrphanedFileSweeperTest {
         assertEquals(0, f.sweepToCompletion(holder), "the store alone: stricter, waits")
         assertEquals(1, f.sweepToCompletion(holder, historyPulled = { true }), "the scheduler says pulled")
     }
+
+    /**
+     * Forgetting a device wipes the store while the scheduler keeps ticking. A pass that listed its
+     * page before the wipe finds every folder gone after it, and must not delete live files realm-wide.
+     */
+    @Test
+    fun aStoreWipedInTheMiddleOfAPassNeverSendsADelete() = runTest {
+        val backing = InMemoryObjectStore()
+        val inner = EnumerableStore(backing)
+        val store = object : ObjectStore by inner {
+            override fun scanRowsOfType(typeId: String, afterHash: Long, matchLimit: Int, examineLimit: Int) =
+                inner.scanRowsOfType(typeId, afterHash, matchLimit, examineLimit).also { backing.clear() }
+        }
+        val proxy = TestProxy(schemaRegistry = createFileTestRegistry(), objectStore = store)
+        proxy.sessionContext.initFileService()
+        proxy.sessionContext.saveData(Folder.create(proxy.tContext, "/Photos", files = emptyList()))
+        proxy.sessionContext.saveData(File.create(proxy.tContext, "/Photos/live.jpg"))
+        val emitter = RecordingEmitter(residentOwnerId = "owner", accept = true)
+        val sweeper = OrphanedFileSweeper(
+            proxy.sessionContext, store,
+            tombstoneEmitterHolder = TombstoneEmitterHolder().apply { this.emitter = emitter },
+        )
+        sweeper.historyPulled = { true }
+
+        assertTrue(assertNotNull(sweeper.sweepOnce()).scanned > 0, "precondition: the page was listed before the wipe")
+
+        assertEquals(emptyList<Any>(), emitter.emitted.toList(), "a live file was deleted on every device")
+    }
+
+    /** A wipe is not one step: the folders can go while a file, and at first the root, still read. */
+    @Test
+    fun aFileStillReadableInAStoreThatLostItsRootIsKept_andTheSweepStartsOverLater() = runTest {
+        val f = Fixture()
+        f.folder("/Photos")
+        f.file("/Photos/live.jpg")
+        val store = object : ObjectStore by f.store {
+            override fun scanRowsOfType(typeId: String, afterHash: Long, matchLimit: Int, examineLimit: Int) =
+                f.store.scanRowsOfType(typeId, afterHash, matchLimit, examineLimit).also {
+                    f.strandFolder("/Photos")
+                    f.strandFolder("/")
+                }
+        }
+        val emitter = RecordingEmitter(residentOwnerId = "owner", accept = true)
+        val sweeper = OrphanedFileSweeper(
+            f.sessionContext, store,
+            tombstoneEmitterHolder = TombstoneEmitterHolder().apply { this.emitter = emitter },
+        )
+        sweeper.historyPulled = { true }
+
+        val pass = assertNotNull(sweeper.sweepOnce())
+
+        assertEquals(emptyList(), emitter.emitted.toList())
+        assertTrue(f.exists("/Photos/live.jpg"))
+        assertFalse(pass.done)
+        assertNull(f.store.loadOrphanedFileSweepCursor(), "not finished: it walks again from the start")
+        assertNull(sweeper.sweepOnce(), "and does nothing while there is no root")
+    }
+
+    @Test
+    fun aHistoryThatStopsBeingPulledInTheMiddleOfAPassStopsTheDeletes() = runTest {
+        val f = Fixture()
+        f.folder("/Photos")
+        f.file("/Photos/live.jpg")
+        f.strandFolder("/Photos")
+        val emitter = RecordingEmitter(residentOwnerId = "owner", accept = true)
+        val sweeper = OrphanedFileSweeper(
+            f.sessionContext, f.store,
+            tombstoneEmitterHolder = TombstoneEmitterHolder().apply { this.emitter = emitter },
+        )
+        var asked = 0
+        sweeper.historyPulled = { asked++ == 0 }
+
+        sweeper.sweepOnce()
+
+        assertEquals(emptyList(), emitter.emitted.toList())
+        assertTrue(f.exists("/Photos/live.jpg"))
+    }
 }

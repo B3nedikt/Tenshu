@@ -118,7 +118,7 @@ struct CalendarEmptyState: View {
     var body: some View {
         VStack(spacing: 8) {
             Text("Nothing coming up").font(.headline)
-            Text("Events from the next few weeks appear here.")
+            Text("Events from the next few weeks appear here. Tap + to add one.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)

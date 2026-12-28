@@ -48,8 +48,8 @@ private val webhookJson = Json { ignoreUnknownKeys = true }
  * ([isSettledPurchase]); `invoice.paid` is Stripe's statement that an invoice was settled and
  * grants as before.
  *
- * **Money out is recorded too** (WC-1, §4.7): `charge.refunded` and a **lost** `charge.dispute.closed`
- * append credit notes. ⚠⚠ Not a courtesy feature — VAT already remitted on a reversed sale must be
+ * **Money out is recorded too** (WC-1, §4.7): `charge.refunded`, the `refund.updated` of a refund that was pending then, and
+ * a **lost** `charge.dispute.closed` append credit notes. ⚠⚠ Not a courtesy feature — VAT already remitted on a reversed sale must be
  * **corrected** in a later OSS return, so a money-in-only ledger over-states VAT owed and causes
  * over-remittance. Chargebacks arrive whether or not the product offers refunds at all.
  *
@@ -96,6 +96,18 @@ fun Route.configureStripeWebhookRouting(
         }
 
         val obj = event.data.`object`
+        when (settleClosedAccountPurchase(stripe, store, event, nowMs)) {
+            ClosedAccountPurchase.NotOne -> Unit
+            ClosedAccountPurchase.Settled -> {
+                store.recordStripeEvent(event.id, nowMs)
+                call.respond(HttpStatusCode.OK, mapOf("status" to "ok"))
+                return@post
+            }
+            ClosedAccountPurchase.Retry -> {
+                call.respond(HttpStatusCode.ServiceUnavailable, mapOf("error" to "stripe_error"))
+                return@post
+            }
+        }
         val productByPrice = stripe.priceIds.entries.associate { (product, price) -> price to product }
         // Which account a purchase event belongs to, and whether it grants at all, is decided ONCE,
         // here, before anything acts on it: the Google stop below revokes a subscription and the
@@ -121,9 +133,24 @@ fun Route.configureStripeWebhookRouting(
         // ⚠⚠ A Stripe purchase over a Google plan stops the Google subscription (D6) — BEFORE
         // anything is booked, because the invoice write below is not idempotent: a failure here
         // asks for redelivery with nothing written yet. Only for an event that WILL grant.
-        if (grantAccount is GrantAccount.Bound && productId != null &&
-            !stopGoogleForStripePurchase(play, store, grantAccount.account, nowMs)
-        ) {
+        //
+        // ⚠⚠ And only for one that STARTS a Stripe plan. The invoice of an earlier one can still be paid, months
+        // after the person moved to Google: taking that for a new purchase revoked the plan they were on.
+        // ⚠⚠ Nor one that grants nothing, or that granted already and is here again only to be booked: the person can have
+        // moved to Google in between.
+        val alreadyGranted = event.type == "invoice.paid" && store.stripeEventSeen(event.grantedKey())
+        val paidUntil = resolvePaidUntil(obj, nowMs, entitlementTtlMs)
+        val startsAPlan = grantAccount is GrantAccount.Bound && productId != null && event.startsAPlan() && paidUntil != null && !alreadyGranted
+        // ⚠⚠ Nor one that nothing bills for any more: after a database was restored every event is sent again, also the
+        // purchase of somebody who moved on to Google since, and who was paid back for it.
+        val isOver = startsAPlan && (grantAccount as GrantAccount.Bound).account.hasGooglePlan() && obj.customer != null &&
+            (stripe.client.billingSubscriptions(obj.customer) ?: run {
+                log.warn("Stripe purchase over a Google plan: could not ask Stripe whether it still bills; asking for redelivery")
+                call.respond(HttpStatusCode.ServiceUnavailable, mapOf("error" to "stripe_error"))
+                return@post
+            }).isEmpty()
+        if (isOver) log.warn("Stripe object {} bought a plan that no longer bills, and the account is on Google Play: nothing granted", obj.id)
+        if (startsAPlan && !isOver && !stopGoogleForStripePurchase(play, store, (grantAccount as GrantAccount.Bound).account, nowMs)) {
             log.warn("Stripe purchase over a Google plan: could not stop the Google subscription; asking for redelivery")
             call.respond(HttpStatusCode.ServiceUnavailable, mapOf("error" to "google_error"))
             return@post
@@ -147,7 +174,7 @@ fun Route.configureStripeWebhookRouting(
             // the `else` here only says why nothing happened.
             "checkout.session.completed", "checkout.session.async_payment_succeeded" ->
                 if (settled) {
-                    grantFromEvent(store, obj, grantAccount, productId, entitlementTtlMs, nowMs, writesStatutoryInvoice = false)
+                    if (!isOver) grantFromEvent(store, obj, grantAccount, productId, paidUntil, nowMs, writesStatutoryInvoice = false)
                 } else {
                     log.info(
                         "Checkout session {} arrived as '{}' with payment_status '{}'; nothing granted until it is paid",
@@ -159,14 +186,29 @@ fun Route.configureStripeWebhookRouting(
             "checkout.session.async_payment_failed" ->
                 log.warn("Checkout session {}: the delayed payment failed; nothing was granted for it", obj.id)
             "invoice.paid" -> {
-                // Asked only for what the payload did not bring: older API shapes carry both.
-                val looksUp = obj.payloadPaymentReference() == null || obj.payloadCardCountry() == null
-                val evidence = if (looksUp) obj.id?.let { stripe.client.invoicePaymentEvidence(it) } else null
-                grantFromEvent(store, obj, grantAccount, productId, entitlementTtlMs, nowMs, writesStatutoryInvoice = true, evidence)
+                val evidence = lookUpPaymentEvidence(stripe, obj)
+                // ⚠⚠ An invoice row is permanent, and one without its payment is found by no later refund or chargeback. So
+                // while Stripe cannot be asked, the plan is granted and the booking waits for the redelivery.
+                // ⚠ Not for ever: Stripe gives up after three days, and a sale with a gap is better than none in the books.
+                val booksNow = evidence != null || obj.payloadPaymentReference() != null || !event.willBeRedelivered(nowMs)
+                if (!alreadyGranted && !isOver) {
+                    grantFromEvent(
+                        store, obj, grantAccount, productId, paidUntil, nowMs,
+                        writesStatutoryInvoice = true, evidence, startsAPlan = event.startsAPlan(), booksInvoice = booksNow,
+                        grantedKey = event.grantedKey(),
+                    )
+                } else if (booksNow && grantAccount is GrantAccount.Bound) {
+                    bookInvoice(store, obj, grantAccount.account.id, evidence, nowMs)
+                }
+                if (!booksNow && (obj.amountPaid ?: 0) > 0 && grantAccount !is GrantAccount.Refused && productId != null) {
+                    log.error("Invoice {} was paid and its payment could not be read from Stripe: granted, not booked yet; asking for redelivery", obj.id)
+                    call.respond(HttpStatusCode.ServiceUnavailable, mapOf("error" to "stripe_error"))
+                    return@post
+                }
             }
             // Cancellation/lapse: "stop reissuing" is the revocation model — the short-lived paid
-            // window simply expires and currentEntitlement falls back to Free (§6). Nothing to write.
-            "customer.subscription.deleted" -> log.info("Stripe subscription deleted; letting entitlement lapse")
+            // window simply expires and currentEntitlement falls back to Free (§6).
+            "customer.subscription.deleted" -> endRenewalGrace(stripe, store, obj, nowMs)
             // Money out (WC-1, §4.7). Recorded so the OSS return can CORRECT the VAT we already
             // remitted on the reversed sale — a money-in-only ledger over-states VAT owed.
             "charge.refunded" -> {
@@ -184,8 +226,48 @@ fun Route.configureStripeWebhookRouting(
                 }
                 creditRefundsFromEvent(store, obj, refunds, nowMs)
             }
+            // ⚠⚠ A refund can be pending when `charge.refunded` reports it: a bank debit always is, and so is a card refund
+            // our balance does not cover yet. Nothing is credited then, and this is the only event that says it is done.
+            "refund.updated", "refund.failed" -> when (obj.status) {
+                "succeeded" -> {
+                    val customer = if (obj.namesNoOneWeKnow(store)) {
+                        stripe.client.chargeCustomer(obj.charge.orEmpty()) ?: run {
+                            log.warn("refund.updated: could not read the charge from Stripe; asking for redelivery")
+                            call.respond(HttpStatusCode.ServiceUnavailable, mapOf("error" to "stripe_error"))
+                            return@post
+                        }
+                    } else {
+                        null
+                    }
+                    val refund = StripeRefund(obj.id, obj.amount, obj.currency).asChargeRefund()
+                    creditRefundsFromEvent(store, obj.copy(id = obj.charge, customer = customer?.customerId), listOfNotNull(refund), nowMs)
+                }
+                // ⚠⚠ Also weeks after it succeeded, when the customer's bank sends it back, and Stripe has no second way to
+                // the same card. A credit note is right as soon as they are paid, whichever way that is.
+                "failed", "canceled" -> log.error(
+                    "Refund {} of payment {} came to nothing ({}, reason {}). ⚠ The customer does not have the money: pay it back by " +
+                        "hand in another way, unless the reason is a dispute, which pays it back itself. {}",
+                    obj.id, obj.paymentIntent ?: obj.charge, obj.status, obj.failureReason,
+                    store.listCreditNotes(0, Long.MAX_VALUE).firstOrNull { it.stripeReferenceId == obj.id }
+                        ?.let { "Credit note ${it.number} stands for it: right once they are paid; correct it in the VAT return if they " +
+                            "never are, or if a new Stripe refund or the dispute writes another." }
+                        ?: "It has no credit note: record one by hand if you pay them outside Stripe.",
+                )
+                else -> log.info("Refund {} is '{}'; credited once it has succeeded", obj.id, obj.status)
+            }
             "charge.dispute.closed" -> {
-                val accountId = creditLostDisputeFromEvent(store, obj, nowMs)
+                // A dispute names no customer. Without one, a payment whose reference we failed to look up when it was
+                // invoiced is nobody's, and the chargeback would change nothing.
+                val customer = if (obj.status == "lost" && obj.namesNoOneWeKnow(store)) {
+                    stripe.client.chargeCustomer(obj.charge.orEmpty()) ?: run {
+                        log.warn("charge.dispute.closed: could not read the charge from Stripe; asking for redelivery")
+                        call.respond(HttpStatusCode.ServiceUnavailable, mapOf("error" to "stripe_error"))
+                        return@post
+                    }
+                } else {
+                    null
+                }
+                val accountId = creditLostDisputeFromEvent(store, obj.copy(customer = obj.customer ?: customer?.customerId), nowMs)
                 if (accountId != null && !revokeAfterLostDispute(store, stripe, accountId, nowMs)) {
                     // ⚠⚠ Refused, NOT acknowledged, for the reason the refund path gives: an
                     // acknowledged event is never redelivered, and a subscription left billing
@@ -201,6 +283,98 @@ fun Route.configureStripeWebhookRouting(
         store.recordStripeEvent(event.id, nowMs)
         call.respond(HttpStatusCode.OK, mapOf("status" to "ok"))
     }
+}
+
+private enum class ClosedAccountPurchase { NotOne, Settled, Retry }
+
+/**
+ * A purchase by an account that has been closed: its subscription bills for something we refuse to provide, and the
+ * closure's own cancellation ran before it existed. Stop it here, and give back what was paid after the closure.
+ * [ClosedAccountPurchase.Retry] when Stripe could not be told, so that the event is redelivered.
+ *
+ * ⚠ An unpaid session counts too: the subscription behind a delayed payment bills when the money comes.
+ * ⚠⚠ The customer decides, and the account id in the metadata only where no account has the customer. A customer attached
+ * to another, open account is that person's, and is never cancelled on the word of the metadata.
+ * ⚠⚠ Only a payment made AFTER the closure is refunded. Stripe redelivers for days, and what was paid before it is
+ * forfeited (`acceptable-use-and-limits.md` §5.2), so the time is the invoice's own, never the time of the event.
+ * ⚠ The invoice is booked either way, before the refund: the money was taken, and the credit note that the refund raises
+ * needs a sale to correct. ⚠ Not without its payment while Stripe cannot be asked for it and will send the event again: the
+ * row is permanent, and no later refund or chargeback would find it. Only `invoice.paid` does both; the session of the
+ * same purchase is not the invoice.
+ */
+private suspend fun settleClosedAccountPurchase(
+    stripe: StripeSupport,
+    store: CommerceStore,
+    event: StripeEvent,
+    nowMs: Long,
+): ClosedAccountPurchase {
+    if (event.type != "invoice.paid" && event.type !in CHECKOUT_GRANT_EVENTS) return ClosedAccountPurchase.NotOne
+    val obj = event.data.`object`
+    val customer = obj.customer?.takeIf { it.isNotBlank() } ?: return ClosedAccountPurchase.NotOne
+    val account = store.findAccountByStripeCustomerId(customer)
+        ?: obj.subscriptionAwareMetadata(ACCOUNT_ID_METADATA_KEY)?.let(store::findAccountById)
+    if (account?.status != AccountStatus.Closed) return ClosedAccountPurchase.NotOne
+    val cancelled = stripe.client.cancelActiveSubscriptions(customer) ?: run {
+        log.warn("A purchase reached closed account {} and Stripe could not be told to stop it; asking for redelivery", shortId(account.id))
+        // ⚠⚠ This can be the last delivery, and the sale belongs in the books whatever else is owed. Booked once per invoice.
+        if (event.type == "invoice.paid" && !event.willBeRedelivered(nowMs)) {
+            bookInvoice(store, obj, account.id, lookUpPaymentEvidence(stripe, obj), nowMs)
+            log.error("Invoice {} of closed account {} is booked and nothing else was done. ⚠ Stop its subscription in Stripe by " +
+                "hand, and refund what was paid after the closure.", obj.id, shortId(account.id))
+        }
+        return ClosedAccountPurchase.Retry
+    }
+    if (cancelled > 0) {
+        log.warn("Stripe object {} is a purchase by closed account {}: {} subscription(s) cancelled, nothing granted", obj.id, shortId(account.id), cancelled)
+    }
+    if (event.type != "invoice.paid" || (obj.amountPaid ?: 0) <= 0) return ClosedAccountPurchase.Settled
+
+    val evidence = lookUpPaymentEvidence(stripe, obj)
+    val paidAfterClosure = obj.paidAfter(account.closedAt)
+    val paymentRef = obj.payloadPaymentReference() ?: evidence?.paymentRef?.takeIf { it.isNotBlank() }
+    if (paymentRef == null && (evidence == null || paidAfterClosure == true) && event.willBeRedelivered(nowMs)) {
+        log.error("Invoice {} of closed account {} was paid and its payment could not be read; asking for redelivery. " +
+            "⚠ If this repeats and it was paid after the closure, refund it by hand in Stripe.", obj.id, shortId(account.id))
+        return ClosedAccountPurchase.Retry
+    }
+    bookInvoice(store, obj, account.id, evidence, nowMs)
+    when (paidAfterClosure) {
+        true -> if (paymentRef == null) {
+            log.error("Invoice {} was paid after account {} was closed and Stripe never named its payment: booked without it. " +
+                "⚠ Refund it by hand in Stripe, and correct its VAT by hand: no credit note will find it.", obj.id, shortId(account.id))
+        } else {
+            if (!stripe.client.refundPayment(paymentRef)) {
+                log.error("Invoice {} was paid on closed account {} and Stripe did not refund it; asking for redelivery. " +
+                    "⚠ If this repeats, refund it by hand in Stripe.", obj.id, shortId(account.id))
+                return ClosedAccountPurchase.Retry
+            }
+            log.warn("Invoice {} was paid after account {} was closed: booked, and Stripe is refunding it", obj.id, shortId(account.id))
+        }
+        false -> log.warn("Invoice {} was paid before account {} was closed: booked, nothing granted, not refunded", obj.id, shortId(account.id))
+        null -> log.error("Invoice {} of closed account {} does not say when it was paid: booked, nothing granted. " +
+            "⚠ If it was paid after the closure, refund it by hand in Stripe.", obj.id, shortId(account.id))
+    }
+    if (paymentRef != null) {
+        // Whoever refunds it by hand first does so before there is an invoice to credit, and that event is spent.
+        val refunds = stripe.client.refundsForCharge(paymentRef) ?: run {
+            log.warn("The refunds of invoice {} could not be read from Stripe; asking for redelivery", obj.id)
+            return ClosedAccountPurchase.Retry
+        }
+        creditRefunds(store, refunds, account.id, store.findInvoiceByPaymentRef(paymentRef), obj.currency, nowMs)
+    }
+    return ClosedAccountPurchase.Settled
+}
+
+/** Whether this invoice was paid after [closedAt]; null if it does not say. Whole seconds, so a tie goes to the customer. */
+private fun StripeObject.paidAfter(closedAt: Long?): Boolean? {
+    val paidAt = statusTransitions?.paidAt ?: return null
+    return closedAt != null && (paidAt + 1) * 1_000 > closedAt
+}
+
+/** Asked only for what the payload did not bring: older API shapes carry both halves. */
+private suspend fun lookUpPaymentEvidence(stripe: StripeSupport, obj: StripeObject): InvoicePaymentEvidence? {
+    val looksUp = obj.payloadPaymentReference() == null || obj.payloadCardCountry() == null
+    return if (looksUp) obj.id?.let { stripe.client.invoicePaymentEvidence(it) } else null
 }
 
 /**
@@ -305,11 +479,16 @@ private fun grantFromEvent(
     obj: StripeObject,
     grantAccount: GrantAccount,
     productId: String?,
-    entitlementTtlMs: Long,
+    validUntil: Long?,
     nowMs: Long,
     writesStatutoryInvoice: Boolean,
     evidence: InvoicePaymentEvidence? = null,
+    startsAPlan: Boolean = true,
+    booksInvoice: Boolean = writesStatutoryInvoice,
+    grantedKey: String? = null,
 ) {
+    // The session events are the ones that write no invoice (WC-1b); `invoice.paid` is the only other grant.
+    val fromCheckout = !writesStatutoryInvoice
     if (productId == null) {
         log.warn("Stripe event missing product_id; skipping grant")
         return
@@ -337,7 +516,10 @@ private fun grantFromEvent(
     // ⚠⚠ Checked: the unverified-account sweep may have deleted an old, never-verified Free account
     // between the lookup above and here. Throw before anything else is written against the
     // id — the event is not recorded, Stripe redelivers, and the retry creates a fresh account.
-    obj.customer?.let {
+    //
+    // ⚠ Attaching also makes Stripe the account's rail, so an invoice of a plan the person has since left must not do it
+    // again: their Google plan would stop being the one a later purchase replaces.
+    obj.customer?.takeIf { startsAPlan || it != account.stripeCustomerId }?.let {
         check(store.attachStripeCustomer(account.id, it)) { "account ${account.id.take(8)}… vanished mid-grant; Stripe will retry" }
     }
 
@@ -362,45 +544,87 @@ private fun grantFromEvent(
         )
         check(recorded) { "account ${account.id.take(8)}… vanished mid-grant; Stripe will retry" }
     }
-    // ⚠ Re-binding the SAME owner every month would append an `account_owner` row per renewal and
-    // supersede the previous one — churn in the A30 history for no change. Bind only on an actual
-    // difference; a genuine re-bind still supersedes as before (§3.4).
+    // ⚠⚠ Only the checkout the buyer just completed may MOVE an account to another realm. An invoice names the realm of
+    // the original checkout for the life of the subscription, so following it would undo, at every renewal, the re-bind
+    // of someone who has since recovered into a new realm (§3.4) — and leave the realm they use now with no open account
+    // bound to it, which is what makes an old closure of that realm mintable again (T-CB-15). An invoice binds only an
+    // account with no realm at all. ⚠ An unchanged owner is never re-bound: each bind appends to the A30 history.
+    // ⚠⚠ And only a checkout STARTED after the account came to its present realm: a delayed payment reports days later, and Stripe
+    // redelivers for days, by when the buyer may have moved on. `created` is in whole seconds, so a tie counts as later.
+    val liveOwner = store.liveOwner(account.id)
+    val startedSinceBound = fromCheckout && obj.created != null &&
+        (obj.created + 1) * 1_000 > (store.liveOwnerSince(account.id) ?: 0)
     (obj.clientReferenceId ?: obj.subscriptionAwareMetadata("owner_id"))?.takeIf { it.isNotBlank() }
-        ?.takeIf { it != store.liveOwner(account.id) }
+        ?.takeIf { liveOwner == null || (startedSinceBound && it != liveOwner) }
         ?.let { store.bindOwner(account.id, it, nowMs) }
 
-    val validUntil = resolvePaidUntil(obj, nowMs, entitlementTtlMs)
-    store.appendEntitlementHistory(
-        EntitlementHistory(
-            accountId = account.id,
-            productId = productId,
-            validFrom = nowMs,
-            validUntil = validUntil,
-            source = EntitlementSource.Stripe,
-            issuedAt = nowMs,
-        ),
-    )
-
-    val amountMinor = obj.amountPaid ?: obj.amountTotal ?: 0
-    if (writesStatutoryInvoice && amountMinor > 0) {
-        val taxMinor = obj.taxAmount()
-        val netMinor = amountMinor - taxMinor
-        store.appendInvoice(
-            InvoiceDraft(
+    if (validUntil == null) {
+        log.info("Stripe object {} pays for a period that is over; booked, nothing granted", obj.id)
+    } else {
+        store.appendEntitlementHistory(
+            EntitlementHistory(
                 accountId = account.id,
-                stripeInvoiceId = obj.id,
-                amountMinor = amountMinor,
-                currency = obj.currency ?: "eur",
-                vatAmountMinor = taxMinor,
-                // Effective rate in basis points (Stripe Tax computes the amount; derive the rate).
-                vatRateBasisPoints = if (netMinor > 0) ((taxMinor * 10_000) / netMinor).toInt() else 0,
-                billingCountry = obj.billingCountry(),
-                ipCountry = secondLocationEvidence(obj, evidence),
+                productId = productId,
+                validFrom = nowMs,
+                validUntil = validUntil,
+                source = EntitlementSource.Stripe,
                 issuedAt = nowMs,
-                paymentRef = paymentReference(obj, evidence),
             ),
         )
     }
+
+    // ⚠⚠ Before the booking: if that fails, the event comes again, and must not grant a second time.
+    grantedKey?.let { store.recordStripeEvent(it, nowMs) }
+
+    if (booksInvoice) bookInvoice(store, obj, account.id, evidence, nowMs)
+}
+
+/**
+ * A subscription that ended with its paid period: no renewal is on its way, so end the [RENEWAL_GRACE_MS] too. ⚠ Left
+ * alone it would refuse the same plan on Google for a day (`BillingRules.refusal`).
+ *
+ * ⚠ Only where the event says that the period is over, nothing else of the customer's bills, and no grant reaches further:
+ * a plan cancelled inside its period runs to the end of what was paid.
+ */
+private suspend fun endRenewalGrace(stripe: StripeSupport, store: CommerceStore, obj: StripeObject, nowMs: Long) {
+    val customer = obj.customer?.takeIf { it.isNotBlank() }
+    val account = customer?.let(store::findAccountByStripeCustomerId)
+    val periodEnd = (obj.items?.data.orEmpty().mapNotNull { it.currentPeriodEnd } + listOfNotNull(obj.currentPeriodEnd)).maxOrNull()
+    val endsWithIt = account != null && periodEnd != null && (obj.endedAt ?: 0) >= periodEnd &&
+        store.listEntitlementHistory(account.id).none {
+            it.source == EntitlementSource.Stripe && it.validUntil > periodEnd * 1_000 + RENEWAL_GRACE_MS
+        } && stripe.client.billingSubscriptions(customer)?.isEmpty() == true
+    if (endsWithIt) store.revokePaidEntitlements(account.id, nowMs)
+    log.info("Stripe subscription deleted; {}", if (endsWithIt) "its period is over, entitlement ended" else "letting entitlement lapse")
+}
+
+/** Write the statutory invoice for [obj], when money actually moved. */
+private fun bookInvoice(
+    store: CommerceStore,
+    obj: StripeObject,
+    accountId: String,
+    evidence: InvoicePaymentEvidence?,
+    nowMs: Long,
+) {
+    val amountMinor = obj.amountPaid ?: obj.amountTotal ?: 0
+    if (amountMinor <= 0) return
+    val taxMinor = obj.taxOn(amountMinor)
+    val netMinor = amountMinor - taxMinor
+    store.appendInvoice(
+        InvoiceDraft(
+            accountId = accountId,
+            stripeInvoiceId = obj.id,
+            amountMinor = amountMinor,
+            currency = obj.currency ?: "eur",
+            vatAmountMinor = taxMinor,
+            // Effective rate in basis points (Stripe Tax computes the amount; derive the rate).
+            vatRateBasisPoints = if (netMinor > 0) ((taxMinor * 10_000) / netMinor).toInt() else 0,
+            billingCountry = obj.billingCountry(),
+            ipCountry = secondLocationEvidence(obj, evidence),
+            issuedAt = nowMs,
+            paymentRef = paymentReference(obj, evidence),
+        ),
+    )
 }
 
 /**
@@ -422,9 +646,10 @@ private fun grantFromEvent(
 private fun paymentReference(obj: StripeObject, evidence: InvoicePaymentEvidence?): String? {
     val reference = obj.payloadPaymentReference() ?: evidence?.paymentRef?.takeIf { it.isNotBlank() }
     if (reference == null) {
-        log.warn(
-            "Invoice carries no PaymentIntent or charge reference and the Stripe lookup found none; " +
-                "a later chargeback on it cannot be linked to a country (see WC-6).",
+        log.error(
+            "Invoice {} is booked without its payment: the event names none and the Stripe lookup {}. ⚠ A later refund or " +
+                "chargeback on it will not find it and has to be linked by hand.",
+            obj.id, if (evidence == null) "failed" else "found none",
         )
     }
     return reference
@@ -456,6 +681,17 @@ private fun StripeObject.billingCountry(): String? =
  * `total_taxes[]`. Without the fallback a taxed sale is recorded at 0 % VAT.
  */
 private fun StripeObject.taxAmount(): Long = tax ?: totalTaxes?.sumOf { it.amount ?: 0 } ?: 0
+
+/**
+ * The tax contained in [paidMinor]. ⚠ Stripe states the tax on the invoice's whole total, and credit on the customer's
+ * balance can pay a part of that (a plan change leaves such credit). That part is no money received, and the invoice that
+ * left the credit was never booked as a correction, so its tax is not in what was paid here. The other way round too: an
+ * amount too small to charge is added to the next invoice, and was booked by nobody.
+ */
+private fun StripeObject.taxOn(paidMinor: Long): Long {
+    val invoiced = total?.takeIf { it > 0 && it != paidMinor } ?: return taxAmount().coerceAtLeast(0)
+    return Math.round(taxAmount().toDouble() * paidMinor / invoiced)
+}
 
 /**
  * The tier an invoice actually charges for, read off the **price** on its lines.
@@ -496,29 +732,44 @@ private fun StripeObject.subscriptionAwareMetadata(key: String): String? =
         ?: subscriptionDetails?.metadata?.get(key)?.takeIf { it.isNotBlank() }
 
 /**
- * How long the paid tier is granted for: the **billing period the payment covers**, falling back to
- * the configured TTL (WC-1b).
+ * How long a plan outlasts its paid period. Stripe opens the renewal's invoice when the period ends and charges it about
+ * an hour later. Without this, every renewal has a gap in which the account is Free, and a token minted in it says Free
+ * for three days. One day, as short as Google's shortest. A payment that fails for longer leaves the account on Free.
+ */
+internal const val RENEWAL_GRACE_MS = 24 * 60 * 60 * 1_000L
+
+/**
+ * Stripe redelivers for three days, about every twelve hours at the end. An event older than this may be the last attempt.
+ * One that does not say when it was created is treated as old. (A test-mode event is sent three times within hours and
+ * never gets this old.)
+ */
+private const val LAST_DELIVERIES_AFTER_MS = 48 * 60 * 60 * 1_000L
+
+/** Recorded like an event id once an `invoice.paid` has granted: should it come again, only its booking is left to do. */
+private fun StripeEvent.grantedKey(): String = "$id:granted"
+
+private fun StripeEvent.willBeRedelivered(nowMs: Long): Boolean =
+    created != null && nowMs - created * 1_000 < LAST_DELIVERIES_AFTER_MS
+
+/**
+ * How long the paid tier is granted for: the **billing period the payment covers** and [RENEWAL_GRACE_MS], falling back
+ * to the configured TTL (WC-1b). Null for a period that is over: an old invoice can be paid long afterwards.
  *
  * ⚠⚠ `current_period_end` is a *Subscription* field and appears on neither a Checkout Session nor an
  * Invoice, so the old read was always null and every purchase silently got the 7-day TTL while the
  * customer was billed monthly. An invoice carries the period on its **line items** (the service
  * period) and, less precisely, at the top level.
  *
- * ⚠ Every candidate must be **in the future** to be used. An invoice's top-level
+ * ⚠ The top-level period counts only when it is **in the future**. An invoice's top-level
  * `period_start`/`period_end` are legitimately *equal* when nothing accrued over a span — Stripe's
  * own reference example shows both set to the creation timestamp — and a zero-length grant would be
- * worse than the fallback it replaced. Ordering prefers the line-item period for the same reason:
- * it is the actual service window rather than a usage-accrual window that may collapse.
+ * worse than the fallback it replaced. The line items are asked first for the same reason: theirs
+ * is the actual service window rather than a usage-accrual window that may collapse.
  */
-private fun resolvePaidUntil(obj: StripeObject, nowMs: Long, entitlementTtlMs: Long): Long {
-    val candidatesSeconds = buildList {
-        obj.currentPeriodEnd?.let { add(it) }
-        obj.lines?.data.orEmpty().mapNotNull { it.period?.end }.maxOrNull()?.let { add(it) }
-        obj.periodEnd?.let { add(it) }
-    }
-    return candidatesSeconds
-        .map { it * 1000 }
-        .firstOrNull { it > nowMs }
+private fun resolvePaidUntil(obj: StripeObject, nowMs: Long, entitlementTtlMs: Long): Long? {
+    val servedUntil = (obj.lines?.data.orEmpty().mapNotNull { it.period?.servedUntil() } + listOfNotNull(obj.currentPeriodEnd)).maxOrNull()
+    if (servedUntil != null) return (servedUntil * 1_000 + RENEWAL_GRACE_MS).takeIf { it > nowMs }
+    return obj.periodEnd?.let { it * 1_000 }?.takeIf { it > nowMs }?.plus(RENEWAL_GRACE_MS)
         ?: (nowMs + entitlementTtlMs)
 }
 
@@ -565,9 +816,8 @@ private fun creditRefundsFromEvent(
     chargeRefunds: List<ChargeRefund>,
     nowMs: Long,
 ) {
-    val refunds = chargeRefunds.filter { it.amountMinor > 0 }.map { Triple(it.id, it.amountMinor, it.currency) }
-    if (refunds.isEmpty()) {
-        log.warn("charge.refunded carried no usable refund entries; nothing credited")
+    if (chargeRefunds.none { it.amountMinor > 0 }) {
+        log.warn("No refund on this event has succeeded; nothing credited yet")
         return
     }
     // The charge names its invoice for subscription payments; that link is what lets us apportion
@@ -588,14 +838,26 @@ private fun creditRefundsFromEvent(
         log.warn("Refund for an unattributable Stripe customer; NOT credited (manual reconciliation needed)")
         return
     }
-    refunds.forEach { (refundId, amountMinor, refundCurrency) ->
+    creditRefunds(store, chargeRefunds, accountId, invoice, obj.currency, nowMs)
+}
+
+/** One [CreditNote] per refund, and none for a refund that has one. */
+private fun creditRefunds(
+    store: CommerceStore,
+    refunds: List<ChargeRefund>,
+    accountId: String,
+    invoice: Invoice?,
+    saleCurrency: String?,
+    nowMs: Long,
+) {
+    refunds.filter { it.amountMinor > 0 }.forEach { refund ->
         val credited = store.appendCreditNote(
             creditNoteDraft(
                 accountId = accountId,
                 kind = CreditNoteKind.Refund,
-                referenceId = refundId,
-                amountMinor = amountMinor,
-                currency = refundCurrency ?: obj.currency ?: "eur",
+                referenceId = refund.id,
+                amountMinor = refund.amountMinor,
+                currency = refund.currency ?: saleCurrency ?: "eur",
                 invoice = invoice,
                 nowMs = nowMs,
             ),
@@ -607,6 +869,11 @@ private fun creditRefundsFromEvent(
         }
     }
 }
+
+/** A dispute or refund that leads to no account by itself: no customer on it, and no invoice with its payment. */
+private fun StripeObject.namesNoOneWeKnow(store: CommerceStore): Boolean =
+    customer.isNullOrBlank() && !charge.isNullOrBlank() &&
+        listOfNotNull(paymentIntent?.takeIf { it.isNotBlank() }, charge).none { store.findInvoiceByPaymentRef(it) != null }
 
 /**
  * `charge.dispute.closed` → a [CreditNote] **only when the dispute was lost**. A dispute we won
@@ -726,7 +993,13 @@ private fun creditNoteDraft(
 // --- Lenient Stripe event shape (only the fields we read; ignoreUnknownKeys covers the rest) ------
 
 @Serializable
-data class StripeEvent(val id: String, val type: String, val data: StripeEventData)
+data class StripeEvent(
+    val id: String,
+    val type: String,
+    val data: StripeEventData,
+    /** When Stripe created the event, seconds; the same on every redelivery. */
+    val created: Long? = null,
+)
 
 @Serializable
 data class StripeEventData(val `object`: StripeObject)
@@ -740,16 +1013,26 @@ data class StripeObject(
     /** The Invoice's spelling of the billing address; a Checkout Session uses `customer_details`. */
     @SerialName("customer_address") val customerAddress: StripeAddress? = null,
     @SerialName("client_reference_id") val clientReferenceId: String? = null,
+    /** When Stripe created this object, seconds. On a Checkout Session: when the buyer started it. */
+    val created: Long? = null,
     /** Checkout Session only: `paid`, `unpaid` or `no_payment_required`. See [isSettledPurchase]. */
     @SerialName("payment_status") val paymentStatus: String? = null,
+    /** Invoice only: why it was written, e.g. `subscription_create`, `subscription_cycle`. */
+    @SerialName("billing_reason") val billingReason: String? = null,
     @SerialName("amount_total") val amountTotal: Long? = null,
     @SerialName("amount_paid") val amountPaid: Long? = null,
     val currency: String? = null,
     val tax: Long? = null,
+    /** Invoice only: what was invoiced. More than [amountPaid] when credit on the customer's balance paid a part. */
+    val total: Long? = null,
     /** Current Invoice shape for the tax amount, one entry per rate. */
     @SerialName("total_taxes") val totalTaxes: List<StripeTaxAmount>? = null,
     val metadata: Map<String, String>? = null,
     @SerialName("current_period_end") val currentPeriodEnd: Long? = null,
+    /** Subscription only: when it ended. It ended with its period if that is not before [currentPeriodEnd]. */
+    @SerialName("ended_at") val endedAt: Long? = null,
+    /** Subscription only, current shape: the period hangs off each item. */
+    val items: StripeSubscriptionItems? = null,
     // --- money out (WC-1) ---
     /** Charge → invoice link; present on subscription charges. Lets a refund apportion VAT. */
     val invoice: String? = null,
@@ -757,8 +1040,10 @@ data class StripeObject(
     val refunds: StripeRefundList? = null,
     /** Dispute amount (the dispute object's own field; charges use `amount_total`/`amount_paid`). */
     val amount: Long? = null,
-    /** Dispute outcome — only `"lost"` reverses revenue. */
+    /** Dispute outcome — only `"lost"` reverses revenue. On a Refund: how far it got. */
     val status: String? = null,
+    /** On a Refund that failed: why. */
+    @SerialName("failure_reason") val failureReason: String? = null,
     /** Carries the card's issuing (BIN) country — the second location evidence (§5). */
     @SerialName("payment_method_details") val paymentMethodDetails: StripePaymentMethodDetails? = null,
     // --- subscription period + metadata (WC-1b) ---
@@ -770,6 +1055,8 @@ data class StripeObject(
     val parent: StripeInvoiceParent? = null,
     /** Older API shape: the same snapshot, top level. Both are read — the endpoint's version picks. */
     @SerialName("subscription_details") val subscriptionDetails: StripeSubscriptionDetails? = null,
+    /** Invoice only: when it was paid. */
+    @SerialName("status_transitions") val statusTransitions: StripeStatusTransitions? = null,
     // --- the payment a chargeback names (WC-6) ---
     /** On a Dispute: the disputed PaymentIntent. On older Invoice shapes: the settling one. */
     @SerialName("payment_intent") val paymentIntent: String? = null,
@@ -778,6 +1065,9 @@ data class StripeObject(
     /** Current Invoice shape: the payment hangs off here, since Invoice has no `charge` field. */
     val payments: StripeInvoicePayments? = null,
 )
+
+@Serializable
+data class StripeStatusTransitions(@SerialName("paid_at") val paidAt: Long? = null)
 
 @Serializable
 data class StripeInvoicePayments(val data: List<StripeInvoicePayment> = emptyList())
@@ -798,6 +1088,12 @@ data class StripeInvoiceParent(
 
 @Serializable
 data class StripeSubscriptionDetails(val metadata: Map<String, String>? = null)
+
+@Serializable
+data class StripeSubscriptionItems(val data: List<StripeSubscriptionItem> = emptyList())
+
+@Serializable
+data class StripeSubscriptionItem(@SerialName("current_period_end") val currentPeriodEnd: Long? = null)
 
 @Serializable
 data class StripeLineList(val data: List<StripeLine> = emptyList())
@@ -825,7 +1121,10 @@ data class StripePriceDetails(val price: String? = null)
 data class StripePriceRef(val id: String? = null)
 
 @Serializable
-data class StripePeriod(val end: Long? = null)
+data class StripePeriod(val end: Long? = null, val start: Long? = null) {
+    /** [end], unless the period has no length and so says nothing about a service. */
+    fun servedUntil(): Long? = end?.takeIf { start == null || it > start }
+}
 
 @Serializable
 data class StripeCustomerDetails(
@@ -857,6 +1156,13 @@ data class StripeCard(val country: String? = null)
 
 /** The Checkout Session events that may grant; both carry the session, so both carry its status. */
 private val CHECKOUT_GRANT_EVENTS = setOf("checkout.session.completed", "checkout.session.async_payment_succeeded")
+
+/** The `billing_reason` of a subscription's first invoice. */
+private const val FIRST_INVOICE = "subscription_create"
+
+/** Whether this event is the purchase of a plan, as opposed to a later invoice of one already bought. */
+private fun StripeEvent.startsAPlan(): Boolean =
+    type in CHECKOUT_GRANT_EVENTS || data.`object`.billingReason == FIRST_INVOICE
 
 /** The one `payment_status` a session grants on. */
 private const val CHECKOUT_PAID = "paid"

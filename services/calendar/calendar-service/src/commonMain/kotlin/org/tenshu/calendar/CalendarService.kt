@@ -2,6 +2,7 @@ package org.tenshu.calendar
 
 import org.tenshu.core.Service
 import org.tenshu.core.collection.list.TList
+import org.tenshu.core.schema.FenceScope
 import org.tenshu.core.schema.ServiceSchema
 import org.tenshu.core.schema.service
 import org.tenshu.core.schema.serviceDataRelation
@@ -14,7 +15,7 @@ import org.tenshu.core.schema.typeOf
  *
  * ```
  * service.events
- *     .searchAll<Event> { calendarId equalTo work }
+ *     .filter<Event> { calendarId equalTo work }   // flat, never `searchAll`: see `SearchAll.kt`
  *     .flow()
  * ```
  *
@@ -63,6 +64,21 @@ interface CalendarService : Service {
     companion object {
         const val ID = "tenshu/calendar/service"
 
+        // ⚠⚠ `fenceScope = FenceScope.SERVICE` below is a claim about this service, and each
+        // sentence here is part of it (`core-schema-fence-relaxation.md` §4.10 has the review).
+        // By shape the service is a leaf: no other service's type holds a Calendar type, Calendar
+        // rows reference nothing outside the service but device ids, and the only pointers in are
+        // plain calendar ids in two preference rows whose readers accept an id with no row. Four
+        // writers act on Calendar rows with nobody asking, and each stands down while the service
+        // is held (§8.7): the launch seed, the subscription refresh, the refresh of calendars
+        // copied from this device, and a reminder notification's buttons.
+        // Do not add a field or relation of a Calendar type to another service, a writer that
+        // takes an absent calendar row for a deleted one, or a writer nobody asked for that does
+        // not ask whether the service is held (`docs/agent.md`, *Writers nobody asked for*).
+        // ⚠ A build reads the scope from its own registry, so the declaration softens a data bump
+        // only for devices already on a build that carries it (§8.1). It never softens the
+        // bump that ships in the same release as the declaration (§8.10).
+        //
         // `maintained = true` opts each relation into generic maintenance
         // (`core-relation-system.md` §9.2.1): the proxy derives the element
         // type, the array key and the element's own key from what is already
@@ -71,7 +87,19 @@ interface CalendarService : Service {
         val Schema: ServiceSchema = service(
             id = ID,
             // v1 = release baseline (re-cut 2026-11-05, core-schema-evolution.md Appendix A.6).
-            version = 1,
+            // v2 = `EventDayOf` and the `Event.StartDay` / `EndDay` / `OneOff` derived properties
+            // (`timeline-home-load-performance.md` §12). Nothing stored reshaped, so the step is empty;
+            // the bump is what makes an older Control refuse a window read by name, never by an
+            // undecodable op.
+            // ⚠ Before v3: check that the releases in the field carry `fenceScope` below. A device
+            // on a build without it fences its whole realm on that bump
+            // (`core-schema-fence-relaxation.md` §8.10).
+            version = 2,
+            // API 3 = the reminder handoff: `PlannedReminderAlerts`, `ConfirmReminderHandoff`,
+            // `ActOnReminderAlert` and the two types the first returns. Additions only, nothing
+            // stored or synced, so `version` and `apiFloor` stay.
+            apiVersion = 3,
+            fenceScope = FenceScope.SERVICE,
             relations = listOf(
                 serviceDataRelation(
                     id = Relations.CALENDARS,

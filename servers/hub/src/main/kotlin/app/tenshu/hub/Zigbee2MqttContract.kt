@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.doubleOrNull
 import org.tenshu.home.device.DeviceCommand
+import org.tenshu.home.device.DeviceState
 import org.tenshu.home.device.HomeDevice
 
 /**
@@ -47,7 +48,7 @@ import org.tenshu.home.device.HomeDevice
  */
 object Zigbee2Mqtt {
 
-    /** The [HomeDevice.bridgeId] of every device this bridge reports. */
+    /** What the id of everything this bridge reports starts with, its own ([Zigbee2MqttBridge.bridgeId]) as well. */
     const val BRIDGE_ID = HomeDevice.BRIDGE_ZIGBEE2MQTT
 
     /** zigbee2mqtt's own default base topic. */
@@ -57,7 +58,7 @@ object Zigbee2Mqtt {
     const val MAX_BRIGHTNESS = 254
 
     /** Hard cap on any single air-sourced text field (name / vendor / model). */
-    const val MAX_TEXT_LENGTH = 64
+    const val MAX_TEXT_LENGTH = BridgeText.MAX_TEXT_LENGTH
 
     /** Hard cap on the serialised `extras` blob per row. */
     const val MAX_EXTRAS_LENGTH = 512
@@ -166,20 +167,8 @@ object Zigbee2Mqtt {
      * stripped, whitespace collapsed, trimmed, capped at [MAX_TEXT_LENGTH].
      * The result is safe to render as a row title in every app.
      */
-    fun sanitiseText(raw: String?, maxLength: Int = MAX_TEXT_LENGTH): String {
-        if (raw.isNullOrEmpty()) return ""
-        val stripped = buildString(raw.length) {
-            for (ch in raw) {
-                // Category Cc/Cf plus anything below space: replaced with a
-                // space rather than dropped, so "a\nb" cannot become "ab".
-                // The two zero-width troublemakers (BOM, ZWSP) go the same way.
-                val control = ch.isISOControl() || ch == '\uFEFF' || ch == '\u200B'
-                append(if (control) ' ' else ch)
-            }
-        }
-        val collapsed = stripped.split(' ').filter { it.isNotBlank() }.joinToString(" ")
-        return if (collapsed.length <= maxLength) collapsed else collapsed.take(maxLength).trimEnd()
-    }
+    fun sanitiseText(raw: String?, maxLength: Int = MAX_TEXT_LENGTH): String =
+        BridgeText.sanitise(raw, maxLength)
 
     // ---- inventory ------------------------------------------------------------------
 
@@ -228,6 +217,10 @@ object Zigbee2Mqtt {
             obj.string("power_source")?.let { put("power_source", JsonPrimitive(sanitiseText(it))) }
             if (type.isNotBlank()) put("type", JsonPrimitive(sanitiseText(type, 32)))
             if (definition == null) put("supported", JsonPrimitive(false))
+            colorTempRange(exposes)?.let { (coolest, warmest) ->
+                put(HomeDevice.EXTRA_COLOR_TEMP_MIN_MIREDS, JsonPrimitive(coolest))
+                put(HomeDevice.EXTRA_COLOR_TEMP_MAX_MIREDS, JsonPrimitive(warmest))
+            }
         }
         return InventoryEntry(
             ieeeAddress = ieee,
@@ -248,14 +241,14 @@ object Zigbee2Mqtt {
     }
 
     /**
-     * The bridge's own inventory row — id == [BRIDGE_ID] (a deliberate
+     * The bridge's own inventory row — id == its [bridgeId] (a deliberate
      * exception to `"<bridgeId>:<local-id>"`: this row *is* the bridge). It
      * carries [HomeDevice.CAP_PERMIT_JOIN], which is how Home discovers that
      * a pairable bridge exists without hard-coding "zigbee2mqtt" in the UI,
      * and it is the `permitJoin` command's target.
      */
-    fun bridgeSelfDevice(coordinatorModel: String = ""): BridgeDevice = BridgeDevice(
-        deviceId = BRIDGE_ID,
+    fun bridgeSelfDevice(bridgeId: String, coordinatorModel: String = ""): BridgeDevice = BridgeDevice(
+        deviceId = bridgeId,
         kind = HomeDevice.KIND_BRIDGE,
         manufacturer = "zigbee2mqtt",
         model = sanitiseText(coordinatorModel),
@@ -289,6 +282,7 @@ object Zigbee2Mqtt {
         if ("state" in names) capabilities += HomeDevice.CAP_POWER
         if ("brightness" in names) capabilities += HomeDevice.CAP_LEVEL
         if ("color_temp" in names) capabilities += HomeDevice.CAP_COLOR_TEMP
+        if ("color_xy" in names || "color_hs" in names) capabilities += HomeDevice.CAP_COLOR
         if ("temperature" in names) capabilities += HomeDevice.CAP_TEMPERATURE
         if ("humidity" in names) capabilities += HomeDevice.CAP_HUMIDITY
         if ("battery" in names) capabilities += HomeDevice.CAP_BATTERY
@@ -303,6 +297,21 @@ object Zigbee2Mqtt {
             obj.string("property")?.let { into += it }
             collectExposeNames(obj["features"] as? JsonArray, into, depth + 1)
         }
+    }
+
+    /** The whites a light can show, coolest to warmest in mireds: the bounds of its `color_temp` expose. */
+    fun colorTempRange(exposes: JsonArray?, depth: Int = 0): Pair<Int, Int>? {
+        if (exposes == null || depth > 4) return null
+        for (element in exposes) {
+            val obj = element as? JsonObject ?: continue
+            if (obj.string("name") == "color_temp") {
+                val coolest = (obj["value_min"] as? JsonPrimitive)?.number()?.toInt()
+                val warmest = (obj["value_max"] as? JsonPrimitive)?.number()?.toInt()
+                if (coolest != null && warmest != null && coolest < warmest) return coolest to warmest
+            }
+            colorTempRange(obj["features"] as? JsonArray, depth + 1)?.let { return it }
+        }
+        return null
     }
 
     /** Device kind from the expose *types* (`light`/`switch`/`climate`), else the capabilities. */
@@ -360,6 +369,16 @@ object Zigbee2Mqtt {
 
                 "color_temp" -> primitive?.number()?.let {
                     state = state.copy(colorTempMireds = it.toInt())
+                }
+
+                "color_mode" -> when (primitive?.content) {
+                    "color_temp" -> state = state.copy(colorMode = DeviceState.COLOR_MODE_TEMP)
+                    "xy", "hs" -> state = state.copy(colorMode = DeviceState.COLOR_MODE_COLOR)
+                    else -> Unit
+                }
+
+                "color" -> colorOf(value as? JsonObject)?.let { (hue, saturation) ->
+                    state = state.copy(colorHue = hue, colorSaturation = saturation)
                 }
 
                 "temperature" -> primitive?.number()?.let {
@@ -446,8 +465,38 @@ object Zigbee2Mqtt {
             }
         }
 
+        DeviceCommand.VERB_SET_COLOR_TEMP ->
+            DeviceCommand.parseColorTempArg(argValue)?.let { """{"color_temp":$it}""" }
+
+        // As xy, which is also what a light reports: the colour then goes out and
+        // comes back through the same conversion (LightColorMath), whatever
+        // zigbee2mqtt's own hue and saturation arithmetic is.
+        DeviceCommand.VERB_SET_COLOR -> DeviceCommand.parseColorArg(argValue)?.let { (hue, saturation) ->
+            val (x, y) = LightColorMath.hueSaturationToXy(hue, saturation)
+            """{"color":{"x":${fourPlaces(x)},"y":${fourPlaces(y)}}}"""
+        }
+
         else -> null
     }
+
+    /**
+     * A reported `color` as hue in degrees and saturation in percent: from its
+     * xy, which is what [setPayload] sends, and from its own hue and
+     * saturation only for a light that reports no xy.
+     */
+    private fun colorOf(color: JsonObject?): Pair<Int, Int>? {
+        if (color == null) return null
+        fun number(key: String) = (color[key] as? JsonPrimitive)?.number()
+        val x = number("x")
+        val y = number("y")
+        if (x != null && y != null) return LightColorMath.xyToHueSaturation(x, y)
+        val hue = number("hue") ?: return null
+        val saturation = number("saturation") ?: return null
+        return Math.round(hue).toInt().mod(360) to Math.round(saturation).toInt().coerceIn(0, 100)
+    }
+
+    /** zigbee2mqtt states xy to four decimal places. */
+    private fun fourPlaces(value: Double): String = (Math.round(value * 10_000) / 10_000.0).toString()
 
     /** `bridge/request/permit_join` payload for a [seconds]-long window (0 = close). */
     fun permitJoinPayload(seconds: Int): String = """{"time":${seconds.coerceAtLeast(0)}}"""

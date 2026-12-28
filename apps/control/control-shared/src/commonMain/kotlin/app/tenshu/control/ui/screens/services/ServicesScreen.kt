@@ -1,11 +1,12 @@
 package app.tenshu.control.ui.screens.services
 
+import app.tenshu.ui.layout.AppContentMaxWidth
+import androidx.compose.foundation.layout.PaddingValues
+import app.tenshu.ui.layout.AppScrollingPage
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -40,6 +41,7 @@ import app.tenshu.control.shared.resources.services_plan_label
 import app.tenshu.control.shared.resources.services_plan_premium
 import app.tenshu.control.shared.resources.services_relay_empty_body
 import app.tenshu.control.shared.resources.services_relay_title
+import app.tenshu.control.shared.resources.services_sign_in_ended_body
 import app.tenshu.control.shared.resources.services_sign_in_to_manage
 import app.tenshu.control.shared.resources.services_sign_up
 import app.tenshu.control.shared.resources.services_storage_pending
@@ -50,7 +52,6 @@ import app.tenshu.control.shared.resources.services_synced_manage_hint
 import app.tenshu.control.shared.resources.services_title
 import app.tenshu.control.ui.common.rememberOpenExternalUrlLauncher
 import app.tenshu.ui.chrome.AppTopAppBar
-import app.tenshu.ui.layout.appContentWidth
 import org.jetbrains.compose.resources.stringResource
 import org.tenshu.storage.common.formatStorageBytes
 
@@ -141,30 +142,28 @@ fun ServicesScreenContent(
     portalBusy: Boolean = false,
 ) {
     Scaffold(topBar = { AppTopAppBar(title = stringResource(Res.string.services_title)) }) { padding ->
-        Box(
-            modifier = Modifier.fillMaxSize().padding(padding),
-            contentAlignment = Alignment.TopCenter,
+        AppScrollingPage(
+            innerPadding = padding,
+            maxWidth = AppContentMaxWidth,
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalAlignment = Alignment.Start,
         ) {
-            Column(
-                modifier = Modifier.fillMaxSize().appContentWidth().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                // Nothing to show only when there is neither funded storage nor a session here.
-                if (cardState.storage == null && !cardState.signedInHere) {
-                    TenshuRelayEmptyCard(onSignUp = onSignUp)
-                } else {
-                    TenshuRelayCard(
-                        cardState = cardState,
-                        onSignIn = onSignIn,
-                        onGetMoreStorage = onGetMoreStorage,
-                        onChangeIdentityMethod = onChangeIdentityMethod,
-                        onDisconnect = onDisconnect,
-                        onManageSubscription = onManageSubscription,
-                        onDeleteAccount = onDeleteAccount,
-                        portalNotice = portalNotice,
-                        portalBusy = portalBusy,
-                    )
-                }
+            // Nothing to show only when there is neither funded storage nor a session here.
+            if (cardState.storage == null && !cardState.signedInHere) {
+                TenshuRelayEmptyCard(onSignUp = onSignUp)
+            } else {
+                TenshuRelayCard(
+                    cardState = cardState,
+                    onSignIn = onSignIn,
+                    onGetMoreStorage = onGetMoreStorage,
+                    onChangeIdentityMethod = onChangeIdentityMethod,
+                    onDisconnect = onDisconnect,
+                    onManageSubscription = onManageSubscription,
+                    onDeleteAccount = onDeleteAccount,
+                    portalNotice = portalNotice,
+                    portalBusy = portalBusy,
+                )
             }
         }
     }
@@ -275,7 +274,9 @@ private fun TenshuRelayCard(
             } else {
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = stringResource(Res.string.services_synced_body),
+                    text = stringResource(
+                        if (cardState.signInEnded) Res.string.services_sign_in_ended_body else Res.string.services_synced_body,
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

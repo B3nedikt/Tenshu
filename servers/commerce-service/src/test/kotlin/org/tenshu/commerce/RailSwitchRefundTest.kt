@@ -180,6 +180,20 @@ class RailSwitchRefundTest {
         assertEquals(1, log2.count { it.startsWith("POST /v1/refunds") }, "a failed refund is made again")
     }
 
+    /** No amount is named, so "nothing left to refund" is Stripe's own word and a retry needs no memory. */
+    @Test
+    fun refundingAWholePayment_takesAlreadyRefundedForDone_andNothingElse() = runBlocking {
+        val log = mutableListOf<String>()
+        assertTrue(stripe(log).refundPayment("pi_1"))
+        assertEquals("POST /v1/refunds null@pi_1|closed_account/null|key=null", log.single())
+        assertTrue(stripe(log, refundBody = """{"id":"re_1","status":"pending"}""").refundPayment("pi_1"), "on its way")
+        assertTrue(!stripe(log, refundBody = """{"id":"re_1","status":"failed"}""").refundPayment("pi_1"))
+        val done = """{"error":{"code":"charge_already_refunded"}}"""
+        assertTrue(stripe(log, refundStatus = HttpStatusCode.BadRequest, refundBody = done).refundPayment("pi_1"))
+        val disputed = """{"error":{"code":"charge_disputed"}}"""
+        assertTrue(!stripe(log, refundStatus = HttpStatusCode.BadRequest, refundBody = disputed).refundPayment("pi_1"))
+    }
+
     @Test
     fun aRefundMadeByHand_capsWhatIsLeftToRefund() = runBlocking {
 

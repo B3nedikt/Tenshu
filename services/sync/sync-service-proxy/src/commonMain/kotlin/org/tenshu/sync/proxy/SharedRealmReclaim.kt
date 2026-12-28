@@ -1,5 +1,9 @@
 package org.tenshu.sync.proxy
 
+import org.tenshu.core.common.content.contentSegmentBytes
+import org.tenshu.core.common.content.contentSegmentsOf
+import org.tenshu.core.common.content.segmentPropertyId
+import org.tenshu.core.file.shared.SharedFileMetadata
 import org.tenshu.core.Composite
 import org.tenshu.core.Data
 import org.tenshu.core.TBoolean
@@ -96,7 +100,20 @@ internal object SharedFileContentEdges {
                     contentId = contentId?.takeIf { thumbnailClass in listed }?.let { sharedThumbnailContentId(it, thumbnailClass) },
                     regenerable = true,
                 )
-            }
+            } + segmentEdges(sessionContext, row, contentId)
+    }
+
+    /**
+     * One edge per segment of [contentId] when the row's size puts it over the cut
+     * (`file-large-file-segments.md` §3.3), as a personal file's row names them.
+     *
+     * ⚠⚠ None for a row that carries no size (a bare composite carries no slots). Left out, a segment's
+     * register stands; named `none`, the relay frees bytes the row still means.
+     */
+    private fun segmentEdges(sessionContext: SessionContext, row: Data, contentId: String?): List<ContentEdge> {
+        val size = SharedFileMetadata.ofRow(row).size ?: return emptyList()
+        return contentSegmentsOf(contentId ?: return emptyList(), size, sessionContext.context.contentSegmentBytes())
+            .map { ContentEdge(segmentPropertyId(SharedFile.DATA_PROPERTY_ID, it.index), it.contentId, regenerable = false) }
     }
 
     private fun typeIdOf(row: Data): String = (row as? Entity<*>)?.type?.get() ?: row.id
@@ -162,15 +179,39 @@ internal fun sharedThumbnailContents(row: Data, contentId: String?): Map<String,
 
 /** What the reclaim backfill's describe step did for one content ([SyncObserver.placeRealmContent], [SyncObserver.reviveRealmContent]). */
 internal sealed interface RealmContentDescribe {
+    /**
+     * For content stored as segments (`file-large-file-segments.md` §11.12): each segment's refs by its content id, to
+     * be described with the content, whose own refs are then its index's alone.
+     */
+    val segments: Map<String, List<String>> get() = emptyMap()
+
+    /** ⚠⚠ The size a row naming segmented content carries: its segment edges follow from it. Null for one object. */
+    val segmentedSize: Long? get() = null
+
     /** In the realm as [refs], every one of which it holds (described, when the caller describes). */
-    data class Described(val refs: List<String>) : RealmContentDescribe
+    data class Described(
+        val refs: List<String>,
+        override val segments: Map<String, List<String>> = emptyMap(),
+        override val segmentedSize: Long? = null,
+    ) : RealmContentDescribe
 
     /** The realm's relay had freed it. The bytes are back as [refs], and the row's next push must revive them. */
-    data class Freed(val refs: List<String>) : RealmContentDescribe
+    data class Freed(
+        val refs: List<String>,
+        override val segments: Map<String, List<String>> = emptyMap(),
+        override val segmentedSize: Long? = null,
+    ) : RealmContentDescribe
 
     /** The personal relay has no manifest of it, or it cannot be opened: nothing may describe it (§4.3 step 1). */
     data object Unsourced : RealmContentDescribe
 
     /** Could not be done now (offline, locked, a failed `PUT` or describe). A later pass tries again. */
     data object Failed : RealmContentDescribe
+}
+
+/** Every content [this] placed for [contentId], to describe in one request: the content and each of its segments. */
+internal fun RealmContentDescribe.contentsOf(contentId: String): Map<String, List<String>> = when (this) {
+    is RealmContentDescribe.Described -> mapOf(contentId to refs) + segments
+    is RealmContentDescribe.Freed -> mapOf(contentId to refs) + segments
+    RealmContentDescribe.Unsourced, RealmContentDescribe.Failed -> emptyMap()
 }

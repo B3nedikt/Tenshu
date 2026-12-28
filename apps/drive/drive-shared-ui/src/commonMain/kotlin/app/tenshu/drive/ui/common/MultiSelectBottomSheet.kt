@@ -1,5 +1,21 @@
 package app.tenshu.drive.ui.common
 
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.plus
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.WindowInsets
+import app.tenshu.drive.shared.resources.multi_select_close
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -59,8 +75,11 @@ fun MultiSelectBottomSheet(
     onDelete: () -> Unit,
     onMove: () -> Unit,
     onOfflineToggled: (Boolean) -> Unit,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    /** The height of the part shown while the sheet is collapsed: the handle and the first row. */
+    onPeekHeightChanged: (Dp) -> Unit = {},
 ) {
+    val density = LocalDensity.current
     Surface(
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 8.dp,
@@ -69,53 +88,67 @@ fun MultiSelectBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                // The sheet runs under the navigation bar; its rows stay clear of it.
+                .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
                 .padding(horizontal = MaterialTheme.spacing.l)
                 .padding(bottom = MaterialTheme.spacing.xxl),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Drag Handle (Clickable to close)
-            Box(
-                modifier = Modifier
-                    .padding(vertical = MaterialTheme.spacing.m)
-                    .width(32.dp)
-                    .height(4.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f))
-                    .clickable(onClick = onClose)
-            )
-
-            // Peek Content: Share and Delete
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = MaterialTheme.spacing.l),
-                horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.s)
+            Column(
+                Modifier.fillMaxWidth().onSizeChanged { onPeekHeightChanged(with(density) { it.height.toDp() }) },
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                // *Share* — opens the folder's sharing screen (drive-manage-access-ux.md
-                // §11). Folder-only: enabled iff exactly one folder is selected,
-                // greyed + inert otherwise.
-                ActionCard(
-                    modifier = Modifier.weight(1f),
-                    icon = Icons.Default.Share,
-                    text = stringResource(Res.string.multi_select_share),
-                    enabled = shareEnabled,
-                    onClick = onShare
-                )
-                // *Share link* — Mode A. P1a wires the click; the host disables
-                // the card unless exactly one file is selected (folder support
-                // is P5 per the proposal's phased plan).
-                ActionCard(
-                    modifier = Modifier.weight(1f),
-                    icon = Icons.Default.Link,
-                    text = stringResource(Res.string.multi_select_share_link),
-                    onClick = onShareLink
-                )
-                ActionCard(
-                    modifier = Modifier.weight(1f),
-                    icon = Icons.Default.Delete,
-                    text = stringResource(Res.string.multi_select_delete),
-                    onClick = onDelete
-                )
+                // Drag handle: a 48 dp target around the drawn bar, named, that closes the sheet.
+                val closeLabel = stringResource(Res.string.multi_select_close)
+                Box(
+                    modifier = Modifier
+                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                        .clickable(onClickLabel = closeLabel, role = Role.Button, onClick = onClose)
+                        .semantics { contentDescription = closeLabel },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(32.dp)
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f))
+                    )
+                }
+
+                // Peek Content: Share and Delete
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = MaterialTheme.spacing.l),
+                    horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.s)
+                ) {
+                    // *Share* — opens the folder's sharing screen (drive-manage-access-ux.md
+                    // §11). Folder-only: enabled iff exactly one folder is selected,
+                    // greyed + inert otherwise.
+                    ActionCard(
+                        modifier = Modifier.weight(1f),
+                        icon = Icons.Default.Share,
+                        text = stringResource(Res.string.multi_select_share),
+                        enabled = shareEnabled,
+                        onClick = onShare
+                    )
+                    // *Share link* — Mode A. P1a wires the click; the host disables
+                    // the card unless exactly one file is selected (folder support
+                    // is P5 per the proposal's phased plan).
+                    ActionCard(
+                        modifier = Modifier.weight(1f),
+                        icon = Icons.Default.Link,
+                        text = stringResource(Res.string.multi_select_share_link),
+                        onClick = onShareLink
+                    )
+                    ActionCard(
+                        modifier = Modifier.weight(1f),
+                        icon = Icons.Default.Delete,
+                        text = stringResource(Res.string.multi_select_delete),
+                        onClick = onDelete
+                    )
+                }
             }
 
             // Expanded Content: The rest of the actions
@@ -127,7 +160,8 @@ fun MultiSelectBottomSheet(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { onOfflineToggled(!isOffline) },
+                        .toggleable(value = isOffline, role = Role.Switch, onValueChange = onOfflineToggled)
+                        .heightIn(min = 48.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.l)
                 ) {
@@ -137,13 +171,14 @@ fun MultiSelectBottomSheet(
                         text = stringResource(Res.string.multi_select_make_offline),
                         style = MaterialTheme.typography.labelMedium
                     )
-                    Switch(checked = isOffline, onCheckedChange = onOfflineToggled)
+                    Switch(checked = isOffline, onCheckedChange = null)
                 }
 
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { onMove() },
+                        .clickable { onMove() }
+                        .heightIn(min = 48.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.l)
                 ) {

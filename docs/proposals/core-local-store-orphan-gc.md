@@ -551,3 +551,49 @@ before. Pinned by `OrphanedFileSweeperTest.aFileWhoseFolderHasNotBeenPulledYetIs
 ⚠ **Not closed:** after the history is pulled, a forward page boundary that splits a folder's row
 from a child's (a move or a re-creation whose rows straddle two pages, with a tick between them) can
 still look like an orphan for one tick. Not observed, and not ruled out.
+
+### 9.9 ⚠⚠ A store wiped under a running pass (2026-12-21)
+
+§9.8's check can be made to pass on a store that was just emptied. *Forget this device* wiped the
+store while the scheduler kept ticking, and on three forgets out of three on one phone:
+
+1. a pull was waiting for the relay when the rows went. It failed (`401`: the device had just left),
+   and then wrote back the cursor it had read before the request;
+2. a cursor above zero with no first-pull marker reads as a store that has pulled its history (the
+   rule for a device upgraded from a build without the marker);
+3. the wipe had also removed `SWEEP_COMPLETE`, so the sweep walked again. The SQLite store answers a
+   point read "absent" from the start of a wipe and still lists its rows until the wipe commits, so
+   every file was listed and every folder was missing;
+4. the device still held its identity, so each file got a tombstone.
+
+One of the forgets put 38 file tombstones into the realm, and other devices applied them. Whether they were pushed before the
+identity went, or were left in the queue and sent after the device was paired into the same realm
+again, was not established. Both are closed.
+
+**Fix.** Each of the first three parts stops this case on its own; the fourth stops what a wipe left queued:
+- `ForgetThisDevice` purges, wipes and replaces the identity inside `SyncScheduler.whileQuiet`: the
+  running cycle is cancelled and waited for, and none starts until the new identity is in place. The
+  retirement stays outside it, because cycles push it. From there on the forget cannot be cancelled.
+  ⚠ A request a cycle had already sent may still finish; it writes nothing to the store.
+- A pull that was not answered writes no cursor.
+- The sweep checks the root and the history again before each delete. A missing root means the store
+  was emptied, never that a file is garbage, and the pass stops and starts over later.
+- The outbound queues are purged a second time after the identity is replaced, so no delete queued
+  during the wipe can be sent by a later pairing.
+- What was held **in memory** because the realm was locked (every part's held saves and the held
+  content, `SyncObserver.discardHeldWork`) is dropped right after the wipe, before the new identity:
+  it is the wiped store's, and the next unlock edge would replay it into the realm paired next.
+  What the device saves after that is the new store's and goes to that realm as usual. Pinned by
+  `ForgetKeepsSyncOutTest.aSaveHeldWhileLockedIsNotSentToTheRealmPairedNext`,
+  `aSaveMadeAfterTheForgetStillGoesToTheRealmPairedNext` and
+  `FileContentManifestEmitTest.contentHeldWhileLocked_isDroppedWithTheHeldWork`.
+  An ended session's part that is still listed drops what its finished consumer left queued too.
+  ⚠ Not covered: staged lane deltas in memory (the durable lane journal is purged), and
+  on iOS the route-1 apps' own engines. Control's is rebuilt after its forget, which drops what it
+  held; whether an app's engine survives a Control forget with held saves has not been checked.
+
+⚠ Any other caller that empties the store in a running process must hold `whileQuiet` too. iOS
+stops its loops and releases the store before the wipe instead; the web runs no orphan sweep.
+
+Pinned by `OrphanedFileSweeperTest.aStoreWipedInTheMiddleOfAPassNeverSendsADelete` and
+`ForgetKeepsSyncOutTest`.

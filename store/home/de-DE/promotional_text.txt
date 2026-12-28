@@ -1,0 +1,1 @@
+Für einen Tenshu Hub, den Heimserver, den du selbst betreibst: Sieh seine Geräte und richte Automationen ein, die sie schalten. Ende-zu-Ende-verschlüsselt.

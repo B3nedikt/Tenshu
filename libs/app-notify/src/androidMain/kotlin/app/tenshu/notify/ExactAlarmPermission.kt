@@ -8,30 +8,27 @@ import android.os.Build
 import android.provider.Settings
 
 /**
- * Reading and requesting Android's exact-alarm permission (`calendar-app.md`
- * §4.4, **Q6**).
+ * Reading and requesting Android's user-granted exact-alarm permission,
+ * `SCHEDULE_EXACT_ALARM`.
  *
- * ⚠⚠ **Nothing in the repo asked for this before CA-5c.**
- * `PunctualAlarmScheduler` only ever *read* `canScheduleExactAlarms()` and
- * silently degraded to an inexact alarm when it was false — correct as a
- * fallback, and invisible as a user experience: a reminder set for 09:00 arrives
- * whenever the OS feels like it, with nothing anywhere explaining why.
+ * ⚠⚠ **Nothing calls this.** `PunctualAlarmScheduler` reads
+ * `canScheduleExactAlarms()` itself and sets an inexact alarm when it is false,
+ * and no screen asks the user for the permission. Control's own alarms are
+ * therefore inexact on a device where the user never granted it: a window of
+ * 45 minutes was seen for an alarm an hour out
+ * (`calendar-reminders-fire-in-calendar.md` §7.2).
  *
- * ## ⚠⚠ Why the permission is asked for by *Control*
+ * ## Whose alarms this is about
  *
- * Gap 4: `USE_EXACT_ALARM` grants exactness without asking, but Play policy
- * restricts it to apps whose **core function** is alarms or calendars.
- * **Calendar is exactly that app** — and the alarm is scheduled by **Control**,
- * which owns the proxy and therefore `AlarmManager`, and which is a
- * sync/permissions app with no such claim. Declaring `USE_EXACT_ALARM` in
- * Control would make the claim from the one app that cannot justify it, so Q6
- * settled on the version that needs no policy argument:
- * `SCHEDULE_EXACT_ALARM`, **asked contextually**, at the moment the user sets
- * their first reminder.
+ * Control's: routines, and a calendar reminder Control shows because the
+ * Calendar app does not hold it. The Calendar app's own reminders do not need
+ * it. Calendar declares `USE_EXACT_ALARM`, which Play reserves for apps whose
+ * core function is alarms or calendars and which is granted at install. Control
+ * is not such an app, so it can only have the version the user grants.
  *
- * ⚠ That timing is the whole point. The permission lives in a Settings screen
- * rather than a dialog, so a request is a *trip out of the app* — and a user
- * sent there cold, at launch, has no idea what they are being asked for.
+ * ⚠ Ask in context. The permission lives in a Settings screen, not a dialog,
+ * so a request is a trip out of the app, and a user sent there at launch has
+ * no idea what they are being asked for.
  */
 object ExactAlarmPermission {
 

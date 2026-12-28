@@ -3,18 +3,18 @@ package org.tenshu.core.common.util
 import org.khronos.webgl.Uint8Array
 import org.khronos.webgl.get
 
-@JsModule("@noble/hashes/sha2")
+@JsModule("@noble/hashes/sha2.js")
 private external object Sha2 {
     fun sha256(data: Uint8Array): Uint8Array
     fun sha512(data: Uint8Array): Uint8Array
 }
 
-@JsModule("@noble/hashes/pbkdf2")
+@JsModule("@noble/hashes/pbkdf2.js")
 private external object Pbkdf2 {
     fun pbkdf2(hash: dynamic, password: Uint8Array, salt: Uint8Array, options: dynamic): Uint8Array
 }
 
-@JsModule("@noble/hashes/utils")
+@JsModule("@noble/hashes/utils.js")
 private external object NobleUtils {
     fun utf8ToBytes(s: String): Uint8Array
 }

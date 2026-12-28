@@ -49,10 +49,10 @@ sources on 2026-10-17 (release configuration; every `DEV_HARNESS` path is compil
 | Fit | Apple Health import, record and save a workout | submit |
 | Photos | albums; the library is empty alone and fills only from Drive on the same phone (no PhotoKit) | ⚠ hold back: an empty app that needs another (4.2 / 4.2.3(i)) |
 | Timeline | turn capture on; until iOS delivers a visit, minutes after leaving a place, the feed shows an empty state that says why | ⚠ risky: a reviewer who does not carry the device sees an empty app |
-| Maps | lists are empty (places come from Timeline), "Saved" cannot save, "Contribute" is a stub, the map shows only the bundled Florence demo tiles, and region download says it is not available | ⚠ hold back |
-| Contacts | rename yourself; no add-contact and no invitation UI on iPhone | ⚠ hold back |
-| Home | read-only; empty without a Tenshu Hub; Settings is a placeholder | ⚠ hold back |
-| Mia | chat over an empty realm answers "nothing matched"; never asked on a real device (`mia-query-layer.md` §19) | ⚠ hold back |
+| Maps | *Add a place* (a pin on the bundled Florence map or a downloaded region), the list, a place on its map, rename, region download; "Saved", "For you" and "Contribute" are not in the iOS shell. ⚠ Run once on a simulator, not on a phone or a Release build; no captures, no `listing.json` (`ios-5-6-audit.md`, Maps) | ⚠ hold back until captured |
+| Contacts | add, edit, delete and import (.vcf) contacts, search, merge duplicates, rename yourself; no invitation UI on iPhone, so *Verify* needs a contact synced from another device | submit (rejected under 5.6 on 2026-12-21 while the list could only be empty, §4) |
+| Home | authors automations, devices read-only; no devices and nothing to save without a Tenshu Hub ([`ios-5-6-audit.md`](ios-5-6-audit.md), Home) | ⚠ hold back |
+| Mia | creates no data: alone it finds nothing ("Nothing matched."), and the app says so; beside Tenshu Calendar it answers calendar questions without sync. Never asked on a real device (`mia-query-layer.md` §19) | ⚠ hold back until an app it reads is on the App Store (`ios-5-6-audit.md`, Mia) |
 
 The review notes of all ten are written regardless, so a held-back app needs only a build.
 
@@ -182,7 +182,7 @@ These are answered once for the developer account, not per app, but each blocks 
   policy" line on the sign-in sheet, because `register` sends `PRIVACY_VERSION`; ⚠ it informs and
   never says "you accept" — the GDPR legal bases are Art. 6(1)(b)/(f), not consent); Drive → Settings; Photos →
   Settings (⚠ now in every build, not only with on-device AI); Fit → Profile → About; Contacts →
-  You; Timeline → Settings → About; Mia → Settings; Home → Settings (the placeholder tab); Maps →
+  You; Timeline → Settings → About; Mia → Settings; Home → Settings; Maps →
   the settings gear's *Offline maps* screen. The same rows exist on Android and desktop, and the web
   Control's Settings, its sign-up and web Drive's Settings link it too. Calendar has no settings,
   profile or about screen, so its link sits at the end of the *Calendars* management screen, with
@@ -205,7 +205,17 @@ These are answered once for the developer account, not per app, but each blocks 
   every shipping iOS path.
 - **Maps' region copy must match the iOS renderer** — iOS draws only downloaded regions, the
   bundled Florence demo, or a sketch; it never streams tiles (B-4). Copy that says otherwise is a
-  2.3 risk (`RegionPickerView.swift`, `MapsPlaceDetailView.swift`).
+  2.3 risk (`RegionPickerView.swift`, `MapsPlaceDetailView.swift`). ⚠ For the same reason *Add a
+  place* lets a pin go only where the phone holds the map (`AddPlaceView.swift`), and the listing
+  says so.
+- **Guideline 5.6, "features hidden during review"** — three rejections so far (Control 2026-11-23,
+  Drive 2026-12-11, Contacts 2026-12-21), none naming a feature. ⚠⚠ Each time the listing or its
+  screenshots showed something the reviewer's single fresh device could not reach: a tab that stays
+  empty, an action left out without a plan, a contact list that only fills through sync. Review
+  notes that explain the absence do not help. Every screenshot in `listing.json` and every line
+  under the description's first feature heading must be reachable by taps on one device with no
+  account; what needs a second device is shown, says why, and is listed under the sync heading
+  (`ios-standalone-first-launch.md` §9.11).
 - **Add for Review is the App Store review.** Distribution → *Add for Review* submits the version
   for the App Store. TestFlight's beta review is TestFlight → *External Testing* → a group → *Submit
   for Review*. They are separate queues and a pass in one says nothing about the other.

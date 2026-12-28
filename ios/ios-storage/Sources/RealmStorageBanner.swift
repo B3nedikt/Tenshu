@@ -4,6 +4,7 @@ import TenshuSdk
 /// The realm-storage banner (`drive-synced-folders.md` §8b.5c) — the iOS half of the strip every
 /// Android app shows, shared by every first-party iOS app. Since SS-1b (`suite-sync-status.md`) it
 /// also says when this device's sync is broken: locked, not recognised, needs attention, offline.
+/// And when a service of this app waits for an update (`core-schema-fence-relaxation.md` §4.16).
 ///
 /// ⚠ Compiled INTO each app target via `ios/ios-storage/storage.yml`, the same convention
 /// `ios-shell` / `ios-onboarding` / `ios-basemap` use — a SwiftPM package cannot be used here
@@ -14,7 +15,7 @@ import TenshuSdk
 /// second renderer rather than a port. What it is *not* is a second decision: the `NoPlan` / `Full`
 /// / `Ok` rule stays in Kotlin (`evaluateRealmStorage`, in `:storage-service-common` with its own
 /// tests) and `RealmStorageSurface` hands over the decision as data (`SyncStripCopy`), worded below
-/// — the shape `DriveBackupSurface.observeStatus()` uses too. Two renderers, one rule, so the platforms
+/// — the shape `PhotoBackupSurface.observeStatus()` uses too. Two renderers, one rule, so the platforms
 /// cannot come to disagree about when a realm counts as full.
 ///
 /// ⚠⚠ iOS is where this gap is worst, not least. `ios-services-status-and-purchase.md` §3.5
@@ -23,6 +24,11 @@ import TenshuSdk
 /// anywhere said so. The rescue needed a *second, non-iOS device* — an iOS-only user had no in-app
 /// path out at all.
 struct RealmStorageBanner: View {
+    /// Called with each answer about the realm's state, whether or not it shows a bar, in the same
+    /// main-actor turn as the bar's text. A root that lays its content out only after the first
+    /// answer does not have the bar push it down.
+    var onAnswer: () -> Void = {}
+
     @StateObject private var model = RealmStorageModel()
     @Environment(\.openURL) private var openURL
 
@@ -40,7 +46,7 @@ struct RealmStorageBanner: View {
                 bar(text)
             }
         }
-        .modifier(RealmStorageObservation(model: model))
+        .modifier(RealmStorageObservation(model: model, onAnswer: onAnswer))
     }
 
     private func bar(_ text: String) -> some View {
@@ -72,6 +78,23 @@ struct RealmStorageBanner: View {
                     .font(.footnote.weight(.semibold))
                     .fixedSize()
             }
+
+            // Only the standalone notice (`ios-standalone-first-launch.md` §9.14): closed once, this
+            // app does not say it again. No problem with sync has this button.
+            if model.dismissible {
+                Button { RealmStorageSurface.shared.dismissStandaloneNotice() } label: {
+                    Image(systemName: "xmark")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        // Drawn at 28 pt so the bar keeps its height; tappable at 44 pt.
+                        .frame(width: 28, height: 28)
+                        .padding(8)
+                        .contentShape(Rectangle())
+                        .padding(-8)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(String(localized: "Dismiss"))
+            }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
@@ -96,12 +119,13 @@ struct RealmStorageBanner: View {
 /// the model first, so a bar that is up does not blink.
 private struct RealmStorageObservation: ViewModifier {
     let model: RealmStorageModel
+    let onAnswer: () -> Void
     @Environment(\.scenePhase) private var scenePhase
 
     func body(content: Content) -> some View {
         content.task(id: scenePhase == .active) {
             guard scenePhase == .active else { return }
-            await model.observe()
+            await model.observe(onAnswer: onAnswer)
         }
     }
 }
@@ -112,6 +136,7 @@ final class RealmStorageModel: ObservableObject {
     @Published var isError = false
     @Published var actionLabel: String?
     @Published var canOpenControl = false
+    @Published var dismissible = false
 
     /// Which call of [observe] owns the published values: a cancelled call unwinds some time after
     /// its replacement has started, and must not publish over it.
@@ -124,7 +149,7 @@ final class RealmStorageModel: ObservableObject {
     /// ⚠ `canOpenControl` is read once per observation rather than observed: it depends on whether
     /// Control is installed and on this app's `LSApplicationQueriesSchemes`. Neither changes while
     /// the app is in the foreground, and iOS offers no notification for it.
-    func observe() async {
+    func observe(onAnswer: @escaping () -> Void = {}) async {
         run += 1
         let mine = run
         let controlInstalled = RealmStorageSurface.shared.canOpenControl()
@@ -135,6 +160,8 @@ final class RealmStorageModel: ObservableObject {
                     guard self.run == mine else { return }
                     self.text = strip.map(SyncStripWords.text)
                     self.actionLabel = strip.flatMap(SyncStripWords.actionLabel)
+                    self.dismissible = strip?.dismissible ?? false
+                    onAnswer()
                 }
             }
             group.addTask { @MainActor in
@@ -174,6 +201,10 @@ enum SyncStripWords {
             return String(localized: "Tenshu is locked. Unlock Control to sync with your other devices.")
         case "device_unrecognized":
             return String(localized: "This device isn't connected to your account any more, so nothing syncs here. Your data on it is safe. Open Control and add this device again from one of your other devices. Don't use Forget this device first, or anything still waiting to upload would be lost.")
+        case "waiting_for_update":
+            return String(localized: "Update this app to get everything. Some new changes from your other devices will appear after the update, and that data can't be changed on this device until then. Everything already here is safe.")
+        case "needs_update":
+            return String(localized: "Update this app to keep syncing. Your other devices use a newer version of Tenshu, so their latest changes aren't arriving on this device. Everything already here is safe.")
         case "needs_attention":
             return String(localized: "Storage needs attention on this device. Your changes are saved here but can't sync yet. Open Control to sync on this device.")
         case "offline":

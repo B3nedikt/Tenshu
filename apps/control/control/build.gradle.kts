@@ -28,12 +28,12 @@ if (outsidePlay) {
 
 android {
     namespace = "app.tenshu.control.android"
-    compileSdk = 37
+    compileSdk { version = release(37) { minorApiLevel = 2 } }
 
     defaultConfig {
         applicationId = "app.tenshu.control.android"
         minSdk = 24
-        targetSdk = 36
+        targetSdk = 37
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

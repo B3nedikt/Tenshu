@@ -1,22 +1,34 @@
 package app.tenshu.photos.ui
 
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.WindowInsets
 import app.tenshu.photos.data.controlCatchingUp
 import app.tenshu.ui.feedback.appControlBlockedLabel
 import app.tenshu.ui.feedback.SyncActivityCapsule
 import app.tenshu.ui.feedback.rememberSyncActivity
+import app.tenshu.ui.input.focusedOnOpen
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.runningFold
 import kotlinx.coroutines.flow.stateIn
 import app.tenshu.photos.data.controlPreviewWakes
+import app.tenshu.photos.ui.components.DecodedPreviews
+import app.tenshu.photos.ui.components.LocalDecodedPreviews
 import app.tenshu.photos.ui.components.LocalPreviewWakes
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.flow.SharingStarted
 import app.tenshu.photos.shared.resources.*
 import app.tenshu.photos.shared.resources.photos_control_fenced_update_app
+import app.tenshu.photos.shared.resources.photos_control_held_update_app
 import app.tenshu.photos.shared.resources.photos_control_fenced_update_both
+import app.tenshu.photos.shared.resources.photos_control_held_update_both
 import app.tenshu.photos.shared.resources.photos_control_fenced_update_control
+import app.tenshu.photos.shared.resources.photos_control_held_update_control
 import app.tenshu.photos.shared.resources.photos_control_fenced_update_unknown
+import app.tenshu.photos.shared.resources.photos_control_held_update_unknown
 import app.tenshu.photos.shared.resources.photos_control_get_action
 import app.tenshu.photos.shared.resources.photos_control_not_installed
 import app.tenshu.photos.shared.resources.photos_control_not_installed_other_channel
@@ -65,6 +77,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
@@ -84,7 +97,7 @@ import app.tenshu.photos.ui.components.PreviewLoader
 import androidx.compose.foundation.layout.PaddingValues
 import org.tenshu.storage.common.RealmStorageState
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.mutableStateListOf
+import app.tenshu.photos.ui.navigation.rememberPhotosNavState
 import app.tenshu.photos.ui.navigation.Destination
 import app.tenshu.photos.ui.navigation.PhotoCollection
 import app.tenshu.ui.layout.AdaptiveNavScaffold
@@ -95,8 +108,7 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import app.tenshu.ui.layout.LocalWindowWidthSizeClass
-import app.tenshu.ui.layout.WindowWidthSizeClass
+import app.tenshu.ui.layout.usesBottomNavigation
 import app.tenshu.ui.layout.LocalNavBarClearance
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.only
@@ -109,11 +121,14 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import app.tenshu.photos.ui.setup.FeatureOfferCard
+import app.tenshu.photos.ui.setup.SetupSheetHost
+import app.tenshu.photos.ui.setup.setupSheetMayShow
+import app.tenshu.photos.ui.setup.SetupStrip
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Box
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.tenshu.photos.data.PhotosRepository
 import app.tenshu.photos.data.syncConnectivity
@@ -125,6 +140,7 @@ import app.tenshu.photos.model.Photo
 import app.tenshu.photos.settings.GridMotionSettings
 import app.tenshu.photos.settings.PhotosPreferences
 import app.tenshu.photos.ui.components.isMotionPlaybackSupported
+import app.tenshu.photos.ui.screens.feed.MotionTrace
 import app.tenshu.photos.ui.screens.albumdetail.AlbumDetailScreen
 import app.tenshu.photos.ui.screens.albumdetail.AlbumDetailUiState
 import app.tenshu.photos.ui.screens.collections.personPage
@@ -139,6 +155,10 @@ import app.tenshu.photos.ui.screens.collections.CollectionsViewModel
 import app.tenshu.photos.ui.screens.collections.SmartAlbum
 import app.tenshu.photos.ui.screens.feed.FeedError
 import app.tenshu.photos.ui.screens.duplicates.DuplicatesScreen
+import app.tenshu.photos.ui.screens.places.PlacesMapScreen
+import app.tenshu.photos.ui.screens.places.PlacesMapViewModel
+import app.tenshu.photos.ui.screens.places.PlacesMapTiles
+import app.tenshu.photos.ui.screens.places.LocalPlacesMapTiles
 import app.tenshu.photos.ui.screens.duplicates.DuplicatesViewModel
 import app.tenshu.photos.ui.screens.feed.PhotosFeedScreen
 import app.tenshu.photos.ui.screens.search.PhotoSearchScreen
@@ -157,6 +177,7 @@ import app.tenshu.photos.ui.screens.viewer.PhotoViewerScreen
 import app.tenshu.photos.ui.screens.viewer.PhotoViewerViewModel
 import kotlinx.coroutines.flow.map
 import org.koin.compose.koinInject
+import org.koin.compose.getKoin
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
 
@@ -202,6 +223,16 @@ private fun ControlBanner(reason: UnreachableReason?) {
                 null ->
                     stringResource(Res.string.photos_control_fenced_update_unknown)
             }
+            is UnreachableReason.Held -> when (r.update) {
+                UpdateTarget.CONTROL ->
+                    stringResource(Res.string.photos_control_held_update_control)
+                UpdateTarget.THIS_APP ->
+                    stringResource(Res.string.photos_control_held_update_app)
+                UpdateTarget.BOTH ->
+                    stringResource(Res.string.photos_control_held_update_both)
+                null ->
+                    stringResource(Res.string.photos_control_held_update_unknown)
+            }
             // ⚠ Normally behind the wall (ADR 0025 §Decision 8); worded anyway, never as an outage.
             // Never reaches a banner — the root shows AppControlCheckingGate first (ADR 0025 §8.6).
             UnreachableReason.Checking -> appControlCheckingLabel()
@@ -244,7 +275,11 @@ fun App(modifier: Modifier = Modifier) {
     // ⚠⚠ A real back stack, not a remembered destination. `KmpNavHost` gives each entry its own
     // `SaveableStateHolder` slot and its own `ViewModelStore`, which is what makes a scrolled feed
     // come back where it was.
-    val backStack = remember { mutableStateListOf<Destination>(Destination.Feed) }
+    // ⚠⚠ Retained with the rows its routes point at, never `remember`ed: a `remember`ed stack is
+    // dropped by every activity recreation, so turning the phone closed the viewer or the places
+    // map and landed on the feed (`PhotosNavStateTest`).
+    val navState = rememberPhotosNavState()
+    val backStack = navState.backStack
     fun pop() { if (backStack.size > 1) backStack.removeLastOrNull() }
     fun push(destination: Destination) { backStack.add(destination) }
     fun selectTop(destination: Destination.TopLevel) = backStack.selectTop(destination)
@@ -261,17 +296,17 @@ fun App(modifier: Modifier = Modifier) {
      */
     // The feed's headers, scrubber and viewer dates, in the app's language.
     val dateWords = rememberDateWords()
-    var viewerPhotos: List<Photo> by remember { mutableStateOf(emptyList()) }
+    var viewerPhotos: List<Photo> by navState::viewerPhotos
     /** The photograph the editor is open on, and the copy it saved (ED-1) — see `Destination.Editor`. */
-    var editingPhoto: Photo? by remember { mutableStateOf(null) }
+    var editingPhoto: Photo? by navState::editingPhoto
     // ED-3: photos whose edit was just saved or reverted, by path — laid over every list the viewer
     // pages until that list carries the same row. ⚠⚠ The live feed catches up only on its reload, and
     // the pager re-reports its list's row on every change, so without this a viewer over the feed
     // went on drawing the photo as it was before the save — for a redaction, the original.
-    var editOverlay by remember { mutableStateOf<Map<String, Photo>>(emptyMap()) }
+    var editOverlay: Map<String, Photo> by navState::editOverlay
     // ED-3: the photo whose edit the user asked to revert, and the viewer that asked.
     var revertingPhoto by remember { mutableStateOf<Pair<Photo, PhotoViewerViewModel>?>(null) }
-    var editedPhotos: List<Photo> by remember { mutableStateOf(emptyList()) }
+    var editedPhotos: List<Photo> by navState::editedPhotos
     var pendingAlbumFor: Photo? by remember { mutableStateOf(null) }
     var creatingAlbum by remember { mutableStateOf(false) }
     /** The album write was refused — said, never swallowed (iOS's *Couldn't Create the Album*). */
@@ -283,7 +318,8 @@ fun App(modifier: Modifier = Modifier) {
     // truth for one fact, and whichever disagreed would be invisible.
     val unreachableReason by repository.controlUnreachableReason().collectAsState()
     val feedViewModel: PhotosFeedViewModel = koinViewModel()
-    val trashViewModel: TrashViewModel = koinViewModel()
+    // ⚠ Moves photos into the trash and lists nothing: the Trash route builds its own that does.
+    val trashViewModel: TrashViewModel = koinViewModel { parametersOf(false) }
     val collectionsViewModel: CollectionsViewModel = koinViewModel()
     // ⚠⚠ **One presenter, hoisted above the nav host**, and it has to be one rather than two.
     // The viewer swipes through the *feed's* photographs and extends them by reading past what is
@@ -306,9 +342,11 @@ fun App(modifier: Modifier = Modifier) {
     val playVideosInGrid by remember(gridMotion) { gridMotion.observePlayVideosInGrid() }
         .collectAsState(initial = PhotosPreferences.PlayVideosInGrid.default)
     // ⚠⚠ Gated on the platform as well as the switch: a platform with no tile player must never be
-    // handed a turn, or the rotation waits forever on a tile that cannot finish (Windows/Linux).
+    // handed a turn, or the rotation waits forever on a tile that cannot finish (Linux).
     LaunchedEffect(playVideosInGrid) {
-        feedViewModel.motion.setEnabled(playVideosInGrid && isMotionPlaybackSupported())
+        val player = isMotionPlaybackSupported()
+        MotionTrace.line { "grid motion: setting ${if (playVideosInGrid) "on" else "off"}, tile player ${if (player) "present" else "absent"}" }
+        feedViewModel.motion.setEnabled(playVideosInGrid && player)
     }
     // Q1: a backgrounded app decoding video is a battery bug. Paused with the lifecycle, resumed
     // with it — the rotation picks up where it was, in document order.
@@ -334,11 +372,12 @@ fun App(modifier: Modifier = Modifier) {
     // ⚠⚠ What lets a change Collections is told of (`indexChanges`, `photos-pets.md` §10.19) be walked
     // for while it is on screen, and owed to the return while it is not: without a surface the view
     // model holds every such change until the next tap. Every page that draws its state counts, and
-    // only while the app is resumed — a backgrounded app walks for nobody.
+    // only while the app is visible — a backgrounded app walks for nobody. ⚠ STARTED, not RESUMED: a
+    // desktop window beside the focused one, or half of a split screen, is still being looked at.
     val collectionsOnScreen = current == Destination.Collections || current is Destination.Section || current is Destination.Smart
-    LifecycleResumeEffect(collectionsOnScreen) {
+    LifecycleStartEffect(collectionsOnScreen) {
         collectionsViewModel.setShown(COLLECTIONS_SURFACE, collectionsOnScreen)
-        onPauseOrDispose { collectionsViewModel.setShown(COLLECTIONS_SURFACE, false) }
+        onStopOrDispose { collectionsViewModel.setShown(COLLECTIONS_SURFACE, false) }
     }
 
     val navItems = photosNavItems(current) { destination ->
@@ -358,6 +397,7 @@ fun App(modifier: Modifier = Modifier) {
     // over IPC.
     // ⚠ `remember` and not a field: one cache per composition of the app, dropped with it.
     val previewCache = remember { PreviewCache() }
+    val decodedPreviews = remember { DecodedPreviews() }
     // ⚠ Keyed on the size as well as the path: the same photograph is a small tile in the year view
     // and a large one in the day view, and a cache keyed on the path alone would keep serving
     // whichever was loaded first.
@@ -454,17 +494,16 @@ fun App(modifier: Modifier = Modifier) {
     // SS-2: "Syncing…" while Control pulls, read through its heartbeat.
     val catchingUp = remember(tenshuClient) { controlCatchingUp(tenshuClient) }
     val syncActivity = rememberSyncActivity(catchingUp)
-    CompositionLocalProvider(LocalPreviewWakes provides previewWakes) {
+    CompositionLocalProvider(LocalPreviewWakes provides previewWakes, LocalDecodedPreviews provides decodedPreviews, LocalDateWords provides dateWords) {
         AdaptiveNavScaffold(
             navItems = navItems,
             // ⚠ The viewer is full-bleed: nav chrome over a photograph is the one place this app must
             // not put a bar. Everything that is not a tab hides it — except Search beside a rail: on
             // a wide window search is a view of the library, not a detour away from it, and losing
             // the rail on clicking the lens emptied the whole window. A phone still gives it the
-            // screen, where the floating pill would sit over the results.
+            // screen, in either orientation, where the floating pill would sit over the results.
             showNav = current is Destination.TopLevel ||
-                (current is Destination.Search &&
-                    LocalWindowWidthSizeClass.current != WindowWidthSizeClass.Compact),
+                (current is Destination.Search && !usesBottomNavigation()),
             // Two tabs: a docked 80dp bar spends a strip of photographs on two buttons.
             compactNavStyle = CompactNavStyle.Floating,
             modifier = modifier,
@@ -481,12 +520,12 @@ fun App(modifier: Modifier = Modifier) {
                 onBack = { pop() },
                 entryProvider = kmpEntryProvider {
                     entry<Destination.Feed> {
-                        // ⚠ Enter-always on a phone: the header slides away as the feed scrolls down
+                        // ⚠ Enter-always on a phone, either way up: the header slides away as the feed scrolls down
                         // and returns on the first scroll up. Wider windows keep it pinned — the room
                         // is not short there, and every wheel tick would move it.
                         // ⚠⚠ Never while selecting: the selection bar holds Add-to-album and Trash,
                         // so it is pinned, and the header is put back as selection starts.
-                        val compact = LocalWindowWidthSizeClass.current == WindowWidthSizeClass.Compact
+                        val compact = usesBottomNavigation()
                         val selecting = feedSelection.isNotEmpty()
                         val headerMayHide by rememberUpdatedState(compact && !selecting)
                         // ⚠ One lambda for the entry's life: the behaviour is remembered against it,
@@ -549,9 +588,9 @@ fun App(modifier: Modifier = Modifier) {
                                 )
                             },
                         ) { padding ->
-                            // ST-3: the room the offer card takes, so the last rows and the scrubber stay clear of it.
-                            var offerHeight by remember { mutableStateOf(0.dp) }
-                            Box(Modifier.padding(padding)) {
+                            Column(Modifier.padding(padding)) {
+                                // OB-3: the setups under way, above the feed (`photos-feature-onboarding.md` §4).
+                                SetupStrip()
                                 PhotosFeedScreen(
                                     items = feedItems,
                                     loadPreview = loadPreview,
@@ -566,7 +605,7 @@ fun App(modifier: Modifier = Modifier) {
                                     onAddToAlbum = { pendingAlbumFor = it },
                                     onRetry = feedItems::refresh,
                                     reason = unreachableReason,
-                                    modifier = Modifier.fillMaxSize(),
+                                    modifier = Modifier.fillMaxWidth().weight(1f),
                                     sectionLabel = { d, ms -> PhotoDates.sectionLabel(d, ms, dateWords) },
                                     density = feedDensity,
                                     yearMarks = feedYearMarks,
@@ -576,15 +615,12 @@ fun App(modifier: Modifier = Modifier) {
                                     onVisibleVideos = feedViewModel.motion::setVisible,
                                     onMotionFinished = feedViewModel.motion::turnFinished,
                                     gridState = feedGridState,
-                                    bottomInset = offerHeight,
                                 )
-                                // ST-3 (control-settings-topics.md §13): the first-run feature offer, OVER the grid and above
-                                // the navigation, never in the grid's layout: it arrives after a catalog read, and a card
-                                // that pushed the photographs down would move them under the user's finger.
-                                FeatureOfferCard(
-                                    show = feedItems.itemCount > 0 && feedSelection.isEmpty(),
-                                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = LocalNavBarClearance.current),
-                                    onHeight = { offerHeight = it },
+                                // OB-3: the first-run sheet, once the feed is read (§4, §24). Full screen, so it moves
+                                // nothing under the user's finger.
+                                SetupSheetHost(
+                                    show = setupSheetMayShow(feedItems.itemCount, feedItems.loadState.refresh, feedSelection.isNotEmpty()),
+                                    hasPhotos = feedItems.itemCount > 0,
                                 )
                             }
                         }
@@ -634,7 +670,69 @@ fun App(modifier: Modifier = Modifier) {
                                 onCreateAlbum = { creatingAlbum = true },
                                 onRetry = collectionsViewModel::retry,
                                 modifier = Modifier.padding(padding),
+                                onOpenPlacesMap = { push(Destination.PlacesMap) }.takeIf { placesMapHere },
+                                onReviewPets = collectionsViewModel::openPetReview,
                             )
+                            // PT-5a: one *"Are these the same pet?"* card at a time, over the tab.
+                            collectionsState.petReview?.let { review ->
+                                app.tenshu.photos.ui.screens.collections.PetReviewDialog(
+                                    review = review,
+                                    loadPreview = loadPreview,
+                                    onToggle = collectionsViewModel::togglePetReviewPhoto,
+                                    onSame = collectionsViewModel::samePet,
+                                    onName = collectionsViewModel::namePetReview,
+                                    onCancelNaming = collectionsViewModel::cancelPetNaming,
+                                    onNotSame = collectionsViewModel::notSamePet,
+                                    onDismiss = collectionsViewModel::closePetReview,
+                                )
+                            }
+                        }
+                    }
+
+                    entry<Destination.PlacesMap> {
+                        // ⚠ Its own view model, per open: the one library read (PM-D8) belongs to the
+                        // screen, and Collections keeps no copy of the library to borrow.
+                        val placesViewModel: PlacesMapViewModel = koinViewModel()
+                        val placesState by placesViewModel.state.collectAsStateWithLifecycle()
+                        // ⚠ Bound on desktop and Android; absent (a test graph), the map draws without regions (§5).
+                        val koin = getKoin()
+                        val placesTiles = remember(koin) { koin.getOrNull<PlacesMapTiles>() }
+                        val placesOnline = remember(koin) { koin.getOrNull<app.tenshu.photos.settings.PlacesMapOnlineSettings>() }
+                        // §21, AP-2: Apple Maps draws the map only where its switch is bound (macOS) and on.
+                        // ⚠ Unknown until read: no map of either kind is drawn before the switch answers.
+                        val placesAppleMaps = remember(koin) { koin.getOrNull<app.tenshu.photos.settings.PlacesAppleMapsSettings>() }
+                        val openFromMap: (app.tenshu.photos.model.Photo) -> Unit = { photo ->
+                            // A pin may sit outside the area the list follows: then the viewer walks the library.
+                            val photos = placesState.photos.takeIf { list -> list.any { it.path == photo.path } } ?: placesState.mapPhotos
+                            viewerPhotos = photos
+                            push(Destination.Viewer(collection = PhotoCollection.Fixed, index = photos.indexOfPath(photo)))
+                        }
+                        val placesNativeMap = app.tenshu.photos.ui.screens.places.rememberPlacesNativeMap(
+                            settings = placesAppleMaps,
+                            state = placesState,
+                            onVisibleArea = placesViewModel::onVisibleArea,
+                            onOpen = openFromMap,
+                            loadPreview = loadPreview,
+                        )
+                        CompositionLocalProvider(
+                            LocalPlacesMapTiles provides placesTiles,
+                            app.tenshu.photos.ui.screens.places.LocalPlacesMapOnline provides placesOnline,
+                        ) {
+                        PlacesMapScreen(
+                            state = placesState,
+                            loadPreview = loadPreview,
+                            onFirstVisibleItem = placesViewModel::onFirstVisibleItem,
+                            onPhotoClick = { photo ->
+                                val photos = placesState.photos
+                                viewerPhotos = photos
+                                push(Destination.Viewer(collection = PhotoCollection.Fixed, index = photos.indexOfPath(photo)))
+                            },
+                            onRetry = placesViewModel::retry,
+                            onBack = { pop() },
+                            onVisibleArea = placesViewModel::onVisibleArea,
+                            onShowAll = placesViewModel::showAll,
+                            nativeMap = placesNativeMap,
+                        )
                         }
                     }
 
@@ -673,6 +771,10 @@ fun App(modifier: Modifier = Modifier) {
                             onBack = { pop() },
                             modifier = Modifier,
                             onRetry = searchViewModel::retry,
+                            // §19: the online place lookup runs on submit, or from its offer.
+                            onSubmit = searchViewModel::submit,
+                            onLookUpOnline = searchViewModel::lookUpOnline,
+                            onPickOnlinePlace = searchViewModel::pickOnlinePlace,
                             // ⚠ Back from the viewer: a photograph trashed there must not still be a
                             // result here (`photos-ios.md` §8.19).
                             onReturn = searchViewModel::refresh,
@@ -939,6 +1041,14 @@ fun App(modifier: Modifier = Modifier) {
                                 koinViewModel(key = photos[index].path) { parametersOf(photos[index]) }
                             val viewerState by viewerViewModel.state.collectAsStateWithLifecycle()
 
+                            // ⚠ A video never outlives the viewer that shows it. The view model is
+                            // keyed by the photograph at this entry's index, so a library that
+                            // changes underneath swaps it for another while this entry stays: the
+                            // old one would keep its stream and its private file until the pop.
+                            DisposableEffect(viewerViewModel) {
+                                onDispose { viewerViewModel.stopVideo() }
+                            }
+
                             // ⚠⚠ The About sheet consumes Back before the nav host does — a nested
                             // `BackHandler`, so the innermost enabled one wins. Without it, Back on an
                             // open sheet leaves the viewer outright: the sheet closes, the photograph
@@ -954,6 +1064,7 @@ fun App(modifier: Modifier = Modifier) {
                                 onPhotoShown = viewerViewModel::onPhotoShown,
                                 onToggleChrome = viewerViewModel::toggleChrome,
                                 onToggleFavourite = viewerViewModel::toggleFavourite,
+                                onPlayVideo = viewerViewModel::playVideo,
                                 // ⚠ The same dialog the feed's long-press opens — one route to filing a
                                 // photo, not a second one that could disagree with it.
                                 onAddToAlbum = { pendingAlbumFor = it },
@@ -979,6 +1090,8 @@ fun App(modifier: Modifier = Modifier) {
                                     if (feedItems.itemCount > 0) feedItems[feedItems.itemCount - 1]
                                 }.takeIf { key.collection == PhotoCollection.Feed },
                                 onToggleInfo = viewerViewModel::toggleInfo,
+                                onToggleCaptions = viewerViewModel::toggleCaptions,
+                                onSaveCaption = viewerViewModel::saveCaption,
                                 // ⚠ The setter, not the toggle: this reports what the scroll DID, and a
                                 // toggle here would close a panel the user had just dragged open (§11).
                                 onInfoOpenChanged = viewerViewModel::setInfoOpen,
@@ -1213,8 +1326,11 @@ const val SELECTION_TRASH_TAG = "photosSelectionTrash"
 const val BULK_OUTCOME_TAG = "photosBulkOutcome"
 const val BULK_OUTCOME_TEXT_TAG = "photosBulkOutcomeText"
 
+/** Test handle for the new-album dialog's name field. */
+const val ALBUM_NAME_FIELD_TAG = "photosAlbumNameField"
+
 @Composable
-private fun NameAlbumDialog(onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
+internal fun NameAlbumDialog(onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
     var name by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1225,7 +1341,7 @@ private fun NameAlbumDialog(onDismiss: () -> Unit, onConfirm: (String) -> Unit) 
                 onValueChange = { name = it },
                 singleLine = true,
                 label = { Text(stringResource(Res.string.photos_album_name)) },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().focusedOnOpen().testTag(ALBUM_NAME_FIELD_TAG),
             )
         },
         confirmButton = { TextButton(onClick = { onConfirm(name) }) { Text(stringResource(Res.string.photos_album_create)) } },
@@ -1290,7 +1406,7 @@ private fun List<Photo>.indexOfPath(photo: Photo): Int =
  * ⚠ Each tab is its own nav entry, so the chrome they share has to be a composable they each call
  * rather than a branch they sit inside.
  * ⚠⚠ The nav bar is NOT here — `AdaptiveNavScaffold` owns it, and it is a rail rather than a bar
- * on anything wider than compact.
+ * only where `usesBottomNavigation()` is false: never on a phone, either way up.
  */
 @Composable
 internal fun TabScaffold(
@@ -1303,24 +1419,36 @@ internal fun TabScaffold(
     // ⚠ Under the floating nav pill the tab runs to the bottom edge and its list pads by
     // `LocalNavBarClearance` instead, which already counts the navigation-bar inset.
     val floatingNav = LocalNavBarClearance.current > 0.dp
+    // The camera cutout is added at the sides so a phone on its side keeps rows out from under it.
+    val bars = if (floatingNav) {
+        ScaffoldDefaults.contentWindowInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+    } else {
+        ScaffoldDefaults.contentWindowInsets
+    }
     Scaffold(
         modifier = modifier,
-        contentWindowInsets = if (floatingNav) {
-            ScaffoldDefaults.contentWindowInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
-        } else {
-            ScaffoldDefaults.contentWindowInsets
-        },
+        contentWindowInsets = bars.union(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)),
         topBar = {
-            Column {
+            // A top bar pads itself below the status bar; without one the banner has to.
+            Column(
+                if (topBar == null) {
+                    Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                } else {
+                    Modifier
+                },
+            ) {
                 topBar?.invoke()
                 // ⚠⚠ One strip, the most important (`suite-sync-status.md` SS-1): Control's state
                 // first, then this device's sync health, then storage. Two stacked bars push the
                 // app's own header off the top of the screen, and the lower fact is rarely
                 // actionable while the upper one is true.
-                SuiteSyncBanner(
-                    problem = syncProblem.value,
-                    controlBanner = { ControlBanner(it) },
-                )
+                // Beside a cutout on a phone on its side: the top bar insets only itself.
+                Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
+                    SuiteSyncBanner(
+                        problem = syncProblem.value,
+                        controlBanner = { ControlBanner(it) },
+                    )
+                }
             }
         },
         content = content,

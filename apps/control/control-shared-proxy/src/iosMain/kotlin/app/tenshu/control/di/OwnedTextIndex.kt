@@ -22,6 +22,7 @@ import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.common.proxy.IosFileDatabase
 import org.tenshu.core.common.proxy.db.ObjectStore
+import org.tenshu.file.proxy.EmbeddedCaptionTextExtractor
 import org.tenshu.file.proxy.TextExtractor
 import org.tenshu.file.proxy.ios.IosImageOcrTextExtractor
 import org.tenshu.file.proxy.ios.IosPageOcr
@@ -121,6 +122,51 @@ fun ownedTextIndexModule(
     }
 }
 
+/**
+ * Photos' own text index on iOS (`photos-ios-text-search.md` PTS-D1…D5): the words in its photos
+ * (Vision) and the captions saved in their files, for Photos' search.
+ *
+ * ⚠⚠ **No custody of its own.** The index sits under Photos' inference root and joins the custody
+ * `ownedInferenceStoresModule` already binds there (PTS-D3): one stamp, one gate for every Photos
+ * store, and its `cancelPass` stops the document pass too. Install it beside that module, never alone.
+ *
+ * ⚠⚠ **Photos only** ([DocumentWalkScope], PTS-D2): the walk lists the names the caption reader
+ * claims, so this copy of A47 never holds a document's words and no PDF reader is bound.
+ *
+ * @param root the inference root `ownedInferenceStoresModule` was given; the index is under its `inference/`.
+ * @param foreground whether Photos is in front now; what [bar]'s per-document check reads.
+ * @param bar whether this module binds the pass's bar. ⚠ `false` where the on-device AI module is
+ *   installed: it binds the one bar both passes read (which also counts a continued task).
+ * @param pageOcr the engine images are read with; `null` binds no OCR reader (captions only).
+ */
+fun photosTextIndexModule(
+    root: String,
+    foreground: () -> Boolean,
+    bar: Boolean,
+    pageOcr: () -> IosPageOcr? = { VisionTextRecognition.takeIf { it.isAvailable } },
+): Module = module {
+    // ⚠ Closed with its graph, as Drive's.
+    single<TextIndex> { Fts5TextIndex(OwnedTextIndex.indexPath(root)) } withOptions {
+        onClose { index -> (index as? Fts5TextIndex)?.let { CoroutineScope(Dispatchers.Default).launch { it.close() } } }
+    }
+    single<DocumentWalkScope> {
+        val captions = EmbeddedCaptionTextExtractor()
+        DocumentWalkScope { name -> captions.handles(name) }
+    }
+    // Images only: no PDF reader, plain or scanned.
+    single<List<TextExtractor>>(named(PLATFORM_OCR_TEXT_EXTRACTORS)) {
+        val ocr = pageOcr() ?: return@single emptyList()
+        listOf(IosImageOcrTextExtractor(ocr))
+    }
+    // ⚠ Battery monitoring on, or iOS reports no level and "battery not low" never holds.
+    if (bar) {
+        single<IndexingConditions>(named("indexingConditions")) {
+            IosIndexingSignals.observe()
+            ForegroundIndexingConditions(read = { IosIndexingSignals.read(foreground()) })
+        }
+    }
+}
+
 /** The qualifier of the database the custody keeps its stamp in, in Drive's container. */
 const val OWNED_TEXT_INDEX_FILES: String = "ownedTextIndexFiles"
 
@@ -132,6 +178,9 @@ object OwnedTextIndex {
 
     /** ⚠ Under `inference/`: the tree a failed backup exclusion purges. */
     fun indexPath(root: String): String = "$root$INDEX_PATH"
+
+    /** The index's logical paths under a root, sidecars included: what an erase by path removes. */
+    val indexFiles: List<String> get() = SIDECARS.map { INDEX_PATH + it }
 
     /**
      * A pass while Drive is in front, at most once per [MIN_INTERVAL_MS] ([PassThrottle]): what a

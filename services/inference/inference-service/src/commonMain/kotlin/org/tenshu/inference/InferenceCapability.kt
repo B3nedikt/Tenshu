@@ -63,13 +63,14 @@ enum class InferenceCapability(
     /**
      * Grouping the same person across a library.
      *
-     * ⚠⚠ **Off, and Settings-only.** `camera-service.md` CD-D7 excludes face *recognition* as
-     * policy and that stands: its subject is a camera classifying non-consenting third parties
-     * continuously. Clustering faces in one's own photo library is a materially different
-     * situation (IN-D3) — but only while it is genuinely chosen, which is what
-     * [offerableInOnboarding] `= false` and a default of `false` together mean.
+     * ⚠⚠ **Off by default, offered unticked.** `camera-service.md` CD-D7 excludes face *recognition*
+     * as policy and that stands: its subject is a camera classifying non-consenting third parties
+     * continuously. Clustering faces in one's own photo library is a materially different situation
+     * (IN-D3), but only while it is genuinely chosen: the first-run sheet offers it **unticked**, with
+     * where face data lives and that turning it off deletes it (`photos-feature-onboarding.md` OB-D4,
+     * which amends IN-D3's *never offered in onboarding*). Asking is not defaulting.
      */
-    FACE_CLUSTERING("faceClustering", offerableInOnboarding = false),
+    FACE_CLUSTERING("faceClustering"),
 
     /**
      * Telling the user's cats and dogs apart, so they can be named like people (`photos-pets.md`
@@ -78,10 +79,10 @@ enum class InferenceCapability(
      * ⚠⚠ **Its own switch, never folded into [FACE_CLUSTERING].** Many people who refuse face
      * recognition will want their dog; making the more sensitive switch the price of the harmless one
      * is the mistake. Withdrawing either deletes only its own templates (`faces.log` / `pets.log`).
-     * ⚠ Not special-category — an animal is not a natural person — but still off by default and
-     * Settings-only for v1 ([offerableInOnboarding] `= false`): asking at first run is a nudge (§4).
+     * ⚠ Not special-category — an animal is not a natural person — but still off by default. Offered
+     * at first run as a neutral, unticked choice (`photos-feature-onboarding.md` OB-D5, OB-4).
      */
-    PET_RECOGNITION("petRecognition", offerableInOnboarding = false),
+    PET_RECOGNITION("petRecognition"),
 
     /**
      * Reading an utterance well enough to pick **which question it is** (MQ-5).

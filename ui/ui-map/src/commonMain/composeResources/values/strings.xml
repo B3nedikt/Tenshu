@@ -4,6 +4,9 @@
     <string name="basemap_offline_attribution">Placeholder map</string>
     <!-- Desktop with no map renderer: the route or pin sits on a plain surface. -->
     <string name="basemap_not_available">Map not available</string>
+    <!-- Over the map's place while it starts: its data is being read and the engine has not drawn a
+         complete first frame yet (photos-places-map.md §6.1b). Never says where the data comes from. -->
+    <string name="basemap_loading">Loading map…</string>
     <!-- ⚠⚠ The ODbL credit for live OSM tiles (docs/oss-licences.md §3): "© OpenStreetMap" plus the
          word for contributors, as osm.org/copyright words it in each language. Never shorten it away.
          It says nothing about where the tiles came from: the chip cannot tell streamed from downloaded. -->
@@ -25,4 +28,8 @@
     <string name="map_choice_apple_body">Apple sees which places, trips and workouts you open, and when. Needs a connection.</string>
     <string name="map_choice_footer">You can change this in Settings at any time. This applies in this app only.</string>
     <string name="map_choice_later">Decide later</string>
+    <!-- Photo places map (photos-places-map.md PM-1): the one circle on the current photo, and the
+         edge marker that points at it when it is off the map. A tap on the edge marker pans there. -->
+    <string name="photo_map_current_photo">The current photo</string>
+    <string name="photo_map_pan_to_photo">The current photo is off the map. Show it</string>
 </resources>

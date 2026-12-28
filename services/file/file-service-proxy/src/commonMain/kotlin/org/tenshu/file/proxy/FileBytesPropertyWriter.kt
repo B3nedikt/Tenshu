@@ -24,6 +24,7 @@ import org.tenshu.core.file.shared.SharedFile
 import org.tenshu.core.file.shared.SharedFileThumbnails
 import org.tenshu.core.file.system.hasDotSegment
 import org.tenshu.core.schema.propertyRef
+import org.tenshu.sync.common.SyncBlockEmitterHolder
 
 /**
  * Joiner-side counterpart to the host's `UploadFileImplementation`-driven
@@ -58,7 +59,9 @@ import org.tenshu.core.schema.propertyRef
  * not retry — hence the barrier).
  */
 class FileBytesPropertyWriter(
-    private val fileDatabase: FileDatabase
+    private val fileDatabase: FileDatabase,
+    /** Knows which uploads still have to read their bytes. `null` only where nothing is ever uploaded. */
+    private val emitterHolder: SyncBlockEmitterHolder? = null,
 ) : ExternalPropertyWriter {
 
     override fun supports(propertyId: String): Boolean =
@@ -150,12 +153,41 @@ class FileBytesPropertyWriter(
     }
 
     /**
+     * ⚠⚠ A fetch can end after the user wrote a version of their own, and is allowed over an older copy that is still here
+     * ([ReplacedCopies]). So it never goes over bytes that are still to be uploaded or were written by somebody else, and
+     * never puts an older content under a row that has moved on: nothing would ever find that copy.
+     */
+    override suspend fun replacing(
+        sessionContext: SessionContext,
+        targetEntityId: DataId,
+        propertyId: String,
+        contentId: String,
+        path: String,
+        promote: suspend () -> Boolean,
+    ): Boolean {
+        if (propertyId != File.Data.id) return promote()
+        return LocalFileWrites.ifIdle(fileDatabase, path) {
+            val named = resolveContentId(sessionContext, targetEntityId, propertyId)
+            when {
+                named != null && named != contentId -> false
+                resolveExternalPath(sessionContext, targetEntityId, propertyId) != path -> false
+                fileDatabase.fileSize(path) != null && isNeeded(sessionContext, path, contentId) -> false
+                else -> promote().also { if (it) LocalFileWrites.forget(fileDatabase, path) }
+            }
+        } ?: false
+    }
+
+    private suspend fun isNeeded(sessionContext: SessionContext, path: String, contentId: String): Boolean =
+        LocalFileWrites.isUnfinished(fileDatabase, path, contentId) || sessionContext.isAnotherFilesCopy(fileDatabase, path) ||
+            (emitterHolder != null && emitterHolder.fileContentEmitter?.hasQueuedContentAt(path) ?: true)
+
+    /**
      * A shared file's content keeps a verified-copy record, so a member can open it with no relay
      * (`drive-streaming-preview.md` §3.6). ⚠ Its byte path is keyed by `fileId`, not by content, so an
      * owner's edit leaves the old bytes in place: only the record says which content they are.
      *
      * ⚠ A personal `File` has none. Its bytes are read through `File.Data`, which trusts the bytes at the
-     * row's path, and a record beside a personal path would be stranded by a move or a received delete,
+     * row's path ([ReplacedCopies] removes those a peer's edit made outdated), and a record beside a personal path would be stranded by a move or a received delete,
      * which [OrphanedBytesSweep] does not know about. Everything under `/.shared/<realmId>` goes with the
      * realm (`SharedRealmEnder`).
      */

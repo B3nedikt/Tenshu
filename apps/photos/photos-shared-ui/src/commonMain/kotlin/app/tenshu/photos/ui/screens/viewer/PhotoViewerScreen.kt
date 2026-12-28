@@ -1,6 +1,9 @@
 package app.tenshu.photos.ui.screens.viewer
 
 import app.tenshu.photos.shared.resources.*
+import app.tenshu.ui.input.endOfText
+import app.tenshu.ui.input.focusedOnOpen
+import app.tenshu.ui.input.rememberOpenSelection
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -17,7 +20,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.filled.PlayArrow
+import app.tenshu.ui.video.VideoPlaybackState
+import app.tenshu.ui.video.VideoPlayer
+import app.tenshu.ui.video.VideoSource
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.safeDrawing
@@ -37,8 +47,15 @@ import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material3.ButtonDefaults
+import app.tenshu.photos.ui.components.ON_BLACK_ACTION
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.AlertDialog
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -140,7 +157,8 @@ import kotlinx.coroutines.flow.take
  * photograph is part of (§11). Downward at the top of that scroll dismisses; downward anywhere
  * else scrolls back to the photograph.
  *
- * ⚠ Still not here: video playback (§5 of `drive-content-preview.md`).
+ * ⚠ A video page draws its poster like any photograph, with a play button over it; pressing it
+ * swaps the poster for the player (`photos-video-support.md` §18).
  */
 @Composable
 fun PhotoViewerScreen(
@@ -197,6 +215,18 @@ fun PhotoViewerScreen(
      * when the photo on screen [Photo.isEdited]; `null` where nothing can revert.
      */
     onRevertEdit: ((Photo) -> Unit)? = null,
+    /** *Show captions* / *Hide captions* in ⋯ (CAP-D5). ⚠ `null` where nothing can switch it. */
+    onToggleCaptions: (() -> Unit)? = null,
+    /**
+     * Plays the video on screen ([PhotoViewerUiState.video] then follows it). ⚠ `null` where nothing
+     * can; the button is also absent where [PhotoViewerUiState.canPlayVideo] is false.
+     */
+    onPlayVideo: (() -> Unit)? = null,
+    /**
+     * Saves the caption the user wrote (CAP-5a); a blank one removes it. The second argument is told
+     * whether it landed. ⚠ `null` where nothing can write it: the sheet then offers no editing.
+     */
+    onSaveCaption: ((Photo, String, (Boolean) -> Unit) -> Unit)? = null,
     /** The date shown in the bar's title, e.g. "9 Apr". Supplied by the shell (`PhotoDates`), so a
      * render test can pin it — the `groupIntoDays` precedent. */
     formatDate: (Long) -> String = { "" },
@@ -206,6 +236,17 @@ fun PhotoViewerScreen(
      * reason as the other two. */
     formatCapturedAt: (Long) -> String = { "" },
 ) {
+    // CAP-5a: the photo the caption editor was opened for, and its starting text; `null` while closed.
+    // ⚠ The photo is captured at opening, so Save writes to it even if the pager moved meanwhile.
+    var editingCaption by remember { mutableStateOf<Pair<Photo, String>?>(null) }
+    editingCaption?.let { (photo, draft) ->
+        CaptionEditor(
+            initial = draft,
+            writing = state.writing,
+            onSave = { text, onDone -> onSaveCaption?.invoke(photo, text, onDone) },
+            onClose = { editingCaption = null },
+        )
+    }
     val pagerState = rememberPagerState(
         initialPage = initialIndex.coerceIn(0, (photos.size - 1).coerceAtLeast(0)),
         // ⚠ A lambda, not a captured count: the feed's list grows while the viewer is open, and a
@@ -312,11 +353,21 @@ fun PhotoViewerScreen(
                 // ⚠ `settledPage`, not `currentPage`: the former changes only once the pager stops,
                 // which is what makes a dwell a dwell (X-4).
                 isSettled = page == pagerState.settledPage,
+                // ⚠ Only the page on screen, and only its own video: a neighbour composed ahead must
+                // not draw the player of the page beside it.
+                video = state.video?.takeIf { page == pagerState.currentPage && it.path == photos[page].path },
+                onPlayVideo = onPlayVideo?.takeIf { state.canPlayVideo },
                 about = if (page == pagerState.currentPage) {
                     {
                         // ⚠ The content is decided in the shared `AboutSheetContent`; the iOS sheet
                         // draws the same one.
-                        AboutSheet(AboutSheetContent.of(state, formatCapturedAt))
+                        val content = AboutSheetContent.of(state, formatCapturedAt)
+                        AboutSheet(
+                            content,
+                            onEditCaption = content.captionDraft
+                                ?.takeIf { onSaveCaption != null }
+                                ?.let { draft -> { editingCaption = state.photo to draft } },
+                        )
                     }
                 } else {
                     null
@@ -367,14 +418,18 @@ fun PhotoViewerScreen(
                         .height(SCRIM_HEIGHT)
                         .align(Alignment.TopCenter)
                         .background(
+                            // ⚠ Full strength down past the date and the place line: 0.6 is what keeps
+                            // small white text at 4.5:1 over a white photograph.
                             Brush.verticalGradient(
-                                listOf(Color.Black.copy(alpha = 0.55f), Color.Transparent),
+                                0f to Color.Black.copy(alpha = 0.6f),
+                                0.65f to Color.Black.copy(alpha = 0.6f),
+                                1f to Color.Transparent,
                             ),
                         ),
                 )
 
                 // ⚠ The bottom bar's scrim, for the same reason as the top one.
-                if (!state.infoOpen) Box(
+                if (!state.infoOpen && !state.videoCoversBar) Box(
                     Modifier
                         .fillMaxWidth()
                         .height(SCRIM_HEIGHT)
@@ -396,26 +451,138 @@ fun PhotoViewerScreen(
                         onAddToAlbum = onAddToAlbum,
                         onTrash = onTrash,
                         onRevertEdit = onRevertEdit,
+                        onToggleCaptions = onToggleCaptions,
                         formatDate = formatDate,
                         formatTime = formatTime,
                         modifier = Modifier.align(Alignment.TopCenter),
                     )
                     // ⚠ Hidden while the About panel is open: the panel is the page scrolled up
                     // (§11), and a bar over it would cover the details it is showing.
-                    if (!state.infoOpen) {
-                        ViewerBottomBar(
-                            state = state,
-                            current = current,
-                            onEdit = onEdit,
-                            onAddToAlbum = onAddToAlbum,
-                            onTrash = onTrash,
-                            modifier = Modifier.align(Alignment.BottomCenter),
-                        )
+                    // ⚠ And while a video is up: the player's own controls sit where the bar does.
+                    if (!state.infoOpen && !state.videoCoversBar) {
+                        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+                            // ⚠ Hidden with the panel too: the panel shows the same caption (CAP-D3).
+                            val caption = state.pageCaption?.takeIf { state.captionsShown }
+                            if (caption != null) ViewerCaption(caption)
+                            ViewerBottomBar(
+                                state = state,
+                                current = current,
+                                onEdit = onEdit,
+                                onAddToAlbum = onAddToAlbum,
+                                onTrash = onTrash,
+                            )
+                        }
                     }
                 }
             }
         }
     }
+}
+
+/** The caption in the About sheet, its *In the file* line, and the button that edits it (CAP-5a). */
+const val ABOUT_CAPTION_TAG = "photos.about.caption"
+const val ABOUT_FILE_CAPTION_TAG = "photos.about.fileCaption"
+const val ABOUT_EDIT_CAPTION_TAG = "photos.about.editCaption"
+const val CAPTION_FIELD_TAG = "photos.about.captionField"
+
+/**
+ * The caption editor (CAP-5a): one field, *Save*, and *Remove* where a caption exists.
+ *
+ * ⚠ Stays open on a failed save and says so: closing would read as saved. ⚠ Never edits the file's
+ * own caption (CAP-D1); the field starts from the user's caption or empty.
+ */
+@Composable
+private fun CaptionEditor(
+    initial: String,
+    writing: Boolean,
+    onSave: (String, (Boolean) -> Unit) -> Unit,
+    onClose: () -> Unit,
+) {
+    var text by remember(initial) { mutableStateOf(initial) }
+    var failed by remember { mutableStateOf(false) }
+    val save: (String) -> Unit = { value ->
+        failed = false
+        onSave(value) { ok -> if (ok) onClose() else failed = true }
+    }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(stringResource(Res.string.photos_viewer_caption_title)) },
+        text = {
+            Column {
+                // A caption is added to more often than retyped, so the cursor opens after it.
+                val field = rememberOpenSelection(text, { text = it.capForEditor() }, ::endOfText)
+                OutlinedTextField(
+                    value = field.value,
+                    onValueChange = field.onValueChange,
+                    minLines = 2,
+                    maxLines = 6,
+                    modifier = Modifier.fillMaxWidth().focusedOnOpen().testTag(CAPTION_FIELD_TAG),
+                )
+                if (failed) {
+                    Text(
+                        stringResource(Res.string.photos_viewer_caption_failed),
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { save(text) }, enabled = !writing && text.trim() != initial.trim()) {
+                Text(stringResource(Res.string.photos_viewer_caption_save))
+            }
+        },
+        dismissButton = {
+            Row {
+                if (initial.isNotEmpty()) {
+                    TextButton(onClick = { save("") }, enabled = !writing) {
+                        Text(stringResource(Res.string.photos_viewer_caption_remove))
+                    }
+                }
+                TextButton(onClick = onClose) { Text(stringResource(Res.string.photos_viewer_caption_cancel)) }
+            }
+        },
+    )
+}
+
+/** The editor's cap, the service's (`PhotoCaption.MAX_CHARS`), so typing never exceeds what is kept. */
+private const val CAPTION_MAX_CHARS = 2_000
+
+/** ⚠ Never half of a surrogate pair: a cut emoji would be saved as a replacement box. */
+private fun String.capForEditor(): String {
+    if (length <= CAPTION_MAX_CHARS) return this
+    val cut = take(CAPTION_MAX_CHARS)
+    return if (cut.last().isHighSurrogate()) cut.dropLast(1) else cut
+}
+
+/** The ⋯ item that switches the viewer's captions (CAP-D5). */
+const val VIEWER_CAPTIONS_TAG = "photos.viewer.captions"
+
+/** The caption drawn over the photo (CAP-D5). */
+const val VIEWER_CAPTION_TAG = "photos.viewer.caption"
+
+/**
+ * The photo's caption over the bottom of the picture (CAP-D5): two lines at most, ellipsised.
+ *
+ * ⚠ On its own translucent band, not on the bar's scrim alone: that scrim is sized for one row of
+ * icons, and a two-line caption above it would sit on bare picture.
+ */
+@Composable
+private fun ViewerCaption(caption: String) {
+    Text(
+        text = caption,
+        style = MaterialTheme.typography.bodyMedium,
+        color = Color.White,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .testTag(VIEWER_CAPTION_TAG),
+    )
 }
 
 /**
@@ -435,6 +602,7 @@ private fun ViewerTopBar(
     onAddToAlbum: ((Photo) -> Unit)?,
     onTrash: ((Photo) -> Unit)?,
     onRevertEdit: ((Photo) -> Unit)?,
+    onToggleCaptions: (() -> Unit)?,
     formatDate: (Long) -> String,
     formatTime: (Long) -> String,
     modifier: Modifier = Modifier,
@@ -473,7 +641,7 @@ private fun ViewerTopBar(
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.72f),
+                    color = Color.White.copy(alpha = 0.9f),
                 )
             }
         }
@@ -511,6 +679,18 @@ private fun ViewerTopBar(
                         text = { Text(if (state.infoOpen) stringResource(Res.string.photos_viewer_about_hide) else stringResource(Res.string.photos_viewer_about)) },
                         onClick = { menuOpen = false; toggle() },
                         leadingIcon = { Icon(Icons.Outlined.Info, contentDescription = null) },
+                    )
+                }
+                onToggleCaptions?.let { toggle ->
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                if (state.captionsShown) stringResource(Res.string.photos_viewer_captions_hide)
+                                else stringResource(Res.string.photos_viewer_captions_show),
+                            )
+                        },
+                        onClick = { menuOpen = false; toggle() },
+                        modifier = Modifier.testTag(VIEWER_CAPTIONS_TAG),
                     )
                 }
                 // ED-3: only on an edited photo, so the item always does something (§5g.2).
@@ -651,6 +831,10 @@ private fun PhotoPage(
      * would download **two unseen originals** (6–18 MB each) every time one photograph is looked at.
      */
     isSettled: Boolean = false,
+    /** This page's video once Play was pressed; `null` for a still, a neighbour, and before that. */
+    video: ViewerVideo? = null,
+    /** Plays this page's video. `null` where this device cannot. */
+    onPlayVideo: (() -> Unit)? = null,
 ) {
     // ⚠ Keyed on the path, so each page keeps its own magnification while it is composed and a
     // recycled page starts at fit-scale rather than inheriting the last photograph's zoom.
@@ -761,6 +945,8 @@ private fun PhotoPage(
         // resting place has to be the same for every photograph, because the photograph is
         // positioned relative to *it* (below).
         val maxReveal = if (about == null) 0f else viewportPx * (1f - PANEL_TOP_FRACTION)
+        // The strip of the viewport-tall panel that stays below the screen even fully open.
+        val panelHiddenStrip = maxHeight * PANEL_TOP_FRACTION
 
         // The photograph's displayed height under `ContentScale.Fit`, and the letterbox margin
         // above and below it.
@@ -973,6 +1159,16 @@ private fun PhotoPage(
                 )
             }
 
+            if (photo.isVideo) {
+                ViewerVideoLayer(
+                    video = video,
+                    fileName = photo.name,
+                    onPlay = onPlayVideo,
+                    // ⚠ With no poster the page's centre holds a spinner or a sentence.
+                    belowCentre = hero !is HeroState.Ready,
+                )
+            }
+
             // ⚠⚠ **A layer positioned by `reveal`, not an element in a scrolling column.** The
             // column version could not work: with the photograph centred in a viewport-tall box,
             // the black margin below it is INSIDE that box, so the distance between the picture's
@@ -988,21 +1184,128 @@ private fun PhotoPage(
                         // ⚠ Order matters: `nestedScroll` must wrap the scroll it is arbitrating
                         // for, so it sits BEFORE `verticalScroll` in the chain.
                         //
-                        // ⚠⚠ **The scroll below currently never scrolls.** Even a full-EXIF camera
-                        // capture's details fit the space the panel is given, so `maxValue` is 0,
-                        // the child consumes nothing and every drag falls through to the
-                        // connection — which is exactly why dragging the panel closes it. The
-                        // `onPreScroll` half is therefore unreachable until something makes this
-                        // content taller: a map, a caption, a shorter screen, or a
-                        // lower anchor. Whoever adds that owns checking the ordering (§11.10).
+                        // ⚠⚠ **The scroll below can scroll since the file's caption arrived** (CAP-2):
+                        // a long caption, or a short screen, makes the content taller than the
+                        // panel. Until then `maxValue` was 0, every drag fell through to the
+                        // connection, and the `onPreScroll` half was unreachable. ⚠ That ordering
+                        // (content back to its top before the panel lowers; a raise taken by the
+                        // panel before the content scrolls) is now live and NOT yet seen on a
+                        // device (§11.10).
                         .nestedScroll(panelNested)
-                        .verticalScroll(panelScroll),
+                        .verticalScroll(panelScroll)
+                        // ⚠⚠ The panel is viewport-tall but rises only `maxReveal`, so its bottom
+                        // PANEL_TOP_FRACTION always sits below the screen. Without this padding the
+                        // end of a long sheet scrolls to that hidden edge and can never be read.
+                        // After `verticalScroll`, so it pads the content, not the viewport.
+                        .padding(bottom = panelHiddenStrip),
                 ) { panel() }
             }
         }
     }
 }
 
+
+/** The play button on a video page. */
+const val VIEWER_PLAY_TAG = "viewer-play-video"
+
+/** The progress shown while a video is fetched for a player that needs the whole file. */
+const val VIEWER_VIDEO_LOADING_TAG = "viewer-video-loading"
+
+/** The sentence shown for a video that could not be fetched or played. */
+const val VIEWER_VIDEO_FAILED_TAG = "viewer-video-failed"
+
+/**
+ * What a video page draws over its poster (`photos-video-support.md` §18): the play button, then
+ * the fetch's progress, then the player.
+ *
+ * ⚠ The poster stays underneath until the player has a frame, so pressing Play never blanks the
+ * page. Leaving the page is what stops the video.
+ */
+@Composable
+private fun BoxScope.ViewerVideoLayer(video: ViewerVideo?, fileName: String, onPlay: (() -> Unit)?, belowCentre: Boolean) {
+    when (video?.phase) {
+        // ⚠ A failed video keeps its button, under the sentence: the failure is often "not here yet".
+        null, ViewerVideoPhase.FAILED -> if (onPlay != null) {
+            if (video != null) VideoFailed()
+            IconButton(
+                onClick = onPlay,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .offset(y = if (belowCentre || video != null) 96.dp else 0.dp)
+                    .size(72.dp)
+                    .background(Color.Black.copy(alpha = 0.55f), CircleShape)
+                    .testTag(VIEWER_PLAY_TAG),
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.PlayArrow,
+                    contentDescription = stringResource(Res.string.photos_viewer_play_video),
+                    tint = Color.White,
+                    modifier = Modifier.size(44.dp),
+                )
+            }
+        }
+
+        ViewerVideoPhase.LOADING -> {
+            val total = video.totalBytes?.takeIf { it > 0L }
+            val modifier = Modifier
+                .align(Alignment.Center)
+                .size(72.dp)
+                .background(Color.Black.copy(alpha = 0.55f), CircleShape)
+                .padding(12.dp)
+                .testTag(VIEWER_VIDEO_LOADING_TAG)
+            // ⚠ Determinate once the size is known: a long video is a long wait, and a spinner
+            // that says nothing for a minute reads as a hang.
+            if (total != null) {
+                CircularProgressIndicator(
+                    progress = { (video.bytesRead.toFloat() / total).coerceIn(0f, 1f) },
+                    color = Color.White,
+                    modifier = modifier,
+                )
+            } else {
+                CircularProgressIndicator(color = Color.White, modifier = modifier)
+            }
+        }
+
+        ViewerVideoPhase.READY -> {
+            val source = remember(video.stream, video.localPath) {
+                video.stream?.let { VideoSource.Stream(it, fileName) } ?: video.localPath?.let { VideoSource.File(it) }
+            }
+            var playback: VideoPlaybackState by remember(source) { mutableStateOf(VideoPlaybackState.Buffering) }
+            when {
+                source == null || playback is VideoPlaybackState.Failed -> VideoFailed()
+                else -> {
+                    VideoPlayer(
+                        source = source,
+                        // ⚠ Opaque only once a frame is up, so the poster shows through until then.
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(if (playback == VideoPlaybackState.Rendering) Color.Black else Color.Transparent)
+                            .windowInsetsPadding(WindowInsets.safeDrawing),
+                        onStateChanged = { playback = it },
+                    )
+                    if (playback == VideoPlaybackState.Buffering) {
+                        CircularProgressIndicator(color = Color.White, modifier = Modifier.align(Alignment.Center))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BoxScope.VideoFailed() {
+    Text(
+        text = stringResource(Res.string.photos_viewer_video_failed),
+        color = Color.White,
+        textAlign = TextAlign.Center,
+        modifier = Modifier
+            .align(Alignment.Center)
+            .padding(32.dp)
+            .background(Color.Black.copy(alpha = 0.55f), MaterialTheme.shapes.medium)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .testTag(VIEWER_VIDEO_FAILED_TAG),
+    )
+}
 
 /**
  * Keeps the panel's *state* and how far it has been pulled up agreeing, in both directions.
@@ -1114,6 +1417,8 @@ private fun UnopenablePhoto(advice: ImageCodecAdvice, modifier: Modifier = Modif
 @Composable
 private fun AboutSheet(
     content: AboutSheetContent,
+    /** Opens the caption editor (CAP-5a). ⚠ `null` where the sheet offers no editing. */
+    onEditCaption: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -1151,6 +1456,43 @@ private fun AboutSheet(
             style = MaterialTheme.typography.bodySmall,
             color = Color.White.copy(alpha = 0.62f),
         )
+
+        // The file's own caption (CAP-D3), where Google's sheet asks for one. ⚠ Selectable, because
+        // a caption is text someone wrote and may want to copy, and nothing else here is.
+        content.caption?.let {
+            SelectionContainer {
+                Text(
+                    text = it,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = Color.White,
+                    modifier = Modifier.padding(top = 12.dp).testTag(ABOUT_CAPTION_TAG),
+                )
+            }
+        }
+        // CAP-D6: the file's own, under the user's, where the two differ. Neither hides the other.
+        content.fileCaption?.let {
+            SelectionContainer {
+                Text(
+                    text = stringResource(Res.string.photos_viewer_caption_in_file, it),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.62f),
+                    modifier = Modifier.padding(top = 4.dp).testTag(ABOUT_FILE_CAPTION_TAG),
+                )
+            }
+        }
+        onEditCaption?.let { edit ->
+            TextButton(
+                onClick = edit,
+                contentPadding = PaddingValues(0.dp),
+                colors = ButtonDefaults.textButtonColors(contentColor = ON_BLACK_ACTION),
+                modifier = Modifier.testTag(ABOUT_EDIT_CAPTION_TAG),
+            ) {
+                Text(
+                    if (content.captionDraft.isNullOrEmpty()) stringResource(Res.string.photos_viewer_caption_add)
+                    else stringResource(Res.string.photos_viewer_caption_edit),
+                )
+            }
+        }
 
         // ⚠ Omitted entirely when it is in none — an empty "Albums" heading is a section that
         // exists to say nothing.

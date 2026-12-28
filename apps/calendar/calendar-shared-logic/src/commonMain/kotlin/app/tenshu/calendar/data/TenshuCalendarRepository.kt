@@ -1,5 +1,11 @@
 package app.tenshu.calendar.data
 
+import org.tenshu.core.inRange
+import org.tenshu.core.equalTo
+import org.tenshu.core.collection.list.filter
+import org.tenshu.calendar.endDay
+import org.tenshu.calendar.startDay
+import org.tenshu.calendar.oneOff
 import app.tenshu.calendar.data.external.ExternalCalendar
 import app.tenshu.calendar.data.external.ExternalCopyBatches
 import app.tenshu.calendar.data.external.ExternalCopyIds
@@ -97,6 +103,7 @@ import org.tenshu.core.collection.list.toList
 import org.tenshu.core.Data
 import org.tenshu.core.TResult
 import org.tenshu.core.orThrow
+import org.tenshu.core.orThrowError
 import org.tenshu.core.common.TenshuClient
 import org.tenshu.core.entity.Entity
 import org.tenshu.core.get
@@ -148,7 +155,18 @@ class TenshuCalendarRepository(
      */
     // ⚠ Required, never defaulted (ADR 0025 §8.6): `null` only where no engine exists (tests), stated there.
     private val reachability: ControlReachability?,
+    /**
+     * Whether this device holds Calendar (`core-schema-fence-relaxation.md` §8.7): the proxy
+     * refuses every Calendar write, and the rows here have stopped following the realm. Asked by
+     * the writers nobody is watching, which skip their run. ⚠ Asked of the proxy each time, never
+     * read from a flow a screen collects: the seed runs at launch, before such a flow has its
+     * first value. ⚠ Required, never defaulted: a root that left it out would seed and
+     * refresh through a hold with nothing failing.
+     */
+    private val held: suspend () -> Boolean,
 ) : CalendarRepository, CalendarMirrorRepository {
+
+    override suspend fun calendarHeld(): Boolean = held()
 
     override fun controlReachable(): Flow<Boolean?> = reachability?.state ?: flowOf(true)
 
@@ -194,7 +212,9 @@ class TenshuCalendarRepository(
 
         val hidden = if (includeHidden) emptySet() else hiddenCalendarIds()
 
-        return resolveOccurrences(eventRows(), overrideRows(), from, to, hidden)
+        val events = oneOffSelection(from, to).getAll().rows(strict = false, "events")
+            .plusSeries(seriesSelection().getAll().rows(strict = false, "events"))
+        return resolveOccurrences(events, overrideRows(), from, to, hidden)
     }
 
     /**
@@ -269,8 +289,12 @@ class TenshuCalendarRepository(
         to: LocalDate,
     ): Flow<List<ResolvedOccurrence>> {
         if (to < from) return flowOf(emptyList())
-        return combine(eventRowsFlow(), overrideRowsFlow()) { events, overrides ->
-            resolveOccurrences(events, overrides, from, to, hidden = emptySet())
+        return combine(
+            oneOffSelection(from, to).flow().map { it.rows() },
+            seriesSelection().flow().map { it.rows() },
+            overrideRowsFlow(),
+        ) { oneOffs, series, overrides ->
+            resolveOccurrences(oneOffs.plusSeries(series), overrides, from, to, hidden = emptySet())
         }
     }
 
@@ -356,6 +380,10 @@ class TenshuCalendarRepository(
         val gate = reachability
         while (true) {
             gate?.awaitRealmWritable()
+            // ⚠ Held: no calendar rows here says nothing about the realm, whose rows are waiting
+            // for this device's update, and the default-calendar preference is another service's
+            // row that the hold would let out. The seed runs again at the next launch.
+            if (held()) return
             try {
                 seedDefaultCalendar(beforeEachWrite = { gate?.refuseIfRealmWritesHeld() })
                 return
@@ -446,7 +474,7 @@ class TenshuCalendarRepository(
             // `SaveEvent` treats an omitted optional as absent — so the existing
             // value would be lost if this were threaded through as "".
             exceptionDates = existingExceptionDates(eventId),
-        )
+        ).orThrowError()
         return eventId
     }
 
@@ -459,15 +487,15 @@ class TenshuCalendarRepository(
             title = draft.title,
             location = draft.location,
             notes = draft.notes,
-        )
+        ).orThrowError()
     }
 
     override suspend fun deleteEvent(eventId: String) {
-        client.calendarService.deleteEvent(eventId)
+        client.calendarService.deleteEvent(eventId).orThrowError()
     }
 
     override suspend fun deleteOccurrence(eventId: String, recurrenceId: String) {
-        client.calendarService.deleteOccurrence(eventId, recurrenceId)
+        client.calendarService.deleteOccurrence(eventId, recurrenceId).orThrowError()
     }
 
     // ── calendar management ──────────────────────────────────────────────────
@@ -484,14 +512,14 @@ class TenshuCalendarRepository(
             name = name,
             colorArgb = colorArgb,
             sensitive = sensitive,
-        )
+        ).orThrowError()
         return id
     }
 
     override suspend fun deleteCalendar(calendarId: String) {
         // ⚠ Under [mirrorWriteLock]: a mirror refresh mid-write would otherwise upsert events and
         // reminders into the calendar this just deleted, and nothing would ever sweep them.
-        mirrorWriteLock.withLock { client.calendarService.deleteCalendar(calendarId) }
+        mirrorWriteLock.withLock { client.calendarService.deleteCalendar(calendarId).orThrowError() }
 
         // ⚠⚠ Re-point the default *after* the delete, and only if it pointed
         // here. Leaving it dangling would break every editor-less create — Mia's
@@ -574,12 +602,12 @@ class TenshuCalendarRepository(
             calendarId = calendarId,
             name = name.trim().ifBlank { DEFAULT_SUBSCRIPTION_NAME },
             colorArgb = CALENDAR_SUBSCRIPTION_COLOR,
-        )
+        ).orThrowError()
         client.calendarService.saveSubscription(
             subscriptionId = subscriptionId,
             calendarId = calendarId,
             url = normalized,
-        )
+        ).orThrowError()
         return subscriptionId
     }
 
@@ -594,14 +622,15 @@ class TenshuCalendarRepository(
             // ⚠ Neither the etag nor the timestamp is passed: absent means "keep
             // what the row holds", so pausing does not force the next resume to
             // re-download a calendar that had not changed.
-        )
+        ).orThrowError()
     }
 
     override suspend fun removeSubscription(subscriptionId: String) {
-        client.calendarService.deleteSubscription(subscriptionId)
+        client.calendarService.deleteSubscription(subscriptionId).orThrowError()
     }
 
     override suspend fun refreshSubscriptions() {
+        if (held()) throw CalendarHeldException()
         client.calendarService.refreshSubscriptions()
     }
 
@@ -675,8 +704,8 @@ class TenshuCalendarRepository(
                 notes = event.notes,
                 recurrenceRule = event.recurrenceRule,
                 exceptionDates = event.exceptionDates,
-            )
-            client.calendarService.saveEventSource(eventId, event.raw, origin)
+            ).orThrowError()
+            client.calendarService.saveEventSource(eventId, event.raw, origin).orThrowError()
             // ⚠ Set, not add: a re-import must converge on what the file says
             // rather than accumulating the union of every import.
             setReminders(eventId, event.reminderMinutes)
@@ -692,7 +721,7 @@ class TenshuCalendarRepository(
                 title = event.title,
                 location = event.location,
                 notes = event.notes,
-            )
+            ).orThrowError()
             overrides++
         }
 
@@ -1441,10 +1470,10 @@ class TenshuCalendarRepository(
         // content-derived key means the row would come back identical and
         // un-dismissed.
         (existing - wanted.toSet()).forEach {
-            client.calendarService.deleteReminder(Reminder.idFor(eventId, it))
+            client.calendarService.deleteReminder(Reminder.idFor(eventId, it)).orThrowError()
         }
         (wanted - existing.toSet()).forEach {
-            client.calendarService.saveReminder(eventId, it)
+            client.calendarService.saveReminder(eventId, it).orThrowError()
         }
     }
 
@@ -1556,7 +1585,40 @@ class TenshuCalendarRepository(
         )
     }
 
-    private fun eventSelection() = client.calendarService.events.select {
+    /**
+     * The window's read, in two halves (`timeline-home-load-performance.md` §12): the one-off events
+     * whose days overlap `from..to`, and every series. ⚠ A series stores its FIRST occurrence, so no
+     * day predicate over its row can say whether it falls in a window: it is read whole, and the
+     * resolver expands it. ⚠ The end bound reaches back ONE day before [from]: the expander looks
+     * a day back, so an override (an imported `RECURRENCE-ID`, which a one-off can carry) moving an
+     * event from the day before into the window is kept, as the whole read kept it. With that, the
+     * cut is a superset of what the resolver keeps, and the exact cut stays in [resolveOccurrences].
+     *
+     * ⚠ Reads only. Every write path keeps [eventSelection]'s whole read: it has to see the rows
+     * it is about to overwrite, wherever they fall.
+     */
+    private fun oneOffSelection(from: LocalDate, to: LocalDate) = selectEvents(
+        client.calendarService.events
+            .filter<Event> { oneOff equalTo true }
+            .filter<Event> { startDay.inRange(Long.MIN_VALUE, to.toEpochDays().toLong() + 1) }
+            .filter<Event> { endDay.inRange(from.toEpochDays().toLong() - 1, Long.MAX_VALUE) },
+    )
+
+    /**
+     * ⚠⚠ The two halves are two subscriptions with no common snapshot. A series edited into a
+     * one-off (or back) can be in BOTH for one emission, which would resolve its occurrence twice,
+     * and the day list keys its rows by `eventId + recurrenceId`, so a duplicate crashes it. One
+     * row per event id: the one-off copy wins, and the other emission settles it a moment later.
+     */
+    private fun List<Entity<Event>>.plusSeries(series: List<Entity<Event>>): List<Entity<Event>> =
+        plusAbsent(series) { it.eventId.get() }
+
+    private fun seriesSelection() =
+        selectEvents(client.calendarService.events.filter<Event> { oneOff equalTo false })
+
+    private fun eventSelection() = selectEvents(client.calendarService.events)
+
+    private fun selectEvents(events: org.tenshu.core.collection.list.TList<Event>) = events.select {
         fields(
             Event.Field.EVENT_ID,
             Event.Field.CALENDAR_ID,
@@ -1595,9 +1657,6 @@ class TenshuCalendarRepository(
 
     private fun calendarRowsFlow(): Flow<List<Entity<Calendar>>> =
         calendarSelection().flow().map { it.rows() }
-
-    private fun eventRowsFlow(): Flow<List<Entity<Event>>> =
-        eventSelection().flow().map { it.rows() }
 
     private fun overrideRowsFlow(): Flow<List<Entity<EventOverride>>> =
         overrideSelection().flow().map { it.rows() }
@@ -1666,6 +1725,12 @@ class TenshuCalendarRepository(
  * cannot load its window shows nothing, and the one thing it must not do is throw out
  * of a `Flow` a view model is collecting for the life of the screen.
  */
+/** This list, then every member of [other] whose [key] this list does not already hold. */
+internal fun <T> List<T>.plusAbsent(other: List<T>, key: (T) -> String): List<T> {
+    val held = mapTo(HashSet(), key)
+    return this + other.filter { key(it) !in held }
+}
+
 private fun <T : Data> TResult<TList<T>>.rows(): List<T> =
     (this as? TResult.Success)?.value?.toList().orEmpty()
 

@@ -406,6 +406,9 @@ class SqliteContentBlobStore(
      * so a PUT either commits before the batch — its ref leaves the queue and is spared — or after it,
      * onto a clean slate, or fails and is retried. A batch is one S3 `DeleteObjects` call.
      *
+     * ⚠ A key the backend will not delete is stepped over and keeps its queue row: everything else goes, and the call
+     * throws at the end, so the next closure post (or the sweep's drain) tries it again.
+     *
      * ⚠ Also drains refs a sweep free or an operator enqueue had already queued for this owner: they were
      * committed to deletion anyway, and the owner is going.
      */
@@ -413,28 +416,34 @@ class SqliteContentBlobStore(
         org.tenshu.sync.relay.mailbox.requireErasableOwner(ownerId)
         var dropped = 0
         var freed = 0L
+        val stuck = linkedSetOf<String>()
+        var after = ""
         while (true) {
             val progressed = db.withConnection { conn ->
                 val batch = conn.prepareStatement(
-                    "SELECT ref, byte_len FROM content_free_queue WHERE owner_id = ? ORDER BY ref LIMIT ?",
+                    "SELECT ref, byte_len FROM content_free_queue WHERE owner_id = ? AND ref > ? ORDER BY ref LIMIT ?",
                 ).use { ps ->
                     ps.setString(1, ownerId)
-                    ps.setInt(2, ERASE_BATCH)
+                    ps.setString(2, after)
+                    ps.setInt(3, ERASE_BATCH)
                     ps.executeQuery().use { rs -> buildMap { while (rs.next()) put(rs.getString(1), rs.getLong(2)) } }
                 }
                 if (batch.isEmpty()) return@withConnection false
                 // Bytes first: a throw here leaves the queue rows, which are the only record of the bytes.
                 db.contentByteDeletions.incrementAndGet()
-                blobs.deleteAll(batch.keys.map { ref -> blobKey(ownerId, ref) })
+                val kept = blobs.deleteAllReturningKept(batch.keys.map { ref -> blobKey(ownerId, ref) })
+                val gone = batch.filterKeys { ref -> blobKey(ownerId, ref) !in kept }
+                stuck += kept
+                after = batch.keys.last()
                 conn.prepareStatement("DELETE FROM content_free_queue WHERE owner_id = ? AND ref = ?").use { ps ->
-                    for (ref in batch.keys) {
+                    for (ref in gone.keys) {
                         ps.setString(1, ownerId)
                         ps.setString(2, ref)
                         ps.executeUpdate()
                     }
                 }
-                dropped += batch.size
-                freed += batch.values.sum()
+                dropped += gone.size
+                freed += gone.values.sum()
                 true
             }
             if (!progressed) break
@@ -444,7 +453,14 @@ class SqliteContentBlobStore(
         // every owner's), so inside the batch loop it held the lock every request needs for as long as
         // that listing took — once per batch.
         db.contentByteDeletions.incrementAndGet()
-        blobs.deleteByPrefix("$ownerId/")
+        try {
+            blobs.deleteByPrefix("$ownerId/")
+        } catch (e: BlobsNotDeletedException) {
+            stuck += e.keys
+        }
+        if (stuck.isNotEmpty()) {
+            throw BlobsNotDeletedException(stuck, "${stuck.size} of an erased owner's objects were not deleted ($dropped were)")
+        }
         return ContentBlobRegistry.ReclaimResult(blobsDropped = dropped, bytesFreed = freed)
     }
 

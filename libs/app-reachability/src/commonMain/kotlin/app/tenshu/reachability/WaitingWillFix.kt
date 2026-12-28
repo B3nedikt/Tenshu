@@ -25,7 +25,7 @@ package app.tenshu.reachability
  * hoisted the moment a second app needed the same answer, rather than after they had drifted.
  */
 fun waitingWillFix(reason: UnreachableReason?): Boolean = when (reason) {
-    is UnreachableReason.Skew, is UnreachableReason.Fenced -> false
+    is UnreachableReason.Skew, is UnreachableReason.Fenced, is UnreachableReason.Held -> false
     UnreachableReason.NotInstalled -> false
     // ⚠ The phone keeps refusing until the user opens Control or allows it to start on its own.
     UnreachableReason.Blocked -> false

@@ -28,9 +28,7 @@ class TaskRequestChain(
 
     override fun getCallstack(): List<Data> = builder.getCallstack()
 
-    override fun createStreamId(signalOnly: Boolean): RequestChain {
-        return copy(streamId = streamIdOf(getCallstack(), signalOnly))
-    }
+    override fun createStreamId(): RequestChain = copy(streamId = mintStreamId())
 
     override suspend fun getResult(): TResult<Data> {
         val dataFactory = context.dataFactory()

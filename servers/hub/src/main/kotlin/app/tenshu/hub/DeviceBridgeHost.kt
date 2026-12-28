@@ -3,13 +3,22 @@ package app.tenshu.hub
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 import org.tenshu.core.TResult
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.tenshu.core.TString
 import org.tenshu.core.collection.list.flow
 import org.tenshu.core.collection.list.toList
@@ -20,6 +29,9 @@ import org.tenshu.home.device.DeviceCommand
 import org.tenshu.home.device.DeviceState
 import org.tenshu.home.device.HomeDevice
 import org.tenshu.home.device.client.homeDeviceService
+
+/** How long after an unconfirmed outcome the device's report still passes the rate limit. */
+private const val LATE_CONFIRMATION_MS = 30_000L
 
 /**
  * The hub side of `HomeDeviceService` (`home-device-service.md` HD-D1/HD-D6)
@@ -61,8 +73,17 @@ class DeviceBridgeHost(
      * publish gate *suppresses* the row (a rate-limited state change is still a
      * real event — the gate exists to brake sync traffic, not to hide events
      * from the engine that runs in the same process).
+     *
+     * Called once per change ([DeviceEventCauses]), with the id of the command of ours that caused it, or `""`.
      */
     private val onDeviceEvent: (BridgeDeviceState, String) -> Unit = { _, _ -> },
+    private val eventCauses: DeviceEventCauses = DeviceEventCauses(),
+    /**
+     * How long the outcome of an accepted command waits for the device's own
+     * report of its effect ([CommandConfirmation]). Only the outcome waits:
+     * the next command is handed to the bridge at once.
+     */
+    private val confirmWindowMs: Long = CommandConfirmation.WINDOW_MS,
 ) {
     private val journal = ConsumedCommandJournal(journalFile)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -116,6 +137,37 @@ class DeviceBridgeHost(
     data class HandledCommand(val issuedAtEpochMs: Long, val decision: HubCommandGate.Decision)
 
     private val handledCommands = java.util.concurrent.ConcurrentHashMap<String, HandledCommand>()
+
+    private val outcomeStates = java.util.concurrent.ConcurrentHashMap<String, BridgeDeviceState>()
+
+    /** An accepted command whose outcome row is not written yet. */
+    private class PendingOutcome(val commandId: String, val outcome: String)
+
+    /** Device id → the outcome that waits for its device's report. At most one per device. */
+    private val pendingOutcomes = java.util.concurrent.ConcurrentHashMap<String, PendingOutcome>()
+
+    /** Device id → the job that last wrote, or will write, a waiting outcome. */
+    private val outcomeJobs = java.util.concurrent.ConcurrentHashMap<String, Job>()
+
+    /** A command whose outcome was written without the device's report, which may still come. */
+    private class LateConfirmation(
+        val verb: String,
+        val argValue: String,
+        val before: BridgeDeviceState?,
+        val untilMs: Long,
+    )
+
+    /** Guarded by [lock]. */
+    private val lateConfirmations = HashMap<String, LateConfirmation>()
+
+    /** Device id → how many of its states were taken in from the bridge. Guarded by [lock]. */
+    private val seenByDevice = HashMap<String, Long>()
+
+    /** Counts every state taken in from the bridge: what a waiting outcome wakes on. */
+    private val statesSeen = MutableStateFlow(0L)
+
+    /** The tests' probe for the state an executed command's outcome row was written with. */
+    fun outcomeState(commandId: String): BridgeDeviceState? = outcomeStates[commandId]
 
     /** The last state per device that went all the way through the gate (and its publish, if any). */
     private val handledStates = java.util.concurrent.ConcurrentHashMap<String, BridgeDeviceState>()
@@ -179,13 +231,16 @@ class DeviceBridgeHost(
     }
 
     suspend fun stop() {
+        // No further command first: one that started now could leave an outcome waiting that nobody writes.
+        commandsJob?.cancelAndJoin()
+        commandsJob = null
+        // An outcome that is still waiting is written now, with the state as it is.
+        pendingOutcomes.keys.toList().forEach { target -> settlePendingOutcome(target) }
         bridge.stop()
         inventoryJob?.cancelAndJoin()
         inventoryJob = null
         statesJob?.cancelAndJoin()
         statesJob = null
-        commandsJob?.cancelAndJoin()
-        commandsJob = null
         scope.coroutineContext[Job]?.cancelAndJoin()
     }
 
@@ -251,17 +306,22 @@ class DeviceBridgeHost(
         if (!runtime.isPaired()) return
         // ⚠ Before the gate, by design (see the constructor parameter). Failures
         // here must never stop the state from being published.
-        // ⭐ The last command WE executed for this device rides along, so the
-        // engine can recognise a change it caused itself (RE-D9 self-trigger
-        // suppression). The bridge's own report carries no such handle.
-        val causedBy = synchronized(lock) { lastCommandInfo[state.deviceId]?.first }.orEmpty()
-        runCatching { onDeviceEvent(state, causedBy) }
-            .onFailure { println("tenshu-hub: routine fast path failed: $it") }
+        eventCauses.causeOf(state)?.let { causedBy ->
+            runCatching { onDeviceEvent(state, causedBy) }
+                .onFailure { println("tenshu-hub: routine fast path failed: $it") }
+        }
+        offerState(state)
+    }
+
+    /** The publish half of [onBridgeState]. A held-back state comes here again when it is due, and is no second event. */
+    private fun offerState(state: BridgeDeviceState) {
         synchronized(publishLock) {
             synchronized(lock) {
                 lastStates[state.deviceId] = state
+                seenByDevice[state.deviceId] = (seenByDevice[state.deviceId] ?: 0L) + 1
             }
-            when (publishGate.decide(state, nowMs())) {
+            statesSeen.update { it + 1 }
+            when (publishGate.decide(state, nowMs(), force = confirmsLate(state))) {
                 DeviceStatePublishGate.Decision.Publish -> {
                     cancelPendingFlush(state.deviceId)
                     publishState(state)
@@ -282,14 +342,24 @@ class DeviceBridgeHost(
             pendingStates[deviceId] = state
             if (flushJobs[deviceId]?.isActive == true) return
             flushJobs[deviceId] = scope.launch {
-                delay((publishGate.dueAtMs(deviceId) - nowMs()).coerceAtLeast(1))
-                val pending = synchronized(lock) { pendingStates.remove(deviceId) } ?: return@launch
-                try {
-                    onBridgeState(pending)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (t: Throwable) {
-                    println("tenshu-hub: deferred device state publish failed: $t")
+                // ⚠ Until nothing is held back: a state that is refused once more, after the clock stepped back, or that
+                // arrives while this one is written finds this job running and starts none of its own.
+                while (true) {
+                    delay((publishGate.dueAtMs(deviceId) - nowMs()).coerceAtLeast(1))
+                    val pending = synchronized(lock) { pendingStates.remove(deviceId) }
+                    try {
+                        pending?.let(::offerState)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (t: Throwable) {
+                        println("tenshu-hub: deferred device state publish failed: $t")
+                    }
+                    synchronized(lock) {
+                        if (deviceId !in pendingStates) {
+                            flushJobs.remove(deviceId, coroutineContext[Job])
+                            return@launch
+                        }
+                    }
                 }
             }
         }
@@ -299,6 +369,147 @@ class DeviceBridgeHost(
         synchronized(lock) {
             pendingStates.remove(deviceId)
             flushJobs.remove(deviceId)?.cancel()
+        }
+    }
+
+    /** Whether [target] can report the effect of [verb] at all: it is reachable and has the capability. */
+    private fun canConfirm(target: String, verb: String): Boolean {
+        val (device, now) = synchronized(lock) { knownDevices[target] to lastStates[target] }
+        if (device == null || now?.online == false) return false
+        val capability = when (verb) {
+            DeviceCommand.VERB_SET_LEVEL -> HomeDevice.CAP_LEVEL
+            DeviceCommand.VERB_SET_COLOR_TEMP -> HomeDevice.CAP_COLOR_TEMP
+            DeviceCommand.VERB_SET_COLOR -> HomeDevice.CAP_COLOR
+            else -> HomeDevice.CAP_POWER
+        }
+        return capability in device.capabilityIds
+    }
+
+    /**
+     * Write [commandId]'s outcome once the bridge has reported the state the
+     * command asked for, or after [confirmWindowMs] without it. The outcome
+     * row is then written with the state the device reported, not with the
+     * one from before the command, which the issuer would show as the
+     * confirmed result.
+     *
+     * A device that does not report in time gets its outcome with the state
+     * it last reported; the report it still owes then passes the rate limit
+     * ([confirmsLate]).
+     *
+     * [afterSeen] is set when the command follows one whose own report is
+     * still owed. The state held for the device is then older than both, so
+     * it confirms nothing: only a state of this device taken in after [afterSeen] counts,
+     * and a toggle, whose result depends on a state nobody has seen, waits
+     * for the whole window.
+     */
+    private fun deferOutcome(
+        target: String,
+        commandId: String,
+        outcome: String,
+        verb: String,
+        argValue: String,
+        before: BridgeDeviceState?,
+        afterSeen: Long?,
+    ) {
+        val unknowable = afterSeen != null && verb == DeviceCommand.VERB_TOGGLE
+        val pending = PendingOutcome(commandId, outcome)
+        pendingOutcomes[target] = pending
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            val confirmed = withTimeoutOrNull(confirmWindowMs) {
+                statesSeen.first {
+                    !unknowable && synchronized(lock) {
+                        (afterSeen == null || (seenByDevice[target] ?: 0L) > afterSeen) &&
+                            CommandConfirmation.confirms(verb, argValue, before, lastStates[target]) == true
+                    }
+                }
+            } != null
+            // Whoever takes the entry out writes the outcome: this job, or a later command for the device.
+            if (!pendingOutcomes.remove(target, pending)) return@launch
+            val late = if (confirmed || unknowable) {
+                null
+            } else {
+                LateConfirmation(verb, argValue, before, nowMs() + LATE_CONFIRMATION_MS)
+            }
+            writeOutcome(target, commandId, outcome, late)
+        }
+        outcomeJobs[target] = job
+        job.start()
+    }
+
+    /**
+     * Before the next command for [target] runs: write the outcome that is
+     * still waiting for this device, so that outcomes land in command order.
+     * Returns whether one was waiting, which means its device's report is
+     * still owed.
+     */
+    private suspend fun settlePendingOutcome(target: String): Boolean {
+        val job = outcomeJobs[target]
+        val pending = pendingOutcomes.remove(target)
+        if (pending == null) {
+            // Nothing waits, but its job may be in the middle of writing.
+            job?.join()
+            return false
+        }
+        job?.cancelAndJoin()
+        writeOutcome(target, pending.commandId, pending.outcome, late = null)
+        return true
+    }
+
+    /** [publishOutcome] for an outcome that waited. A failed write is reported and costs only this outcome. */
+    private fun writeOutcome(target: String, commandId: String, outcome: String, late: LateConfirmation?) {
+        try {
+            publishOutcome(target, commandId, outcome, newState = null, late = late)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            println("tenshu-hub: the outcome of device command $commandId was not written: $t")
+        }
+    }
+
+    /**
+     * Whether [state] is the report an already-written outcome was waiting
+     * for. It is then published at once: held back by the rate limit, the
+     * issuer would go on showing the state from before its command.
+     */
+    private fun confirmsLate(state: BridgeDeviceState): Boolean = synchronized(lock) {
+        val late = lateConfirmations[state.deviceId] ?: return false
+        if (nowMs() > late.untilMs) {
+            lateConfirmations.remove(state.deviceId)
+            return false
+        }
+        if (CommandConfirmation.confirms(late.verb, late.argValue, late.before, state) != true) return false
+        lateConfirmations.remove(state.deviceId)
+        true
+    }
+
+    /** Record [outcome] for [commandId] on the device's state row and write the row. */
+    private fun publishOutcome(
+        target: String,
+        commandId: String,
+        outcome: String,
+        newState: BridgeDeviceState?,
+        /** The report this outcome did not get in time, when it may still come. */
+        late: LateConfirmation? = null,
+    ) {
+        // One step with the row write ([publishLock]): once the outcome is
+        // recorded, no state publish that read the previous command may land
+        // after it.
+        synchronized(publishLock) {
+            val outcomeState = newState
+                ?: synchronized(lock) { lastStates[target] }
+                ?: BridgeDeviceState(deviceId = target)
+            synchronized(lock) {
+                lastStates[target] = outcomeState
+                lastCommandInfo[target] = commandId to outcome
+                // Under [publishLock], so the late report cannot be published before this outcome.
+                if (late != null) lateConfirmations[target] = late
+            }
+            outcomeStates[commandId] = outcomeState
+            // Outcome publishes bypass the rate limit (`force`) — the issuer is
+            // waiting on this row for feedback.
+            publishGate.decide(outcomeState, nowMs(), force = true)
+            cancelPendingFlush(target)
+            publishState(outcomeState)
         }
     }
 
@@ -326,9 +537,17 @@ class DeviceBridgeHost(
             staleWindowMs = staleWindowMs,
         )
         if (decision != HubCommandGate.Decision.Execute) {
+            if (decision == HubCommandGate.Decision.FromTheFuture) {
+                println("tenshu-hub: refused a device command issued later than this hub's clock says it is: check both clocks")
+                journal.markConsumed(commandId)
+            }
             handledCommands[commandId] = HandledCommand(command.issuedAtEpochMs.get(), decision)
             return
         }
+
+        // Before anything of this command is recorded: the outcome that still
+        // waits for this device is written first.
+        val reportOwed = settlePendingOutcome(target)
 
         // Persist BEFORE executing: at-MOST-once. A crash between here and
         // the radio loses the command (the issuer re-issues off the stale
@@ -338,44 +557,51 @@ class DeviceBridgeHost(
         handledCommands[commandId] = HandledCommand(command.issuedAtEpochMs.get(), decision)
 
         val verb = command.verb.get()
+        val argValue = command.argValue.get()
+        val stateBefore = synchronized(lock) {
+            lateConfirmations.remove(target)
+            lastStates[target]
+        }
+        val seenBefore = synchronized(lock) { seenByDevice[target] ?: 0L }
+        eventCauses.commandStarts(target, commandId)
         val result = try {
             if (verb == DeviceCommand.VERB_PERMIT_JOIN) {
                 // The admission gate (HD-D7). The window is clamped HERE, so
                 // every bridge inherits the bound regardless of what the
                 // caller asked for and regardless of what the radio would
                 // have accepted; a request the hub cannot parse closes rather
-                // than opens the window.
-                val requested = command.argValue.get().trim().toIntOrNull()
-                    ?: DeviceCommand.PERMIT_JOIN_DEFAULT_SECONDS
+                // than opens the window, and one that names no time gets the default.
+                val requested = command.argValue.get().trim()
+                    .let { if (it.isEmpty()) DeviceCommand.PERMIT_JOIN_DEFAULT_SECONDS else it.toIntOrNull() ?: 0 }
                 bridge.setPermitJoin(
                     requested.coerceIn(0, DeviceCommand.PERMIT_JOIN_MAX_SECONDS),
                 )
             } else {
-                bridge.execute(target, verb, command.argValue.get())
+                bridge.execute(target, verb, argValue)
             }
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {
             println("tenshu-hub: device command $commandId failed: $t")
             BridgeCommandResult(DeviceState.OUTCOME_FAILED)
+        } finally {
+            eventCauses.commandEnded(target)
         }
 
-        // One step with the row write ([publishLock]): once the outcome is
-        // recorded, no state publish that read the previous command may land
-        // after it.
-        synchronized(publishLock) {
-            val outcomeState = result.newState
-                ?: synchronized(lock) { lastStates[target] }
-                ?: BridgeDeviceState(deviceId = target)
-            synchronized(lock) {
-                lastStates[target] = outcomeState
-                lastCommandInfo[target] = commandId to result.outcome
-            }
-            // Outcome publishes bypass the rate limit (`force`) — the issuer is
-            // waiting on this row for feedback.
-            publishGate.decide(outcomeState, nowMs(), force = true)
-            cancelPendingFlush(target)
-            publishState(outcomeState)
+        val accepted = verb != DeviceCommand.VERB_PERMIT_JOIN &&
+            result.outcome == DeviceState.OUTCOME_OK &&
+            result.newState == null &&
+            canConfirm(target, verb)
+        // What the state held now says about this command: `false` = not yet,
+        // `true` = already so, `null` = this verb shows in no state.
+        val shown = CommandConfirmation.confirms(verb, argValue, stateBefore, synchronized(lock) { lastStates[target] })
+        if (accepted && reportOwed && shown != null) {
+            // The held state is older than the previous command's effect: it says nothing yet.
+            deferOutcome(target, commandId, result.outcome, verb, argValue, stateBefore, afterSeen = seenBefore)
+        } else if (accepted && shown == false) {
+            deferOutcome(target, commandId, result.outcome, verb, argValue, stateBefore, afterSeen = null)
+        } else {
+            publishOutcome(target, commandId, result.outcome, result.newState)
         }
     }
 
@@ -406,10 +632,36 @@ class DeviceBridgeHost(
             // Unmapped bridge attributes (HD-2: linkquality, voltage, …) —
             // carried, never dropped, and never a reason to publish (see
             // BridgeDeviceState.extras).
-            extras = state.extras.takeIf { it.isNotEmpty() }?.toTString(context.context),
+            extras = rowExtras(state).takeIf { it.isNotEmpty() }?.toTString(context.context),
         )
         context.saveData(entity)
         publishedStateCount += 1
+    }
+
+    /**
+     * The row's extras: what the bridge passed through, plus the colour the
+     * state row has no field for (`DeviceState.EXTRA_COLOR_HUE` and its
+     * siblings).
+     */
+    private fun rowExtras(state: BridgeDeviceState): String {
+        val hue = state.colorHue
+        val saturation = state.colorSaturation
+        val color = hue != null && saturation != null
+        if (!color && state.colorMode == null) return state.extras
+        val passedThrough = try {
+            if (state.extras.isBlank()) null else Json.parseToJsonElement(state.extras) as? JsonObject
+        } catch (e: IllegalArgumentException) {
+            null
+        }
+        return buildJsonObject {
+            // First, so that what the bridge passed through cannot claim these keys.
+            passedThrough?.forEach { (key, value) -> put(key, value) }
+            if (hue != null && saturation != null) {
+                put(DeviceState.EXTRA_COLOR_HUE, hue)
+                put(DeviceState.EXTRA_COLOR_SATURATION, saturation)
+            }
+            state.colorMode?.let { put(DeviceState.EXTRA_COLOR_MODE, it) }
+        }.toString()
     }
 
     private fun sessionContext() =
@@ -465,6 +717,9 @@ class DeviceStatePublishGate(
         val humidityStep: Int?,
         val batteryStep: Int?,
         val colorTempStep: Int?,
+        val colorHueStep: Int?,
+        val colorSaturationStep: Int?,
+        val colorMode: String?,
         val powerDrawStep: Int?,
     )
 
@@ -478,6 +733,9 @@ class DeviceStatePublishGate(
         humidityStep = state.humidityPercent?.floorDiv(PERCENT_QUANTUM),
         batteryStep = state.batteryPercent?.floorDiv(PERCENT_QUANTUM),
         colorTempStep = state.colorTempMireds?.floorDiv(COLOR_TEMP_QUANTUM_MIREDS),
+        colorHueStep = state.colorHue?.floorDiv(COLOR_HUE_QUANTUM_DEGREES),
+        colorSaturationStep = state.colorSaturation?.floorDiv(PERCENT_QUANTUM),
+        colorMode = state.colorMode,
         powerDrawStep = state.powerDrawDeciW?.floorDiv(POWER_DRAW_QUANTUM_DECI_W),
     )
 
@@ -491,10 +749,13 @@ class DeviceStatePublishGate(
         val quantised = quantise(state)
         val entry = entries.getOrPut(state.deviceId) { Entry() }
         if (!force) {
-            val heartbeatDue = nowMs - entry.lastPublishedAtMs >= heartbeatMs
+            // ⚠ Negative once the clock stepped back (a Pi that gets its time after a boot). That is no reason to hold a
+            // state: it would be held until the clock has caught up.
+            val sincePublishedMs = nowMs - entry.lastPublishedAtMs
+            val heartbeatDue = sincePublishedMs !in 0 until heartbeatMs
             if (quantised == entry.lastQuantised && !heartbeatDue) return Decision.NoChange
             if (entry.lastQuantised != null &&
-                nowMs - entry.lastPublishedAtMs < minIntervalMs
+                sincePublishedMs in 0 until minIntervalMs
             ) {
                 return Decision.RateLimited
             }
@@ -524,6 +785,9 @@ class DeviceStatePublishGate(
 
         /** Colour temperature compares in 10-mired steps. */
         const val COLOR_TEMP_QUANTUM_MIREDS = 10
+
+        /** A hue step below this is no visible change. */
+        const val COLOR_HUE_QUANTUM_DEGREES = 5
 
         /** Power draw compares in 1 W steps. */
         const val POWER_DRAW_QUANTUM_DECI_W = 10

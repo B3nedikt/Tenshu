@@ -1,6 +1,7 @@
 package org.tenshu.calendar.proxy.impl
 
 import app.tenshu.notify.AlertActionHandler
+import org.tenshu.calendar.ReminderState
 import org.tenshu.calendar.SetReminderState
 import org.tenshu.calendar.common.reminder.CalendarAlerts
 import org.tenshu.calendar.eventId
@@ -22,10 +23,10 @@ import org.tenshu.core.toTString
  * write either. A reminder you could not dismiss from the notification came back
  * on the next re-arm — swiping it away wrote nothing.
  *
- * ⚠ Runs in the **proxy** process, because that is what posted the notification
- * (Control owns the alarm). It therefore writes through the op implementation
- * directly rather than through a client: there is no IPC to make, and going out
- * and back would mean waking the app the action exists to avoid.
+ * ⚠ Runs in the **proxy** process, and writes through the op implementation
+ * directly, not through a client. A press on a reminder the proxy posted lands
+ * here with no IPC. A press on a reminder the Calendar app posted on Android
+ * reaches the same write through `ActOnReminderAlert`.
  *
  * ⚠⚠ **No re-arm call.** Writing a `ReminderState` is exactly what
  * [ReminderRearmObserver] watches, so the next wake is recomputed by the
@@ -53,6 +54,11 @@ internal class ReminderActionHandler(
             else -> return true
         }
         val snoozedUntil = if (dismissed) 0L else nowEpochMs() + snoozeMinutes * 60_000L
+
+        // ⚠ Held on this device (`core-schema-fence-relaxation.md` §8.7): the state cannot be
+        // stored, and a notification button has nowhere to say so. The alert is spent all the
+        // same, so the answer is still "ours".
+        if (sessionContext.proxy.refusesLocalWrite(ReminderState.ID)) return true
 
         // ⚠⚠ **Every reminder on the occurrence, not just the one that fired.**
         // An event can carry "10 minutes before" *and* "1 hour before", and the

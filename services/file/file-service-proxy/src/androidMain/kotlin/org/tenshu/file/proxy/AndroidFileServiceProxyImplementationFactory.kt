@@ -10,9 +10,7 @@ import org.tenshu.core.common.proxy.file.AndroidGetPreviewImplementation
 import org.tenshu.core.common.proxy.file.AndroidMotionThumbnailRenderer
 import org.tenshu.core.file.GetPreview
 import org.tenshu.core.file.system.ReplaceSourceFile
-import org.tenshu.core.file.system.ReplaceSourceFileBg
 import org.tenshu.core.file.system.UploadSourceFile
-import org.tenshu.core.file.system.UploadSourceFileBg
 import org.tenshu.files.util.ParcelFileDescriptorCache
 import org.tenshu.storage.proxy.StorageCapacityHolder
 import org.tenshu.sync.common.SyncBlockEmitterHolder
@@ -52,27 +50,7 @@ fun androidFileServiceProxyImplementationFactory(
             motionThumbnailRenderer,
         )
 
-        // Background (cancellable Layer-2) variants reuse the same impls —
-        // docs/proposals/drive-folder-upload.md §3a.
-        UploadSourceFileBg.ID -> AndroidFileUploadImplementation(
-            fileDatabase,
-            fileDescriptorCache,
-            syncBlockEmitterHolder,
-            deviceId,
-            storageCapacityHolder,
-            motionThumbnailRenderer,
-        )
-
-        ReplaceSourceFileBg.ID -> AndroidFileReplaceImplementation(
-            fileDatabase,
-            fileDescriptorCache,
-            syncBlockEmitterHolder,
-            deviceId,
-            storageCapacityHolder,
-            motionThumbnailRenderer,
-        )
-
-        GetPreview.ID -> AndroidGetPreviewImplementation(previewCache)
+        GetPreview.ID -> AndroidGetPreviewImplementation(previewCache, fileDatabase)
         else -> null
     }
 }

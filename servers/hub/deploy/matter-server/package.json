@@ -1,0 +1,8 @@
+{
+  "name": "tenshu-matter-server",
+  "private": true,
+  "description": "Pinned install of the matter.js server for the Tenshu Hub (docs/how-to/hub-pi-deploy.md \u00a78).",
+  "dependencies": {
+    "matter-server": "1.6.2"
+  }
+}

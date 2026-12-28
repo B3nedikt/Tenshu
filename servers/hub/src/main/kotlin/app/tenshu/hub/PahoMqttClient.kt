@@ -159,10 +159,10 @@ class PahoMqttClient(
         /**
          * A stable per-hub client id: MQTT brokers kick an existing session
          * when a second client connects with the same id, so it must be
-         * unique per hub but stable across restarts.
+         * unique per hub but stable across restarts. ⚠ So not the hub's name, which two can share.
          */
-        fun clientIdFor(deviceName: String): String =
-            "tenshu-hub-" + Zigbee2Mqtt.sanitiseText(deviceName, 24)
+        fun clientIdFor(hubDeviceId: String): String =
+            "tenshu-hub-" + Zigbee2Mqtt.sanitiseText(hubDeviceId, 24)
                 .lowercase()
                 .map { if (it.isLetterOrDigit()) it else '-' }
                 .joinToString("")

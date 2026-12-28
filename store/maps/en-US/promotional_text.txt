@@ -1,1 +1,1 @@
-See the places Timeline recorded on a map drawn on your device, from map regions you download. Maps never uses your location. Works on its own.
+Add your places with a pin and see them on a map drawn on your device, from a built-in area and regions you download. Maps never uses your location.

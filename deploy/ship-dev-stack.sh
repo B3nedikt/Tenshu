@@ -106,6 +106,7 @@ build() { # build(component)
                 APEX_ORIGIN="https://$DEV_DOMAIN" \
                 TENSHU_EXTRA_ISSUER="$EXTRA_ISSUER" \
                 TURNSTILE_SITE_KEY="${DEV_TURNSTILE_SITE_KEY:-off}" \
+                WEB_AHEAD_OF_APPS=1 \
                 ./deploy/build-apex-image.sh --tag "$TAG" --ship "$TARGET" ;;
   esac
 }

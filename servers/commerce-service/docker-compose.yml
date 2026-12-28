@@ -86,6 +86,8 @@ services:
       # SL-7 (shared-realm-lifecycle.md §7.4): mint contested closure records. ⚠⚠ Leave false until the relay
       # holds a contested closure (SL-7 relay image); an older relay erases on such a record.
       ACCOUNT_CLOSURE_CONTESTED_MINT: "${ACCOUNT_CLOSURE_CONTESTED_MINT:-false}"
+      # The mail server's `/registry/closure`: a closed account's address is tombstoned (mail §3.10). Unset: not posted.
+      MAIL_CLOSURE_URL: "${MAIL_CLOSURE_URL:-}"
       UNVERIFIED_ACCOUNT_EXPIRE_SWEEP_MINUTES: "${UNVERIFIED_ACCOUNT_EXPIRE_SWEEP_MINUTES:-}"
       # Optional A29 rotation key id (token `kid`). Unset => issuer default key; if you set it, set
       # the relay's ENTITLEMENT_ISSUER_KEY_ID to the same value.
@@ -155,6 +157,8 @@ services:
       OTP_SEND_PER_EMAIL_PER_HOUR: "${OTP_SEND_PER_EMAIL_PER_HOUR:-5}"
       OTP_SEND_GLOBAL_PER_DAY: "${OTP_SEND_GLOBAL_PER_DAY:-200}"
       OTP_VERIFY_PER_EMAIL_PER_HOUR: "${OTP_VERIFY_PER_EMAIL_PER_HOUR:-20}"
+      # Code checks per client (IPv6 per /64) per hour, sign-in and deletion together.
+      OTP_VERIFY_PER_IP_PER_HOUR: "${OTP_VERIFY_PER_IP_PER_HOUR:-100}"
       # Failed `/commerce/entitlement/redeem` calls per client (IPv6 per /64) per hour (T-CB-18).
       REDEEM_FAILED_PER_IP_PER_HOUR: "${REDEEM_FAILED_PER_IP_PER_HOUR:-10}"
       # Per-address cap on FAILED one-time-code checks per rolling 24 h, across /verify and
@@ -192,6 +196,10 @@ services:
     environment:
       COMMERCE_DOMAIN: "${COMMERCE_DOMAIN}"
       ACME_EMAIL: "${ACME_EMAIL}"
+      # The incident switch (docs/how-to/server-logging.md "Incident switch"): `delete` writes no client
+      # address to any log. ⚠⚠ Set it only on the command line of the timed recreate in that runbook,
+      # never in an env file, so the next plain `up -d` turns it off again.
+      INCIDENT_IP_FILTER: "${INCIDENT_IP_FILTER:-delete}"
     ports:
       - "80:80"
       - "443:443"
@@ -209,6 +217,16 @@ services:
 networks:
   commercenet:
     driver: bridge
+    # ⚠⚠ IPv6 on, so a client's real IPv6 address reaches Caddy (its logs) and, through
+    # X-Forwarded-For, the server's per-client rate limits. Without it Docker publishes the ports on
+    # IPv6 through docker-proxy, which connects over IPv4 from the bridge gateway: every IPv6 client
+    # then shares ONE address and one budget. With it, ip6tables DNATs IPv6 like IPv4 (Docker >= 27
+    # has ip6tables on by default). The /64 is a ULA, private to the box; IPv4 is still allocated.
+    # docs/how-to/server-logging.md "Client addresses over IPv6".
+    enable_ipv6: true
+    ipam:
+      config:
+        - subnet: fdd0:d9b4:ef32:2::/64
 
 volumes:
   caddy_data:

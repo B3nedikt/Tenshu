@@ -109,6 +109,7 @@ class TimelineCaptureForegroundService : Service() {
             client = client,
             context = context,
             beforeEachWrite = { repository.realmWriteGate?.refuseIfRealmWritesHeld() },
+            mark = AndroidRailSweepMark(this@TimelineCaptureForegroundService),
         )
         val railTrigger = RailRefinementTrigger(
             control = captureControl,

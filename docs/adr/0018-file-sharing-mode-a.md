@@ -92,9 +92,10 @@ Eight anchor decisions shape the design:
    history. `FileService.shares` is a realm-wide service relation maintained
    by a new `ShareRelationMaintainer` (mirrors `FileModificationRelationMaintainer`).
 
-6. **Revocation is capability rotation.** `RevokeShareLink` flips the local
-   `Share.revoked` flag (Eager-syncs realm-wide) **and** `DELETE
-   /share/{shareId}` on the relay (JWT + owner-scoped). The relay sets
+6. **Revocation is capability rotation.** `RevokeShareLink` sends `DELETE
+   /share/{shareId}` to the relay (JWT + owner-scoped) **and then** flips the local
+   `Share.revoked` flag (Eager-syncs realm-wide); if the relay does not confirm, the
+   op fails and the link stays active. The relay sets
    `revokedAt = now()` and schedules chunk GC under the same retention/orphan
    discipline as the content plane (ADR 0017 Decision 6). Subsequent
    anonymous `GET` returns 410. A browser that already loaded bytes keeps

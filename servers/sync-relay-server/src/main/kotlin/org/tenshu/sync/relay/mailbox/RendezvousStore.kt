@@ -73,7 +73,11 @@ class RendezvousStore : RendezvousRegistry {
         val session = liveSession(sessionId, nowMs) ?: return RendezvousRegistry.Fetch.NoSession
         synchronized(session.lock) {
             if (nowMs >= session.expiresAtMs) return RendezvousRegistry.Fetch.NoSession
-            val frames = session.log(direction).filter { it.seq > sinceSeq }
+            var bytes = 0
+            val frames = session.log(direction).asSequence()
+                .filter { it.seq > sinceSeq }
+                .takeWhile { frame -> (bytes < MAX_RENDEZVOUS_PAGE_BYTES).also { bytes += frame.payload.size } }
+                .toList()
             return RendezvousRegistry.Fetch.Frames(frames)
         }
     }

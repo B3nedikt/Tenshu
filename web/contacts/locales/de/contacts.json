@@ -221,6 +221,8 @@
     "error_invalid_caller": "Diese App darf das nicht.",
     "error_unannounced_session": "Tenshu muss sich neu verbinden. Bitte versuche es erneut.",
     "error_unsupported_operation": "Diese Version unterstützt das noch nicht.",
+    "error_service_held": "Das lässt sich hier erst ändern, wenn Tenshu aktualisiert wurde. Ein anderes deiner Geräte hat es mit einer neueren Version gespeichert. Lade die Seite neu, das kann helfen.",
+    "error_read_needs_update": "Das wurde mit einer neueren Version von Tenshu gespeichert. Lade die Seite neu, das kann helfen.",
     "error_contacts_none_in_file": "In dieser Datei wurden keine Kontakte gefunden.",
     "error_contacts_nothing_to_export": "Für diesen Kontakt gibt es nichts zu exportieren.",
     "error_contacts_photo_unavailable": "Das Foto dieses Kontakts ist noch nicht auf diesem Gerät. Verbinde dich mit dem Internet und versuche es erneut.",

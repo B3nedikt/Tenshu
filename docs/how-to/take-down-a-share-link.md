@@ -73,8 +73,10 @@ ssh root@<relay-host>
 grep -c '^RELAY_OPERATOR_TOKEN=' /opt/tenshu/deploy.env   # 1 = enabled, 0 = not
 # If 0: add a random token and recreate the relay (a few seconds of downtime for syncing clients).
 echo "RELAY_OPERATOR_TOKEN=$(openssl rand -hex 32)" >> /opt/tenshu/deploy.env
-cd /opt/tenshu/repo && docker compose -f servers/sync-relay-server/docker-compose.yml \
-  --env-file /opt/tenshu/deploy.env up -d relay
+# The compose file is read off the container: its path differs between the boxes (servers-folder-move.md).
+export COMPOSE_PATH_SEPARATOR=, COMPOSE_FILE="$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project.config_files"}}' sync-relay-server-relay-1)"
+DC='docker compose -p sync-relay-server --env-file /opt/tenshu/deploy.env'
+$DC up -d relay
 ```
 
 **Decided 2026-10-29: the token stays set permanently** (set at the production reset,
@@ -138,7 +140,7 @@ copy without its `-wal` misses recent rows):
 
 ```sh
 DB=/var/lib/docker/volumes/sync-relay-server_relay_data/_data/relay.db
-sqlite3 "$DB" "SELECT id, share_id, owner_id, datetime(taken_down_at/1000,'unixepoch'), reason_code,
+sqlite3 -safe -readonly "$DB" "SELECT id, share_id, owner_id, datetime(taken_down_at/1000,'unixepoch'), reason_code,
   operator_note, outcome FROM share_takedown WHERE share_id = '<shareId>' ORDER BY id"
 ```
 
@@ -168,7 +170,7 @@ sqlite3 "$DB" "SELECT id, share_id, owner_id, datetime(taken_down_at/1000,'unixe
 Takedowns by owner:
 
 ```sh
-sqlite3 "$DB" "SELECT owner_id, COUNT(*) FROM share_takedown WHERE outcome = 'taken_down'
+sqlite3 -safe -readonly "$DB" "SELECT owner_id, COUNT(*) FROM share_takedown WHERE outcome = 'taken_down'
   GROUP BY owner_id HAVING COUNT(*) > 1"
 ```
 
@@ -209,4 +211,4 @@ note but keeps the bare `shareId` retired, or the reported URL could be re-publi
 
 The append-only triggers hold against the application, not against a wipe: a full relay reset (`deploy/reset-test-data.sh`) deletes the database
 and these rows with it. Before any reset, export the table if a notice may still need its evidence:
-`sqlite3 "$DB" ".mode csv" "SELECT * FROM share_takedown" > takedowns-$(date +%F).csv`.
+`sqlite3 -safe -readonly "$DB" ".mode csv" "SELECT * FROM share_takedown" > takedowns-$(date +%F).csv`.

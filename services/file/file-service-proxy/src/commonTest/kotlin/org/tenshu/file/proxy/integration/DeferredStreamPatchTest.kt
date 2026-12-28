@@ -1,5 +1,8 @@
 package org.tenshu.file.proxy.integration
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
@@ -22,6 +25,7 @@ import org.tenshu.core.common.proxy.ArrayDatabaseReference
 import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.PendingDeferredProperty
+import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
 import org.tenshu.core.entity.DataId
@@ -221,6 +225,46 @@ class DeferredStreamPatchTest {
         // without new DB activity.
         delay(200)
         assertEquals(2, h.emissions.size, "patched row must not re-emit on its own")
+    }
+
+    @Test
+    fun anAsyncResolutionOutlivesTheRequestThatSubscribed() = runTest {
+        // ⚠⚠ Over IPC a stream is registered inside the subscribing request, so its first deferred
+        // resolutions start while that request is live. An async resolver launched from there
+        // joined the REQUEST's scope and was cancelled when the reply went out: the row kept its
+        // marker and never got a value (`timeline-home-load-performance.md` §6.2).
+        val h = harness(backgroundScope)
+        val started = kotlinx.coroutines.CompletableDeferred<Unit>()
+        h.testProxy.additionalImplementations[GetPreview.ID] = object : AsyncOperationImplementation {
+            override suspend fun <T : Data?> execute(
+                sessionContext: SessionContext,
+                operationContext: OperationContext?,
+                implementationFactory: OperationImplementationFactory,
+                caller: Any?,
+                params: Map<String, Data>?
+            ): T {
+                started.complete(Unit)
+                delay(200)
+                @Suppress("UNCHECKED_CAST")
+                return TByteArrayDto(BYTES) as T
+            }
+        }
+        // A signal from the listener itself: `emissions` is appended on the stream's thread and
+        // must not be read from this one while that happens.
+        val patched = kotlinx.coroutines.CompletableDeferred<Unit>()
+        h.testProxy.testClientConnection.addListener { e ->
+            if (h.entitiesOf(e).any { h.propertyOf(it) is TByteArray }) patched.complete(Unit)
+        }
+        val request = CoroutineScope(SupervisorJob())
+        val perRequest = h.testProxy.sessionContext.withEvaluationScope(request)
+
+        perRequest.setDatabaseListener(1L, h.folderFilesRef(), h.selectStack())
+        // Real time: the request scope runs on a real dispatcher, as the gateway's does.
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            withTimeout(2000) { started.await() }
+            request.cancel() // the subscribe reply has been sent while the lookup runs
+            withTimeout(2000) { patched.await() }
+        }
     }
 
     @Test

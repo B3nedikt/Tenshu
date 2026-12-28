@@ -115,6 +115,13 @@ class TrashViewModel(
      * the write can settle after the user has left (`AlbumDetailViewModel.onEditLanded`'s lesson).
      */
     private val onChanged: () -> Unit = {},
+    /**
+     * Whether this view model keeps the trash's listing. ⚠ `false` for the shell's, which only moves
+     * photos INTO the trash and draws no listing: reading the whole trash at launch, and again after
+     * every trash, would compete with the feed's first page for nothing
+     * (`timeline-home-load-performance.md` §12).
+     */
+    private val lists: Boolean = true,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(TrashUiState())
@@ -135,7 +142,7 @@ class TrashViewModel(
     // ⚠⚠ AFTER every field above: on K/N `viewModelScope` is `Main.immediate`, so this first read runs
     // INSIDE the constructor (`photos-ios.md` §8.16, the album crash).
     init {
-        refresh()
+        if (lists) refresh()
     }
 
     /**
@@ -200,7 +207,7 @@ class TrashViewModel(
     fun trash(photo: app.tenshu.photos.model.Photo, onDone: (Boolean) -> Unit = {}) {
         viewModelScope.launch {
             val trashed = repository.trash(photo)
-            refresh()
+            if (lists) refresh()
             onDone(trashed)
         }
     }

@@ -614,9 +614,9 @@ already made the encryption and sync pitch, and repeating it here read as filler
 
 | Path | Steps |
 |---|---|
-| Create an account | generate → commit → passkey → *Get Tenshu on your devices* → **Choose a plan** → the chosen plan's page |
-| Use without an account | generate → commit → passkey → *Get Tenshu on your devices* → control home |
-| I already use Tenshu | pairing → passkey → control home |
+| Create an account | generate → commit → passkey → **Choose a plan** → the chosen plan's page → **Add a device** (§8.4) |
+| Use without an account | generate → commit → passkey → overview |
+| I already use Tenshu | pairing → passkey → overview |
 | Recovery (§6) | phrase → passkey → control home |
 
 Screens removed in this pass and why:
@@ -636,14 +636,14 @@ Screens removed in this pass and why:
   mostly raised the question it answered. ⚠ Not verified with a two-machine test
   (threat model §10).
 - **"How you can use Tenshu" (web / extension / PWA)**: two of its three cards
-  were "coming soon" or a placeholder alert. It is replaced by *Get Tenshu on your
-  devices*, which lists the native store pages (`web/apex/src/lib/storeLinks.ts`).
-  Only Google Play has a listing today; iPhone and Mac show "Coming soon" until
-  they get one.
+  were "coming soon" or a placeholder alert. A
+  *Get Tenshu on your devices* screen took its place and is gone too: it came
+  before the plan, so whoever followed it ended up with a device in a realm that
+  could not sync. The wizard in §8.4 does that job after the plan.
 - **"About storage"**: it repeated the plan picker. The picker itself is now an
   onboarding step (*Choose a plan*) that reuses the control plane's `TierCard`s,
-  so tiers and their routing cannot drift apart. *Not now* lands on the control
-  home. The standalone `/control/services/picker` is still there for the
+  so tiers and their routing cannot drift apart. *Not now* lands on the
+  overview. The standalone `/control/services/picker` is still there for the
   Services tab and the Try-mode banner. ⚠ Its Cancel used to call
   `navigate(-1)`, which, after onboarding's `replace` navigation, left the app for
   the public landing page; it now goes to `/control/services`.
@@ -679,6 +679,34 @@ flow lets a desktop or mobile install pick up the same purchase via the Publishe
 The web account picker does not need an `[Enter a key]` placeholder in v1 — it can be
 introduced when Rei does. (No harm including it for parity if implementation cost is
 trivial.)
+
+### 8.4 Adding a device (`/add-device`)
+
+`web/apex/src/addDevice/AddDevicePage.tsx`: choose a device → install Tenshu Control → connect →
+compare the digits → done (and get Drive). It is the one place the web adds a device from: every way
+of getting a plan ends in it (`AFTER_PLAN_PATH`), and the Devices page and the overview's card open it.
+
+- ⚠⚠ **No plan, no wizard.** A device paired into a realm without a plan receives nothing and tells
+  its user *"Nothing will sync yet"*, so the page asks for a plan before it shows anything else.
+- ⚠⚠ **`hasStorage` alone does not mean there is a plan.** A new web realm signs itself a stand-in
+  Free record that reads as storage and that the relay refuses (`402 entitlement_invalid`).
+  `Storage.status()` marks it `provisional`; ask `realmHasPlan`, never `hasStorage`.
+- A relay that does not enforce plans (a bare `:sync-relay-server:run`) would sync a device without
+  one, but the wizard still asks. Use `scripts/local-commerce-stack.sh` to add a device locally.
+- **The step is in the URL**, so a reload, Back and the trip through `/lock` return to it. *Done* also
+  needs the device's name from the history entry: a typed address must not claim a pairing.
+- **The code is made on the connect step**, never while the app downloads.
+- **A phone scans, a computer copies.** When this page is itself open on a phone, the store opens
+  directly and the code is offered as text.
+- ⚠ **A realm that already has other devices skips it after a plan** (an upgrade) and goes to Services.
+- ⚠⚠ **"They don't match" must retire the code.** Cancelling a pairing session whose poll had dropped
+  does not end the runtime's pairing context, and the next `show()` reuses it; `useHostPairing.ts`
+  therefore cancels a live session before it shows a new code.
+- The button names it quotes are Control's own strings, and the store links are the product pages'
+  table; a test holds each pair together (`AddDevicePage.test.tsx`, `storeLinks.test.ts`).
+
+The plan pages (`/control/services/{signup,checkout,checkout-result,redeem}`) and the wizard share
+onboarding's chrome instead of Control's side rail.
 
 ---
 

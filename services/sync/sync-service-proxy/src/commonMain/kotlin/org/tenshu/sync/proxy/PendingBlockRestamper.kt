@@ -11,7 +11,10 @@ import org.tenshu.core.common.schema.migration.PayloadUpcaster
 import org.tenshu.core.security.SyncCryptoManager
 import org.tenshu.sync.SyncBlock
 import org.tenshu.sync.common.BlockPayloadEnvelope
+import org.tenshu.sync.common.BlockStampScope
 import org.tenshu.sync.common.EnvelopeAuth
+import org.tenshu.sync.common.RealmContext
+import org.tenshu.sync.common.RecordedVersionCap
 import org.tenshu.sync.common.SyncManager
 
 /**
@@ -53,10 +56,10 @@ import org.tenshu.sync.common.SyncManager
  *
  * - **One-shot per process.** The declared version vector is fixed for the
  *   process, so a queue that is clean once stays clean — every block enqueued
- *   afterwards is sealed with the current stamp by construction.
+ *   afterwards is sealed at the current versions by construction.
  * - **One AEAD decrypt per queued block, once.** The stamp lives inside the
  *   ciphertext (House Rule #1), so there is no way to read it without
- *   decrypting — but a block whose stamp already matches stops right there:
+ *   decrypting — but a block whose stamp names only current versions stops right there:
  *   no parse, no re-serialize, no re-encrypt, no store write. A large
  *   backlog therefore costs one decrypt pass on the first enabled tick and
  *   nothing on any tick after.
@@ -66,9 +69,9 @@ import org.tenshu.sync.common.SyncManager
  * - **Runs before any drain**, from [SyncScheduler.tickOnce]'s enabled path,
  *   so keys are present. A locked realm defers it to the next tick rather
  *   than consuming the one-shot.
- * - **Personal-realm queues only** (the pending + metered-exempt queues), matching
- *   [SchemaPullFence]'s v1 scope: each shared realm's queue is encrypted under its
- *   own `Kr` and belongs with the namespaced-epoch-key work.
+ * - **A shared realm's queue is repaired too**, by [restampShared], once per realm and
+ *   process, before that realm's first drain. Its blocks are sealed under the realm's own key
+ *   and are resealed under the key that opened them, as that realm's device.
  */
 internal class PendingBlockRestamper(
     private val sessionContext: SessionContext,
@@ -76,13 +79,35 @@ internal class PendingBlockRestamper(
     private val cryptoManager: SyncCryptoManager,
     /** The personal-realm outbound queues, in drain order. */
     private val queues: List<ArrayDatabaseReference>,
+    /** What this runtime stamps below its declared version: the list its `SyncObserver` has. */
+    versionCaps: List<RecordedVersionCap>,
 ) {
 
     private val serializer = BinarySerializer()
 
-    /** This runtime's stamp — byte-identical to the one [SyncObserver] seals with. */
-    private val currentStamp: ByteArray by lazy {
-        BlockPayloadEnvelope.stampOf(sessionContext.schemaProvider, sessionContext.context)
+    /** Stamps a resealed block as [SyncObserver] would: with the services its payload holds. */
+    private val stampScope by lazy { BlockStampScope(sessionContext.schemaProvider, sessionContext.context, versionCaps) }
+
+    private val capByService: Map<String, RecordedVersionCap> = versionCaps.associateBy { it.serviceId }
+
+    /** serviceId to this build's data version. */
+    private val declared: Map<String, Int> by lazy {
+        sessionContext.schemaProvider.serviceSchemas().associate { it.id.get() to it.version }
+    }
+
+    /**
+     * Whether every service [stampBytes] names is at this build's version, or at the cap this
+     * runtime stamps it with: a capped stamp is what this build seals, and resealing it on every
+     * start would change nothing. Stamps are scoped, so two current blocks rarely share bytes,
+     * and the check is per entry. A full stamp from this build passes too.
+     */
+    private fun isCurrent(stampBytes: ByteArray, upcaster: PayloadUpcaster): Boolean {
+        if (stampBytes.isEmpty()) return false
+        val stamped = runCatching { upcaster.versionsOf(stampBytes) }.getOrNull() ?: return false
+        return stamped.all { (serviceId, version) ->
+            val declaredVersion = declared[serviceId] ?: return@all false
+            version == declaredVersion || version == capByService[serviceId]?.version?.coerceAtMost(declaredVersion)
+        }
     }
 
     /**
@@ -90,16 +115,19 @@ internal class PendingBlockRestamper(
      * registered chains ⇒ no version-keyed upcast exists ⇒ nothing here to do.
      */
     private val upcaster: PayloadUpcaster? by lazy {
-        val schemas = sessionContext.schemaProvider as? SchemaRegistry ?: return@lazy null
-        if (schemas.schemaMigrations().isEmpty()) return@lazy null
-        PayloadUpcaster(
-            live = schemas,
-            context = sessionContext.context,
-            deviceIdProvider = { syncManager.currentRealmContext()?.deviceId ?: "" },
-        )
+        upcasterAs { syncManager.currentRealmContext()?.deviceId ?: "" }
+    }
+
+    private fun upcasterAs(deviceId: () -> String): PayloadUpcaster? {
+        val schemas = sessionContext.schemaProvider as? SchemaRegistry ?: return null
+        if (schemas.schemaMigrations().isEmpty()) return null
+        return PayloadUpcaster(live = schemas, context = sessionContext.context, deviceIdProvider = deviceId)
     }
 
     private var done = false
+
+    /** The shared realms whose queue [restampShared] has been through in this process. */
+    private val doneRealms = HashSet<String>()
 
     /** Blocks resealed at the current stamp. Tick-thread confined; a test handle. */
     internal var restampedCount: Int = 0
@@ -123,44 +151,81 @@ internal class PendingBlockRestamper(
         }
         val identityKey = syncManager.currentRealmContext()?.derivedKeys?.sharedIdentityKey ?: return
 
-        var unreadable = 0
-        var missing = 0
-        for (queue in queues) {
-            val read = readQueue(queue)
-            missing += read.missing
-            for (data in read.members) {
-                val block = data as? SyncBlock ?: continue
-                when (val outcome = restamp(block, identityKey, upcaster)) {
-                    Outcome.Current -> Unit
-                    Outcome.Unreadable -> unreadable++
-                    is Outcome.Reseal -> {
-                        replace(queue, block, outcome.block)
-                        restampedCount++
-                        outcome.droppedValues.forEach { reason ->
-                            println(
-                                "WARN PendingBlockRestamper: value dropped BY DECISION while " +
-                                    "restamping queued block ${block.blockId.get()} — $reason"
-                            )
-                        }
-                    }
+        for (queue in queues) repair(queue, listOf(identityKey), upcaster, label = "outbound queue")
+        done = true
+    }
 
-                    is Outcome.Drop -> {
-                        remove(queue, block)
-                        droppedCount++
+    /**
+     * The same repair for one shared realm's outbound queue (`core-schema-fence-relaxation.md`
+     * §4.5), once per realm and process. Call before that realm's drain reads [queue].
+     *
+     * ⚠⚠ As [realm]'s device, never the personal one: a migration step may write the device id
+     * into what it rebuilds, and the personal id inside a shared realm's block links a member's
+     * personal realm to the share (threat model T-GR-05).
+     *
+     * A block queued across a key rotation is still sealed under the retired key
+     * ([RealmRuntime.queuedAcrossRotation]). It is resealed under that same key: moving it to
+     * the current one is the re-seal pass's work, and this pass changes a block's encoding only.
+     */
+    suspend fun restampShared(realmId: String, queue: ArrayDatabaseReference, realm: RealmContext) {
+        if (realmId in doneRealms) return
+        val upcaster = upcasterAs { realm.deviceId }
+        if (upcaster != null) {
+            val keys = listOf(realm.derivedKeys.sharedIdentityKey) + realm.historicalDerivedKeys.map { it.sharedIdentityKey }
+            repair(queue, keys, upcaster, label = "shared realm queue")
+        }
+        // After the pass, as the personal one-shot is: a pass that threw runs again.
+        doneRealms += realmId
+    }
+
+    /** One pass over [queue]. Each block is tried under [identityKeys] in order, and keeps the key that opens it. */
+    private fun repair(
+        queue: ArrayDatabaseReference,
+        identityKeys: List<ByteArray>,
+        upcaster: PayloadUpcaster,
+        label: String,
+    ) {
+        var unreadable = 0
+        var restamped = 0
+        var dropped = 0
+        val read = readQueue(queue)
+        val missing = read.missing
+        for (data in read.members) {
+            val block = data as? SyncBlock ?: continue
+            val outcome = identityKeys.firstNotNullOfOrNull { key ->
+                restamp(block, key, upcaster).takeIf { it != Outcome.Unreadable }
+            } ?: Outcome.Unreadable
+            when (outcome) {
+                Outcome.Current -> Unit
+                Outcome.Unreadable -> unreadable++
+                is Outcome.Reseal -> {
+                    replace(queue, block, outcome.block)
+                    restamped++
+                    outcome.droppedValues.forEach { reason ->
                         println(
-                            "WARN PendingBlockRestamper: queued block ${block.blockId.get()} " +
-                                "dropped BY DECISION — ${outcome.reason}. It could only have " +
-                                "been pushed in a shape no peer can decode."
+                            "WARN PendingBlockRestamper: value dropped BY DECISION while " +
+                                "restamping queued block ${block.blockId.get()} — $reason"
                         )
                     }
                 }
+
+                is Outcome.Drop -> {
+                    remove(queue, block)
+                    dropped++
+                    println(
+                        "WARN PendingBlockRestamper: queued block ${block.blockId.get()} " +
+                            "dropped BY DECISION — ${outcome.reason}. It could only have " +
+                            "been pushed in a shape no peer can decode."
+                    )
+                }
             }
         }
-        done = true
-        if (restampedCount > 0 || droppedCount > 0 || unreadable > 0 || missing > 0) {
+        restampedCount += restamped
+        droppedCount += dropped
+        if (restamped > 0 || dropped > 0 || unreadable > 0 || missing > 0) {
             println(
-                "PendingBlockRestamper: outbound queue repaired for the current schema vector — " +
-                    "$restampedCount block(s) resealed, $droppedCount dropped BY DECISION, " +
+                "PendingBlockRestamper: $label repaired for the current schema vector — " +
+                    "$restamped block(s) resealed, $dropped dropped BY DECISION, " +
                     "$unreadable left untouched (undecryptable — e.g. an orphaned-owner block " +
                     "the drain quarantines), $missing skipped (row missing from the store)."
             )
@@ -261,11 +326,9 @@ internal class PendingBlockRestamper(
         val plaintext = EnvelopeAuth.openSyncBlock(cryptoManager, block, identityKey) ?: return Outcome.Unreadable
         val opened = BlockPayloadEnvelope.open(plaintext) ?: return Outcome.Unreadable
 
-        // Fast path — and the only path in every run after the first: a block sealed
-        // by this runtime carries this runtime's stamp bytes verbatim.
-        if (opened.formatVersion == TENSHU_STORAGE_FORMAT_VERSION &&
-            opened.stampBytes.contentEquals(currentStamp)
-        ) {
+        // Fast path, and the only path in every run after the first: a block sealed
+        // by this runtime names only services at this runtime's versions.
+        if (opened.formatVersion == TENSHU_STORAGE_FORMAT_VERSION && isCurrent(opened.stampBytes, upcaster)) {
             return Outcome.Current
         }
 
@@ -289,7 +352,7 @@ internal class PendingBlockRestamper(
                     ownerId = block.ownerId.get(),
                     hlc = block.hlc,
                     targetEntityIdHash = block.targetEntityIdHash?.get(),
-                    plaintext = BlockPayloadEnvelope.seal(serializer.serialize(result.payload), currentStamp),
+                    plaintext = BlockPayloadEnvelope.seal(serializer.serialize(result.payload), stampScope.stampFor(result.payload)),
                     identityKey = identityKey,
                 ),
                 droppedValues = result.droppedValues,

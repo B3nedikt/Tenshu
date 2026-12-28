@@ -33,6 +33,20 @@ data class SyncedDeviceInfo(
     val temperatureDeciC: Int? = null,
     val humidityPercent: Int? = null,
     val batteryPercent: Int? = null,
+    /** The white tone the light holds, in mireds (low is cool, high is warm). */
+    val colorTempMireds: Int? = null,
+    /** The whites the light can show, coolest to warmest in mireds; null when the hub did not learn them. */
+    val colorTempRangeMireds: IntRange? = null,
+    /** The colour the light holds: hue in degrees `0`..`359`. Comes with [colorSaturation]. */
+    val colorHue: Int? = null,
+    /** The colour the light holds: saturation in percent. */
+    val colorSaturation: Int? = null,
+    /**
+     * Which of the two the light shows, `DeviceState.COLOR_MODE_TEMP` or
+     * `DeviceState.COLOR_MODE_COLOR`; null when it does not say. A light holds
+     * a white tone and a colour at once and shows one of them.
+     */
+    val colorMode: String? = null,
     /**
      * `DeviceCommand.commandId` of the last command the hub consumed for this
      * device (`""` = none) — the correlation handle a caller uses to learn what
@@ -86,7 +100,7 @@ interface DevicePairingSource {
 
 /**
  * Home's actuation seam — turning a bridged device on/off and setting its
- * level. Sibling of [DevicePairingSource] and separate from [DeviceSource] for
+ * level, white tone and colour. Sibling of [DevicePairingSource] and separate from [DeviceSource] for
  * the same reason: a Home build with no Tenshu client has no implementation,
  * and the mock household must not pretend to be switchable.
  *
@@ -113,4 +127,10 @@ interface DeviceControlSource {
 
     /** Sets the dim/position level (0–100; the service clamps). */
     suspend fun setLevel(deviceId: String, percent: Int, commandId: String): Boolean
+
+    /** Sets a light's white tone in mireds (the light keeps to its own range). */
+    suspend fun setColorTemp(deviceId: String, mireds: Int, commandId: String): Boolean
+
+    /** Sets a light's colour: [hue] in degrees, [saturation] in percent. Brightness is [setLevel]'s. */
+    suspend fun setColor(deviceId: String, hue: Int, saturation: Int, commandId: String): Boolean
 }

@@ -6276,3 +6276,186 @@ What still bounds it: the stay is a `Visit`, so the phone did not move during it
 `hasUserLabel` veto, the `PlaceRole` veto, the both-legs-transit test and `isVehicleChange` all still
 run. Each arm of the new `when` is mutation-tested — reverting any one of the three reddens exactly
 one distinct test.
+
+## §40 — A car crawling through town became a `Cycle` leg beside the drive (2026-12-16)
+
+Found while measuring the draw-time merges for `timeline-home-load-performance.md` §8.3, from
+Control's store on the maintainer's phone (393 moments over 17 days, 220 of them movement). 99
+movement moments directly follow another; **18 of those pairs are a `Drive` beside a short
+`Cycle`**: `Drive · 80.4 km 49min` then `Cycle · 2.2 km 4min`, `Cycle · 1.9 km 5min` then
+`Drive · 65.1 km 47min`, `Drive · 83.0 km 57min` then `Cycle · 3.7 km 15min`, `Drive · 4.1 km 5min`
+then `Cycle · 5.2 km 7min`. The other mode changes in the same set read as real (Drive→Walk 12,
+Walk→Cycle 11, Transit→Walk 10).
+
+### 40.1 The cause: three honest stages, one wrong row
+
+Nobody got out of the car. The drive reached town streets (or left them), and:
+
+1. **`LegMode` votes `cycle`.** A leg's speed is straight-line displacement between fixes, and a
+   fix every ~20 s cuts the corners of a street grid — 33 km/h on the road reads ~23 km/h fix to fix,
+   under `DRIVE_MIN_SPEED_MPS` (29 km/h). With no steps, `cycle` is the honest answer.
+2. **`ModeSplitter` cuts.** Three such votes clear `modeChangeHysteresisLegs`. The crawl is minutes
+   long and over 250 m, so `mergeUnviable` keeps it, and `absorbBrakingRuns` does not apply — it is
+   at the *end* of the flush, not between two vehicle runs, and its mean is not braking-slow.
+3. **`ModeCoalescer` refuses to join**, because its rule is that differing refined verdicts mean the
+   cut did real work (§32.2). Here the verdicts differ and the cut did no work.
+
+Reproduced with `DriveCrawlCoalesceTest`: 20 min at 90 km/h then 5 min of town streets at 33 km/h
+came back as `drive 29.9 km | cycle 1.9 km`.
+
+### 40.2 What shipped: the coalescer joins `drive` + `cycle` when nobody could have got out
+
+`ModeCoalescer.joinVehicleCrawl`, one exception to "differing verdicts stand":
+
+- **only `drive` beside `cycle`** — on-foot modes beside a drive are real, and `transit` has had its
+  own tiers speak;
+- **no transfer** (`hasTransfer`) over the *whole* slow run plus 3 min of the drive at the seam:
+  - no leg at walking cadence;
+  - ⚠⚠ with no pedometer, no walking pace held for 30 s: without it a walk to the bike that never
+    stops leaves no evidence, and **no iOS capture carries a step count**;
+  - no standstill whose steps were anything but a reported hard zero (a `null` across a stop counts
+    as a transfer), ⚠ and none over 2.5 min even at a hard zero: a phone left in the cradle or a bag
+    while the bike comes off the rack reads zero too (the same cap `ModeSplitter.MAX_BRAKING_MS`
+    puts on the claim);
+  - no silent gap of 2 min or more, and no gap of 45 s or more across which over 15 steps arrived
+    (spread over the gap they read as a cadence below walking);
+- **the joined path still classifies `drive`** — a crawl long enough to outvote the drive keeps the cut.
+
+⚠⚠ **Why the evidence is the transfer, not the speed.** The obvious bar is "cycling is under
+~25 km/h", but the store's crawl legs average 15–45 km/h (`3.7 km 15min` is 15 km/h, a bike's
+pace), so no speed bar separates them. What a real car → bike change cannot avoid is a stop with
+someone walking round the car. ⚠ The whole slow run is searched, not a window at the cut: a crawl
+into the car park and the ride after it both vote `cycle`, so the boundary lands where the crawl
+starts, minutes before the stop (`aLongCrawlIntoTheCarParkBeforeTheRideIsStillTwoRows`).
+
+⚠ **Why the coalescer and not the splitter.** The wrong thing on screen is the *refined* verdict, and
+only the coalescer sees it. A vote change in `LegMode` was ruled out by §35.7.2 and §35.8 — it re-groups
+the hysteresis runs. Like `absorbBrakingRuns`, this can only reduce the row count, so a day with no
+crawl is byte-identical.
+
+⚠ **Limit, stated:** a red light inside the crawl is absorbed only on a pedometer's hard zero. A phone
+without one keeps the cut there, as before — the stop is then the only evidence and might be a
+transfer. And we have not measured whether car vibration makes the pedometer count steps; if it does,
+some crawls with a stop keep their cut. Both fail toward the pre-§40 row.
+
+⚠ **Open, needs a measurement:** a bike ride with a fast descent (or a speed-pedelec over 29 km/h
+right after the car) puts real riding into the `drive` run. With pedalling cadence under 60 spm and
+no stop, a short cycle leg beside it can be joined and relabelled `drive`. Pedalling's own cadence
+(any sustained non-zero count while moving) would separate it from a car's near-zero, but whether a
+car reads near zero is the vibration question above. Measure that first.
+
+Every branch is mutation-tested. Removing any one of cadence, `null`-is-a-transfer, the silent gap,
+the whole-slow-run search or the joined-is-`drive` check turns exactly one twin red. The same holds
+for the three vetoes added in review (walking pace with no pedometer, the red-light cap, steps across
+a gap) and for the drive-side window, pinned from both sides by
+`aStopFarBackInTheDriveSaysNothingAboutTheSeam` and `aWalkJustBeforeTheSeamIsInsideTheWindow`.
+
+### 40.3 No classifier stamp
+
+`MOVEMENT_CLASSIFIER_VERSION` stays **14**. The stamp describes `classifyMode`'s verdict over a
+path, and that function is unchanged: a joined row is classified by the same rule as any other
+`drive`. A bump would also buy nothing for history: the raw fixes are not stored, only the decimated
+polyline, and nothing re-segments stored traces (`SegmentationReplaySweep` is read-only). So the
+pairs already in the store stay two rows; only journeys captured from now on are joined. If history
+matters, the fix is a draw-time fold of an adjacent `drive` + short `cycle` pair in
+`TimelineProjection`, which this section deliberately does not add. ⚠ `RailRefinementSweep`'s
+candidacy reads the stored mode and stamp, and a joined row carries an ordinary capture stamp, so
+it is offered exactly as any other `drive`. The retired stamps 10/12/22 stay unused.
+
+⚠ **Why this is unlike v4 and v8**, which bumped with `classifyMode` unchanged because the
+population its thresholds are compared against moved. There the same path got a different verdict,
+so a stored row's stamp had to say which rule judged it. Here no path's verdict changes. Two
+verdicts are joined into one row, and the joined row's verdict is the ordinary `drive` the same
+function gives. Nothing reads the stamp to tell before-§40 rows from after-§40 ones, so a bump would
+spend a stamp on a distinction nobody asks.
+
+### 40.4 Not fixed here: stays that overlap the next stay
+
+The same store has **three stays at different places that overlap the next stay by 7–16 min**. That
+does not share this cause: `ModeCoalescer` only ever emits moves, and these are two visits. Recorded
+as open and undiagnosed; the visit side (`VisitDetector`, `CapturedVisitWriter`) is where to start.
+
+## §41 — A phone that stays put records nothing on iOS: the visit opened on request (2026-12-21)
+
+**Trigger:** App Review's device is one iPhone on a desk (`docs/how-to/ios-5-6-audit.md`, Timeline T1
+and T2). On the event model the platform is the dwell authority (§6), and iOS reports a `CLVisit`
+only after the user has left the place, minutes later and on its own schedule. So with *Record
+places and trips* on, a phone that does not move shows an empty Home, an empty Places and nothing to
+tap, for as long as it stays. Android does not have this: its segmenter confirms a dwell after
+`minDwellMs` of fixes at one spot (§11.1).
+
+### 41.1 What is built
+
+`CurrentPlaceVisit` (`:timeline-shared-data`, `commonMain`) opens a visit **from one fix, because the
+user asked**:
+
+- turning *Record places and trips* on (`TimelineCaptureRuntime.setCaptureEnabled`), and
+- *Add this place*, the button on Home's and Places' empty states
+  (`TimelineCaptureRuntime.addCurrentPlace`).
+
+The fix comes from `IosCurrentLocationFix`: `CLLocationManager.requestLocation` on a manager of its
+own, so the fix never enters the significant-change stream, where a lone fix would start a journey.
+The visit is written through the ordinary `CapturedVisitWriter` with `arrival = departure =` the
+moment of asking, and published as `OngoingVisitState`, so the feed shows the §11.2 "now" row with
+a duration that counts up, and Places shows the place.
+
+⚠⚠ **It is never an inferred dwell.** It runs only on a user action, at the device's own fix, and its
+arrival is the moment of asking. That is what lets it skip `minDwellMs`, which tells a stay from
+passing through: a user who says "I am here" has answered that. Two guards keep the implicit case
+honest. `startIfEnabled`, which also runs at every launch and background wake, never opens one. And
+the switch declines when the fix reports travel (`CLLocation.speed` above 2 m/s), so capture turned
+on aboard a train does not put a place on the track; *Add this place* is the user's own statement
+and is taken as given.
+
+### 41.2 One stay, one row
+
+iOS still reports the same stay later, with its own centroid and its own arrival (earlier than the
+asking, or none at all when monitoring began mid-stay, which `toVisitEvent` stands in as
+`departure - minDwellMs`). A visit is content-addressed by `(place, arrival)`, so written as it came
+that report is a second row for the stay. `PlaceIdentityResolver` would fold the place and
+`mergeConsecutiveVisits` would usually fold the rows at read time, but not when the stand-in arrival
+is hours after the asking, and the opened row would stay at zero length either way.
+
+So `CurrentPlaceVisit.onPlatformVisit` rewrites a report of the open stay onto the opened arrival
+and coordinates, keeping the report's departure. That is §29's rule (resume the original identity,
+let the re-emit carry the corrected span) applied to the event model. The arrival stays the moment
+of asking even when iOS knows an earlier one: Timeline was not recording before it.
+
+| What arrives after the stay was opened | What is written |
+|---|---|
+| a report within the cluster radius of it (`holdsInCluster`) | the opened row, with the report's departure; closed unless it is an arrival report |
+| a movement fix outside the radius | nothing; the "now" row ends, and the fix's time is kept as the latest the user can have left |
+| a report elsewhere | the opened row closed at that kept time (or at the report's known arrival), then the report as it came |
+| a report near it whose known arrival is after the user was seen to leave | as "elsewhere": it is a return, its own visit |
+| a report that ended before the asking | the report as it came; the stay stays open |
+| capture turned off | the opened row closed at that moment |
+| the user asks again at the same place | the opened row again, lasting until now: the journal is written before the row, so a write that failed or died with the process is repaired by asking again |
+| the user asks at another place, or a report elsewhere gives no usable time, and no fix saw them leave | the opened row stays at zero length: its end is not known, and "until now" would be a guess |
+
+A fix that arrives after capture was turned off is dropped (`ended`), and a fix iOS marks invalid or
+coarser than 500 m (Precise Location off) is no fix: *Add this place* then says it could not find
+the device.
+
+The open stay is durable (`JsonOpenMoveJournal` in a store of its own, `current_place_journal`): iOS
+relaunches the app per location event, so an in-memory record would be gone before the report it
+waits for. `IosLocationCapture.start` republishes it as the "now" row at launch, which is sound
+because any significant move since would have been recorded by `onFix`.
+
+Pinned by `CurrentPlaceVisitTest` (each row of the table), by
+`TimelinePipelineIntegrationTest.aVisitOpenedOnRequestIsOneLiveRowAndOnePlace_andThePlatformsReportJoinsIt`
+(the real writer and projector: one live row, one place, and the report joins it), and by
+`TimelineCaptureRebuildTest.onlyTheSwitchOpensAVisitForWhereTheDeviceIs`.
+
+### 41.3 Not verified, and not done
+
+- ⚠⚠ **No device run.** `requestLocation`'s timing after the first authorization prompt, and what
+  iOS then reports for a stay that monitoring joined mid-way, are read from Apple's contract, not
+  observed. The first device pass should turn capture on at a desk, check the row and the place,
+  walk away, and check that the stay is still one row with its real length.
+- A stay opened on request and never followed by any report (location turned off, the app deleted
+  from the background list for good) stays a zero-length row and keeps its "now" mark until the next
+  asking somewhere else.
+- No schema change: the visit is an ordinary `cap-visit` moment and place.
+- Android and desktop are untouched. Android confirms a dwell by itself after five minutes.
+- *Add this place* is offered only on the empty states. A standing "I am here" action would use the
+  same call.

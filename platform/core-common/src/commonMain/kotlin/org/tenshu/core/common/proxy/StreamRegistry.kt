@@ -157,9 +157,10 @@ class StreamRegistry {
      * dropped by [removeDatabaseListener] / [clear].
      *
      * ⚠⚠ An update already running when its stream is ended must not send. `triggerUpdate` launches
-     * the evaluation on `sessionScope`, and an `EndStream` neither waits for it nor stops it. Stream
-     * ids are callstack hashes, so the client may already have registered the next subscription of
-     * the same chain by the time that update finishes. The update's elements are produced after
+     * the evaluation on `sessionScope`, and an `EndStream` neither waits for it nor stops it. An id
+     * can be registered again (a replay, or one client request object subscribed twice; ids are
+     * minted per subscription, `mintStreamId`), so the client may already have registered the next
+     * subscription of the id by the time that update finishes. The update's elements are produced after
      * that registration, so the client's receipt filter (`StreamElementReceipts`) passes them, and
      * a row the update read before it was deleted reached the new read and, merged, stayed.
      * Each update checks its token after evaluating and before any side effect, so `EndStream` stays
@@ -546,8 +547,8 @@ class StreamRegistry {
          *    `Value`) is kept as a whole-list snapshot instead, so every write would add an entry —
          *    a buffer growing for the life of the stream (`StreamLateSubscriberTest`). Under one
          *    id, a late joiner replays one tick.
-         *  - **An id no row carries.** A `flow()` that shares this stream id (ids are callstack
-         *    hashes) folds the element into its state; removing an array's id removes nothing.
+         *  - **An id no row carries.** A `flow()` handed this element (it shared the stream id while
+         *    ids were callstack hashes) folds it into its state; removing an array's id removes nothing.
          */
         private fun signalElement(): Data = StreamElementRemovedDto(streamId, rootArrayId)
     }
@@ -717,9 +718,13 @@ class StreamRegistry {
                 val key = patchKey(streamId, marker)
                 if (!guarded { inFlightPatchKeys.add(key) }) return@entry
                 val job = sessionContext.sessionScope.launch {
+                    // ⚠⚠ The resolution's own scope, never the context's: the first resolutions
+                    // are scheduled inside the subscribing request, whose scope ends when its
+                    // reply is sent, and an async resolver joins whatever evaluation scope is live.
+                    val ownScope = sessionContext.withEvaluationScope(this)
                     try {
                         deferredSemaphore.withPermit {
-                            resolveAndPatch(sessionContext, streamId, keyRef.get(), marker)
+                            resolveAndPatch(ownScope, streamId, keyRef.get(), marker)
                         }
                     } finally {
                         guarded { inFlightPatchKeys.remove(key) }
@@ -755,12 +760,16 @@ class StreamRegistry {
             val typeRef = sessionContext.context.schemaProvider()
                 .getReference(marker.propertyId.get()) as? DynamicPropertyTypeReference
             if (parentData == null || typeRef == null) null
-            else sessionContext.resolveDynamicProperty(
-                data = parentData,
-                propertyReference = typeRef,
-                params = marker.params
+            else awaitResolution(
+                sessionContext,
+                sessionContext.resolveDynamicProperty(
+                    data = parentData,
+                    propertyReference = typeRef,
+                    params = marker.params
+                )
             )
         } catch (e: Throwable) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             // Q1: settle the row with the property dropped; the error is
             // proxy-local (the stream itself stays healthy).
             e.printStackTrace()
@@ -798,6 +807,31 @@ class StreamRegistry {
             guarded { streamIdToItems[streamId] = items.toMutableList().also { it[index] = merged } }
             sessionContext.clientConnection.send(StreamElementValueDto(streamId, merged))
         }
+    }
+
+    /**
+     * A resolver that is an async operation (it does IO, like `resolveTransitStops`) comes back from
+     * the synchronous chain walk as an [AsyncReference]. This runs in a coroutine already, so it waits
+     * for it and walks whatever the chain had left, as `LocalTaskExecutor.executeAsync` does.
+     *
+     * ⚠ Only here: the inline `eager(...)` path cannot wait, and drops such a value instead.
+     */
+    private suspend fun awaitResolution(sessionContext: SessionContext, resolved: Data?): Data? {
+        var current = resolved
+        while (current is AsyncReference) {
+            val awaited = current.asyncCall.await()
+            current = if (current.remainingCallstack.isEmpty()) {
+                awaited
+            } else {
+                evaluateCallstack(
+                    sessionContext = sessionContext,
+                    contextData = awaited,
+                    callstack = current.remainingCallstack,
+                    allowDeferring = false,
+                )
+            }
+        }
+        return current
     }
 
     /** Forgets [streamId]'s deferred resolutions and returns their jobs, for the caller to cancel **after** releasing [state]. */

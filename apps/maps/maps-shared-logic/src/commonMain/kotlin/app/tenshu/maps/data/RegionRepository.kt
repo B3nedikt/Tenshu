@@ -66,6 +66,13 @@ interface RegionRepository {
     suspend fun renderableRegionPath(location: GeoPoint? = null): String? = null
 
     /**
+     * The same staged path for one downloaded region, chosen by id: what a caller needs when the
+     * user picked the region by name, since the coverage rule above may answer a different one.
+     * `null` when that region is not on this device.
+     */
+    suspend fun heldAreaPath(regionId: String): String? = null
+
+    /**
      * A **streaming handle** for the region **covering [location]** (`maps-region-delivery.md` D10
      * streamed default): the render fetches only the covering tiles on demand (a sparse file) rather
      * than downloading the whole region. Same coverage rule as [renderableRegionPath] — tightest box
@@ -93,7 +100,24 @@ interface RegionRepository {
      * — the caller reads success/failure off [download]'s return.
      */
     fun downloadProgress(regionId: String): Flow<Long> = emptyFlow()
+
+    /**
+     * The downloaded regions with the box each one covers — where the map can be browsed to pin a
+     * new place. Only regions that are **resident** and whose coverage the catalogue states; empty
+     * when the catalogue cannot be read, so the caller offers only what it can draw.
+     */
+    suspend fun heldAreas(): List<HeldMapArea> = emptyList()
 }
+
+/** A downloaded region and the rectangle (WGS84 degrees) its map covers ([RegionRepository.heldAreas]). */
+data class HeldMapArea(
+    val regionId: String,
+    val name: String,
+    val minLatitude: Double,
+    val minLongitude: Double,
+    val maxLatitude: Double,
+    val maxLongitude: Double,
+)
 
 /** The covering region a place can be kept offline from ([RegionRepository.offlineOffer]). */
 data class OfflineRegionOffer(
