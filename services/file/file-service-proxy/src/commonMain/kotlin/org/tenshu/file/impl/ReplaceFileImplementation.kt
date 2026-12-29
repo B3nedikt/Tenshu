@@ -1,5 +1,6 @@
 package org.tenshu.file.impl
 
+import org.tenshu.core.number.TInteger
 import org.tenshu.core.Data
 import org.tenshu.core.TByteArray
 import org.tenshu.core.TResult
@@ -47,6 +48,8 @@ internal class ReplaceFileImplementation(
         val parentPath: TString = params.read(ReplaceFile.Params.PARENT_PATH)
         val fileName: TString = params.read(ReplaceFile.Params.FILE_NAME)
         val data: TByteArray = params.read(ReplaceFile.Params.DATA)
+        // The replacing file's own date — see `ReplaceFile`. Absent, the content is stamped `now`.
+        val sourceModifiedAt: Long? = (params?.get(ReplaceFile.Params.SOURCE_MODIFIED_AT) as? TInteger)?.get()
 
         val result = UploadFileImplementation(
             fileDatabase, syncBlockEmitterHolder, deviceId, storageCapacityHolder,
@@ -57,7 +60,8 @@ internal class ReplaceFileImplementation(
             parentPath = parentPath.get(),
             fileName = fileName.get(),
             data = data.get(),
-            replaceExisting = true
+            replaceExisting = true,
+            sourceModifiedAt = sourceModifiedAt,
         )
         if (result is TResult.Failure<*>) {
             throw TenshuException(result.error)

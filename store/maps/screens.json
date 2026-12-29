@@ -1,5 +1,5 @@
 {
-  "about": "Every screen name scripts/store-screenshots-android.sh maps captures for Tenshu Maps — Android only so far (no iOS walk), so `captured` (the iOS list) is empty and `android.captured` is the list. Maps cannot make a place itself: it shows the places Timeline's Takeout import made, so the run walks Timeline first (docs/how-to/store-screenshots.md §8.2). Adding a capture means adding it here.",
+  "about": "Every screen name scripts/store-screenshots-android.sh maps captures for Tenshu Maps — Android only so far (no iOS walk), so `captured` (the iOS list) is empty and `android.captured` is the list. On Android, Maps cannot make a place itself: it shows the places Timeline's Takeout import made, so the run walks Timeline first (docs/how-to/store-screenshots.md §8.2). ⚠ The iOS set must NOT be made that way: `planned` names the frames an iPhone with only Maps reaches by taps (docs/how-to/ios-5-6-audit.md, MP5). Adding a capture means adding it here.",
   "version": 1,
   "platform": "android",
   "appearances": [
@@ -19,5 +19,18 @@
       }
     }
   },
-  "planned": {}
+  "planned": {
+    "01-places": {
+      "shows": "iOS, one device: the list with two or three places added in Maps (pins inside the built-in Florence area)"
+    },
+    "02-add-place": {
+      "shows": "iOS, one device: Add a place, the pin on the built-in map and a name typed"
+    },
+    "03-place": {
+      "shows": "iOS, one device: a place added in Maps, its map with the pin"
+    },
+    "04-offline-maps": {
+      "shows": "iOS, one device: Offline maps with the region list loaded (needs the production tile catalogue live)"
+    }
+  }
 }

@@ -18,6 +18,7 @@ import org.tenshu.commerce.store.InvoiceDraft
 import org.tenshu.commerce.store.MarketingConsent
 import org.tenshu.commerce.stripe.BillingSubscription
 import org.tenshu.commerce.stripe.ChargeRefund
+import org.tenshu.commerce.stripe.CheckoutSession
 import org.tenshu.commerce.stripe.CheckoutSessionRequest
 import org.tenshu.commerce.stripe.InvoicePaymentEvidence
 import org.tenshu.commerce.stripe.StripeClient
@@ -46,10 +47,10 @@ class AccountDeletionRoutingTest {
 
     private class RecordingStripe : StripeClient {
         val cancelledFor = mutableListOf<String>()
-        override suspend fun createCheckoutSession(request: CheckoutSessionRequest): String? = null
+        override suspend fun createCheckoutSession(request: CheckoutSessionRequest): CheckoutSession? = null
         override suspend fun createPortalSession(customerId: String, returnUrl: String): String? = null
         override suspend fun billingSubscriptions(customerId: String): List<BillingSubscription>? = emptyList()
-        override suspend fun refundsForCharge(chargeId: String): List<ChargeRefund>? = emptyList()
+        override suspend fun refundsForCharge(paymentRef: String): List<ChargeRefund>? = emptyList()
         override suspend fun invoicePaymentEvidence(invoiceId: String): InvoicePaymentEvidence? = null
         override suspend fun cancelActiveSubscriptions(customerId: String): Int {
             cancelledFor += customerId
@@ -452,7 +453,7 @@ class AccountDeletionRoutingTest {
 
         val payload = """
             {"id":"evt_late","type":"invoice.paid","data":{"object":{
-              "id":"in_late","customer":"cus_pia","customer_email":"pia@example.com",
+              "id":"in_late","customer":"cus_pia","payment_intent":"pi_late","customer_email":"pia@example.com",
               "amount_paid":1190,"currency":"eur","tax":190,
               "metadata":{"product_id":"${ProductCatalog.PREMIUM}","owner_id":"owner-pia"},
               "current_period_end":${clock.get() / 1000 + 86_400}}}}

@@ -28,8 +28,14 @@ val Field.isValueField: Boolean
 val Field.isConstantField: Boolean
     get() = type.baseSchema is ConstantSchema
 
+/**
+ * A field whose type parameter is an element type (a list, a `Maybe`). A `genericData` slot is
+ * not one: its parameter is the union it holds, and the slot stores a single value.
+ */
 val Field.isParameterized: Boolean
-    get() = type.params.toList().isNotEmpty() && type.baseSchema != Reference.Schema
+    get() = type.params.toList().isNotEmpty() &&
+        type.baseSchema != Reference.Schema &&
+        !isGenericDataField
 
 val Field.length: Int
     get() {

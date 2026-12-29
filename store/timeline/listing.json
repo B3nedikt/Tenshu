@@ -5,8 +5,8 @@
     "bundleId": "app.tenshu.timeline.ios",
     "languages": {"en-US": "en", "de-DE": "de"},
     "screenshots": {
-      "iphone69": {"framed": false, "screens": ["01-today", "03-trip", "04-walk", "02-suggestion", "06-place", "05-places"]},
-      "ipad13": {"framed": false, "screens": ["01-today", "03-trip", "04-walk", "02-suggestion", "06-place", "05-places"]}
+      "iphone69": {"framed": false, "screens": ["01-today", "05-places", "06-place"]},
+      "ipad13": {"framed": false, "screens": ["01-today", "05-places", "06-place"]}
     }
   }
 }

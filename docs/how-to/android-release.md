@@ -100,6 +100,14 @@ all ten on 2026-10-29 (versionCode 5): unchanged.
 (`platform/core-common/src/androidMain`), and `FirstPartySigningTest` fails when the two differ. A new app
 needs its row in both on the day of its first upload, or Control refuses it (next section).
 
+⚠ **Mail is listed on Play but not pinned.** Its listing (`app.tenshu.mail.android`, created
+2026-12-14) only reserves the package name: one draft bundle on internal testing, never sent for
+review, so Play delivers it to nobody. Mail stays in `FirstPartySigning.UNLISTED_PACKAGES` until a
+Mail release is sent for review; on that day its Play key (`deployment_cert`, SHA-256
+`62:3C:04:29:BF:E2:37:BD:3C:E2:8E:E7:74:78:45:6D:3C:3F:A2:35:43:D6:0B:B5:FB:E9:B6:E2:28:A4:B5:CC`)
+moves into the table above and into the code, in the same change. Build it with
+`scripts/android-release.sh --version-code N mail`: Mail is built only when named, never by default.
+
 ⚠ **App Links read the same keys from the web.** An app that declares an `android:autoVerify` link
 on tenshu.app (Drive's invite link, `/i`) is verified against
 `web/apex/public/.well-known/assetlinks.json`, served at `https://tenshu.app/.well-known/assetlinks.json`.
@@ -201,6 +209,10 @@ apps and **10 for Fit**, whose 1.0.1 already used 9. Take the next code above th
 has (`play_publish.py check`), so all ten line up again. ⚠ Read it from Play, never from this
 page: on 2026-12-07 production was 1.0.5 (code 14) for eight apps while this line still said 11,
 and an F-Droid build was first signed as 1.0.3 because of it.
+
+⚠ Once a release is live in every channel (Play, the direct APKs, macOS, Linux), set
+`store/released-apps.json` to its version and the commit it was built from: the website's build is
+checked against it ([`deploy-apex.md`](deploy-apex.md)). Late is safe, early is not.
 
 ## Uploading
 

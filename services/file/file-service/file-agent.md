@@ -40,7 +40,7 @@ read surface is **dedicated operations, not the chain DSL**
 In `system/` unless noted:
 
 * **Mutation**: `CreateFolder` (emits a `FileAddedNotification`), `DeleteFile`, `MoveFile`,
-  `ReplaceFile` / `ReplaceFileBg`, `UploadFile` / `UploadFileBg`.
+  `ReplaceFile`, `UploadFile`.
 * **Content**: `GetData`, `GetPreview`, `GetStoredThumbnail`, `HasLocalData`, `EvictFileBytes`,
   `OfflineKeeper`, `BackfillThumbnailClasses` (headless, scheduler-only).
 * **Sharing**: `ShareFolderIntoRealm`, `MountSharedRealm`, `ListSharedFolder`, `ReadSharedFile`,

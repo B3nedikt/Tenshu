@@ -168,11 +168,42 @@ internal object MailMimeCodecs {
     /** The Q encoding of an encoded word: quoted-printable, with `_` for a space. */
     private fun qWord(text: String): ByteArray = quotedPrintable(text.replace('_', ' ').encodeToByteArray())
 
-    /** [bytes] as UTF-8, or `null` if they are not valid UTF-8. */
-    fun strictUtf8(bytes: ByteArray, start: Int = 0, end: Int = bytes.size): String? = try {
-        bytes.decodeToString(start, end, throwOnInvalidSequence = true)
-    } catch (e: CharacterCodingException) {
-        null
+    /**
+     * [bytes] as UTF-8, or `null` if they are not valid UTF-8. ⚠ Checked first rather than by catching
+     * the decoder's exception: a message can hold millions of invalid header lines, and an exception
+     * for each takes seconds.
+     */
+    fun strictUtf8(bytes: ByteArray, start: Int = 0, end: Int = bytes.size): String? =
+        if (isUtf8(bytes, start, end)) bytes.decodeToString(start, end) else null
+
+    /** RFC 3629: no overlong form, no surrogate, nothing past U+10FFFF. */
+    private fun isUtf8(bytes: ByteArray, start: Int, end: Int): Boolean {
+        var i = start
+        while (i < end) {
+            val first = bytes[i].toInt() and 0xFF
+            val more = when (first) {
+                in 0x00..0x7F -> 0
+                in 0xC2..0xDF -> 1
+                in 0xE0..0xEF -> 2
+                in 0xF0..0xF4 -> 3
+                else -> return false
+            }
+            if (i + more >= end) return false
+            if (more > 0) {
+                val second = bytes[i + 1].toInt() and 0xFF
+                val allowed = when (first) {
+                    0xE0 -> 0xA0..0xBF
+                    0xED -> 0x80..0x9F
+                    0xF0 -> 0x90..0xBF
+                    0xF4 -> 0x80..0x8F
+                    else -> 0x80..0xBF
+                }
+                if (second !in allowed) return false
+                for (k in 2..more) if (bytes[i + k].toInt() and 0xC0 != 0x80) return false
+            }
+            i += more + 1
+        }
+        return true
     }
 
     private fun singleByte(bytes: ByteArray, high: String): String {

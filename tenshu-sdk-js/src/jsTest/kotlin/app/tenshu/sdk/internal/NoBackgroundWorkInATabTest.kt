@@ -63,8 +63,11 @@ class NoBackgroundWorkInATabTest {
         JsRuntime.awaitReady()
         val observers = installedObservers()
         assertFalse(observers.any { it is PlaceReconciler }, "a tab must not run the automatic place merge")
-        // The health observers are private to `:health-service-proxy`, so they are named.
-        listOf("WorkoutActivityRollupMaintainer", "LatestSampleMaintainer", "ImportRunRetentionObserver").forEach { name ->
+        // The health observers are private to `:health-service-proxy`, so they are named; so is the
+        // mail thread index's, which builds the index at start (`mail-mailbox-thread-index.md` §9).
+        listOf(
+            "WorkoutActivityRollupMaintainer", "LatestSampleMaintainer", "ImportRunRetentionObserver", "MailThreadIndexMaintainer",
+        ).forEach { name ->
             assertFalse(observers.any { it::class.simpleName == name }, "a tab must not install $name")
             assertFalse(name in ALLOWED, "$name must never be allowed")
         }
@@ -214,6 +217,19 @@ class NoBackgroundWorkInATabTest {
             "DeletedFolderSubtreeReaper" to "file: reaps a deleted folder's subtree on that delete",
             "FileHistoryPolicyObserver" to "file: history policy applied inside each file save",
             "FileSyncSettingsRelationMaintainer" to "file: relation membership inside each save",
+            /**
+             * ⚠ It does work of its own, and a tab needs it: without it a browser shows a file's old version for good
+             * (`drive-offline-online.md` §3.1). It reads only copies this browser holds, deletes only what the relay
+             * has a newer version of, and writes no row. A tab has no offline keeper, so it also looks at every copy
+             * once per browser when the runtime starts, a bounded amount per start.
+             */
+            /**
+             * Does nothing until ingest refuses another device's version of a file because this tab's own edit of it is
+             * later. Then it asks the relay for that version's content, at most once an hour and for 30 days, and writes
+             * one row when it is there: the lost version, beside the file.
+             */
+            "ConflictCopyObserver" to "file: keeps a version that lost against an edit made in this tab; one row, once the relay has its content",
+            "ReplacedCopyObserver" to "file: drops this browser's copy of a file another device replaced; local bytes only, no rows",
             "MemberSelfBindObserver" to "sync: self-binds a synced shared-realm grant",
             "SharedRealmEndObserver" to "sync: inside a synced membership delete, journals that access ended; starts nothing",
             "SharedRealmJoinObserver" to "sync: registers a synced shared-realm membership",

@@ -1,5 +1,7 @@
 package app.tenshu.timeline.ui.components
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -50,8 +52,12 @@ fun TimelineEmptyState(modifier: Modifier = Modifier) {
     val control = remember(koin) { koin.getOrNull<TimelineImportControl>() }
     val status = control?.status?.collectAsState()?.value ?: TimelineImportStatus.Idle
 
+    // Scrolls: in landscape or at large text the import button is below the window's edge.
     Column(
-        modifier = modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 48.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 32.dp, vertical = 48.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {

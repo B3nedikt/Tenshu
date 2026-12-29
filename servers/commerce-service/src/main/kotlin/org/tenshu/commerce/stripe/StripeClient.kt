@@ -7,7 +7,10 @@ import io.ktor.client.request.forms.submitForm
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
+import io.ktor.client.request.post
+import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
+import io.ktor.http.HttpStatusCode
 import io.ktor.http.Parameters
 import io.ktor.http.isSuccess
 import kotlinx.serialization.json.Json
@@ -35,17 +38,37 @@ import java.math.BigInteger
 interface StripeClient {
 
     /**
-     * Create a hosted Checkout session (subscription mode, Stripe Tax on) and return its redirect
+     * Create a hosted Checkout session (subscription mode, Stripe Tax on) and return its id and redirect
      * URL. `client_reference_id` carries our `ownerId` and `metadata[product_id]` our tier, so the
      * webhook can bind the owner + grant the right entitlement (§6). Stripe collects the email.
      */
-    suspend fun createCheckoutSession(request: CheckoutSessionRequest): String?
+    suspend fun createCheckoutSession(request: CheckoutSessionRequest): CheckoutSession?
+
+    /**
+     * Make sure nothing more can be bought on [sessionId]: expire it while it is open, else say how it ended. `null` if
+     * Stripe could not be asked.
+     *
+     * ⚠⚠ A hosted page stays payable for a day. Two open pages are two subscriptions, and one left open by a closed
+     * account is a subscription nobody has.
+     */
+    suspend fun endCheckoutSession(sessionId: String): CheckoutEnd? =
+        throw UnsupportedOperationException("endCheckoutSession is not implemented by ${this::class.simpleName}")
+
+    /**
+     * The customer behind [chargeId], or `null` if the call failed. ⚠ A Dispute names its charge and never a customer,
+     * so this is the only way to the account when no invoice carries the payment's reference.
+     */
+    suspend fun chargeCustomer(chargeId: String): ChargeCustomer? =
+        throw UnsupportedOperationException("chargeCustomer is not implemented by ${this::class.simpleName}")
 
     /**
      * Create a Billing-Portal session for [customerId] (cancellation/management — no in-app
      * dark-pattern cancel, §5.2) and return its URL.
      */
     suspend fun createPortalSession(customerId: String, returnUrl: String): String?
+
+    /** Whether Stripe says that it has no customer [customerId] (any more). `false` also when it could not be asked. */
+    suspend fun isCustomerGone(customerId: String): Boolean = false
 
     /**
      * Cancel every still-billing subscription belonging to [customerId]. Returns how many were
@@ -87,13 +110,31 @@ interface StripeClient {
     suspend fun billingSubscriptions(customerId: String): List<BillingSubscription>?
 
     /**
-     * The succeeded refunds on [chargeId], or `null` if the call failed.
+     * When the paid period of [customerId]'s subscription ends and whether Stripe bills again then; `null` when the
+     * call failed or nothing is billing. Asked live, for the plan page: nothing of it is stored.
+     */
+    suspend fun billingPeriod(customerId: String): StripePeriod? = null
+
+    /**
+     * The succeeded refunds on [paymentRef] (a PaymentIntent or charge id), or `null` if the call failed.
      *
      * ⚠⚠ `charge.refunded` stopped listing them: on the live pass (API `2026-06-24.dahlia`) the
      * event carried `amount_refunded` and no `refunds` at all, so every refund was acknowledged
      * and credited nothing.
      */
-    suspend fun refundsForCharge(chargeId: String): List<ChargeRefund>?
+    suspend fun refundsForCharge(paymentRef: String): List<ChargeRefund>?
+
+    /**
+     * Give back everything still left on [paymentRef] (a PaymentIntent or charge id). False if Stripe did not take it on.
+     *
+     * ⚠⚠ True does not mean that the money has moved: a refund of a bank debit, or of a card payment our balance does not
+     * cover yet, stays `pending` for days. Its credit note is written when Stripe reports it done (`refund.updated`).
+     *
+     * ⚠⚠ Safe to retry without remembering anything: no amount is named, so Stripe refunds what is left and answers
+     * `charge_already_refunded` once nothing is, which is a success here.
+     */
+    suspend fun refundPayment(paymentRef: String): Boolean =
+        throw UnsupportedOperationException("refundPayment is not implemented by ${this::class.simpleName}")
 
     /**
      * The customer moved their plan to another rail (`commerce-store-link-out.md` D6): refund the
@@ -113,12 +154,43 @@ interface StripeClient {
         throw UnsupportedOperationException("refundUnusedAndCancel is not implemented by ${this::class.simpleName}")
 }
 
+/** A hosted Checkout session: where to send the buyer, and the id it is ended by. */
+data class CheckoutSession(val id: String, val url: String)
+
+/** How a Checkout session ended; see [StripeClient.endCheckoutSession]. */
+sealed interface CheckoutEnd {
+    /** Nobody bought anything on it, and nobody can now. */
+    data object Unused : CheckoutEnd
+
+    /** It was bought on before it could be ended, by [customerId]. */
+    data class Completed(val customerId: String) : CheckoutEnd
+}
+
+/** See [StripeClient.chargeCustomer]. [customerId] is null for a charge that has no customer. */
+data class ChargeCustomer(val customerId: String?)
+
 data class ChargeRefund(val id: String, val amountMinor: Long, val currency: String?)
 
 /** One still-billing subscription and the prices on it. */
 data class BillingSubscription(val id: String, val priceIds: List<String>)
 
-/** See [StripeClient.invoicePaymentEvidence]. Either half may be absent on its own. */
+/**
+ * The end of a subscription's paid period (epoch ms), and whether it renews then: false once the user cancelled or
+ * billing is paused, null while a failed charge is being retried.
+ */
+data class StripePeriod(
+    val periodEndMs: Long,
+    val renews: Boolean?,
+    /** What a renewal costs, in millionths of a unit of [currency]: the items' prices times their quantities. */
+    val priceMicros: Long? = null,
+    /** ISO 4217 code of [priceMicros], upper case. */
+    val currency: String? = null,
+)
+
+/**
+ * See [StripeClient.invoicePaymentEvidence]. Either half may be absent on its own; both are when Stripe holds no payment for
+ * the invoice, such as one marked paid by hand.
+ */
 data class InvoicePaymentEvidence(val paymentRef: String?, val cardCountry: String?)
 
 /** Stripe metadata key naming the buying account; see [CheckoutSessionRequest.accountId]. */
@@ -148,8 +220,8 @@ data class CheckoutSessionRequest(
     val withdrawalAckTosVersion: String = "",
     /**
      * The buyer's existing Stripe customer, else the account email. Either one fixes the email on
-     * the hosted page, so the receipt and the invoice name the account's own address. At most one
-     * is set — Stripe rejects both together.
+     * the hosted page, so the receipt and the invoice name the account's own address. The email is for
+     * when there is no customer, or Stripe has none by that id any more: it takes only one of the two.
      */
     val customerId: String? = null,
     val customerEmail: String? = null,
@@ -179,8 +251,16 @@ class RealStripeClient(
         header("Stripe-Version", API_VERSION)
     }
 
-    override suspend fun createCheckoutSession(request: CheckoutSessionRequest): String? {
-        val response = http.submitForm(
+    override suspend fun createCheckoutSession(request: CheckoutSessionRequest): CheckoutSession? {
+        val response = requestCheckout(request)
+        if (request.customerId != null && response.namesNoSuchCustomer()) return createCheckoutSession(request.copy(customerId = null))
+        if (!response.status.isSuccess()) return null
+        val session = runCatching { json.parseToJsonElement(response.bodyAsText()).jsonObject }.getOrNull() ?: return null
+        return CheckoutSession(id = session.string("id") ?: return null, url = session.string("url") ?: return null)
+    }
+
+    private suspend fun requestCheckout(request: CheckoutSessionRequest): HttpResponse =
+        http.submitForm(
             url = "$apiBase/v1/checkout/sessions",
             formParameters = Parameters.build {
                 append("mode", "subscription")
@@ -213,7 +293,36 @@ class RealStripeClient(
         ) {
             stripeHeaders()
         }
-        return response.readUrlOrNull()
+
+    override suspend fun endCheckoutSession(sessionId: String): CheckoutEnd? {
+        val expired = runCatching {
+            http.post("$apiBase/v1/checkout/sessions/$sessionId/expire") { stripeHeaders() }
+        }.getOrNull() ?: return null
+        if (expired.status.isSuccess()) return CheckoutEnd.Unused
+        // Only an open session can be expired. Read what became of it rather than guess from the error.
+        val read = runCatching {
+            http.get("$apiBase/v1/checkout/sessions/$sessionId") { stripeHeaders() }
+        }.getOrNull() ?: return null
+        // A session this Stripe account does not have (the keys were changed) sells nothing here.
+        if (read.status == HttpStatusCode.NotFound) return CheckoutEnd.Unused
+        if (!read.status.isSuccess()) return null
+        val session = runCatching { json.parseToJsonElement(read.bodyAsText()).jsonObject }.getOrNull() ?: return null
+        return when (session.string("status")) {
+            "expired" -> CheckoutEnd.Unused
+            // Without a customer (deleted since) there is no subscription either: deleting one ends them.
+            "complete" -> session.string("customer")?.let { CheckoutEnd.Completed(it) } ?: CheckoutEnd.Unused
+            else -> null
+        }
+    }
+
+    override suspend fun chargeCustomer(chargeId: String): ChargeCustomer? {
+        val response = runCatching {
+            http.get("$apiBase/v1/charges/$chargeId") { stripeHeaders() }
+        }.getOrNull() ?: return null
+        if (!response.status.isSuccess()) return null
+        return runCatching {
+            ChargeCustomer(json.parseToJsonElement(response.bodyAsText()).jsonObject.string("customer"))
+        }.getOrNull()
     }
 
     override suspend fun createPortalSession(customerId: String, returnUrl: String): String? {
@@ -241,6 +350,7 @@ class RealStripeClient(
                 parameter("limit", SUBSCRIPTION_PAGE_SIZE)
             }
         }.getOrNull() ?: return null
+        if (listed.namesNoSuchCustomer()) return 0
         if (!listed.status.isSuccess()) return null
 
         val ids = runCatching {
@@ -270,6 +380,24 @@ class RealStripeClient(
         return cancelled
     }
 
+    /**
+     * Stripe has no such customer (any more): deleting one ends its subscriptions, so nothing bills. ⚠ Taken for a failure,
+     * it would refuse that buyer every later checkout. Only this one code; any other error is no answer.
+     */
+    private suspend fun HttpResponse.namesNoSuchCustomer(): Boolean =
+        (status == HttpStatusCode.BadRequest || status == HttpStatusCode.NotFound) && runCatching {
+            val error = json.parseToJsonElement(bodyAsText()).jsonObject["error"] as? JsonObject
+            error?.string("code") == "resource_missing" && error.string("param") == "customer"
+        }.getOrDefault(false)
+
+    override suspend fun isCustomerGone(customerId: String): Boolean = runCatching {
+        val found = http.get("$apiBase/v1/customers/$customerId") { stripeHeaders() }
+        // ⚠ A deleted customer is still answered, and says so. One of the other mode is not found.
+        val body = json.parseToJsonElement(found.bodyAsText()).jsonObject
+        if (found.status.isSuccess()) body.string("deleted") == "true"
+        else found.status == HttpStatusCode.NotFound && (body["error"] as? JsonObject)?.string("code") == "resource_missing"
+    }.getOrDefault(false)
+
     override suspend fun billingSubscriptions(customerId: String): List<BillingSubscription>? {
         val listed = runCatching {
             http.get("$apiBase/v1/subscriptions") {
@@ -281,6 +409,7 @@ class RealStripeClient(
                 parameter("limit", SUBSCRIPTION_PAGE_SIZE)
             }
         }.getOrNull() ?: return null
+        if (listed.namesNoSuchCustomer()) return emptyList()
         if (!listed.status.isSuccess()) return null
         return runCatching {
             json.parseToJsonElement(listed.bodyAsText()).jsonObject["data"]?.jsonArray.orEmpty()
@@ -295,11 +424,61 @@ class RealStripeClient(
         }.getOrNull()
     }
 
-    override suspend fun refundsForCharge(chargeId: String): List<ChargeRefund>? {
+    override suspend fun billingPeriod(customerId: String): StripePeriod? {
+        val listed = runCatching {
+            http.get("$apiBase/v1/subscriptions") {
+                stripeHeaders()
+                parameter("customer", customerId)
+                parameter("status", "all")
+                parameter("limit", SUBSCRIPTION_PAGE_SIZE)
+            }
+        }.getOrNull() ?: return null
+        if (!listed.status.isSuccess()) return null
+        return runCatching {
+            val periods = json.parseToJsonElement(listed.bodyAsText()).jsonObject["data"]?.jsonArray.orEmpty()
+                .mapNotNull { element -> periodOf(element.jsonObject) }
+            // A subscription that is being paid is the plan; one that is paused or unpaid speaks only when it is alone.
+            // Several is a state checkout prevents: then the one that runs longest.
+            (periods.filter { it.first }.ifEmpty { periods }).maxByOrNull { it.second.periodEndMs }?.second
+        }.getOrNull()
+    }
+
+    /** One listed subscription as (is being paid, its period); null for one that is over or never started. */
+    private fun periodOf(subscription: JsonObject): Pair<Boolean, StripePeriod>? {
+        val status = subscription.string("status")
+        if (status in TERMINAL_SUBSCRIPTION_STATES || status == "incomplete") return null
+        // The period moved from the subscription to its items; an older API version still has it on top.
+        val itemEnds = ((subscription["items"] as? JsonObject)?.get("data") as? JsonArray).orEmpty()
+            .mapNotNull { (it as? JsonObject)?.long("current_period_end") }
+        val end = itemEnds.maxOrNull() ?: subscription.long("current_period_end") ?: return null
+        val paid = status in RENEWING_SUBSCRIPTION_STATES
+        val prices = ((subscription["items"] as? JsonObject)?.get("data") as? JsonArray).orEmpty().map { item ->
+            val price = (item as? JsonObject)?.get("price") as? JsonObject
+            Triple(price?.long("unit_amount"), price?.string("currency")?.uppercase(), item.jsonObject.long("quantity") ?: 1)
+        }
+        // One figure only when every item has a price in one currency; a discount is not in it.
+        val currency = prices.mapNotNull { it.second }.distinct().singleOrNull()
+        val priceMicros = currency?.takeIf { prices.all { it.first != null } }
+            ?.let { code -> prices.sumOf { it.first!! * it.third } * microsPerMinorUnit(code) }
+        // A set end date: before the period is over it is the end; after it, this period still renews.
+        val cancelAt = subscription.long("cancel_at")
+        if (cancelAt != null && cancelAt <= end) return paid to StripePeriod(cancelAt * 1_000, renews = false, priceMicros, currency)
+        val endsWithPeriod = (subscription["cancel_at_period_end"] as? JsonPrimitive)?.contentOrNull == "true"
+        val collectionPaused = subscription["pause_collection"] is JsonObject
+        val renews: Boolean? = when {
+            endsWithPeriod || collectionPaused || !paid -> false
+            // The last charge failed and Stripe is retrying: whether it bills again is open.
+            status == "past_due" -> null
+            else -> true
+        }
+        return paid to StripePeriod(end * 1_000, renews, priceMicros, currency)
+    }
+
+    override suspend fun refundsForCharge(paymentRef: String): List<ChargeRefund>? {
         val listed = runCatching {
             http.get("$apiBase/v1/refunds") {
                 stripeHeaders()
-                parameter("charge", chargeId)
+                parameter(if (paymentRef.startsWith("pi_")) "payment_intent" else "charge", paymentRef)
                 parameter("limit", SUBSCRIPTION_PAGE_SIZE)
             }
         }.getOrNull() ?: return null
@@ -330,8 +509,9 @@ class RealStripeClient(
         }.getOrNull() ?: return null
         if (!response.status.isSuccess()) return null
         return runCatching {
-            val payment = json.parseToJsonElement(response.bodyAsText()).jsonObject["data"]?.jsonArray
-                ?.firstOrNull()?.jsonObject?.get("payment") as? JsonObject ?: return null
+            val payments = json.parseToJsonElement(response.bodyAsText()).jsonObject["data"]?.jsonArray ?: return null
+            if (payments.isEmpty()) return InvoicePaymentEvidence(paymentRef = null, cardCountry = null)
+            val payment = payments.first().jsonObject["payment"] as? JsonObject ?: return null
             val intent = payment["payment_intent"] as? JsonObject
             // A non-card payment has no PaymentIntent to expand; its charge id is then a bare string.
             val charge = intent?.get("latest_charge") as? JsonObject
@@ -488,6 +668,26 @@ class RealStripeClient(
         return if (response.status.isSuccess()) amount else null
     }
 
+    override suspend fun refundPayment(paymentRef: String): Boolean {
+        // ⚠ No idempotency key: Stripe replays a failed first attempt under its key, and a second full refund cannot happen.
+        val response = runCatching {
+            http.submitForm(
+                url = "$apiBase/v1/refunds",
+                formParameters = Parameters.build {
+                    append(if (paymentRef.startsWith("pi_")) "payment_intent" else "charge", paymentRef)
+                    append("metadata[reason]", CLOSED_ACCOUNT)
+                },
+            ) { stripeHeaders() }
+        }.getOrNull() ?: return false
+        if (response.status.isSuccess()) {
+            // A refund that failed on the spot leaves the payment refundable, so asking again is right.
+            return runCatching { json.parseToJsonElement(response.bodyAsText()).jsonObject.string("status") }.getOrNull() !in DEAD_REFUND_STATES
+        }
+        return runCatching {
+            (json.parseToJsonElement(response.bodyAsText()).jsonObject["error"] as? JsonObject)?.string("code")
+        }.getOrNull() == "charge_already_refunded"
+    }
+
     private sealed interface InvoicePaymentLookup {
         data object Failed : InvoicePaymentLookup
         data object None : InvoicePaymentLookup
@@ -542,6 +742,7 @@ class RealStripeClient(
         /** Only the current period's invoices can have time left; a few cover a plan change in it. */
         const val RECENT_INVOICES = 10
         const val RAIL_SWITCH = "rail_switch"
+        const val CLOSED_ACCOUNT = "closed_account"
 
         /** Refunds that moved no money and never will. */
         val DEAD_REFUND_STATES = setOf("failed", "canceled")
@@ -552,6 +753,21 @@ class RealStripeClient(
          * and `past_due` — is cancelled on closure.
          */
         val TERMINAL_SUBSCRIPTION_STATES = setOf("canceled", "incomplete_expired")
+
+        /** Stripe's amounts are in a currency's smallest unit, which for these has no decimals, and for those three. */
+        private val ZERO_DECIMAL = setOf(
+            "BIF", "CLP", "DJF", "GNF", "JPY", "KMF", "KRW", "MGA", "PYG", "RWF", "UGX", "VND", "VUV", "XAF", "XOF", "XPF",
+        )
+        private val THREE_DECIMAL = setOf("BHD", "JOD", "KWD", "OMR", "TND")
+
+        internal fun microsPerMinorUnit(currency: String): Long = when (currency) {
+            in ZERO_DECIMAL -> 1_000_000
+            in THREE_DECIMAL -> 1_000
+            else -> 10_000
+        }
+
+        /** The states of a subscription that is being paid for. */
+        val RENEWING_SUBSCRIPTION_STATES = setOf("active", "trialing", "past_due")
     }
 }
 

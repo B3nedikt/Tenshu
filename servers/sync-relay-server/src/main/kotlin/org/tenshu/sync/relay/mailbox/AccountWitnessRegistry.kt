@@ -17,6 +17,9 @@ import java.util.concurrent.ConcurrentHashMap
 interface AccountWitnessRegistry : OwnerScopedStore {
     fun record(ownerId: String, witness: String, deviceId: String)
 
+    /** Whether this is already recorded, answered from memory. ⚠ `false` may only mean "not known yet", after a restart. */
+    fun isKnown(ownerId: String, witness: String, deviceId: String): Boolean
+
     /** The devices that have presented [witness] for [ownerId], admitted or not. */
     fun devices(ownerId: String, witness: String): Set<String>
 
@@ -36,6 +39,9 @@ class AccountWitnessStore : AccountWitnessRegistry {
             .computeIfAbsent(witness) { ConcurrentHashMap.newKeySet() }
             .add(deviceId)
     }
+
+    override fun isKnown(ownerId: String, witness: String, deviceId: String): Boolean =
+        witnesses[ownerId]?.get(witness)?.contains(deviceId) == true
 
     override fun devices(ownerId: String, witness: String): Set<String> =
         witnesses[ownerId]?.get(witness)?.toSet().orEmpty()

@@ -19,6 +19,7 @@ import app.tenshu.control.sync.HostPairingMonitor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import org.koin.android.ext.koin.androidContext
 import org.koin.android.ext.koin.androidLogger
 import org.koin.core.context.startKoin
@@ -26,10 +27,11 @@ import org.tenshu.core.common.proxy.prepareAndroidContentRoot
 import org.tenshu.core.common.SCHEMA_LOCKSTEP_LOG_TAG
 import org.tenshu.core.common.schemaLockstepLine
 import org.tenshu.sync.proxy.SyncHealthHolder
+import org.tenshu.sync.proxy.WorkManagerScheduler
 
 class ControlApplication : Application() {
 
-    // Process-lifetime scope for the live OS-elevation observer (central-notifications).
+    // Process-lifetime scope, first for the live OS-elevation observer (central-notifications).
     // Gives near-real-time alerts *while the process is alive*; closed-process
     // delivery rides the DrainSync post-drain hook instead (PlatformProxyModule).
     private val notifierScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -64,6 +66,13 @@ class ControlApplication : Application() {
             notifierScope,
             koin.get<SyncHealthHolder>().observeSchemaFence(),
         )
+
+        // Punctual alarms (reminders, routines) do not survive a force-stop, and nothing tells the
+        // app they are gone: put back whatever this device recorded. A reboot has its own receiver
+        // (PunctualAlarmBootReceiver). Off the main thread: it reads preferences and calls the OS.
+        notifierScope.launch(Dispatchers.Default) {
+            runCatching { koin.get<WorkManagerScheduler>().restorePunctualAlarms() }
+        }
 
         // control-pairing-ux.md §3.5: keep Control's process — and the in-memory ephemeral pairing
         // key — resident while a host pairing session is underway, via a dataSync FGS started on

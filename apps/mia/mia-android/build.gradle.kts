@@ -12,12 +12,12 @@ kotlin {
 
 android {
     namespace = "app.tenshu.mia.android"
-    compileSdk = 37
+    compileSdk { version = release(37) { minorApiLevel = 2 } }
 
     defaultConfig {
         applicationId = "app.tenshu.mia.android"
         minSdk = 24
-        targetSdk = 36
+        targetSdk = 37
     }
 
     buildFeatures {

@@ -34,31 +34,36 @@ is a public promise.
 
 > If you turn on Use Apple Maps, Apple serves the map, and sees which place you open and when.
 - source: docs/proposals/ios-apple-maps-option.md — D9/D10: off by default, per app; MapKit tile requests tell Apple which place, trip or workout is open, and when
-- source: ios/ios-basemap/Sources/MapRendererSection.swift — the in-app disclosure, and the default MapLibre renderer (MapRendererControl.swift)
+- source: ios/maps-ios/Sources/RegionPickerView.swift — the in-app disclosure under the switch; the default MapLibre renderer is ios/ios-basemap/Sources/MapRendererControl.swift
 
 ## Feature claims (reviewed by hand, not by the checker)
 
-Checked against the iOS code on 2026-10-17 (`ios/maps-ios/Sources` and the shared modules). Paths are
-under the repo root; a bare file name is in `ios/maps-ios/Sources/`.
+Checked against the iOS code on 2026-12-21 (`ios/maps-ios/Sources` and the shared modules), after
+the guideline 5.6 changes (`docs/how-to/ios-5-6-audit.md`, Maps). Paths are under the repo root; a
+bare file name is in `ios/maps-ios/Sources/`. ⚠ Every line under the description's first two headings
+is reachable on one iPhone with only Maps installed; what needs Timeline or Control has its own heading.
 
 | Claim | Evidence |
 |---|---|
-| Works on its own; sync needs Tenshu Control | `ios/maps-ios/Sources/MapsIosApp.swift` (`ControlSetUpGate(setUpHere:)`); `ios/ios-onboarding/Sources/ConnectToControlView.swift`, `SetUpHere.swift` (recovery phrase); `docs/proposals/ios-standalone-first-launch.md` §4.5, §9.6, §9.7 |
-| Timeline on the same iPhone fills Maps without sync | one realm and one shared replica per device (`docs/proposals/ios-standalone-first-launch.md` §2, §4.1) |
-| Places come from Timeline | `apps/maps/maps-shared-data/.../PlaceProjectionRepository.kt` (the shared `:place-service` realm); empty-state copy in `ios/maps-ios/Sources/PlacesView.swift` |
-| List of places; open one on the map | `PlacesView.swift` (Yours tab), `MapsPlaceDetailView.swift` |
-| Download a region, delete it; map only where downloaded | `ios/maps-ios/Sources/RegionPickerView.swift` (Get / delete), `MapsPlaceDetailView.swift` (Keep … offline); no streaming on iOS: `MapsMapHero.swift` B-4, parity doc P6 |
-| Apple Maps, off until turned on | `ios/ios-basemap/Sources/MapRendererSection.swift` on the Offline maps screen; `docs/proposals/ios-apple-maps-option.md` |
+| Works on its own; no account, no other app; sync needs Tenshu Control | `MapsIosApp.swift` (`ControlSetUpGate(setUpHere:)`); `ios/ios-onboarding/Sources/ConnectToControlView.swift`, `SetUpHere.swift` (recovery phrase); `docs/proposals/ios-standalone-first-launch.md` §4.5, §9.6, §9.7 |
+| Add a place: move the map under the pin, name it | `AddPlaceView.swift` (the pin map, *Name*, *Save*); `ios/tenshu-sdk-ios-maps/.../MapsSurface.kt` (`addPlace`); `apps/maps/maps-shared-data/.../PlaceProjectionRepository.kt` (`recordPlace`, user label); `MapsPlacePipelineIntegrationTest` |
+| List of places; open one on the map; rename it | `PlacesView.swift`, `MapsPlaceDetailView.swift` (hero, pencil → *Rename this place*); `PlaceProjectionRepository.renamePlace` |
+| Download a region, delete it | `RegionPickerView.swift` (Get / delete), `MapsPlaceDetailView.swift` (Keep … offline) |
+| The map comes from a built-in area (Florence) and downloaded regions; it is not loaded as you move; places can be added only there | `ios/ios-basemap/Sources/BasemapStyle.swift` (region, then the bundled extract, then no tiles); no streaming on iOS: `MapsMapHero.swift` B-4, parity doc P6; `AddPlaceView.swift` (*Save* is off while the pin is outside the held map) |
+| Apple Maps to show a place, off until turned on | `ios/ios-basemap/Sources/MapRendererSection.swift` on the Offline maps screen; `docs/proposals/ios-apple-maps-option.md`. ⚠ *Add a place* always uses the on-device map (`AddPlaceView.swift`), so the claim says "to show a place" |
+| Timeline on the same iPhone fills the same list without sync | one realm and one shared replica per device (`docs/proposals/ios-standalone-first-launch.md` §2, §4.1); `PlaceProjectionRepository.kt` reads the shared `:place-service`. ⚠ Under its own heading, and only while Timeline is itself on the App Store |
 | iOS 16, iPhone and iPad | `ios/maps-ios/project.yml` (`deploymentTarget` 16.0; XcodeGen's default device family 1,2) |
 
-**Left out on purpose — the iOS app does not do it today:** search (no search UI on iOS, and none on Android either); saving or bookmarking places (`setSaved` is a
-no-op and `savedLists()` is empty — `PlaceProjectionRepository.kt`); **Add a place**, **Report a problem**,
-**Edit**, **Directions** and **Share** (rows or buttons with no action, `PlacesView.swift`,
-`MapsPlaceDetailView.swift`); the **For you** tab (always empty); deleting a place; showing the user's location;
-routing; opening Maps from another app (the `tenshu-maps` scheme is registered but unhandled); streaming tiles
-outside a downloaded region (Android only); "browse the map anywhere". The region picker now says what iOS does — the map is drawn only from
-downloaded regions and a small built-in area, never from fetched tiles, and downloads stay until deleted
-(`RegionPickerView.swift`) — but the listing still promises neither streaming nor cross-app sharing.
+**Left out on purpose — the iOS app does not do it today:** search (no search UI on iOS, and none on
+Android either); saving or bookmarking places, saved lists, suggestions and contributions (the
+**Saved**, **For you** and **Contribute** tabs are not in the iOS shell: `:place-service` has no
+bookmark field, nothing produces a suggestion, and there is no contribution queue); **Report a
+problem**, **Edit** of anything but the name, **Directions** and **Share**; moving a place's pin;
+**deleting a place** (`:place-service` has no delete operation); visit history (nothing reads
+Timeline's visits into Maps); showing the user's location; routing; opening Maps from another app
+(the `tenshu-maps` scheme is registered but unhandled); streaming tiles outside a downloaded region
+(Android only); "browse the map anywhere". ⚠ On Android and desktop a place still cannot be added
+in Maps: the Play listing must not take the *Add a place* line.
 
 ## Google Play only (store/maps/play/) — Android streams the map where no region is downloaded
 
@@ -130,4 +135,4 @@ wording follows Drive's reviewed German claims.
 > Wenn du „Apple Maps verwenden“ einschaltest, liefert Apple die Karte und sieht, welchen Ort du öffnest und wann.
 - translates: "If you turn on Use Apple Maps, Apple serves the map, and sees which place you open and when."
 - source: docs/proposals/ios-apple-maps-option.md — D9/D10: off by default, per app; MapKit tile requests tell Apple which place, trip or workout is open, and when
-- source: ios/ios-basemap/Sources/MapRendererSection.swift — the in-app disclosure, and the default MapLibre renderer (MapRendererControl.swift)
+- source: ios/maps-ios/Sources/RegionPickerView.swift — the in-app disclosure under the switch; the default MapLibre renderer is ios/ios-basemap/Sources/MapRendererControl.swift

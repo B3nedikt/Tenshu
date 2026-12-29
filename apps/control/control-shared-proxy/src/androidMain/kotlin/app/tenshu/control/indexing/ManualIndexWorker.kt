@@ -19,6 +19,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.koin.core.component.KoinComponent
@@ -27,6 +28,7 @@ import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.inference.proxy.IndexProgressHolder
 import org.tenshu.inference.proxy.IndexProgressSnapshot
 import org.tenshu.inference.proxy.ManualIndexLauncher
+import org.tenshu.inference.proxy.ManualIndexQueue
 import org.tenshu.inference.proxy.MediaIndexRunner
 import java.text.NumberFormat
 import java.util.Locale
@@ -65,7 +67,16 @@ class ManualIndexWorker(
             waited += 100
         }
         val sessionContext = contextHolder.sessionContext ?: return Result.retry()
-        setForeground(getForegroundInfo())
+        // ⚠ May be refused: a pass started by an app's setup (`setUpFeatures`) or when its models land
+        // starts while Control is in the background, and Android 12+ then refuses a foreground start.
+        // The pass runs anyway under WorkManager's own window, which stops and reschedules it.
+        try {
+            setForeground(getForegroundInfo())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            println("ManualIndexWorker -> no foreground: $e")
+        }
         return coroutineScope {
             // ⚠ Refreshed on a cadence, not per photo: a notification update per image is a binder
             // call per image.
@@ -112,6 +123,13 @@ class ManualIndexWorker(
                 .setConstraints(Constraints.Builder().setRequiresBatteryNotLow(true).build())
                 .build()
             WorkManager.getInstance(context).enqueueUniqueWork(UNIQUE_WORK_NAME, ExistingWorkPolicy.KEEP, request)
+        }
+
+        /**
+         * ⚠ *Stop* cancels the work, which finishes it; a stop by the system puts it back in the queue.
+         */
+        fun queue(context: Context): ManualIndexQueue = ManualIndexQueue {
+            WorkManager.getInstance(context).getWorkInfosForUniqueWorkFlow(UNIQUE_WORK_NAME).first().any { !it.state.isFinished }
         }
     }
 }

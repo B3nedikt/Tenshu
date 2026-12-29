@@ -37,7 +37,7 @@ import org.tenshu.core.common.TestProxy
 class DeliverDueRemindersTest {
 
     /** Records what it was asked to show. */
-    private class RecordingPresenter(private val enabled: Boolean = true) : NotificationPresenter {
+    private class RecordingPresenter(var enabled: Boolean = true) : NotificationPresenter {
         val posted = mutableListOf<AppAlert>()
         val cancelled = mutableListOf<String>()
 
@@ -263,5 +263,135 @@ class DeliverDueRemindersTest {
 
         assertTrue(result is org.tenshu.core.TResult.Success<*>, "got $result")
         assertTrue(presenter.posted.isEmpty())
+    }
+
+    // --- late, and shown once (`calendar-reminders-fire-in-calendar.md` §4.4, §4.5) -------------
+
+    private val minute = 60_000L
+
+    private fun proxy(presenter: NotificationPresenter, clock: () -> Long): TestProxy =
+        createCalendarProxy(
+            presenter = presenter,
+            nowEpochMs = clock,
+            zoneId = { "Europe/Berlin" },
+        )
+
+    /** An hour-long standup starting at `now`, with a reminder ten minutes before it. */
+    private suspend fun CalendarService.saveStandup() {
+        saveCalendar("work", "Work", 0x4285F4)
+        saveEvent("standup", "Standup", startLocal(0), endLocal = startLocal(60),
+            calendarId = "work", timeZoneId = "Europe/Berlin")
+        saveReminder("standup", 10)
+    }
+
+    @Test
+    fun a_reminder_this_device_was_waiting_for_is_posted_late_while_its_event_runs() = runTest {
+        val presenter = RecordingPresenter()
+        var clock = now - 30 * minute
+        val service = service(proxy(presenter) { clock })
+        service.saveStandup()
+        service.deliverDueReminders()
+        assertTrue(presenter.posted.isEmpty(), "twenty minutes early")
+
+        clock = now + 20 * minute
+        service.deliverDueReminders()
+
+        assertEquals(listOf("Standup"), presenter.posted.map { it.title }, "thirty minutes late")
+    }
+
+    @Test
+    fun a_late_reminder_for_an_event_that_has_ended_is_not_posted() = runTest {
+        val presenter = RecordingPresenter()
+        var clock = now - 30 * minute
+        val service = service(proxy(presenter) { clock })
+        service.saveStandup()
+        service.deliverDueReminders()
+
+        clock = now + 61 * minute
+        service.deliverDueReminders()
+
+        assertTrue(presenter.posted.isEmpty())
+    }
+
+    @Test
+    fun a_reminder_is_posted_once_however_often_the_op_runs() = runTest {
+        val presenter = RecordingPresenter()
+        var clock = now - 30 * minute
+        val service = service(proxy(presenter) { clock })
+        service.saveStandup()
+        service.deliverDueReminders()
+
+        clock = now - 10 * minute
+        service.deliverDueReminders()
+        clock = now - 8 * minute
+        service.deliverDueReminders()
+        clock = now + 30 * minute
+        service.deliverDueReminders()
+
+        assertEquals(1, presenter.posted.size, "the event is still running on the last run")
+    }
+
+    @Test
+    fun a_reminder_that_could_not_be_posted_is_posted_when_notifications_come_back() = runTest {
+        val presenter = RecordingPresenter(enabled = false)
+        var clock = now - 30 * minute
+        val service = service(proxy(presenter) { clock })
+        service.saveStandup()
+        service.deliverDueReminders()
+
+        clock = now - 10 * minute
+        service.deliverDueReminders()
+        assertTrue(presenter.posted.isEmpty())
+
+        presenter.enabled = true
+        clock = now + 10 * minute
+        service.deliverDueReminders()
+
+        assertEquals(1, presenter.posted.size)
+    }
+
+    /**
+     * ⚠ The first run here is already past the reminder's time, as it is when a reminder is
+     * added to a running event, an event is moved, or a calendar is synced in. On a build with
+     * no ledger before it, every running event looks like this on the first run too.
+     */
+    @Test
+    fun a_reminder_that_appears_with_its_time_already_past_gets_the_short_allowance_only() = runTest {
+        val presenter = RecordingPresenter()
+        val service = service(proxy(presenter) { now })
+        service.saveCalendar("work", "Work", 0x4285F4)
+        service.saveEvent("long", "Workshop", startLocal(-30), endLocal = startLocal(120),
+            calendarId = "work", timeZoneId = "Europe/Berlin")
+        service.saveReminder("long", 0)
+        service.saveEvent("recent", "Standup", startLocal(-3), endLocal = startLocal(27),
+            calendarId = "work", timeZoneId = "Europe/Berlin")
+        service.saveReminder("recent", 0)
+
+        service.deliverDueReminders()
+        service.deliverDueReminders()
+
+        assertEquals(listOf("Standup"), presenter.posted.map { it.title })
+    }
+
+    /**
+     * ⚠ More firings behind now than the planner's limit, all older than the one that is due.
+     * A limited plan keeps the earliest and never sees the due one.
+     */
+    @Test
+    fun a_busy_day_behind_now_does_not_hide_the_reminder_that_is_due() = runTest {
+        val presenter = RecordingPresenter()
+        val service = service(proxy(presenter) { now })
+        service.saveCalendar("work", "Work", 0x4285F4)
+        repeat(ReminderPlanner.DEFAULT_LIMIT + 6) { i ->
+            service.saveEvent("past$i", "Past $i", startLocal(-600L + i), calendarId = "work",
+                timeZoneId = "Europe/Berlin")
+            service.saveReminder("past$i", 0)
+        }
+        service.saveEvent("due", "Due", startLocal(13), calendarId = "work", timeZoneId = "Europe/Berlin")
+        service.saveReminder("due", 15)
+
+        service.deliverDueReminders()
+
+        assertEquals(listOf("Due"), presenter.posted.map { it.title })
     }
 }

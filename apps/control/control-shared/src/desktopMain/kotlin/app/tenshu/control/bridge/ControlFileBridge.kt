@@ -1,5 +1,7 @@
 package app.tenshu.control.bridge
 
+import org.tenshu.core.common.util.WholeFileHashingWriter
+import org.tenshu.core.common.proxy.FileDatabase
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -28,6 +30,7 @@ import org.tenshu.core.entity.Entity
 import org.tenshu.core.entity.get
 import org.tenshu.core.equalTo
 import org.tenshu.core.file.Category
+import org.tenshu.core.common.util.wholeFileHashOf
 import org.tenshu.core.file.ContentHash
 import org.tenshu.core.file.ContentId
 import org.tenshu.core.file.ContentModifiedAt
@@ -48,23 +51,32 @@ import org.tenshu.core.file.isPdf
 import org.tenshu.core.file.path
 import org.tenshu.core.file.system.AlreadyExistsError
 import org.tenshu.core.file.system.FileSystem
+import org.tenshu.core.file.system.MoveNeedsLocalBytesError
+import org.tenshu.core.file.system.StillSyncingError
 import org.tenshu.core.file.system.createFolder
 import org.tenshu.core.file.system.deleteFile
 import org.tenshu.core.file.system.moveFile
 import org.tenshu.core.file.system.replaceFile
 import org.tenshu.core.file.system.uploadFile
+import org.tenshu.core.file.system.uploadSourceFile
+import org.tenshu.core.file.system.replaceSourceFile
+import org.tenshu.core.common.util.wholeFileHashOfStream
+import org.tenshu.file.proxy.OfferedSourceFiles
 import org.tenshu.core.fold
 import org.tenshu.core.get
 import org.tenshu.core.relation.eager
 import org.tenshu.core.resolve
 import org.tenshu.core.ifEmptyError
 import org.tenshu.file.client.fileService
+import org.tenshu.storage.InsufficientStorageError
 import org.tenshu.sync.client.syncService
 import org.tenshu.sync.closeContentStream
 import org.tenshu.sync.openContentStream
 import org.tenshu.sync.readContentRange
 import java.io.File as JavaFile
+import java.security.MessageDigest
 import java.util.Base64
+import java.util.HexFormat
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 import kotlin.time.Duration.Companion.seconds
@@ -79,16 +91,32 @@ class FileProviderBridgeState internal constructor(
     journal: JavaFile?,
     stagingDir: JavaFile?,
     sharedAccess: SharedRealmAccess?,
+    keptFile: JavaFile? = null,
+    clock: () -> Long = System::currentTimeMillis,
 ) {
     /**
      * [koin] reaches the member's placements (`drive-shared-placements.md` PL3); without it only the personal realm is
-     * served, as before.
+     * served, as before. [kept] persists what *Keep Downloaded* was chosen for; `null` keeps it in memory (tests).
      */
-    constructor(journal: JavaFile? = null, stagingDir: JavaFile? = null, koin: Koin? = null) :
-        this(journal, stagingDir, koin?.let { ClientSharedRealmAccess(it) })
+    constructor(
+        journal: JavaFile? = null,
+        stagingDir: JavaFile? = null,
+        koin: Koin? = null,
+        kept: JavaFile? = null,
+        clock: () -> Long = System::currentTimeMillis,
+    ) : this(journal, stagingDir, koin?.let { ClientSharedRealmAccess(it) }, kept, clock)
 
     internal val ids = FileProviderIds(journal)
     internal val feed = FileProviderChangeFeed()
+
+    /** Holds back a listing that would remove most of what Finder was shown (§6e). */
+    internal val listings = ListingGuard(clock)
+
+    /** What Finder's *Keep Downloaded* was chosen for (§5c). */
+    internal val kept = FileProviderKept(keptFile)
+
+    /** What the extension has been handed, for telling a stale delete from a current one (§6b). */
+    internal val reported = FileProviderReported()
 
     /** A member's placements, beside the personal realm in the same path space (PL3). */
     internal val shared = FileProviderShared(sharedAccess)
@@ -161,8 +189,8 @@ private val THUMBNAIL_TIMEOUT = 20.seconds
  */
 private val EXPLORER_THUMBNAIL_TIMEOUT = 12.seconds
 
-/** The largest upload the file-service can take: it is handed one `ByteArray`. */
-private const val MAX_UPLOAD_BYTES = Int.MAX_VALUE - 16L
+/** The largest upload the bridge takes. */
+private const val MAX_UPLOAD_BYTES = org.tenshu.core.common.content.LargestSegmentedContentBytes
 
 internal fun fileProviderMethod(name: String): String = FILE_PROVIDER_METHOD_PREFIX + name
 
@@ -211,18 +239,23 @@ fun NativeBridgeServer.registerFileMethods(koin: Koin, state: FileProviderBridge
                     .first()
                     .fold(
                         onSuccess = { list -> list.toList().map { state.personalItem(ProjectedFile(it)) } },
-                        onFailure = { throw BridgeException("not_found", "listFolder failed for '$path': $it") },
+                        // ⚠⚠ Never a blanket `not_found`: Finder acts on that by removing the folder, and
+                        // every downloaded copy under it, from disk.
+                        onFailure = { throw it.asBridgeException("listFolder", path) },
                     )
                 personal + state.shared.childrenOf(path).map { state.shared.item(it, state.ids) }
             }
-            folderResult(items)
+            // Finder removes from disk whatever a folder's listing no longer names (§6e).
+            val listed = items.mapTo(HashSet()) { FileProviderIds.normalise(it.path) }
+            if (state.listings.distrusts("folder:$path", state.ids.childrenOf(path), listed)) throw state.heldBack(path)
+            folderResult(state.told(items))
         }
     }
 
     register(fileProviderMethod("itemMetadata")) { params ->
         state.exclusive {
             val path = state.pathOf(params.require("id"))
-            metadataResult(runBlocking { state.sharedReady(koin); state.metadataOf(koin.fileSystem(), path) })
+            metadataResult(state.told(runBlocking { state.sharedReady(koin); state.metadataOf(koin.fileSystem(), path) }))
         }
     }
 
@@ -285,7 +318,9 @@ fun NativeBridgeServer.registerFileMethods(koin: Koin, state: FileProviderBridge
             val size = runBlocking {
                 state.readFollowing(id) { path ->
                     val sharedRow = state.shared.at(path)
-                    if (sharedRow == null) koin.get<TenshuClient>().stageContents(path, state.staging, staged)
+                    if (sharedRow == null) {
+                        koin.get<TenshuClient>().stageContents(path, state.staging, staged, koin.getOrNull<FileDatabase>())
+                    }
                     else state.staging.createDownload(staged).use { sink ->
                         state.shared.copy(sharedRow, sink) { state.staging.isCancelled(staged) }
                     }
@@ -379,6 +414,7 @@ fun NativeBridgeServer.registerExplorerMethods(koin: Koin) {
  *  - `modifyContents(id, data)` — overwrite an existing file's bytes.
  *  - `moveItem(id, parentId, name)` — rename and/or move; the item **keeps its identifier**.
  *  - `deleteItem(id)`.
+ *  - `setKept(id, kept)` — records or withdraws Finder's *Keep Downloaded* for an item ([FileProviderKept]).
  *
  * Create / modify / move return the resulting `{ item }` so the extension gets the post-write
  * `NSFileProviderItem` in one round-trip; `deleteItem` returns `{ ok: true }`. A name collision
@@ -404,36 +440,41 @@ fun NativeBridgeServer.registerFileWriteMethods(koin: Koin, state: FileProviderB
         state.exclusive {
             val parent = state.pathOf(params.require("parentId"))
             val path = childPath(parent, params.requireName())
+            // Before the refusal, as in every write: a restart forgets the placements, and until
+            // they are read again nothing below would know `parent` is shared.
+            runBlocking { state.sharedReady(koin) }
             state.shared.refuseWriteAt(parent, "createFolder")
             state.shared.refuseTaken(path)
             runBlocking {
                 val fileSystem = koin.fileSystem()
                 fileSystem.createFolder(path).orThrowWrite("createFolder", path)
-                metadataResult(state.metadataOf(fileSystem, path))
+                metadataResult(state.told(state.metadataOf(fileSystem, path)))
             }
         }
     }
 
     write("createFile") { params ->
         state.createFile(
-            koin, params.require("parentId"), params.requireName(), params.requireData(), params.modifiedAt(),
+            koin, params.require("parentId"), params.requireName(), BytesContent(params.requireData()), params.modifiedAt(),
         )
     }
 
     write("modifyContents") { params ->
-        state.modifyContents(koin, params.require("id"), params.requireData())
+        state.modifyContents(koin, params.require("id"), BytesContent(params.requireData()), params["base"])
     }
 
     // The by-hand-off twins (§5b): the extension has put the new contents in the staging
     // directory and names the file. It is consumed here — removed whether the write succeeds
     // or not, since a retry stages a fresh copy.
+    // ⚠ The staged file is handed to the proxy by name and read by range (`file-streaming-upload.md`
+    // D5), inside the write's lock: one upload at a time.
     write("createFileFrom") { params ->
         val parentId = params.require("parentId")
         val name = params.requireName()
         val staged = params.require("staged")
         val modifiedAt = params.modifiedAt()
         try {
-            state.createFile(koin, parentId, name, state.staging.readStaged(staged), modifiedAt)
+            state.exclusive { state.createFile(koin, parentId, name, state.staging.contentOf(koin, staged), modifiedAt) }
         } finally {
             state.staging.discard(staged)
         }
@@ -443,7 +484,7 @@ fun NativeBridgeServer.registerFileWriteMethods(koin: Koin, state: FileProviderB
         val id = params.require("id")
         val staged = params.require("staged")
         try {
-            state.modifyContents(koin, id, state.staging.readStaged(staged))
+            state.exclusive { state.modifyContents(koin, id, state.staging.contentOf(koin, staged), params["base"]) }
         } finally {
             state.staging.discard(staged)
         }
@@ -461,7 +502,7 @@ fun NativeBridgeServer.registerFileWriteMethods(koin: Koin, state: FileProviderB
                 state.ids.settleDeferredMoves(fileSystem.presentAmong(state.ids.deferredMovePaths()))
                 val from = state.pathOf(id)
                 val to = childPath(state.pathOf(params.require("parentId")), name)
-                if (from == to) return@runBlocking metadataResult(state.metadataOf(fileSystem, from))
+                if (from == to) return@runBlocking metadataResult(state.told(state.metadataOf(fileSystem, from)))
                 // A member's placement moves as the placement, never through `moveFile` (§4.5); anything inside one
                 // does not move at all.
                 if (state.shared.at(from) != null) {
@@ -502,7 +543,30 @@ fun NativeBridgeServer.registerFileWriteMethods(koin: Koin, state: FileProviderB
                     throw BridgeException("unavailable", "moveItem '$from' -> '$to' applied; '$to' is not readable yet")
                 }
                 state.ids.moved(from, to)
-                metadataResult(state.personalItem(moved))
+                metadataResult(state.told(state.personalItem(moved)))
+            }
+        }
+    }
+
+    // Finder's *Keep Downloaded* and its undo (§5c): records the choice and answers the item as it now is. The
+    // items it covers change with it, and reach Finder through the change feed.
+    // ⚠ Personal items only: there is no per-device pin for a folder shared with this account
+    // (drive-shared-placements.md §8 Q8).
+    write("setKept") { params ->
+        state.exclusive {
+            val id = params.require("id")
+            val keep = params.require("kept") == "1"
+            val path = state.pathOf(id)
+            if (path == FileProviderIds.ROOT_PATH) throw BridgeException("invalid_request", "the root cannot be kept")
+            runBlocking {
+                state.sharedReady(koin)
+                if (state.shared.at(path) != null) {
+                    throw BridgeException("not_permitted", "'$path' is shared with this account and cannot be kept")
+                }
+                // Read first: an identifier whose item is gone must not be recorded.
+                val row = koin.fileSystem().readEntityItem(path)
+                if (keep) state.kept.keep(id, state.ids) else state.kept.release(id, state.ids)
+                metadataResult(state.told(state.personalItem(row)))
             }
         }
     }
@@ -517,7 +581,11 @@ fun NativeBridgeServer.registerFileWriteMethods(koin: Koin, state: FileProviderB
                 runBlocking { state.shared.unplace(path, state.ids) }
                 return@exclusive mapOf("ok" to true)
             }
-            runBlocking { koin.fileSystem().deleteFile(path).orThrowWrite("deleteItem", path) }
+            runBlocking {
+                val fileSystem = koin.fileSystem()
+                state.refuseStaleDelete(fileSystem, path, params["base"], params["recursive"]?.let { it == "1" })
+                fileSystem.deleteFile(path).orThrowWrite("deleteItem", path)
+            }
             state.ids.removed(path)
             mapOf("ok" to true)
         }
@@ -528,47 +596,197 @@ private fun FileProviderBridgeState.createFile(
     koin: Koin,
     parentId: String,
     name: String,
-    data: ByteArray,
+    data: WriteContent,
     modifiedAtMillis: Long?,
 ): Map<String, Any?> = exclusive {
     val parent = pathOf(parentId)
     val path = childPath(parent, name)
+    runBlocking { sharedReady(koin) }
     shared.refuseWriteAt(parent, "createFile")
     shared.refuseTaken(path)
     runBlocking {
         val fileSystem = koin.fileSystem()
-        fileSystem.uploadFile(parent, name, data, sourceModifiedAt = modifiedAtMillis)
-            .orThrowWrite("createFile", path)
-        metadataResult(metadataOf(fileSystem, path))
+        // ⚠⚠ The same bytes already there under this name are this create, made before: one whose reply was lost
+        // and is asked again, or a re-import of what the system forgot it had (§6f). Refused as a collision, the
+        // system renames the local file and uploads a duplicate; matched on name and size alone, a different file
+        // of the same length would be recorded as synced and never uploaded.
+        if (fileSystem.readEntityItemOrNull(path).holds(data)) return@runBlocking metadataResult(told(metadataOf(fileSystem, path)))
+        data.upload(fileSystem, parent, name, modifiedAtMillis).orThrowWrite("createFile", path)
+        metadataResult(told(metadataOf(fileSystem, path)))
     }
 }
 
-private fun FileProviderBridgeState.modifyContents(koin: Koin, id: String, data: ByteArray): Map<String, Any?> =
+/** Whether this row is a file whose bytes are exactly [data], by the realm's whole-file hash. */
+private fun ProjectedFile?.holds(data: WriteContent): Boolean =
+    this != null && !isFolder && size == data.size && contentHash != null && contentHash == data.hash()
+
+/**
+ * The new contents of a file the system is writing: bytes that came inside the request, or a
+ * file it staged ([StagedContent]), which the bridge never reads into memory.
+ */
+internal interface WriteContent {
+    val size: Long
+
+    /** The realm's whole-file hash of these contents. ⚠ Reads all of them; asked only when the size already matches. */
+    fun hash(): String
+
+    suspend fun upload(fileSystem: FileSystem, parent: String, name: String, modifiedAtMillis: Long? = null): TResult<org.tenshu.core.Data?>
+
+    suspend fun replace(fileSystem: FileSystem, parent: String, name: String): TResult<org.tenshu.core.Data?>
+}
+
+private class BytesContent(private val data: ByteArray) : WriteContent {
+    override val size: Long get() = data.size.toLong()
+    override fun hash(): String = wholeFileHashOf(data)
+    override suspend fun upload(fileSystem: FileSystem, parent: String, name: String, modifiedAtMillis: Long?) =
+        fileSystem.uploadFile(parent, name, data, sourceModifiedAt = modifiedAtMillis)
+    override suspend fun replace(fileSystem: FileSystem, parent: String, name: String) =
+        fileSystem.replaceFile(parent, name, data)
+}
+
+/**
+ * A staged upload handed to the proxy **by name**: offered for the length of the one upload,
+ * opened by the op, read by range.
+ *
+ * ⚠⚠ Offered only here and only while the upload runs. The op is reachable by every app
+ * connected to Control, and a staging name that resolved at any time would let one of them
+ * upload a file the system staged for another purpose (a download is staged here too).
+ */
+private class StagedContent(
+    private val staging: FileProviderStaging,
+    private val offered: OfferedSourceFiles,
+    private val staged: String,
+) : WriteContent {
+    override val size: Long = staging.uploadSize(staged)
+
+    override fun hash(): String = staging.openUpload(staged).use { stream ->
+        wholeFileHashOfStream { into -> stream.readNBytes(into, 0, into.size).let { if (it == 0) -1 else it } }
+    }
+
+    override suspend fun upload(fileSystem: FileSystem, parent: String, name: String, modifiedAtMillis: Long?) =
+        offered.offering(staged, { staging.openUploadChannel(staged) }) {
+            fileSystem.uploadSourceFile(parent, name, uri = staged, sourceModifiedAt = modifiedAtMillis)
+        }
+
+    override suspend fun replace(fileSystem: FileSystem, parent: String, name: String) =
+        offered.offering(staged, { staging.openUploadChannel(staged) }) {
+            fileSystem.replaceSourceFile(parent, name, uri = staged)
+        }
+}
+
+/**
+ * Writes [data] as the contents of [id] — over the file when [base] is still its content version, beside
+ * it as a conflict copy when the realm has moved on since the edit began (§6b).
+ *
+ * [base] is the digest the extension was given ([contentVersionDigest]); `null` from an extension that
+ * does not send one, and then the write goes over the file as it always did.
+ *
+ * ⚠⚠ The answer after a conflict is the file as it is NOW, not the copy, and says `conflict`: the extension
+ * then asks the system to fetch that version, which is what puts the other device's edit on this disk. Without
+ * the word the system cannot tell this answer from "your upload became this version", keeps the local bytes
+ * under the other device's version, and the next save goes over it. The copy arrives through the change feed.
+ *
+ * A realm that has moved on to exactly [data] has not moved on: it is this save, made before and asked again
+ * because its reply was lost (§6f). No copy then.
+ */
+private fun FileProviderBridgeState.modifyContents(koin: Koin, id: String, data: WriteContent, base: String?): Map<String, Any?> =
     exclusive {
         val path = pathOf(id)
+        runBlocking { sharedReady(koin) }
         shared.refuseWriteAt(path, "modifyContents")
         runBlocking {
             val fileSystem = koin.fileSystem()
-            fileSystem.replaceFile(parentOf(path), nameOf(path), data).orThrowWrite("modifyContents", path)
-            metadataResult(metadataOf(fileSystem, path))
+            val current = if (base == null) null else fileSystem.readEntityItemOrNull(path)
+            if (current != null && !current.isFolder && contentVersionDigest(current.contentVersion) != base) {
+                if (current.holds(data)) return@runBlocking metadataResult(told(metadataOf(fileSystem, path)))
+                val parent = parentOf(path)
+                val taken = fileSystem.namesIn(parent) + shared.childrenOf(parent).map { nameOf(it.path) }
+                val copy = ExplorerWrites.conflictName(nameOf(path), conflictComputerName(), taken)
+                data.upload(fileSystem, parent, copy).orThrowWrite("conflict copy", childPath(parent, copy))
+                return@runBlocking metadataResult(told(metadataOf(fileSystem, path))) + ("conflict" to true)
+            }
+            data.replace(fileSystem, parentOf(path), nameOf(path)).orThrowWrite("modifyContents", path)
+            metadataResult(told(metadataOf(fileSystem, path)))
         }
     }
 
 /**
- * The bytes of a staged upload.
+ * Refuses a delete Finder decided on without seeing what it would remove (§6b).
  *
- * ⚠ Still the whole file in memory, once: the file-service's upload takes a `ByteArray` on
- * every platform, so the hand-off removes the base64 copy, the JSON copy and the frame limit —
- * not the engine's own. A file a `ByteArray` cannot hold is refused by name rather than left
- * to fail as an allocation.
+ *  - a file whose contents have changed since [base] → `stale`;
+ *  - a folder that is not empty, asked for without `recursive` → `not_empty`;
+ *  - a folder holding something the extension has not been handed as it is now → `stale`.
+ *
+ * Either answer makes the system put the item back from the realm's current state, so the user sees
+ * what they were about to delete. An extension that sends neither parameter is not checked.
  */
-private fun FileProviderStaging.readStaged(name: String): ByteArray {
+private suspend fun FileProviderBridgeState.refuseStaleDelete(
+    fileSystem: FileSystem,
+    path: String,
+    base: String?,
+    recursive: Boolean?,
+) {
+    val row = fileSystem.readEntityItemOrNull(path) ?: return
+    if (!row.isFolder) {
+        if (base != null && contentVersionDigest(row.contentVersion) != base) {
+            throw BridgeException("stale", "'$path' has changed since it was last seen here")
+        }
+        return
+    }
+    if (recursive == null) return
+    val under = fileSystem.listRealm().filter { it.path.startsWith("$path/") }
+    if (under.isEmpty()) return
+    if (!recursive) throw BridgeException("not_empty", "'$path' is not empty")
+    val unseen = reported.unreportedAmong(under.map { personalItem(it) }) ?: return
+    if (unseen.isNotEmpty()) {
+        throw BridgeException("stale", "'$path' holds ${unseen.size} item(s) that are new or changed since it was last seen here")
+    }
+}
+
+/** The row at [path], or `null` when nothing is there. */
+private suspend fun FileSystem.readEntityItemOrNull(path: String): ProjectedFile? = try {
+    readEntityItem(path)
+} catch (e: BridgeException) {
+    if (e.code == "not_found") null else throw e
+}
+
+/** The names directly inside the folder at [parent]. */
+private suspend fun FileSystem.namesIn(parent: String): Set<String> =
+    root.files.childrenOf(parent)
+        .select { itemProjection() }
+        .flow()
+        .first()
+        .fold(
+            onSuccess = { list -> list.toList().mapTo(HashSet()) { nameOf(ProjectedFile(it).path) } },
+            onFailure = { throw it.asBridgeException("listFolder", parent) },
+        )
+
+/**
+ * A content version as the extension holds it. Finder is handed a digest — the system caps a version at
+ * 128 bytes — so a digest is what comes back as the base of an edit or a delete.
+ */
+internal fun contentVersionDigest(contentVersion: String): String =
+    HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(contentVersion.encodeToByteArray()))
+
+/** What a conflict copy made on this Mac is named after. */
+private fun conflictComputerName(): String =
+    runCatching { java.net.InetAddress.getLocalHost().hostName }.getOrNull()
+        ?.removeSuffix(".local")?.takeIf { it.isNotBlank() } ?: "this Mac"
+
+/**
+ * The contents of the staged upload [name], for a write, handed over by name.
+ *
+ * ⚠ The refusal is the relay's limit on what it can be told about, not the upload's.
+ * ⚠ A process whose proxy offers no files ([OfferedSourceFiles] unbound) fails here, loudly:
+ * reading the file whole instead would put a file of any size back in memory unnoticed.
+ */
+private fun FileProviderStaging.contentOf(koin: Koin, name: String): WriteContent {
     validate(name)
     val size = uploadSize(name)
     if (size > MAX_UPLOAD_BYTES) {
         throw BridgeException("too_large", "'$name' is $size bytes; uploads are limited to $MAX_UPLOAD_BYTES")
     }
-    return openUpload(name).use { it.readBytes() }
+    return StagedContent(this, koin.get<OfferedSourceFiles>(), name)
 }
 
 /**
@@ -577,16 +795,28 @@ private fun FileProviderStaging.readStaged(name: String): ByteArray {
  *
  * Through the sync service's content stream when the file has one — a seekable, chunk-at-a-time
  * read (`drive-streaming-preview.md` §3.5), so a large video never exists whole in this process.
- * A file with no stream yet (not synced; its bytes are only local) is read the old way: that is
- * the one case where the bytes are already here, so there is nothing to fetch in pieces.
+ * A file with no stream yet (not synced; its bytes are only local) is copied out of [localFiles]
+ * by range: a file just uploaded here is in exactly that state, and it can be larger than an array.
+ * ⚠ Only a file whose row says what its bytes hash to: the copy is many reads, and that hash is
+ * what tells a file replaced under it from the file that was asked for. Every other case (no
+ * [localFiles], no row, a folder, a row from before content hashes) is one whole read.
  */
-private suspend fun TenshuClient.stageContents(path: String, staging: FileProviderStaging, name: String): Long {
+internal suspend fun TenshuClient.stageContents(
+    path: String,
+    staging: FileProviderStaging,
+    name: String,
+    localFiles: FileDatabase? = null,
+): Long {
     fun checkCancelled() {
         if (staging.isCancelled(name)) throw BridgeException("cancelled", "the transfer was cancelled")
     }
     val opening = syncService.openContentStream(File.ID, path, File.Data.id)
         .fold(onSuccess = { it }, onFailure = { null })
     if (opening == null) {
+        val contentHash = fileService.defaultFileSystem.readEntityItemOrNull(path)?.takeIf { !it.isFolder }?.contentHash
+        if (localFiles != null && contentHash != null) {
+            staging.stageLocal(localFiles, path, name, contentHash)?.let { return it }
+        }
         // One read, so cancel can only be honoured around it — but it must be, or a cancelled
         // fetch would be reported to Finder as a completed one.
         checkCancelled()
@@ -609,6 +839,39 @@ private suspend fun TenshuClient.stageContents(path: String, staging: FileProvid
     }
 }
 
+/**
+ * Copies the file this device holds at [path] into the staged download [name] by range, so a file
+ * larger than an array is never one. `null` when [files] holds none.
+ *
+ * ⚠⚠ The copy is many reads of a path, not one of a file: an overwrite landing between two of
+ * them would hand Finder one file's head and another's tail. So what was copied is hashed on the
+ * way and must be [contentHash], the row's; anything else is `unavailable`, and Finder asks again.
+ */
+internal suspend fun FileProviderStaging.stageLocal(
+    files: FileDatabase,
+    path: String,
+    name: String,
+    contentHash: String,
+): Long? {
+    val size = files.fileSize(path) ?: return null
+    return createDownload(name).use { sink ->
+        val hashed = WholeFileHashingWriter { _, bytes -> sink.write(bytes) }
+        val copied = copyRanges(size, NoSink, isCancelled = { isCancelled(name) }) { offset, length ->
+            files.readBytesRange(path, offset, length)?.also(hashed::append)
+        }
+        if (hashed.finish() != contentHash) {
+            throw BridgeException("unavailable", "'$path' changed while it was read")
+        }
+        copied
+    }
+}
+
+/** [copyRanges] counts and checks; the bytes go through the hash to the staged file. */
+private object NoSink : java.io.OutputStream() {
+    override fun write(b: Int) = Unit
+    override fun write(b: ByteArray, off: Int, len: Int) = Unit
+}
+
 /** The realm path an identifier names; an unknown identifier is `not_found`. */
 private fun FileProviderBridgeState.pathOf(id: String): String =
     ids.pathFor(id) ?: throw BridgeException("not_found", "no item with id '$id'")
@@ -629,14 +892,24 @@ private suspend fun FileSystem.refreshFeed(state: FileProviderBridgeState): Pair
     // retire their identifiers and the mint would hand the destinations new ones.
     val fingerprints = rows.associate { FileProviderIds.normalise(it.path) to it.moveFingerprint() }
     val livePaths = fingerprints.keys + shared.map { FileProviderIds.normalise(it.path) }
+    // ⚠⚠ Before anything below changes an identifier: what the prune retires is not put back by a later listing (§6e).
+    if (state.listings.distrusts(WHOLE_REALM, state.ids.paths(), livePaths)) throw state.heldBack("/")
     state.ids.settleDeferredMoves(fingerprints)
     // Prune BEFORE minting: an identifier whose path vanished is reported as deleted by the
     // feed (it drops out of the snapshot), and must not be handed to a new file at that path.
     state.ids.retainOnly(livePaths)
+    state.kept.prune(state.ids)
     val items = rows.map { state.personalItem(it) } + shared.map { state.shared.item(it, state.ids) }
     val anchor = state.feed.refresh(items.associate { it.id to it.version() })
+    state.reported.all(items)
     return items to anchor
 }
+
+private const val WHOLE_REALM = "realm"
+
+/** The answer while a listing is held back by [ListingGuard]: asked again, never acted on. */
+private fun FileProviderBridgeState.heldBack(path: String) =
+    BridgeException("unavailable", "the listing of '$path' would remove most of it; waiting for it to say so again")
 
 /** Every row of the personal realm, at every depth. */
 private suspend fun FileSystem.listRealm(): List<ProjectedFile> =
@@ -655,7 +928,12 @@ private suspend fun FileProviderBridgeState.sharedReady(koin: Koin) =
 
 /** A personal row as a bridge item, marked when it is a folder this account shares (§4.8). */
 private fun FileProviderBridgeState.personalItem(file: ProjectedFile): BridgeFileItem =
-    file.toBridgeItem(ids).copy(access = shared.accessOfPersonal(file.path))
+    file.toBridgeItem(ids).copy(access = shared.accessOfPersonal(file.path), kept = kept.stateOf(file.path, ids))
+
+/** [item], recorded as handed to the extension. */
+private fun FileProviderBridgeState.told(item: BridgeFileItem): BridgeFileItem = item.also(reported::one)
+
+private fun FileProviderBridgeState.told(items: List<BridgeFileItem>): List<BridgeFileItem> = items.onEach(reported::one)
 
 /** The item at [path]: a member's shared item from the placements, else the personal row. */
 private suspend fun FileProviderBridgeState.metadataOf(fileSystem: FileSystem, path: String): BridgeFileItem =
@@ -709,18 +987,35 @@ internal fun <T : org.tenshu.core.Data> ListBuilder<Selector<T>>.itemProjection(
 }
 
 /**
- * Unwraps a write op's [TResult], translating a failure to a [BridgeException]:
- * a name collision → `already_exists` (the extension maps it to a conflict),
- * everything else → `internal`.
+ * Unwraps a write op's [TResult], translating a failure to a [BridgeException] whose code is
+ * [writeFailureCode].
  */
 internal fun TResult<org.tenshu.core.Data?>.orThrowWrite(op: String, path: String) {
     fold(
         onSuccess = {},
-        onFailure = { error ->
-            val code = if (error is AlreadyExistsError) "already_exists" else "internal"
-            throw BridgeException(code, "$op failed for '$path': $error")
-        },
+        onFailure = { error -> throw BridgeException(writeFailureCode(error), "$op failed for '$path': $error") },
     )
+}
+
+/**
+ * The bridge code for a write the engine refused.
+ *
+ * ⚠⚠ The code decides what the caller does next, so a failure the engine has *typed* keeps its
+ * meaning. `internal` is what is left, and the File Provider extension retries it: an answer that
+ * can never change (the realm is full, the folder to write into is gone) must not arrive as one,
+ * or the same write is staged, refused and retried without end.
+ *
+ *  - `already_exists` — the name is taken.
+ *  - `over_quota` — the realm has no room for it; nothing changes until space is freed.
+ *  - `not_found` — the folder to write into is not there, or is a file.
+ *  - `unavailable` — refused for now (the row or its bytes have not caught up); asked again later.
+ */
+internal fun writeFailureCode(error: TError): String = when (error) {
+    is AlreadyExistsError -> "already_exists"
+    is InsufficientStorageError -> "over_quota"
+    is NotFoundError -> "not_found"
+    is StillSyncingError, is MoveNeedsLocalBytesError -> "unavailable"
+    else -> "internal"
 }
 
 /**
@@ -993,9 +1288,14 @@ internal data class BridgeFileItem(
      * the rest. The extension derives capabilities and Finder's shared marks from it.
      */
     val access: String? = null,
+    /**
+     * [FileProviderKept.KEPT_SELF] when *Keep Downloaded* was chosen for the item, [FileProviderKept.KEPT_BY_FOLDER]
+     * when a folder above it covers it, null for the rest (§5c).
+     */
+    val kept: String? = null,
 ) {
     /** Everything Finder can observe about the item; a change in any of it is an update. */
-    fun version(): String = "$parentId|$name|$isFolder|$contentVersion|$size|$createdAtMillis|$modifiedAtMillis|$access"
+    fun version(): String = "$parentId|$name|$isFolder|$contentVersion|$size|$createdAtMillis|$modifiedAtMillis|$access|$kept"
 
     companion object {
         const val ACCESS_PLACEMENT = "placement"
@@ -1004,7 +1304,7 @@ internal data class BridgeFileItem(
     }
 }
 
-/** `{ id, parentId, name, isFolder, size, created, modified, category, contentVersion, access? }`. */
+/** `{ id, parentId, name, isFolder, size, created, modified, category, contentVersion, access?, kept? }`. */
 internal fun fileItemMap(item: BridgeFileItem): Map<String, Any?> = mapOf(
     "id" to item.id,
     "parentId" to item.parentId,
@@ -1015,7 +1315,8 @@ internal fun fileItemMap(item: BridgeFileItem): Map<String, Any?> = mapOf(
     "modified" to item.modifiedAtMillis,
     "category" to item.category,
     "contentVersion" to item.contentVersion,
-) + (if (item.access != null) mapOf("access" to item.access) else emptyMap())
+) + (if (item.access != null) mapOf("access" to item.access) else emptyMap()) +
+    (if (item.kept != null) mapOf("kept" to item.kept) else emptyMap())
 
 /**
  * `{ anchor, expired, updated: [item], deleted: [id] }`. [changes] is `null` when the feed

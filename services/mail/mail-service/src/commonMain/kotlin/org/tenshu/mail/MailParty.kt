@@ -23,12 +23,12 @@ data class MailParty(
     /** One of [Role]. */
     val role: String,
     /** The contact key fingerprint, or `""` for an internet party. */
-    val fingerprint: String = "",
+    override val fingerprint: String = "",
     /** The internet address, or `""` for a contact. */
-    val address: String = "",
+    override val address: String = "",
     /** The name to show; may be `""`. */
     val displayName: String = "",
-) {
+) : MailRowParty {
     object Role {
         const val FROM = "FROM"
         const val TO = "TO"

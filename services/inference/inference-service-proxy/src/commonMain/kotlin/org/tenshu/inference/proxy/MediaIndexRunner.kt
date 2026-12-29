@@ -504,6 +504,7 @@ class MediaIndexRunner(
                         // ⚠ Here, where EVERY pass runs — the manual *Index now* path never reached the
                         // op's own line, so the pass a user actually watched was the one never reported.
                         .also { println(it.summaryLine()) }
+                        .also { if (it.libraryWalk && !it.paused && !it.deferred) progress?.completed() }
                         .also(onPassFinished)
                 }.also { result -> ending = PassEnding.Finished(pass, result) }
             } catch (cancellation: CancellationException) {

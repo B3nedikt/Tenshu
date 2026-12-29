@@ -35,9 +35,8 @@ struct CalendarsScreen: View {
                     Text("Hiding a calendar affects this device only.")
                 }
 
-                // ⚠ Last, and absent entirely once reminders work (CA-8c). It is a one-time
-                // setup step, not a setting — putting it above the calendars would make the
-                // screen's subject look like permissions.
+                // ⚠ Last (CA-8c): a one-time setup step that shrinks to one line once reminders
+                // work. Above the calendars it would make the screen's subject look like permissions.
                 RemindersPermissionSection()
             } else {
                 ProgressView().frame(maxWidth: .infinity).listRowSeparator(.hidden)
@@ -98,7 +97,7 @@ struct CalendarsScreen: View {
         .alert(
             "Something went wrong",
             isPresented: model.errorBinding,
-            presenting: model.state?.errorMessage
+            presenting: CalendarSurface.shared.problemText(problem: model.state?.problem)
         ) { _ in
             Button("OK") { model.viewModel.dismissError() }
         } message: { message in
@@ -202,7 +201,7 @@ private struct CalendarDraftSheet: View {
                         ColourGrid(selected: draft.colorArgb) { model.viewModel.setDraftColor(colorArgb: $0) }
                     }
 
-                    if let error = model.state?.draftError {
+                    if let error = CalendarSurface.shared.problemText(problem: model.state?.draftProblem) {
                         Section { Text(error).foregroundStyle(.red) }
                     }
                 }
@@ -247,7 +246,7 @@ private struct SubscribeSheet: View {
                     Text("Your device will download this calendar directly from its publisher, about every 6 hours. The publisher will see your IP address. Only https:// and webcal:// addresses are accepted.")
                 }
 
-                if let error = model.state?.subscribeDraft?.error {
+                if let error = CalendarSurface.shared.problemText(problem: model.state?.subscribeDraft?.problem) {
                     Section { Text(error).foregroundStyle(.red) }
                 }
             }
@@ -367,7 +366,7 @@ final class CalendarsModel: ObservableObject {
     }
 
     var errorBinding: Binding<Bool> {
-        Binding(get: { self.state?.errorMessage != nil }, set: { if !$0 { self.viewModel.dismissError() } })
+        Binding(get: { self.state?.problem != nil }, set: { if !$0 { self.viewModel.dismissError() } })
     }
 
     var draftNameBinding: Binding<String> {

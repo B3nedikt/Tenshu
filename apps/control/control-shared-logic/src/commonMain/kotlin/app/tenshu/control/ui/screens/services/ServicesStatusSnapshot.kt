@@ -1,5 +1,6 @@
 package app.tenshu.control.ui.screens.services
 
+import app.tenshu.control.data.EndedSignIn
 import app.tenshu.control.data.PublisherAccount
 
 /**
@@ -27,7 +28,8 @@ data class ServicesStatusSnapshot(
     /**
      * Where the plan came from: "localAccount" (this device holds the commerce session),
      * "syncedRealm" (no local account; storage active via the realm's synced entitlement —
-     * the 2nd-device case), or "none" (no account, no funded storage).
+     * the 2nd-device case), "signInEnded" (this device's own sign-in is no longer accepted, funded or
+     * not), or "none" (no account, no funded storage).
      */
     val sourceKey: String,
     val usedBytes: Long,
@@ -67,12 +69,18 @@ data class ServicesStatusSnapshot(
 fun servicesStatusSnapshot(
     account: PublisherAccount?,
     status: StorageStatusModel?,
+    endedSignIn: EndedSignIn? = null,
 ): ServicesStatusSnapshot {
     val storage = fundedStorage(status)
-    if (storage == null && account == null) return ServicesStatusSnapshot.EMPTY
+    if (storage == null && account == null && endedSignIn == null) return ServicesStatusSnapshot.EMPTY
     return ServicesStatusSnapshot(
         planKey = storage?.plan?.asKey() ?: "none",
-        sourceKey = if (account != null) "localAccount" else "syncedRealm",
+        sourceKey = when {
+            account != null -> "localAccount"
+            // ⚠ Before "syncedRealm", which sends the user to the device that owns the account: this is it.
+            endedSignIn != null -> "signInEnded"
+            else -> "syncedRealm"
+        },
         usedBytes = storage?.usedBytes ?: 0L,
         limitBytes = storage?.limitBytes ?: 0L,
         accountEmail =

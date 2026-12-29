@@ -2,7 +2,7 @@
 
 package org.tenshu.sdk.ios
 
-import app.tenshu.drive.data.StreamingContentHandle
+import org.tenshu.sync.StreamingContentHandle
 import kotlinx.cinterop.allocArrayOf
 import kotlinx.cinterop.memScoped
 import platform.Foundation.NSData
@@ -19,7 +19,7 @@ import platform.Foundation.create
  * whole file. The P4 "no bytes across SKIE" rule was about multi-MB *whole* payloads (routed via
  * a Kotlin-written temp file); a per-range 256 KiB `NSData` is exactly the streaming win — no
  * whole-file plaintext temp, no whole-`ByteArray` materialisation. Only the touched chunks
- * decrypt (bounded memory in the proxy-side [app.tenshu.drive.data.StreamingContentHandle] session
+ * decrypt (bounded memory in the proxy-side [org.tenshu.sync.StreamingContentHandle] session
  * LRU). House Rule #1 unchanged — the bytes were decrypted client-side over the same op path.
  */
 class IosContentStreamSession internal constructor(

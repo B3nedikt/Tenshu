@@ -210,6 +210,16 @@
         }
       }
     },
+    "A Google Takeout .zip, or a .gpx or .tcx workout" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eine .zip-Datei von Google Takeout oder ein .gpx- oder .tcx-Training"
+          }
+        }
+      }
+    },
     "About" : {
       "comment" : "Profile section holding the privacy-policy link",
       "localizations" : {
@@ -250,6 +260,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Aktivität"
+          }
+        }
+      }
+    },
+    "Always on" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Immer aktiv"
           }
         }
       }
@@ -309,17 +329,6 @@
         }
       }
     },
-    "Batch import" : {
-      "comment" : "Fit profile: section header",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Stapelimport"
-          }
-        }
-      }
-    },
     "Birth date" : {
       "comment" : "Profile row and editor title",
       "localizations" : {
@@ -363,17 +372,6 @@
         }
       }
     },
-    "Bring your Google Fit history in from an export file" : {
-      "comment" : "Fit profile: Google Takeout row subtitle",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Übernimm deinen Google-Fit-Verlauf aus einer Exportdatei"
-          }
-        }
-      }
-    },
     "Browse" : {
       "comment" : "Fit: Browse screen title",
       "localizations" : {
@@ -381,6 +379,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Durchsuchen"
+          }
+        }
+      }
+    },
+    "Choose a file" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Datei auswählen"
           }
         }
       }
@@ -627,17 +635,6 @@
         }
       }
     },
-    "Detect activities automatically" : {
-      "comment" : "Fit data source: toggle",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aktivitäten automatisch erkennen"
-          }
-        }
-      }
-    },
     "Detected" : {
       "comment" : "Where a reading came from",
       "localizations" : {
@@ -645,28 +642,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Erkannt"
-          }
-        }
-      }
-    },
-    "Detecting automatically" : {
-      "comment" : "Data source status",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Automatische Erkennung"
-          }
-        }
-      }
-    },
-    "Detection off" : {
-      "comment" : "Data source status",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Erkennung aus"
           }
         }
       }
@@ -689,6 +664,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Training verwerfen?"
+          }
+        }
+      }
+    },
+    "Dismiss" : {
+      "comment" : "Sync strip: closes the 'Saved on this iPhone only' notice (accessibility label)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schließen"
           }
         }
       }
@@ -787,6 +773,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Weiblich"
+          }
+        }
+      }
+    },
+    "Files" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dateien"
           }
         }
       }
@@ -1000,17 +996,6 @@
         }
       }
     },
-    "Import or record data to see it here." : {
-      "comment" : "Fit category detail: empty state body",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Importiere oder zeichne Daten auf, um sie hier zu sehen."
-          }
-        }
-      }
-    },
     "Import your activity, sleep and body data." : {
       "comment" : "Fit Browse: card subtitle",
       "localizations" : {
@@ -1165,17 +1150,6 @@
         }
       }
     },
-    "Log walks, runs and rides your phone already noticed, without pressing start." : {
-      "comment" : "Fit data source: toggle footer",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Erfasse Spaziergänge, Läufe und Radfahrten, die dein Telefon bereits bemerkt hat – ohne auf Start zu tippen."
-          }
-        }
-      }
-    },
     "Logged" : {
       "comment" : "Cycle flow, unspecified",
       "localizations" : {
@@ -1205,6 +1179,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Speicher verwalten"
+          }
+        }
+      }
+    },
+    "Managed under Profile" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verwaltet unter „Profil“"
           }
         }
       }
@@ -1330,13 +1314,12 @@
         }
       }
     },
-    "No imports yet. Pick a Google Takeout export and its history lands here." : {
-      "comment" : "Fit batch import: empty state",
+    "No imports yet. Pick a file and its history lands here." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Noch keine Importe. Wähle einen Google-Takeout-Export, dann erscheint sein Verlauf hier."
+            "value" : "Noch keine Importe. Wähle eine Datei, dann erscheint ihr Verlauf hier."
           }
         }
       }
@@ -1348,6 +1331,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Für diesen Bereich gibt es keine Offline-Karte."
+          }
+        }
+      }
+    },
+    "No workouts yet" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noch keine Trainings"
           }
         }
       }
@@ -1781,6 +1774,16 @@
         }
       }
     },
+    "Record a workout or import from Apple Health to see it here." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zeichne ein Training auf oder importiere aus Apple Health, um es hier zu sehen."
+          }
+        }
+      }
+    },
     "Record a workout or import from Apple Health, and your day will show up here." : {
       "comment" : "Fit Today: empty state body (Apple Health available)",
       "localizations" : {
@@ -1788,6 +1791,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zeichne ein Training auf oder importiere aus Apple Health, dann erscheint dein Tag hier."
+          }
+        }
+      }
+    },
+    "Record one under Record, or import under Profile." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zeichne eines unter „Aufzeichnen“ auf oder importiere unter „Profil“."
           }
         }
       }
@@ -2127,6 +2140,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Krafttraining"
+          }
+        }
+      }
+    },
+    "This comes from Apple Health. Import it under Profile, Data sources." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das kommt aus Apple Health. Importiere es unter „Profil“, „Datenquellen“."
           }
         }
       }
@@ -2479,24 +2502,22 @@
         }
       }
     },
-    "Workouts you record in Fit, enter by hand, or that are detected from your movement. Nothing is imported — this is where they already are." : {
-      "comment" : "Fit data source detail: explanation of the built-in source",
+    "Workouts you record in Fit" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Trainings, die du in Fit aufzeichnest, von Hand einträgst oder die anhand deiner Bewegung erkannt werden. Hier wird nichts importiert – hier liegen sie bereits."
+            "value" : "Trainings, die du in Fit aufzeichnest"
           }
         }
       }
     },
-    "Workouts you record, enter or that are detected" : {
-      "comment" : "Data source hint",
+    "Workouts you record in Fit. Nothing is imported: this is where they already are." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Trainings, die du aufzeichnest, einträgst oder die erkannt werden"
+            "value" : "Trainings, die du in Fit aufzeichnest. Hier wird nichts importiert: Hier liegen sie bereits."
           }
         }
       }
@@ -2540,17 +2561,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Deine Aktivität konnte nicht geladen werden. Wird erneut versucht…"
-          }
-        }
-      }
-    },
-    "Your connected data sources" : {
-      "comment" : "Fit category detail: subtitle",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Deine verbundenen Datenquellen"
           }
         }
       }
@@ -3011,6 +3021,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nur auf diesem iPhone gespeichert. Wenn du die Tenshu-Apps löschst, sind die Daten weg. Mit Tenshu Control kannst du sie synchronisieren und sichern."
+          }
+        }
+      }
+    },
+    "Update this app to get everything. Some new changes from your other devices will appear after the update, and that data can't be changed on this device until then. Everything already here is safe." : {
+      "comment" : "Sync strip (ios-storage RealmStorageBanner)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktualisiere diese App, um alles zu erhalten. Einige neue Änderungen von deinen anderen Geräten erscheinen nach dem Update, und bis dahin lassen sich diese Daten auf diesem Gerät nicht ändern. Alles, was bereits hier ist, ist sicher."
+          }
+        }
+      }
+    },
+    "Update this app to keep syncing. Your other devices use a newer version of Tenshu, so their latest changes aren't arriving on this device. Everything already here is safe." : {
+      "comment" : "Sync strip (ios-storage RealmStorageBanner)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktualisiere diese App, um weiter zu synchronisieren. Deine anderen Geräte nutzen eine neuere Version von Tenshu, daher kommen ihre neuesten Änderungen auf diesem Gerät nicht an. Alles, was bereits hier ist, ist sicher."
           }
         }
       }

@@ -18,8 +18,7 @@ import app.tenshu.basemap.routeBasemapStyleJson
 import app.tenshu.basemap.routeCameraFrame
 import app.tenshu.ui.theme.spacing
 import org.maplibre.compose.camera.CameraPosition
-import org.maplibre.compose.interaction.MapInteractions
-import org.maplibre.compose.map.MapUiOptions
+import org.maplibre.compose.interaction.GestureOptions
 import org.maplibre.compose.map.MaplibreMap
 import org.maplibre.compose.map.rememberMapState
 import org.maplibre.compose.style.BaseStyle
@@ -121,32 +120,24 @@ actual fun RouteBasemap(
             },
         )
 
-        // Pan and pinch-zoom, but no rotate or tilt — 0.14's `GestureOptions.RotationLocked`,
-        // which is now a builder over `Standard`. A route map is read north-up in every
-        // comparable app.
-        val interactions = remember(interactive) {
+        // Pan and pinch-zoom, but no rotate or tilt. A route map is read north-up in every
+        // comparable app. ⚠⚠ Since 0.22 the camera gestures are `gestureOptions` alone:
+        // `MapInteractions` now only reports clicks. The backend is the platform default, Metal.
+        val gestures = remember(interactive) {
             if (interactive) {
-                MapInteractions(MapInteractions.Standard) {
-                    camera {
-                        rotate { enabled = false }
-                        pitch { enabled = false }
-                    }
+                GestureOptions(GestureOptions.Standard) {
+                    rotate { enabled = false }
+                    pitch { enabled = false }
                 }
             } else {
-                MapInteractions.None
+                GestureOptions.None
             }
         }
 
         MaplibreMap(
             modifier = Modifier.matchParentSize(),
             state = mapState,
-            interactions = interactions,
-            // ⚠⚠ The INPUT BINDINGS live here, not on `interactions`: `MapUiOptions.None` is
-            // "no pointer, scroll, key or rotary input reaches the map", so passing it to the
-            // interactive map silently killed pan and pinch-zoom while the rotation lock still
-            // held. `Standard` cannot re-enable what `interactions` disallows — the library
-            // states that — so rotate and tilt stay locked above.
-            uiOptions = if (interactive) MapUiOptions.Standard else MapUiOptions.None,
+            gestureOptions = gestures,
             overlay = {},
         )
         BasemapLoadingOverlay(phase = mapState.style.loadState.toBasemapLoadPhase(), palette = palette)

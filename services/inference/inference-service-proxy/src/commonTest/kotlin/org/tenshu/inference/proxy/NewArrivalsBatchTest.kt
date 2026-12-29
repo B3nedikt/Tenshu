@@ -284,6 +284,30 @@ class NewArrivalsBatchTest {
         assertEquals(listOf(false, true), finished.map { it.libraryWalk })
     }
 
+    /**
+     * ⚠⚠ What a feature's setup calls done (`FeatureSetup`): a pass that went through the whole library.
+     * A batch of arrivals does not count, nor a pass the device stopped half-way.
+     */
+    @Test
+    fun onlyAPassThroughTheWholeLibraryCountsAsCompleted() = runTest {
+        val progress = IndexProgressHolder()
+        val bars = Bars(scheduled = true)
+        val runner = MediaIndexRunner(indexer(InMemoryEmbeddingStore(), bars), Library(photos(3)), passScope(), progress = progress)
+        runner.runArrivalsBatch(proxy().sessionContext, queueOf("p1.jpg"), cap = 50)
+        assertEquals(0L, progress.completedPasses.value, "a batch")
+
+        val gate = CompletableDeferred<Unit>()
+        val stopped = MediaIndexRunner(indexer(InMemoryEmbeddingStore(), bars), Library(photos(3), gate = gate), passScope(), progress = progress)
+        stopped.start(proxy().sessionContext, manual = true)
+        bars.manual = false
+        gate.complete(Unit)
+        assertEquals(0L, progress.completedPasses.value, "stopped after its first photo")
+        assertNull(progress.progress.value, "and it did end")
+
+        runner.runToCompletion(proxy().sessionContext)
+        assertEquals(1L, progress.completedPasses.value, "the whole library")
+    }
+
     /** ⚠⚠ Every half explicitly switched off: the arrived paths go too. Absence keeps them (above). */
     @Test
     fun aWithdrawalOfEveryHalfEmptiesTheQueue() = runTest {

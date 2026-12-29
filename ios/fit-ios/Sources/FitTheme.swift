@@ -200,10 +200,15 @@ struct StatBlock: View {
 struct FitEmptyState: View {
     let title: String
     let systemImage: String
+    /// One line saying how the screen fills; nil where the screen already says it.
+    var hint: String? = nil
     var body: some View {
         VStack(spacing: 12) {
             Image(systemName: systemImage).font(.largeTitle).foregroundStyle(.tertiary)
             Text(title).font(.headline).foregroundStyle(.secondary)
+            if let hint {
+                Text(hint).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

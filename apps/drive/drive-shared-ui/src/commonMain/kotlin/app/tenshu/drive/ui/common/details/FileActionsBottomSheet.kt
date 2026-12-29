@@ -11,6 +11,7 @@ import androidx.compose.material.icons.automirrored.filled.DriveFileMove
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Link
@@ -24,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -31,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import app.tenshu.drive.data.FileIcon
 import app.tenshu.drive.ui.common.asImageVector
 import app.tenshu.drive.shared.resources.Res
+import app.tenshu.drive.shared.resources.save_to_device
 import app.tenshu.drive.shared.resources.file_actions_delete
 import app.tenshu.drive.shared.resources.file_actions_details_activity
 import app.tenshu.drive.shared.resources.file_actions_make_folder_offline
@@ -50,6 +53,8 @@ import app.tenshu.drive.ui.share.StorageGateDialog
 import app.tenshu.ui.chrome.AppBottomSheet
 import app.tenshu.ui.theme.TenshuTheme
 import org.jetbrains.compose.resources.stringResource
+import app.tenshu.drive.ui.common.deviceExportControllerOrNull
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.tooling.preview.Preview
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
@@ -73,6 +78,9 @@ fun FileActionsBottomSheet(
     onDeleteCompleted: () -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    // ⚠ Looked up, not injected: this sheet is also composed in tests that start no Koin, and an
+    // absent controller is the same answer as a device with nowhere to save, which is no row.
+    val exportController = remember { deviceExportControllerOrNull() }
 
     // The VM outlives this sheet (it is keyed to the path in the host's entry), so a delete
     // still pending when the sheet goes away by any other route must not reappear the next
@@ -93,6 +101,12 @@ fun FileActionsBottomSheet(
         onFolderOfflineToggled = {
             viewModel.onFolderOfflineToggled()
             onActionCompleted()
+        },
+        onSaveToDevice = exportController?.let { controller ->
+            {
+                controller.start(uiState.file.path, uiState.isFolder)
+                onActionCompleted()
+            }
         },
         onShareClicked = {
             // The folder's one sharing entry (drive-manage-access-ux.md §11): it
@@ -205,6 +219,8 @@ fun FileActionsBottomSheetContent(
     uiState: FileActionsUiState,
     onDownloadClicked: () -> Unit,
     onFolderOfflineToggled: () -> Unit = {},
+    // `null` where the device has nowhere to save: no row then.
+    onSaveToDevice: (() -> Unit)? = null,
     onShareClicked: () -> Unit,
     onLinkClicked: () -> Unit,
     onMoveClicked: () -> Unit,
@@ -251,6 +267,17 @@ fun FileActionsBottomSheetContent(
                     else Res.string.file_actions_make_available_offline
                 ),
                 onClick = onDownloadClicked
+            )
+        }
+
+        // A copy onto the device itself, for a file and for a whole folder alike. Not the offline
+        // toggle above, which keeps bytes inside Tenshu where no other app can reach them.
+        if (onSaveToDevice != null) {
+            ContentRow(
+                icon = Icons.Default.Download,
+                text = stringResource(Res.string.save_to_device),
+                onClick = onSaveToDevice,
+                modifier = Modifier.testTag(FILE_ACTIONS_SAVE_TO_DEVICE_TAG),
             )
         }
 
@@ -308,10 +335,11 @@ fun FileActionsBottomSheetContent(
 private fun ContentRow(
     icon: ImageVector,
     text: String,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier = Modifier.clickable(onClick = onClick),
+        modifier = modifier.clickable(onClick = onClick),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp)
     ) {
@@ -340,3 +368,5 @@ fun FileDetailsBottomSheetContentPreview() {
         }
     }
 }
+
+const val FILE_ACTIONS_SAVE_TO_DEVICE_TAG = "fileActionsSaveToDevice"

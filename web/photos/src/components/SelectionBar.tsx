@@ -5,7 +5,10 @@ import { addToAlbum, removeFromAlbum, setFavourite, trashPhoto } from '../lib/pr
 import { queryKeys } from '../lib/queryKeys'
 import { runBatch, type BatchOutcome, type SelectionState } from '../lib/selection'
 import { AlbumPicker } from './AlbumPicker'
-import { AlbumAddIcon, AlbumRemoveIcon, CloseIcon, HeartIcon, TrashIcon } from './icons'
+import { downloadOriginal } from '../lib/download'
+import { downloadPhotos } from '../lib/downloadMany'
+import { previewPathOf } from '../lib/media'
+import { AlbumAddIcon, AlbumRemoveIcon, CloseIcon, DownloadIcon, HeartIcon, TrashIcon } from './icons'
 
 // The selection's actions, inline in the grid's toolbar (web-apps-layout.md §4.4 "Selection model
 // revised" — iCloud Photos' shape): a quiet "n selected", Add to album, Add to favourites, Remove
@@ -17,11 +20,14 @@ export function SelectionBar({
   selection,
   albumId,
   onReport,
+  onNote,
   onTrashed,
 }: {
   selection: SelectionState
   albumId?: string
   onReport: (outcome: BatchOutcome | null) => void
+  /** A sentence about the last download, or `null` to clear it. */
+  onNote?: (note: string | null) => void
   onTrashed?: () => void
 }) {
   const { t } = useTranslation()
@@ -43,6 +49,31 @@ export function SelectionBar({
     return outcome
   }
 
+  // One photograph saves as itself; several save as one zip. The selection stays: a download
+  // changes nothing in the library.
+  async function download() {
+    const photos = selection.photos
+    setBusy(true)
+    onNote?.(null)
+    try {
+      const only = photos.length === 1 ? photos[0] : undefined
+      if (only) {
+        const outcome = await downloadOriginal(previewPathOf(only), only.name)
+        if (outcome.kind === 'failed') onNote?.(t('select.downloadFailed'))
+        return
+      }
+      const outcome = await downloadPhotos(photos)
+      if (outcome.kind === 'failed') onNote?.(t('select.downloadFailed'))
+      else if (outcome.kind === 'tooLarge') onNote?.(t('select.downloadTooLarge'))
+      // ⚠ Both numbers: an archive with photos missing must not read as the whole selection.
+      else if (outcome.kind === 'saved' && outcome.failed > 0) {
+        onNote?.(t('select.downloadPartial', { saved: outcome.saved, failed: outcome.failed }))
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function trashAll() {
     const photos = selection.photos
     // Each photograph that went leaves the selection at once; one that failed stays selected.
@@ -59,6 +90,9 @@ export function SelectionBar({
   return (
     <div role="group" aria-label={t('select.actions')} className="flex flex-none items-center gap-1 whitespace-nowrap">
       <span className="mr-1 text-sm text-text-2">{t('select.count', { count: selection.size })}</span>
+      <IconButton label={t('select.download')} disabled={busy} onClick={() => void download()}>
+        <DownloadIcon />
+      </IconButton>
       <IconButton label={t('select.addToAlbum')} disabled={busy || fileable.length === 0} onClick={() => setPicking(true)}>
         <AlbumAddIcon />
       </IconButton>

@@ -3,6 +3,13 @@ package org.tenshu.core.common.proxy
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
+import java.nio.channels.FileChannel
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.nio.file.Path
+import java.nio.file.StandardOpenOption
+import java.text.Normalizer
 import org.tenshu.core.TByteArray
 import org.tenshu.core.common.impl.TByteArrayDto
 
@@ -49,7 +56,15 @@ import org.tenshu.core.common.impl.TByteArrayDto
  * "max local data" ceiling + LRU is unbuilt everywhere (`retention-quota-model.md`
  * tier 3).
  */
-class JvmFileDatabase(private val root: File) : FileDatabase {
+class JvmFileDatabase(
+    private val root: File,
+    /**
+     * Puts a fetched file on the disk before it gets its name. ⚠⚠ Without it a power cut can leave the name with none or
+     * half of the bytes, and presence is all the offline keeper asks, so that file is never fetched again. `null` (desktop,
+     * whose copy is a cache) leaves it to the system: on macOS a sync costs milliseconds, for every thumbnail.
+     */
+    private val syncBeforeMove: ((FileChannel) -> Unit)? = null,
+) : FileDatabase {
 
     init {
         root.mkdirs()
@@ -144,10 +159,21 @@ class JvmFileDatabase(private val root: File) : FileDatabase {
     override fun moveFile(fromPath: String, toPath: String) {
         val from = resolve(fromPath)
         if (!from.exists() || !from.isFile) return
+        moveOnto(from, toPath)
+    }
+
+    /** [from], a file that exists, on this volume or not, becomes the file at [toPath]. */
+    private fun moveOnto(from: File, toPath: String) {
         val to = resolve(toPath)
         to.parentFile?.let { if (!it.exists()) it.mkdirs() }
-        if (to.exists()) to.delete()
+        syncBeforeMove?.let { sync -> FileChannel.open(from.toPath(), StandardOpenOption.WRITE).use(sync) }
+        // ⚠⚠ "/report.pdf" and "/Report.pdf" are one file to a Mac's or a Windows PC's disk: deleting the target would
+        // delete what is being moved.
+        val isRespelled = to.exists() && Files.isSameFile(from.toPath(), to.toPath())
+        if (!isRespelled && to.exists()) to.delete()
         if (!from.renameTo(to)) {
+            // ⚠⚠ Copied onto itself it would be emptied. Under its old spelling the new name finds it as well.
+            if (isRespelled) return
             from.inputStream().use { input ->
                 to.outputStream().use { output -> input.copyTo(output) }
             }
@@ -158,6 +184,96 @@ class JvmFileDatabase(private val root: File) : FileDatabase {
     override fun deleteFile(filePath: String) {
         val file = resolve(filePath)
         if (file.exists() && file.isFile) file.delete()
+    }
+
+    /**
+     * A directory **beside** [root], which no logical path resolves into, and on its volume.
+     * ⚠ Named after the root, so two stores under one parent (a test's, the hub's) do not share it.
+     */
+    private val incoming: IncomingFiles by lazy {
+        val directory = File(root.absoluteFile.parentFile, root.name + INCOMING_SUFFIX)
+        object : IncomingFiles {
+            private fun file(name: String): File {
+                IncomingFiles.requireName(name)
+                return File(directory, name)
+            }
+
+            override fun writeRange(name: String, offset: Long, bytes: ByteArray) {
+                val file = file(name)
+                if (!directory.isDirectory && !directory.mkdirs() && !directory.isDirectory) {
+                    throw IOException("Failed to create ${directory.absolutePath}")
+                }
+                RandomAccessFile(file, "rw").use { raf ->
+                    raf.seek(offset)
+                    raf.write(bytes)
+                }
+            }
+
+            override fun size(name: String): Long? = file(name).takeIf { it.isFile }?.length()
+
+            override fun readRange(name: String, offset: Long, length: Int): ByteArray? {
+                val file = file(name).takeIf { it.isFile } ?: return null
+                return RandomAccessFile(file, "r").use { raf ->
+                    val available = (raf.length() - offset).coerceIn(0L, length.toLong()).toInt()
+                    ByteArray(available).also {
+                        raf.seek(offset)
+                        raf.readFully(it)
+                    }
+                }
+            }
+
+            /**
+             * ⚠⚠ One rename that replaces: the destination holds the old file or the new one, never
+             * neither, and a move that fails leaves the old one. [moveOnto] deletes first, and is only
+             * the way out for a volume that cannot rename atomically.
+             */
+            override fun moveInto(name: String, toPath: String): Boolean {
+                val from = file(name)
+                if (!from.isFile) return false
+                val to = resolve(toPath)
+                if (to.isDirectory) throw IOException("Cannot store a file. Path '$toPath' is a directory.")
+                to.parentFile?.let { if (!it.exists()) it.mkdirs() }
+                syncBeforeMove?.let { sync -> FileChannel.open(from.toPath(), StandardOpenOption.WRITE).use(sync) }
+                try {
+                    Files.move(from.toPath(), to.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+                } catch (_: AtomicMoveNotSupportedException) {
+                    moveOnto(from, toPath)
+                }
+                return true
+            }
+
+            override fun delete(name: String) {
+                file(name).takeIf { it.isFile }?.delete()
+            }
+
+            override fun deleteWrittenBefore(epochMs: Long) {
+                directory.listFiles()?.forEach { if (it.isFile && it.lastModified() < epochMs) it.delete() }
+            }
+        }
+    }
+
+    override fun incomingFiles(): IncomingFiles = incoming
+
+    /** ⚠ Compared in one Unicode form: a Mac can hand out "é" in another one than it was given. */
+    override fun storedPath(filePath: String): String? = try {
+        fun nfc(path: Path) = Normalizer.normalize(path.joinToString("/", prefix = "/"), Normalizer.Form.NFC)
+        val stored = nfc(root.toPath().toRealPath().relativize(resolve(filePath).toPath().toRealPath()))
+        val named = nfc(root.normalize().toPath().relativize(resolve(filePath).toPath()))
+        if (stored == named) filePath else stored
+    } catch (_: IOException) {
+        null
+    }
+
+    override fun localPath(filePath: String): String? = try {
+        resolve(filePath).takeIf { it.isFile }?.absolutePath
+    } catch (_: RefusedFilePathException) {
+        null
+    }
+
+    override fun isSameFile(filePath: String, otherPath: String): Boolean = filePath == otherPath || try {
+        Files.isSameFile(resolve(filePath).toPath(), resolve(otherPath).toPath())
+    } catch (_: IOException) {
+        false
     }
 
     override fun deleteTree(directoryPath: String): Boolean {
@@ -184,5 +300,10 @@ class JvmFileDatabase(private val root: File) : FileDatabase {
         return file.lastModified().takeIf { it > 0L }
     }
 
-    override fun availableSpaceBytes(): Long? = root.usableSpace.takeIf { it > 0L }
+    /** ⚠⚠ A full disk is `0`, not unknown: unknown switches the free-disk floor off. A volume without a size is unknown. */
+    override fun availableSpaceBytes(): Long? = root.usableSpace.takeIf { it > 0L || root.totalSpace > 0L }
+
+    private companion object {
+        const val INCOMING_SUFFIX = ".incoming"
+    }
 }

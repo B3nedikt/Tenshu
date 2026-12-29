@@ -22,6 +22,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -70,6 +71,112 @@ class S3BlobStoreContractTest : BlobStoreContractTest() {
 
         assertEquals(2, deleteObjectsCalls.get(), "${keys.size} keys should be 2 batches, not ${keys.size} requests")
         assertTrue(objects.keys.none { it.startsWith("alice/blob-") }, "leftovers: ${objects.keys.take(5)}")
+    }
+
+    /** Every request on the relay waits for the lock the drain holds, so a question per ref is a stall for everyone. */
+    @Test
+    fun aDrain_asksTheBucketNothingPerRef() = drainEnv { store, job ->
+        repeat(5) { store.put("alice", ref(it), byteArrayOf(1, 2), nowMs = 0) }
+        enqueueAll(job)
+
+        val result = job.drain("alice")
+
+        assertEquals(5, result.deletedBlobs)
+        assertEquals(1, deleteObjectsCalls.get())
+        assertEquals(0, bucket.headCalls.get(), "the batch's own answer says what was kept")
+        assertTrue(objects.isEmpty(), objects.keys.toString())
+    }
+
+    /** S3 answers `200` and names the keys it kept. Those stay queued; the rest of the batch is settled. */
+    @Test
+    fun aDrain_keepsQueued_exactlyTheKeysTheBucketRefused() = drainEnv { store, job ->
+        repeat(3) { store.put("alice", ref(it), byteArrayOf(1, 2), nowMs = 0) }
+        enqueueAll(job)
+        bucket.undeletable += "alice/${ref(1)}"
+
+        val first = job.drain("alice")
+        assertEquals(2, first.deletedBlobs)
+        assertEquals(1, first.failedDeletes)
+        assertEquals(1, first.remaining)
+        assertEquals(setOf("alice/${ref(1)}"), objects.keys.toSet())
+
+        bucket.undeletable.clear()
+        assertEquals(1, job.drain("alice").deletedBlobs, "and a later drain takes it")
+        assertTrue(objects.isEmpty())
+    }
+
+    @Test
+    fun deleteAll_namesTheKeysItKept_withoutTheBucketPrefix_andStillTriesLaterBatches() {
+        newStore()
+        val store = S3BlobStore(client = FakeS3.client(), bucket = bucket.name, keyPrefix = "staging")
+        val keys = (0..S3BlobStore.BATCH_SIZE).map { "alice/blob-$it" }
+        keys.forEach { objects["staging/$it"] = byteArrayOf(1) }
+        bucket.undeletable += "staging/alice/blob-0"
+
+        val refused = assertFailsWith<BlobsNotDeletedException> { store.deleteAll(keys) }
+
+        assertEquals(setOf("alice/blob-0"), refused.keys)
+        assertEquals(setOf("staging/alice/blob-0"), objects.keys.toSet())
+    }
+
+    /** The message reaches the log, and a share's object key holds its id. */
+    @Test
+    fun theFailure_namesNoKeyInItsMessage() {
+        val store = newStore()
+        objects["share/secret-id/0"] = byteArrayOf(1)
+        bucket.undeletable += "share/secret-id/0"
+
+        val deleting = assertFailsWith<BlobsNotDeletedException> { store.deleteAll(listOf("share/secret-id/0")) }
+        val byPrefix = assertFailsWith<BlobsNotDeletedException> { store.deleteByPrefix("share/secret-id/") }
+
+        for (failure in listOf(deleting, byPrefix)) {
+            assertEquals(setOf("share/secret-id/0"), failure.keys)
+            assertFalse("secret-id" in failure.message.orEmpty(), failure.message)
+            assertTrue("InternalError" in failure.message.orEmpty(), failure.message)
+        }
+    }
+
+    /** An error about a key nobody asked for leaves open which of ours is still there. */
+    @Test
+    fun anErrorNamingAnotherKey_countsTheWholeBatchAsKept() {
+        val store = newStore()
+        val keys = listOf("alice/a", "alice/b")
+        keys.forEach { objects[it] = byteArrayOf(1) }
+        bucket.undeletable += "alice/a"
+        bucket.misnamedAs = "alice%2Fa"
+
+        assertEquals(keys.toSet(), assertFailsWith<BlobsNotDeletedException> { store.deleteAll(keys) }.keys)
+    }
+
+    /** A share may declare 131,072 chunks and hold none: measuring it must not cost a request per chunk. */
+    @Test
+    fun totalSizeOf_listsThePrefix_andAsksNothingPerKey() {
+        val store = newStore()
+        objects["share/s1/0"] = ByteArray(5)
+        objects["share/s1/1"] = ByteArray(3)
+        objects["share/s10/0"] = ByteArray(100)
+
+        assertEquals(8L, store.totalSizeOf("share/s1/", (0 until 1_000).map { "share/s1/$it" }))
+        assertEquals(0, bucket.headCalls.get())
+    }
+
+    private fun ref(n: Int) = "blob-" + n.toString().padStart(64, '0')
+
+    private fun enqueueAll(job: ContentReclaimJob) {
+        val day = 24 * 3_600_000L
+        job.enqueue("alice", day, 10 * day, job.plan("alice", day, 10 * day).candidateDigest)
+    }
+
+    private fun drainEnv(block: (SqliteContentBlobStore, ContentReclaimJob) -> Unit) {
+        val dir = java.io.File.createTempFile("relay-s3-drain", "").also { it.delete(); it.mkdirs() }
+        try {
+            RelayDatabase("jdbc:sqlite:${java.io.File(dir, "relay.db").absolutePath}").use { db ->
+                val blobs = newStore()
+                block(SqliteContentBlobStore(db, blobs), ContentReclaimJob(db, blobs))
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 
     @Test
@@ -139,6 +246,13 @@ private object FakeS3 {
     class Bucket(val name: String) {
         val objects = ConcurrentHashMap<String, ByteArray>()
         val deleteObjectsCalls = AtomicInteger(0)
+        val headCalls = AtomicInteger(0)
+
+        /** Object keys a `DeleteObjects` reports as failed instead of deleting. */
+        val undeletable: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+        /** The name a `DeleteObjects` gives every key it kept, when not its own. */
+        @Volatile var misnamedAs: String? = null
     }
 
     val starts = AtomicInteger(0)
@@ -164,6 +278,17 @@ private object FakeS3 {
                     bucketOf().objects[keyOf()] = call.receiveStream().readBytes()
                     call.respond(HttpStatusCode.OK)
                 }
+                // ListObjectsV2, one page: what totalSizeOf reads.
+                get("/{bucket}") {
+                    val prefix = call.request.queryParameters["prefix"].orEmpty()
+                    val found = bucketOf().objects.filterKeys { it.startsWith(prefix) }.entries
+                        .joinToString("") { "<Contents><Key>${it.key}</Key><Size>${it.value.size}</Size></Contents>" }
+                    call.respondBytes(
+                        """<?xml version="1.0" encoding="UTF-8"?><ListBucketResult><IsTruncated>false</IsTruncated>$found</ListBucketResult>"""
+                            .toByteArray(),
+                        contentType = ContentType.Application.Xml,
+                    )
+                }
                 get("/{bucket}/{key...}") {
                     val bytes = bucketOf().objects[keyOf()]
                     if (bytes == null) call.respondNoSuchKey() else call.respondBytes(bytes)
@@ -172,6 +297,7 @@ private object FakeS3 {
                     // A HEAD 404 carries no body, so there is no error code for the SDK to read —
                     // which is why S3BlobStore.exists also handles a bare 404 status.
                     // Real S3 answers a HEAD with the object's Content-Length (S3BlobStore.sizeOf reads it).
+                    bucketOf().headCalls.incrementAndGet()
                     val bytes = bucketOf().objects[keyOf()]
                     if (bytes != null) {
                         call.respond(object : io.ktor.http.content.OutgoingContent.NoContent() {
@@ -193,9 +319,11 @@ private object FakeS3 {
                     val target = bucketOf()
                     target.deleteObjectsCalls.incrementAndGet()
                     val body = call.receiveStream().readBytes().decodeToString()
-                    KEY_ELEMENT.findAll(body).forEach { target.objects.remove(it.groupValues[1]) }
+                    val (kept, deleted) = KEY_ELEMENT.findAll(body).map { it.groupValues[1] }.partition { it in target.undeletable }
+                    deleted.forEach { target.objects.remove(it) }
+                    val errors = kept.joinToString("") { "<Error><Key>${target.misnamedAs ?: it}</Key><Code>InternalError</Code><Message>kept</Message></Error>" }
                     call.respondBytes(
-                        """<?xml version="1.0" encoding="UTF-8"?><DeleteResult></DeleteResult>""".toByteArray(),
+                        """<?xml version="1.0" encoding="UTF-8"?><DeleteResult>$errors</DeleteResult>""".toByteArray(),
                         contentType = ContentType.Application.Xml,
                     )
                 }

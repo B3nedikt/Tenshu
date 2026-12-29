@@ -1,6 +1,7 @@
 package app.tenshu.control.data
 
 import org.tenshu.core.common.delegate.SecureStorageDelegate
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.Properties
 
@@ -68,6 +69,6 @@ class DesktopSecureStorageDelegate(
     }
 
     private fun persist() {
-        file.outputStream().use { props.store(it, "Tenshu desktop local store (non-secret)") }
+        replaceFile(file, ByteArrayOutputStream().also { props.store(it, "Tenshu desktop local store (non-secret)") }.toByteArray())
     }
 }

@@ -23,11 +23,13 @@ class UnreachableReasonTest {
         skew: MutableStateFlow<UnreachableReason.Skew?> = MutableStateFlow(null),
         fence: MutableStateFlow<List<String>> = MutableStateFlow(emptyList()),
         proxyHost: ProxyHost? = ProxyHost.CONTROL,
+        hold: MutableStateFlow<List<String>> = MutableStateFlow(emptyList()),
     ) = ControlReachability(
         probe = { true },
         scope = null,
         schemaSkew = skew,
         schemaFence = fence,
+        schemaHold = hold,
         proxyHost = MutableStateFlow(proxyHost),
         controlHasRealm = app.tenshu.reachability.RealmProbe.None("test: no realm probe"),
     )
@@ -180,6 +182,72 @@ class UnreachableReasonTest {
 
         val reason = reach.reason.first()
         assertEquals(UnreachableReason.Fenced(null, listOf("tenshu/identity")), reason)
+    }
+
+    // MARK: - a held service (`core-schema-fence-relaxation.md` §4.6)
+
+    /** Held is reported on a reachable device, as a fence is, and names who hosts the runtime. */
+    @Test
+    fun aHeldServiceIsReportedWithTheBinaryToUpdate() = runTest {
+        val hold = MutableStateFlow(listOf("tenshu/photos"))
+        val reach = engine(hold = hold)
+        reach.markReachable()
+        assertEquals(UnreachableReason.Held(UpdateTarget.CONTROL, listOf("tenshu/photos")), reach.reason.first())
+
+        // And it clears: after the update the replay empties the hold.
+        hold.value = emptyList()
+        assertNull(reach.reason.first())
+
+        val routeOne = engine(hold = MutableStateFlow(listOf("tenshu/photos")), proxyHost = ProxyHost.THIS_APP)
+        routeOne.markReachable()
+        assertEquals(UpdateTarget.THIS_APP, (routeOne.reason.first() as UnreachableReason.Held).update)
+
+        val undeclared = engine(hold = MutableStateFlow(listOf("tenshu/photos")), proxyHost = null)
+        undeclared.markReachable()
+        assertEquals(UnreachableReason.Held(null, listOf("tenshu/photos")), undeclared.reason.first())
+    }
+
+    /** A whole fence outranks a hold: nothing is arriving, so "part of it is waiting" is wrong. */
+    @Test
+    fun aFenceOutranksAHold() = runTest {
+        val reach = engine(
+            fence = MutableStateFlow(listOf("tenshu/identity")),
+            hold = MutableStateFlow(listOf("tenshu/photos")),
+        )
+        reach.markReachable()
+
+        assertEquals(
+            UnreachableReason.Fenced(UpdateTarget.CONTROL, listOf("tenshu/identity")),
+            reach.reason.first(),
+        )
+    }
+
+    /** A refused session and a dead channel outrank a hold: the hold row is stale behind either. */
+    @Test
+    fun aRefusedSessionAndAnOutageOutrankAHold() = runTest {
+        val refused = engine(
+            skew = MutableStateFlow(UnreachableReason.Skew(UpdateTarget.CONTROL)),
+            hold = MutableStateFlow(listOf("tenshu/photos")),
+        )
+        refused.markUnreachable()
+        assertEquals(UnreachableReason.Skew(UpdateTarget.CONTROL), refused.reason.first())
+
+        val down = engine(hold = MutableStateFlow(listOf("tenshu/photos")))
+        down.markUnreachable()
+        assertEquals(UnreachableReason.Transport, down.reason.first())
+    }
+
+    /** Not wired, an app reports no hold: the parameter defaults to absent. */
+    @Test
+    fun withoutAHoldSourceNothingIsHeld() = runTest {
+        val reach = ControlReachability(
+            probe = { true },
+            scope = null,
+            proxyHost = MutableStateFlow(ProxyHost.CONTROL),
+            controlHasRealm = app.tenshu.reachability.RealmProbe.None("test: no realm probe"),
+        )
+        reach.markReachable()
+        assertNull(reach.reason.first())
     }
 
     // MARK: - ADR 0025, Control is not installed

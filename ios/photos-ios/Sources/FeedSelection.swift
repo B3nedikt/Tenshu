@@ -62,6 +62,11 @@ final class SelectionState: ObservableObject {
     func addToAlbum(_ albumId: String) {
         viewModel.addSelectedToAlbum(albumId: albumId) { [weak self] in self?.outcome = $0 }
     }
+
+    /// Whether *Save to Device* is offered (`photos-app.md` §45).
+    var canSaveToDevice: Bool { viewModel.canSaveToDevice }
+
+    func saveToDevice() { viewModel.saveSelectedToDevice { [weak self] in self?.outcome = $0 } }
 }
 
 /// A grid tile that can be selected: a tap opens, or toggles while a selection exists; a long press
@@ -171,6 +176,14 @@ struct LibraryChrome: ViewModifier {
                             Label("Add to Album", systemImage: "rectangle.stack.badge.plus")
                         }
                         .disabled(selection.acting)
+                        if selection.canSaveToDevice {
+                            Spacer()
+                            Button { selection.saveToDevice() } label: {
+                                Label("Save to Device", systemImage: "square.and.arrow.down")
+                            }
+                            .disabled(selection.acting)
+                            .accessibilityIdentifier("selectionSaveToDevice")
+                        }
                         Spacer()
                         if selection.acting { ProgressView() }
                         Spacer()

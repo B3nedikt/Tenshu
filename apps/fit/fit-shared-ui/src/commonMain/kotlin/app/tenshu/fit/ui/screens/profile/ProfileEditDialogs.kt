@@ -25,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -60,6 +61,8 @@ import app.tenshu.fit.shared.resources.fit_sex_female
 import app.tenshu.fit.shared.resources.fit_sex_male
 import app.tenshu.fit.shared.resources.fit_sex_other
 import app.tenshu.fit.ui.components.FitIcons
+import app.tenshu.ui.input.focusedOnOpen
+import app.tenshu.ui.input.rememberOpenSelection
 import kotlinx.datetime.LocalDate
 import org.jetbrains.compose.resources.stringResource
 import org.tenshu.preference.BiologicalSex
@@ -79,6 +82,9 @@ import kotlin.math.roundToInt
 /** Which editor is open. `null` = none; the screen owns exactly one of these at a time. */
 internal enum class ProfileEditor { Name, Goals, BirthDate, Sex, Height, Weight }
 
+/** Test handle for the name editor's field. */
+internal const val PROFILE_NAME_FIELD_TAG = "fitProfileNameField"
+
 @Composable
 internal fun NameDialog(current: String?, onDismiss: () -> Unit, onSave: (String) -> Unit) {
     var draft by remember { mutableStateOf(current.orEmpty()) }
@@ -87,11 +93,12 @@ internal fun NameDialog(current: String?, onDismiss: () -> Unit, onSave: (String
         onDismiss = onDismiss,
         onSave = { onSave(draft) },
     ) {
+        val field = rememberOpenSelection(draft, { draft = it })
         OutlinedTextField(
-            value = draft,
-            onValueChange = { draft = it },
+            value = field.value,
+            onValueChange = field.onValueChange,
             singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().focusedOnOpen().testTag(PROFILE_NAME_FIELD_TAG),
         )
         Hint(stringResource(Res.string.fit_edit_name_hint))
     }
@@ -210,7 +217,7 @@ internal fun HeightDialog(
             },
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                NumberField(feet, { feet = it }, stringResource(Res.string.fit_edit_height_ft), Modifier.weight(1f))
+                NumberField(feet, { feet = it }, stringResource(Res.string.fit_edit_height_ft), Modifier.weight(1f), opensFocused = true)
                 NumberField(inches, { inches = it }, stringResource(Res.string.fit_edit_height_in), Modifier.weight(1f))
             }
             Hint(stringResource(Res.string.fit_edit_measurement_hint))
@@ -222,7 +229,7 @@ internal fun HeightDialog(
             onDismiss = onDismiss,
             onSave = { draft.toIntOrNull()?.let(onSave) },
         ) {
-            NumberField(draft, { draft = it }, stringResource(Res.string.fit_edit_height_cm), Modifier.fillMaxWidth())
+            NumberField(draft, { draft = it }, stringResource(Res.string.fit_edit_height_cm), Modifier.fillMaxWidth(), opensFocused = true)
             Hint(stringResource(Res.string.fit_edit_measurement_hint))
         }
     }
@@ -253,6 +260,7 @@ internal fun WeightDialog(
             label = stringResource(if (imperial) Res.string.fit_edit_weight_lb else Res.string.fit_edit_weight_kg),
             modifier = Modifier.fillMaxWidth(),
             decimal = true,
+            opensFocused = true,
         )
         Hint(stringResource(Res.string.fit_edit_measurement_hint))
         if (onViewHistory != null) {
@@ -301,19 +309,38 @@ private fun NumberField(
     label: String,
     modifier: Modifier = Modifier,
     decimal: Boolean = false,
+    /**
+     * The dialog's first field: it takes focus with the reading selected, since a new one replaces
+     * it. A second field stays as it is; a selection is drawn whether or not the field has focus.
+     */
+    opensFocused: Boolean = false,
 ) {
-    OutlinedTextField(
-        value = value,
-        // Filter at the source rather than validating on save: a field that cannot hold a letter
-        // never has to explain that it rejected one.
-        onValueChange = { raw -> onValueChange(raw.filter { it.isDigit() || (decimal && (it == '.' || it == ',')) }) },
-        label = { Text(label) },
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(
-            keyboardType = if (decimal) KeyboardType.Decimal else KeyboardType.Number,
-        ),
-        modifier = modifier,
-    )
+    // Filter at the source rather than validating on save: a field that cannot hold a letter
+    // never has to explain that it rejected one.
+    val filtered: (String) -> Unit =
+        { raw -> onValueChange(raw.filter { it.isDigit() || (decimal && (it == '.' || it == ',')) }) }
+    val label: @Composable () -> Unit = { Text(label) }
+    val keyboard = KeyboardOptions(keyboardType = if (decimal) KeyboardType.Decimal else KeyboardType.Number)
+    if (opensFocused) {
+        val field = rememberOpenSelection(value, filtered)
+        OutlinedTextField(
+            value = field.value,
+            onValueChange = field.onValueChange,
+            label = label,
+            singleLine = true,
+            keyboardOptions = keyboard,
+            modifier = modifier.focusedOnOpen(),
+        )
+    } else {
+        OutlinedTextField(
+            value = value,
+            onValueChange = filtered,
+            label = label,
+            singleLine = true,
+            keyboardOptions = keyboard,
+            modifier = modifier,
+        )
+    }
 }
 
 /** The Compose twin of iOS's `Stepper` — Material 3 has no such control. */

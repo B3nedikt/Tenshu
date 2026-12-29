@@ -1,5 +1,6 @@
 package app.tenshu.drive.ui.common.files
 
+import app.tenshu.drive.shared.resources.file_item_more_actions
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -152,7 +153,10 @@ private fun PlacementMenu(
             onClick = { expanded = true },
             modifier = Modifier.testTag("placement_menu_${placement.sharedRealmId}"),
         ) {
-            Icon(Icons.Default.MoreVert, contentDescription = null)
+            Icon(
+                Icons.Default.MoreVert,
+                contentDescription = stringResource(Res.string.file_item_more_actions, placement.name),
+            )
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             DropdownMenuItem(

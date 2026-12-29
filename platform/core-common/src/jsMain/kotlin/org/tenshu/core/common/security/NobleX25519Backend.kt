@@ -4,10 +4,10 @@ import org.khronos.webgl.Uint8Array
 import org.khronos.webgl.get
 import org.tenshu.core.common.util.nextSecureRandomBytes
 
-// JS X25519 backend, backed by `@noble/curves/ed25519`'s `x25519`
+// JS X25519 backend, backed by `@noble/curves/ed25519.js`'s `x25519`
 // export. Same package as the Ed25519 backend from slice A — no extra
 // bundle cost.
-@JsModule("@noble/curves/ed25519")
+@JsModule("@noble/curves/ed25519.js")
 private external object NobleX25519 {
     val x25519: X25519Module
 }

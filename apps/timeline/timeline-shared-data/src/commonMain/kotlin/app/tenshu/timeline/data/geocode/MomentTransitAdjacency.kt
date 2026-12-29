@@ -1,10 +1,9 @@
 package app.tenshu.timeline.data.geocode
 
 import app.tenshu.timeline.data.geocode.TransitAdjacency.Leg
-import kotlinx.coroutines.flow.first
 import org.tenshu.core.TString
 import org.tenshu.core.collection.list.fields
-import org.tenshu.core.collection.list.flow
+import org.tenshu.core.collection.list.getAll
 import org.tenshu.core.collection.list.select
 import org.tenshu.core.collection.list.toList
 import org.tenshu.core.common.TenshuClient
@@ -81,7 +80,7 @@ class MomentTransitAdjacency(private val client: TenshuClient) {
     }
 
     private suspend fun readMoments(): List<Row> =
-        client.timelineService.moments.select { fields(*MOMENT_FIELDS) }.flow().first()
+        client.timelineService.moments.select { fields(*MOMENT_FIELDS) }.getAll()
             .fold(onSuccess = { it.toList().map(::momentRow) }, onFailure = { emptyList() })
             // ⚠ A superseded moment is not on the timeline, so it must not bracket anything either.
             .filterNotNull()
@@ -98,7 +97,7 @@ class MomentTransitAdjacency(private val client: TenshuClient) {
     }
 
     private suspend fun readLegs(): Map<String, Leg> =
-        client.timelineService.traces.select { fields(*TRACE_FIELDS) }.flow().first()
+        client.timelineService.traces.select { fields(*TRACE_FIELDS) }.getAll()
             .fold(
                 onSuccess = { rows ->
                     rows.toList().associate { e ->

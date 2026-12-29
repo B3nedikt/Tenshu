@@ -32,8 +32,9 @@ export type SaveOutcome =
   // and "refused". A caller that cares (or a test) can now see which happened.
   | { kind: 'saved'; streamed: boolean }
   | { kind: 'cancelled' }
-  // The browser has no File System Access API (Firefox, Safari). The caller keeps the old
-  // in-memory path for these — it is the same bytes, just bounded by what the tab can hold.
+  // The browser has no File System Access API (Firefox, Safari), or has one and refuses it here
+  // (any Chromium inside the apex's cross-origin iframe). The caller keeps the in-memory path for
+  // these: the same bytes, bounded by what the tab can hold.
   | { kind: 'unsupported' }
   | { kind: 'failed'; reason: string }
 
@@ -78,7 +79,12 @@ export async function streamToDisk(
   } catch (error) {
     // The user dismissing the picker is an AbortError, and is not a failure to report.
     if (error instanceof DOMException && error.name === 'AbortError') return { kind: 'cancelled' }
-    return { kind: 'failed', reason: i18n.t('download.saveDialog') }
+    // ⚠⚠ Not a failure: the API exists but refused this context. Inside the apex the app is a
+    // CROSS-ORIGIN iframe, where the spec forbids file pickers (SecurityError). That is the normal
+    // hosted flow, so it is answered like a browser with no picker and the caller's in-memory
+    // download runs.
+    console.warn(`saveToDisk: save picker refused (${String(error)}), using an in-memory download`)
+    return { kind: 'unsupported' }
   }
 
   const writable = await handle.createWritable()

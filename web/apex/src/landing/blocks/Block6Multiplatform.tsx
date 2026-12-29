@@ -5,7 +5,7 @@
 // 2026-10-16: per-card status read as confusing).
 import { useTranslation } from 'react-i18next'
 import { Section } from './Section'
-import { CONTROL_PLAY_URL } from '../../lib/storeLinks'
+import { DEVICE_DOWNLOADS } from '../../lib/storeLinks'
 
 // Data-driven copy pattern (ADR 0016 / agent.md §19): the static array
 // carries IDs only — strings come from the catalogue at render time via
@@ -25,7 +25,7 @@ interface Platform {
 
 // Phones first, then computer, then browser.
 const PLATFORMS: readonly Platform[] = [
-  { id: 'android', device: 'phone', storeUrl: CONTROL_PLAY_URL },
+  { id: 'android', device: 'phone', storeUrl: DEVICE_DOWNLOADS.android?.control },
   { id: 'ios', device: 'phone' },
   { id: 'desktop', device: 'laptop' },
   { id: 'web', device: 'browser' },

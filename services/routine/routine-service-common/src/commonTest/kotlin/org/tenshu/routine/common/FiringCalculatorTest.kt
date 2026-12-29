@@ -141,6 +141,17 @@ class FiringCalculatorTest {
         assertEquals(30 * 60 * 1000L, plain.toEpochMilliseconds() - early.toEpochMilliseconds())
     }
 
+    /** "Three hours after sunset", asked after midnight: that is the sunset of the day before. */
+    @Test
+    fun an_offset_past_midnight_is_not_skipped() {
+        val trigger = Trigger.Sun(SunEvent.SUNSET, offsetMinutes = 180)
+        val before = assertNotNull(calculator.nextFiring(trigger, berlin, at("2026-06-21T12:00:00Z")))
+        val afterMidnight = at("2026-06-21T22:05:00Z") // 00:05 in Berlin
+
+        assertTrue(before > afterMidnight)
+        assertEquals(before, calculator.nextFiring(trigger, berlin, afterMidnight))
+    }
+
     @Test
     fun sunrise_precedes_sunset_on_the_same_day() {
         val after = at("2026-06-21T00:00:00Z")

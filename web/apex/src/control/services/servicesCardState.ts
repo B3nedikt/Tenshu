@@ -23,6 +23,13 @@ export interface StorageStatusSnapshot {
   readonly hasStorage: boolean
   readonly usedBytes: number
   readonly limitBytes: number
+  /** The figures rest on the stand-in a new realm signs itself, which the relay refuses. */
+  readonly provisional?: boolean
+}
+
+/** Whether the realm can sync: storage from a real plan, not the new-realm stand-in. */
+export function realmHasPlan(status: StorageStatusSnapshot | null): boolean {
+  return status !== null && status.hasStorage && status.provisional !== true
 }
 
 /** The plan a synced entitlement grants, as far as the card needs to name it. */
@@ -73,7 +80,7 @@ export function planTierForLimit(limitBytes: number): SyncedPlanTier {
  * account. That gate is exactly what made signing in regress the figures.
  */
 export function fundedStorage(status: StorageStatusSnapshot | null): SyncedStorage | null {
-  if (status === null || !status.hasStorage) return null
+  if (status === null || !realmHasPlan(status)) return null
   return {
     usedBytes: status.usedBytes,
     limitBytes: status.limitBytes,

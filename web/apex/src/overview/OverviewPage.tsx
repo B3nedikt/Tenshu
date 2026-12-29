@@ -1,7 +1,7 @@
 // The signed-in landing page at `/overview` (docs/proposals/web-apex-home.md §3.3).
 //
-// H1: the Needs-action band (today only the recovery reminder — the web has no device-join
-// approval surface yet), then the widgets (`WidgetBoard`, §4.12): "Your apps" — the dock of the
+// H1: the Needs-action band (connect a second device, then the recovery reminder — the web has no
+// device-join approval surface outside the add-a-device wizard), then the widgets (`WidgetBoard`, §4.12): "Your apps" — the dock of the
 // user's SHOWN apps, whose "Your apps" dialog (at `/overview/apps`, `editingApps`) adds, hides and
 // orders them — and the preview cards (`glance/`). Edit mode (at `/overview/customize`,
 // `customizing`) is the only place the layout changes: widgets wiggle, − removes one, Add widget
@@ -9,6 +9,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { useTranslation } from 'react-i18next'
+import { AddDeviceCard } from '../addDevice/AddDeviceCard'
 import { AppearanceControls } from '../appearance/AppearanceControls'
 import { RecoveryBanner } from '../control/RecoveryBanner'
 import { CUSTOMIZE_PATH, OVERVIEW_PATH } from '../lib/overviewPath'
@@ -46,7 +47,8 @@ export function OverviewPage({
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-8 px-6 py-8">
       <h1 className="sr-only">{t('overview.title')}</h1>
       {!customizing && (
-        <section aria-label={t('overview.needsActionAriaLabel')} className="empty:hidden [&>*]:mb-0!">
+        <section aria-label={t('overview.needsActionAriaLabel')} className="flex flex-col gap-3 empty:hidden [&>*]:mb-0!">
+          <AddDeviceCard />
           <RecoveryBanner />
         </section>
       )}

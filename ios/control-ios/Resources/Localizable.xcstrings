@@ -34,6 +34,16 @@
         }
       }
     },
+    "%@ per month" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ pro Monat"
+          }
+        }
+      }
+    },
     "%@ was deleted on another device while your change was waiting" : {
       "comment" : "Home → Recent Events; %@ = file, folder or app name",
       "localizations" : {
@@ -78,6 +88,16 @@
         }
       }
     },
+    "A subscription bought through Apple's App Store can only be cancelled by you, in your Apple ID settings. Deleting your account does not cancel it." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein Abo, das du über Apples App Store abgeschlossen hast, kannst nur du selbst in deinen Apple-ID-Einstellungen kündigen. Das Löschen des Kontos kündigt es nicht."
+          }
+        }
+      }
+    },
     "About" : {
       "comment" : "Photo info action / About section",
       "localizations" : {
@@ -96,6 +116,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Konto"
+          }
+        }
+      }
+    },
+    "Account deletion isn't available in this build. You can delete your account at tenshu.app/account/delete." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Löschen des Kontos ist in diesem Build nicht verfügbar. Du kannst dein Konto unter tenshu.app/account/delete löschen."
           }
         }
       }
@@ -195,6 +225,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Du hast schon ein Tenshu-Konto? Gib dieselbe E-Mail-Adresse ein. Du wirst auf diesem Gerät wieder angemeldet, Plan und Speicher bleiben unverändert. Wir nutzen deine E-Mail-Adresse nur, um zu prüfen, dass du ein echter Mensch bist, und um dein Konto wiederherzustellen, wenn du deine Geräte verlierst. Deine Dateien sehen wir nie."
+          }
+        }
+      }
+    },
+    "Another account on this realm already pays for a plan." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein anderes Konto in diesem Realm bezahlt bereits einen Tarif."
           }
         }
       }
@@ -299,6 +339,16 @@
         }
       }
     },
+    "Basic: 50 GB" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Basic: 50 GB"
+          }
+        }
+      }
+    },
     "Before you turn on sync" : {
       "comment" : "Control RecoveryPhraseStrings.beforeSyncTitle",
       "localizations" : {
@@ -306,6 +356,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bevor du Sync einschaltest"
+          }
+        }
+      }
+    },
+    "Billed by" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abgerechnet von"
+          }
+        }
+      }
+    },
+    "Billed monthly by Apple and renewed automatically until you cancel. You can cancel at any time in your App Store subscriptions." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Monatliche Abrechnung über Apple, automatische Verlängerung bis zur Kündigung. Du kannst jederzeit in deinen App-Store-Abos kündigen."
           }
         }
       }
@@ -615,6 +685,17 @@
         }
       }
     },
+    "Couldn't revoke this link, so it may still work. Check your connection and try again." : {
+      "comment" : "A share link could not be revoked",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Link konnte nicht widerrufen werden und funktioniert möglicherweise noch. Prüfe deine Verbindung und versuche es erneut."
+          }
+        }
+      }
+    },
     "Data" : {
       "comment" : "Screen title / section",
       "localizations" : {
@@ -648,6 +729,36 @@
         }
       }
     },
+    "Delete account" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Konto löschen"
+          }
+        }
+      }
+    },
+    "Delete my account" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mein Konto löschen"
+          }
+        }
+      }
+    },
+    "Delete your Tenshu account?" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Tenshu-Konto löschen?"
+          }
+        }
+      }
+    },
     "Deleted file: %@" : {
       "comment" : "Home → Recent Events; %@ = file, folder or app name",
       "localizations" : {
@@ -666,6 +777,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ordner gelöscht: %@"
+          }
+        }
+      }
+    },
+    "Deleted straight away: your Tenshu account, its email address and its sign-in sessions. Every device signed in with the account is signed out of Tenshu's storage service." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sofort gelöscht: dein Tenshu-Konto, seine E-Mail-Adresse und seine Anmeldesitzungen. Jedes mit dem Konto angemeldete Gerät wird vom Tenshu-Speicherdienst abgemeldet."
+          }
+        }
+      }
+    },
+    "Deleting your account is permanent and cannot be undone." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Löschen deines Kontos ist endgültig und kann nicht rückgängig gemacht werden."
+          }
+        }
+      }
+    },
+    "Deleting…" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wird gelöscht…"
           }
         }
       }
@@ -780,6 +921,16 @@
         }
       }
     },
+    "Done" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fertig"
+          }
+        }
+      }
+    },
     "Downloaded separately; each model shows its licence under Settings → Models" : {
       "comment" : "Open-source licences (ios-about, docs/oss-licences.md)",
       "localizations" : {
@@ -809,6 +960,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Code per E-Mail senden"
+          }
+        }
+      }
+    },
+    "Email me a code to confirm" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bestätigungscode per E-Mail senden"
           }
         }
       }
@@ -937,6 +1098,26 @@
         }
       }
     },
+    "Folders other people share with you: you leave them, and their copies are removed from this device. The people who shared them keep their folders." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ordner, die andere mit dir teilen: Du verlässt sie, und ihre Kopien werden von diesem Gerät entfernt. Die Personen, die sie geteilt haben, behalten ihre Ordner."
+          }
+        }
+      }
+    },
+    "Folders you share with other people: they can still open them during the 30-day grace period, but soon no longer add to them, and after it they are deleted. If you sign in again from this device within those 30 days, they are kept." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ordner, die du mit anderen teilst: Sie können sie während der Schonfrist von 30 Tagen noch öffnen, aber bald nichts mehr hinzufügen, und danach werden sie gelöscht. Meldest du dich innerhalb dieser 30 Tage auf diesem Gerät wieder an, bleiben sie erhalten."
+          }
+        }
+      }
+    },
     "Forget this device" : {
       "comment" : "Control LockedStrings.forgetDevice",
       "localizations" : {
@@ -1014,6 +1195,16 @@
         }
       }
     },
+    "I understand that deleting my account is permanent and cannot be undone." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mir ist klar, dass das Löschen meines Kontos endgültig ist und nicht rückgängig gemacht werden kann."
+          }
+        }
+      }
+    },
     "I'll do this later" : {
       "comment" : "Control RecoveryPhraseStrings.onboardingSkip",
       "localizations" : {
@@ -1065,6 +1256,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Es verliert den Zugriff auf dein Realm. Das kann nicht rückgängig gemacht werden. Die Hardware kann erneut eingerichtet werden, tritt dann aber als neues Gerät bei.\n\n%@"
+          }
+        }
+      }
+    },
+    "Kept: your invoices and the record that you accepted the terms. The law requires us to keep them for a fixed period (about 10 years). They no longer contain your email address." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aufbewahrt: deine Rechnungen und der Nachweis, dass du den Bedingungen zugestimmt hast. Das Gesetz verlangt, dass wir sie für einen festen Zeitraum (etwa 10 Jahre) aufbewahren. Sie enthalten deine E-Mail-Adresse nicht mehr."
           }
         }
       }
@@ -1131,6 +1332,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Speicher verwalten"
+          }
+        }
+      }
+    },
+    "Manage subscription" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abo verwalten"
           }
         }
       }
@@ -1212,6 +1423,16 @@
         }
       }
     },
+    "Next payment" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nächste Zahlung"
+          }
+        }
+      }
+    },
     "No apps installed." : {
       "comment" : "Empty state",
       "localizations" : {
@@ -1252,6 +1473,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Keine Synchronisierung. Dieses Gerät hat keinen Speicherplan, deine Daten bleiben also auf diesem Gerät. Richte Speicher ein, um zwischen deinen Geräten zu synchronisieren."
+          }
+        }
+      }
+    },
+    "Not touched: your own files on your devices, such as files you downloaded or kept offline. Removing the apps removes that." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unberührt: deine eigenen Dateien auf deinen Geräten, etwa heruntergeladene oder offline gehaltene Dateien. Das Entfernen der Apps entfernt diese."
           }
         }
       }
@@ -1521,6 +1752,36 @@
         }
       }
     },
+    "Plans" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tarife"
+          }
+        }
+      }
+    },
+    "Plans cannot be bought here right now." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tarife können hier gerade nicht gekauft werden."
+          }
+        }
+      }
+    },
+    "Premium: 2 TB" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Premium: 2 TB"
+          }
+        }
+      }
+    },
     "Privacy policy" : {
       "comment" : "Settings row that opens Tenshu's privacy policy in the browser (PrivacyPolicyLink, ios/ios-release/Sources/PrivacyPolicy.swift)",
       "localizations" : {
@@ -1737,6 +1998,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zugriff für %@ wiederherstellen"
+          }
+        }
+      }
+    },
+    "Restore purchases" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Käufe wiederherstellen"
           }
         }
       }
@@ -1983,6 +2254,37 @@
         }
       }
     },
+    "Sign in again" : {
+      "comment" : "Control Home: title of the notice that this device's sign-in has ended",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Melde dich erneut an"
+          }
+        }
+      }
+    },
+    "Sign in again to finish. Your purchase is kept and is added once you are signed in." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Melde dich erneut an, um abzuschließen. Dein Kauf bleibt erhalten und wird hinzugefügt, sobald du angemeldet bist."
+          }
+        }
+      }
+    },
+    "Sign in again to see the plans." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Melde dich erneut an, um die Tarife zu sehen."
+          }
+        }
+      }
+    },
     "Sign in or create" : {
       "comment" : "Control SignInStrings.title",
       "localizations" : {
@@ -2001,6 +2303,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Melde dich an oder erstelle dein kostenloses Tenshu-Konto"
+          }
+        }
+      }
+    },
+    "Some folders shared with you could not be left from this device. The people who shared them may still list you until they remove you." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einige Ordner, die mit dir geteilt wurden, konnten von diesem Gerät aus nicht verlassen werden. Die Personen, die sie geteilt haben, sehen dich dort eventuell noch, bis sie dich entfernen."
           }
         }
       }
@@ -2093,6 +2405,26 @@
         }
       }
     },
+    "Subscribe" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abonnieren"
+          }
+        }
+      }
+    },
+    "Subscriptions bought on the web or in the Google Play store are cancelled immediately, so you are not charged again. The rest of the current billing period is forfeited, not refunded." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abos, die du im Web oder im Google Play Store abgeschlossen hast, werden sofort gekündigt, sodass dir nichts mehr berechnet wird. Der Rest des laufenden Abrechnungszeitraums verfällt und wird nicht erstattet."
+          }
+        }
+      }
+    },
     "Sync" : {
       "comment" : "Section header",
       "localizations" : {
@@ -2133,6 +2465,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Wird synchronisiert…"
+          }
+        }
+      }
+    },
+    "Tenshu could not add this purchase to your account. If Apple charged you, you can ask Apple for a refund." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tenshu konnte diesen Kauf deinem Konto nicht hinzufügen. Falls Apple dir etwas berechnet hat, kannst du bei Apple eine Erstattung beantragen."
           }
         }
       }
@@ -2188,6 +2530,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nutzungsbedingungen"
+          }
+        }
+      }
+    },
+    "That code didn't work. Check it and try again, or send a new code." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Code hat nicht funktioniert. Prüfe ihn und versuche es erneut, oder fordere einen neuen Code an."
+          }
+        }
+      }
+    },
+    "The App Store did not return the plans. Try again later." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der App Store hat die Tarife nicht geliefert. Versuche es später noch einmal."
           }
         }
       }
@@ -2248,6 +2610,26 @@
         }
       }
     },
+    "The plans could not be loaded. Check your connection and try again." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Tarife konnten nicht geladen werden. Prüfe deine Verbindung und versuche es erneut."
+          }
+        }
+      }
+    },
+    "The purchase did not go through. You have not been charged." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Kauf ist nicht zustande gekommen. Dir wurde nichts berechnet."
+          }
+        }
+      }
+    },
     "These words are the only way back into your account if you lose every device." : {
       "comment" : "Control RecoveryPhraseStrings.settingsCaption",
       "localizations" : {
@@ -2303,6 +2685,26 @@
         }
       }
     },
+    "This device could not check which shared folders you had joined, so it may not have left them. Anyone who shared a folder with you may still list you until they remove you." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses Gerät konnte nicht prüfen, welchen geteilten Ordnern du beigetreten warst, und hat sie deshalb eventuell nicht verlassen. Wer einen Ordner mit dir geteilt hat, sieht dich dort eventuell noch, bis er dich entfernt."
+          }
+        }
+      }
+    },
+    "This device is no longer signed in to the account. Sign in again, or delete it at tenshu.app/account/delete." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses Gerät ist nicht mehr beim Konto angemeldet. Melde dich erneut an oder lösche es unter tenshu.app/account/delete."
+          }
+        }
+      }
+    },
     "This device is now part of your realm. Your existing data will sync over the next few minutes." : {
       "comment" : "Control PairingStrings.successBody",
       "localizations" : {
@@ -2310,6 +2712,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Dieses Gerät ist jetzt Teil deines Realms. Deine vorhandenen Daten werden in den nächsten Minuten synchronisiert."
+          }
+        }
+      }
+    },
+    "This device is signed out. If you just deleted your account, the deletion went through." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses Gerät ist abgemeldet. Falls du gerade dein Konto gelöscht hast, wurde die Löschung durchgeführt."
+          }
+        }
+      }
+    },
+    "This device is signed out. Your account and email address have been erased. Synced data on our servers is scheduled for deletion after a 30-day grace period." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses Gerät ist abgemeldet. Dein Konto und deine E-Mail-Adresse wurden gelöscht. Synchronisierte Daten auf unseren Servern sind nach einer Schonfrist von 30 Tagen zur Löschung vorgemerkt."
           }
         }
       }
@@ -2468,6 +2890,16 @@
         }
       }
     },
+    "Upgrade" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Upgrade"
+          }
+        }
+      }
+    },
     "Uploading %lld of %lld" : {
       "comment" : "Sync-activity capsule (ios-storage SyncActivityCapsule)",
       "localizations" : {
@@ -2589,6 +3021,36 @@
         }
       }
     },
+    "We've sent a code to %@. Enter it to delete the account." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wir haben einen Code an %@ gesendet. Gib ihn ein, um das Konto zu löschen."
+          }
+        }
+      }
+    },
+    "We've sent a code to your account's email address. Enter it to delete the account." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wir haben einen Code an die E-Mail-Adresse deines Kontos gesendet. Gib ihn ein, um das Konto zu löschen."
+          }
+        }
+      }
+    },
+    "We've sent a new code to %@." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wir haben einen neuen Code an %@ gesendet."
+          }
+        }
+      }
+    },
     "Welcome back" : {
       "comment" : "Control LockedStrings.welcomeBack",
       "localizations" : {
@@ -2657,6 +3119,26 @@
         }
       }
     },
+    "You already have the largest plan." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du hast bereits den größten Tarif."
+          }
+        }
+      }
+    },
+    "You can also delete your account without the app, at tenshu.app/account/delete." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du kannst dein Konto auch ohne die App löschen, unter tenshu.app/account/delete."
+          }
+        }
+      }
+    },
     "You can rename this later in Settings → Realm Devices." : {
       "comment" : "Control PairingStrings.nameRenameLater",
       "localizations" : {
@@ -2708,6 +3190,78 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Du bist angemeldet, die Synchronisierung ist also an. Alles wird auf diesem Gerät verschlüsselt, bevor es das Gerät verlässt."
+          }
+        }
+      }
+    },
+    "Your account has been deleted." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Konto wurde gelöscht."
+          }
+        }
+      }
+    },
+    "Your current plan is billed outside the App Store. Upgrading here moves it to Apple: the old subscription ends and its unused time is refunded." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein aktueller Tarif wird außerhalb des App Store abgerechnet. Ein Upgrade hier verlegt ihn zu Apple: Das alte Abo endet und die ungenutzte Zeit wird erstattet."
+          }
+        }
+      }
+    },
+    "Your purchase is waiting for approval. The plan is added as soon as it is approved." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Kauf wartet auf Freigabe. Der Tarif wird hinzugefügt, sobald er freigegeben ist."
+          }
+        }
+      }
+    },
+    "Your purchase went through, but Tenshu could not be reached. It is added automatically once the connection is back." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Kauf war erfolgreich, aber Tenshu war nicht erreichbar. Er wird automatisch hinzugefügt, sobald die Verbindung wieder steht."
+          }
+        }
+      }
+    },
+    "Your sign-in as %@ has ended. Sign in again to keep your storage plan up to date. If you deleted this account, you can dismiss this." : {
+      "comment" : "Control Home: the notice that this device's sign-in has ended; %@ = email address",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine Anmeldung als %@ gilt nicht mehr. Melde dich erneut an, damit dein Speicherplan aktuell bleibt. Falls du dieses Konto gelöscht hast, kannst du den Hinweis ausblenden."
+          }
+        }
+      }
+    },
+    "Your sign-in on this device has ended. Sign in again to keep your storage plan up to date, unless you deleted the account." : {
+      "comment" : "Control Storage: this device's sign-in has ended",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine Anmeldung auf diesem Gerät gilt nicht mehr. Melde dich erneut an, damit dein Speicherplan aktuell bleibt, außer du hast das Konto gelöscht."
+          }
+        }
+      }
+    },
+    "Your synced data on Tenshu's servers is end-to-end encrypted, so Tenshu cannot read it. When you delete your account, it is scheduled for permanent deletion after a 30-day grace period; once deleted, it cannot be recovered, not even by Tenshu. If you sign in again from this device within those 30 days, your files are kept." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine synchronisierten Daten auf den Tenshu-Servern sind Ende-zu-Ende-verschlüsselt, Tenshu kann sie nicht lesen. Wenn du dein Konto löschst, werden sie nach einer Schonfrist von 30 Tagen zur endgültigen Löschung vorgemerkt; einmal gelöscht, lassen sie sich nicht wiederherstellen, auch nicht von Tenshu. Meldest du dich innerhalb dieser 30 Tage auf diesem Gerät wieder an, bleiben deine Dateien erhalten."
           }
         }
       }
@@ -2875,6 +3429,188 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sichere die Daten dieses iPhones und nutze sie auf deinen anderen Geräten."
+          }
+        }
+      }
+    },
+    "Update this app to get everything. Some new changes from your other devices will appear after the update, and that data can't be changed on this device until then. Everything already here is safe." : {
+      "comment" : "Sync strip (ios-storage RealmStorageBanner)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktualisiere diese App, um alles zu erhalten. Einige neue Änderungen von deinen anderen Geräten erscheinen nach dem Update, und bis dahin lassen sich diese Daten auf diesem Gerät nicht ändern. Alles, was bereits hier ist, ist sicher."
+          }
+        }
+      }
+    },
+    "Update this app to keep syncing. Your other devices use a newer version of Tenshu, so their latest changes aren't arriving on this device. Everything already here is safe." : {
+      "comment" : "Sync strip (ios-storage RealmStorageBanner)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktualisiere diese App, um weiter zu synchronisieren. Deine anderen Geräte nutzen eine neuere Version von Tenshu, daher kommen ihre neuesten Änderungen auf diesem Gerät nicht an. Alles, was bereits hier ist, ist sicher."
+          }
+        }
+      }
+    },
+    "Choose a plan" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wähle einen Plan"
+          }
+        }
+      }
+    },
+    "Your plan is the encrypted storage your devices sync through. You can change it any time." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Plan ist der verschlüsselte Speicher, über den deine Geräte synchronisieren. Du kannst ihn jederzeit ändern."
+          }
+        }
+      }
+    },
+    "Not now" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Später"
+          }
+        }
+      }
+    },
+    "50 GB of synced, encrypted storage." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "50 GB synchronisierter, verschlüsselter Speicher."
+          }
+        }
+      }
+    },
+    "2 TB of synced, encrypted storage." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "2 TB synchronisierter, verschlüsselter Speicher."
+          }
+        }
+      }
+    },
+    "Create your free account" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kostenloses Konto erstellen"
+          }
+        }
+      }
+    },
+    "A Tenshu account gives you 5 GB of encrypted storage for free, so your devices can sync." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mit einem Tenshu-Konto bekommst du 5 GB verschlüsselten Speicher kostenlos, damit deine Geräte synchronisieren können."
+          }
+        }
+      }
+    },
+    "More storage starts at %@ per month." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mehr Speicher gibt es ab %@ pro Monat."
+          }
+        }
+      }
+    },
+    "Sign in or create account" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anmelden oder Konto erstellen"
+          }
+        }
+      }
+    },
+    "Without an account, everything stays on this device. You can add one later." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ohne Konto bleibt alles auf diesem Gerät. Du kannst später eines hinzufügen."
+          }
+        }
+      }
+    },
+    "Your plan" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Plan"
+          }
+        }
+      }
+    },
+    "Continue with %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Weiter mit %@"
+          }
+        }
+      }
+    },
+    "5 GB of synced, encrypted storage. Free forever." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "5 GB synchronisierter, verschlüsselter Speicher. Für immer kostenlos."
+          }
+        }
+      }
+    },
+    "Renews on" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verlängert sich am"
+          }
+        }
+      }
+    },
+    "Ends on" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Endet am"
+          }
+        }
+      }
+    },
+    "Paid until" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bezahlt bis"
           }
         }
       }

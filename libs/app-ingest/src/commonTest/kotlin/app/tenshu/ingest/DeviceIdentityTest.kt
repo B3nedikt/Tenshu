@@ -1,5 +1,12 @@
 package app.tenshu.ingest
 
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.test.Test
@@ -12,6 +19,7 @@ import kotlin.test.assertNull
  * resolver which is blank *at first* still lands, and that a resolver which never lands
  * doesn't park a user gesture forever.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class DeviceIdentityTest {
 
     @Test
@@ -26,14 +34,79 @@ class DeviceIdentityTest {
         assertEquals(3, calls, "retried until resolved")
     }
 
+    /** ⚠⚠ *Forget this device* mints a new id while the app beside Control keeps running. */
     @Test
-    fun theResolvedIdIsCachedAcrossCalls() = runTest {
-        var calls = 0
-        val identity = DeviceIdentity { calls++; "device-1" }
+    fun aNewPairingsIdIsSeenAtTheNextRead() = runTest {
+        var id = "device-1"
+        val identity = DeviceIdentity { id }
+        assertEquals("device-1", identity.await())
 
-        assertEquals("device-1", identity.await())
-        assertEquals("device-1", identity.await())
-        assertEquals(1, calls, "resolved once, then served from cache")
+        id = "device-2"
+
+        assertEquals("device-2", identity.await())
+    }
+
+    @Test
+    fun theLastKnownIdStandsInWhileTheProxyDoesNotAnswer() = runTest {
+        var up = true
+        val identity = DeviceIdentity { if (up) "device-1" else error("proxy not up") }
+        identity.await()
+
+        up = false
+
+        assertEquals("device-1", identity.awaitOrNull(timeoutMs = 500))
+    }
+
+    @Test
+    fun anOpenStreamMovesToTheNewDevicesRows() = runTest {
+        var id = "device-1"
+        val cues = MutableSharedFlow<Unit>()
+        val rows = mapOf("device-1" to flow { emit("a"); awaitCancellation() }, "device-2" to flow { awaitCancellation() })
+        val seen = mutableListOf<String>()
+        backgroundScope.launch { DeviceIdentity(cues) { id }.observe("seed") { rows.getValue(it) }.collect { seen += it } }
+        runCurrent()
+        assertEquals(listOf("seed", "a"), seen)
+
+        // A cue that moved nothing starts nothing again.
+        cues.emit(Unit)
+        runCurrent()
+        assertEquals(listOf("seed", "a"), seen)
+
+        // ⚠ The new device has no row yet, and its stream is silent: the old device's value must not stay.
+        id = "device-2"
+        cues.emit(Unit)
+        runCurrent()
+        assertEquals(listOf("seed", "a", "seed"), seen)
+    }
+
+    /** ⚠ With no cue at all: a write that lands on the new device's row must be seen by the open stream. */
+    @Test
+    fun aReadThatMeetsANewIdMovesTheOpenStream() = runTest {
+        var id = "device-1"
+        val seen = mutableListOf<String>()
+        val identity = DeviceIdentity { id }
+        backgroundScope.launch { identity.ids().collect { seen += it } }
+        runCurrent()
+
+        id = "device-2"
+        identity.await()
+        runCurrent()
+
+        assertEquals(listOf("device-1", "device-2"), seen)
+    }
+
+    @Test
+    fun aFailedCueStreamDoesNotEndTheRows() = runTest {
+        val rows = MutableStateFlow("a")
+        val seen = mutableListOf<String>()
+        val identity = DeviceIdentity(flow<Unit> { error("proxy went away") }) { "device-1" }
+        backgroundScope.launch { identity.observe("seed") { rows }.collect { seen += it } }
+        runCurrent()
+
+        rows.value = "b"
+        runCurrent()
+
+        assertEquals(listOf("seed", "a", "b"), seen)
     }
 
     @Test

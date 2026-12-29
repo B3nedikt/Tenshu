@@ -18,6 +18,7 @@ import org.tenshu.core.id
 import org.tenshu.core.schema.hasTrait
 import org.tenshu.core.trait.Syncable
 import org.tenshu.sync.common.RealmSchemaEpoch
+import org.tenshu.sync.common.RecordedVersionCap
 import org.tenshu.sync.common.decodeVersions
 
 /**
@@ -82,16 +83,27 @@ internal class RealmSchemaEpochWriter(
      * pre-shared-realm behaviour.
      */
     private val realmRegistry: RealmRegistry? = null,
+    /** Services this runtime records below its declared version — see [RecordedVersionCap]. */
+    versionCaps: List<RecordedVersionCap> = emptyList(),
 ) {
 
+    private val capByService: Map<String, RecordedVersionCap> = versionCaps.associateBy { it.serviceId }
+
     /** One type's attribution: `null` service ⇒ unattributable (core floor covers it). */
-    private class Verdict(val serviceId: String?, val declaredVersion: Int)
+    private class Verdict(val serviceId: String?, val recordedVersion: Int)
 
     private val schemas: SchemaRegistry? = sessionContext.schemaProvider as? SchemaRegistry
 
     /** serviceId → this device's declared schema version. */
     private val declaredVersions: Map<String, Int> by lazy {
         schemas?.serviceSchemas()?.associate { it.id.get() to it.version }.orEmpty()
+    }
+
+    /** What a write containing [typeId] requires of a reader: the declared version, or the service's cap. */
+    private fun recordedVersionOf(serviceId: String, typeId: String): Int {
+        val declared = declaredVersions[serviceId] ?: return 0
+        val cap = capByService[serviceId]?.takeUnless { typeId in it.typesSince } ?: return declared
+        return minOf(declared, cap.version)
     }
 
     /** typeId → verdict. Consumer-thread confined (see class KDoc); unbounded but schema-sized. */
@@ -153,15 +165,15 @@ internal class RealmSchemaEpochWriter(
         // Syncable, so it comes back through this very path and would loop.
         if (RealmSchemaEpoch.ID in types) return
 
-        // Highest declared version per contained service.
+        // Highest version to record per contained service.
         val required = HashMap<String, Int>()
         types.forEach { typeId ->
             val verdict = verdicts.getOrPut(typeId) {
                 val serviceId = schemas.owningServiceOf(typeId)
-                Verdict(serviceId, serviceId?.let { declaredVersions[it] } ?: 0)
+                Verdict(serviceId, serviceId?.let { recordedVersionOf(it, typeId) } ?: 0)
             }
             val serviceId = verdict.serviceId ?: return@forEach
-            required[serviceId] = maxOf(required[serviceId] ?: 0, verdict.declaredVersion)
+            required[serviceId] = maxOf(required[serviceId] ?: 0, verdict.recordedVersion)
         }
 
         val epochKey = epochKeyFor(data)

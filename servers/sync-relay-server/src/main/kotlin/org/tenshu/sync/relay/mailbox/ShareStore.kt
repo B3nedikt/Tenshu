@@ -181,7 +181,9 @@ class ShareStore(
         perShare.putIfAbsent(chunkIndex, ciphertext)
         // ⚠ A revoke/takedown that landed while this PUT was in flight: drop the bytes again (see
         // `SqliteShareStore.putChunk`). `takeDown` revokes before it removes the chunk map.
-        if (records[shareId]?.revokedAtMs != null) chunks[shareId]?.remove(chunkIndex)
+        // ⚠ No record counts too: the GC and account closure drop it, and nothing would reach the chunk again.
+        val record = records[shareId]
+        if (record == null || record.revokedAtMs != null) chunks[shareId]?.remove(chunkIndex)
     }
 
     /** Fetch one chunk; null if absent or the share is revoked/expired. */
@@ -316,8 +318,8 @@ class ShareStore(
         expiresAtMillis?.let { expiresAt ->
             return nowMs - expiresAt > revokedRetentionWindowMs
         }
-        // Orphan (no chunks ever uploaded): age out one window past create.
-        if ((chunks[shareId]?.isEmpty() ?: true) &&
+        // Orphan (no chunks ever uploaded): age out one window past create. ⚠ An empty file's share declares none.
+        if (chunkCount > 0 && (chunks[shareId]?.isEmpty() ?: true) &&
             nowMs - createdAtMs > revokedRetentionWindowMs
         ) {
             return true

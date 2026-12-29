@@ -79,6 +79,12 @@ class WorkManagerScheduler(
     }
 
     /**
+     * Sets again the punctual alarms the OS dropped ([PunctualAlarmScheduler.restore]). The host
+     * calls it once at process start, which is what covers a force-stop.
+     */
+    fun restorePunctualAlarms() = punctualAlarms.restore()
+
+    /**
      * WorkManager enforces every constraint the in-process loop cannot, so it is the only driver of
      * an item that declares one ([ScheduledWorkPlan.platformOwned]): its job holds the process — and
      * Control's network, even under Doze (§3.3) — for as long as the op runs.

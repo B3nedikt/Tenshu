@@ -37,6 +37,9 @@ interface PairingOfferRegistry : OwnerScopedStore {
 
         /** The hash was already consumed (single-use, T-P3) — 409. */
         CONSUMED,
+
+        /** The realm already has [MAX_ROWS_PER_OWNER] rows that are still served — 429. */
+        TOO_MANY,
     }
 
     /**
@@ -64,6 +67,9 @@ interface PairingOfferRegistry : OwnerScopedStore {
          * offerer is polling for.
          */
         CONSUMED,
+
+        /** The realm already has [MAX_ROWS_PER_OWNER] announces that are still served — 429. */
+        TOO_MANY,
     }
 
     /** Outcome of `GET /sync/pairing/offer-response?hash=…`. */
@@ -167,5 +173,13 @@ interface PairingOfferRegistry : OwnerScopedStore {
          * matches the other mailbox sweeps' cadence.
          */
         const val CONSUMED_RETENTION_MS: Long = 24L * 60L * 60L * 1_000L
+
+        /**
+         * Most responses, and most announces, one realm may have stored at once: any registered device can post one for a
+         * hash it makes up. At the cap the oldest **lapsed** one goes, so that a device that filled them blocks pairing for
+         * one serving window and not for [CONSUMED_RETENTION_MS]. ⚠ Never one still served, or a device could throw out the
+         * approval another is waiting for.
+         */
+        const val MAX_ROWS_PER_OWNER: Int = 256
     }
 }

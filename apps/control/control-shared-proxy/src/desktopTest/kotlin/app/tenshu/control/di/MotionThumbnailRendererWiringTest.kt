@@ -5,8 +5,9 @@ import kotlin.test.Test
 import kotlin.test.assertTrue
 
 /**
- * Source-text audit over the Android `PlatformProxyModule`: **the one platform that can mint the
- * `MOTION` class hands its renderer to both file factories** (`photos-video-support.md` §14).
+ * Source-text audit over the Android and desktop `PlatformProxyModule`s: **every platform that can mint
+ * the `MOTION` class hands its renderer to its file factories** (`photos-video-support.md` §14, and
+ * §17 for Windows, where the desktop module passes `jvmMotionThumbnailRenderer()` — `null` off Windows).
  *
  * ⚠⚠ Same failure shape as [ReclamationRecorderWiringTest], and for the same reason: the renderer
  * is an optional constructor argument defaulting to `null`, so omitting it compiles, starts, and
@@ -38,6 +39,24 @@ class MotionThumbnailRendererWiringTest {
         assertTrue(
             violations.isEmpty(),
             "The motion renderer is wired to mint nothing:\n" + violations.joinToString("\n"),
+        )
+    }
+
+    /** The desktop has one file factory that builds the minting ops; Windows mints through it (§17). */
+    @Test
+    fun `desktop passes the motion renderer to the common file factory`() {
+        val module = File("src/desktopMain/kotlin/app/tenshu/control/di/PlatformProxyModule.kt")
+        assertTrue(module.isFile, "the desktop PlatformProxyModule moved; this test is no longer guarding.")
+        val arguments = argumentsOf(module.readText(), "fileServiceProxyImplementationFactory(")
+        assertTrue(arguments != null, "no fileServiceProxyImplementationFactory( invocation in the desktop module — the scan is stale.")
+        assertTrue(
+            "$ARGUMENT jvmMotionThumbnailRenderer(" in arguments,
+            "the desktop factory is invoked without `$ARGUMENT jvmMotionThumbnailRenderer(…)`, so Windows mints no motion class.",
+        )
+        // An MSIX has no stdout: without its log a clip that is never minted is invisible (§17.6).
+        assertTrue(
+            "motionDiagnostics(" in arguments,
+            "the desktop motion renderer is wired without `motionDiagnostics(…)`, so diagnostics/motion.log stays empty.",
         )
     }
 

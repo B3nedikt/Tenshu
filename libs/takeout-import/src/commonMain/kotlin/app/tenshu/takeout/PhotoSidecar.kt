@@ -15,6 +15,11 @@ data class PhotoSidecar(
     val takenAtMs: Long? = null,
     val latE7: Long? = null,
     val lngE7: Long? = null,
+    /**
+     * The caption the user wrote in Google Photos (`photos-embedded-captions.md` CAP-D7), or `null`.
+     * ⚠ Google keeps it here, not in the file: an export's images carry none of it.
+     */
+    val description: String? = null,
 ) {
     val hasCoordinate: Boolean get() = latE7 != null && lngE7 != null
 }
@@ -47,7 +52,9 @@ fun readPhotoSidecar(bytes: ByteArray): PhotoSidecar? = runCatching {
         takenAtMs = takenAt,
         latE7 = if (hasCoordinate) (lat!! * 1e7).toLong() else null,
         lngE7 = if (hasCoordinate) (lng!! * 1e7).toLong() else null,
-    ).takeIf { it.takenAtMs != null || it.hasCoordinate }
+        // ⚠ Takeout writes `"description": ""` for every photo with none: blank is none.
+        description = topLevelString(text, "description")?.trim()?.takeIf { it.isNotEmpty() },
+    ).takeIf { it.takenAtMs != null || it.hasCoordinate || it.description != null }
 }.getOrNull()
 
 /**
@@ -73,6 +80,72 @@ private fun doubleAfter(text: String, container: String, field: String): Double?
         .takeWhile { it.isDigit() || it == '-' || it == '.' || it == 'e' || it == 'E' || it == '+' || it.isWhitespace() }
         .trim()
     return number.toDoubleOrNull()
+}
+
+/**
+ * The string value of [key] at the object's **top level**, JSON escapes decoded; `null` when absent,
+ * not a string, or malformed.
+ *
+ * ⚠⚠ Top level only: a nested object may carry a key of the same name, and the first textual match
+ * would then be some other object's. ⚠ Escapes matter here, unlike for a timestamp: a caption holds
+ * quotes, line breaks and, in an export, `\uXXXX` for anything outside ASCII.
+ */
+internal fun topLevelString(text: String, key: String): String? {
+    var depth = 0
+    var i = 0
+    while (i < text.length) {
+        when (text[i]) {
+            '{', '[' -> depth++
+            '}', ']' -> depth--
+            '"' -> {
+                val (value, end) = readJsonString(text, i) ?: return null
+                if (depth == 1 && value == key) {
+                    var j = end
+                    while (j < text.length && text[j].isWhitespace()) j++
+                    if (j < text.length && text[j] == ':') {
+                        j++
+                        while (j < text.length && text[j].isWhitespace()) j++
+                        return if (j < text.length && text[j] == '"') readJsonString(text, j)?.first else null
+                    }
+                }
+                i = end
+                continue
+            }
+        }
+        i++
+    }
+    return null
+}
+
+/** The JSON string opening at [start] (a `"`), decoded, and the index just past its closing quote. */
+private fun readJsonString(text: String, start: Int): Pair<String, Int>? {
+    val out = StringBuilder()
+    var i = start + 1
+    while (i < text.length) {
+        val c = text[i]
+        when {
+            c == '"' -> return out.toString() to i + 1
+            c == '\\' -> {
+                if (i + 1 >= text.length) return null
+                when (val e = text[i + 1]) {
+                    'n' -> out.append('\n')
+                    't' -> out.append('\t')
+                    'r' -> out.append('\r')
+                    'b' -> out.append('\b')
+                    'f' -> out.append('\u000C')
+                    'u' -> {
+                        if (i + 6 > text.length) return null
+                        out.append(text.substring(i + 2, i + 6).toIntOrNull(16)?.toChar() ?: return null)
+                        i += 4
+                    }
+                    else -> out.append(e)
+                }
+                i += 2
+            }
+            else -> { out.append(c); i++ }
+        }
+    }
+    return null
 }
 
 /** The string value after the key at [keyAt] — `"timestamp": "1612345678"`. */

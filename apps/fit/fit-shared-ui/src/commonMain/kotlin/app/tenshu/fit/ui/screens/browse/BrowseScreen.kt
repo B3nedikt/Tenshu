@@ -1,5 +1,8 @@
 package app.tenshu.fit.ui.screens.browse
 
+import app.tenshu.fit.ui.components.largeTextOnAPhone
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -93,16 +96,21 @@ fun BrowseScreen(
                 )
             }
             if (hasImportableGap) ImportPrompt(onImport)
-            state.categories.chunked(2).forEach { rowCategories ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    rowCategories.forEach { summary ->
-                        CategoryCard(
-                            summary = summary,
-                            onClick = { onOpenCategory(summary.id) },
-                            modifier = Modifier.weight(1f),
-                        )
+            BoxWithConstraints {
+                val columns = if (largeTextOnAPhone(maxWidth, LocalDensity.current.fontScale)) 1 else 2
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    state.categories.chunked(columns).forEach { rowCategories ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            rowCategories.forEach { summary ->
+                                CategoryCard(
+                                    summary = summary,
+                                    onClick = { onOpenCategory(summary.id) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            if (rowCategories.size < columns) Spacer(Modifier.weight(1f))
+                        }
                     }
-                    if (rowCategories.size == 1) Spacer(Modifier.weight(1f))
                 }
             }
         }

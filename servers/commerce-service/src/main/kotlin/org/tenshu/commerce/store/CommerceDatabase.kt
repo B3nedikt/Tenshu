@@ -460,6 +460,12 @@ class CommerceDatabase(
                     """.trimIndent(),
                 ),
             ),
+            // The Checkout session an account was last sent to, so that a second one, or a closure, can end it.
+            // ⚠ Additive only, as above.
+            Migration(
+                version = 5,
+                statements = listOf("ALTER TABLE account ADD COLUMN open_checkout_session TEXT"),
+            ),
         )
     }
 }

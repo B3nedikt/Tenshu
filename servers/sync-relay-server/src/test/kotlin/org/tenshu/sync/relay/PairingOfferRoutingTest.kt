@@ -160,6 +160,19 @@ class PairingOfferRoutingTest {
         assertEquals("approved", after["status"]?.jsonPrimitive?.content)
     }
 
+    /** ⚠ Also for a device the relay knows: the sealed key is kept for a day, for each of the hashes a sender makes up. */
+    @Test
+    fun underHalfTheDiskFloor_noSealedKeyIsKept_butARefusalStillReachesTheOfferer() = testApplication {
+        val devices = knownDevices().also { it.register(ownerId, offererDeviceId, offererSigningKey) }
+        val full = org.tenshu.sync.relay.storage.DiskFloor(1, volumeBytes = { 0 })
+        application { testModule(knownDevices = devices, realmStore = realmStore(), diskFloor = full) }
+        suspend fun post(body: String) = client.post("/sync/pairing/offer-response") {
+            contentType(ContentType.Application.Json); setBody(body)
+        }.status
+        assertEquals(HttpStatusCode.InsufficientStorage, post(signedBody()))
+        assertEquals(HttpStatusCode.OK, post(signedBody(status = "denied", payloadBytes = null)))
+    }
+
     @Test
     fun aSecondAnnounceForTheSameHashIsRefused() = testApplication {
         // ⚠⚠ One announce per hash, and this is a security property rather than tidiness: the
@@ -784,5 +797,60 @@ class PairingOfferRoutingTest {
 
         assertEquals(HttpStatusCode.Forbidden, client.get("/sync/pairing/offer-response?hash=$hash").status)
         assertNull(known.getPublicKey(ownerId, offererDeviceId))
+    }
+
+    @Test
+    fun aRealmFullOfDevices_approvesNoNewOne_butStillDenies() = testApplication {
+        val devices = knownDevices()
+        application { testModule(knownDevices = devices, realmStore = realmStore()) }
+        repeat(org.tenshu.sync.relay.routing.MAX_OWNER_DEVICES_PER_REALM) { devices.register(ownerId, "flood-$it", ByteArray(32)) }
+        suspend fun post(body: String) = client.post("/sync/pairing/offer-response") {
+            contentType(ContentType.Application.Json); setBody(body)
+        }.status
+        assertEquals(HttpStatusCode.TooManyRequests, post(signedBody()))
+        assertEquals(HttpStatusCode.NotFound, client.get("/sync/pairing/offer-response?hash=$hash").status)
+        assertEquals(HttpStatusCode.OK, post(signedBody(status = "denied", payloadBytes = null)))
+    }
+
+    @Test
+    fun underTheDiskFloor_noNewDeviceIsApproved() = testApplication {
+        application { testModule(knownDevices = knownDevices(), realmStore = realmStore(), diskFloor = org.tenshu.sync.relay.storage.DiskFloor(1, volumeBytes = { 0 })) }
+        val approve = client.post("/sync/pairing/offer-response") {
+            contentType(ContentType.Application.Json); setBody(signedBody())
+        }
+        assertEquals(HttpStatusCode.InsufficientStorage, approve.status)
+        assertEquals(HttpStatusCode.NotFound, client.get("/sync/pairing/offer-response?hash=$hash").status)
+    }
+
+    /** ⚠ Each is stored for a day, under a hash the poster chooses. */
+    @Test
+    fun aMalformedHash_anOversizedPayload_orAKeyOfAnotherSize_isRefused() = testApplication {
+        application { testModule(knownDevices = knownDevices(), realmStore = realmStore()) }
+        suspend fun post(body: String) = client.post("/sync/pairing/offer-response") {
+            contentType(ContentType.Application.Json); setBody(body)
+        }.status
+        val key = Base64.getEncoder().encodeToString(publicKeyA)
+        assertEquals(HttpStatusCode.BadRequest, post(signedBody(secretHash = "x".repeat(4_096))))
+        assertEquals(HttpStatusCode.PayloadTooLarge, post(signedBody(payloadBytes = ByteArray(64 * 1024))))
+        val longKey = Base64.getEncoder().encodeToString(ByteArray(33))
+        assertEquals(HttpStatusCode.BadRequest, post(signedBody().replace(key, longKey)))
+        assertEquals(HttpStatusCode.OK, post(signedBody()))
+    }
+
+    @Test
+    fun aRealmWithTooManyOffersToday_is429() = testApplication {
+        val offers = PairingOfferStore()
+        application { testModule(knownDevices = knownDevices(), realmStore = realmStore(), pairingOfferStore = offers) }
+        val row = PairingOfferRegistry.OfferResponse(ownerId, "scanned", publicKeyA, null)
+        repeat(PairingOfferRegistry.MAX_ROWS_PER_OWNER) {
+            offers.post("r$it", row, Long.MAX_VALUE / 2, 0L)
+            offers.postAnnounce("a$it", row, Long.MAX_VALUE / 2, 0L)
+        }
+        for (body in listOf(signedBody(status = "scanned", payloadBytes = null), signedBody())) {
+            val response = client.post("/sync/pairing/offer-response") {
+                contentType(ContentType.Application.Json); setBody(body)
+            }
+            assertEquals(HttpStatusCode.TooManyRequests, response.status)
+        }
     }
 }

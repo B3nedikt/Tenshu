@@ -1,0 +1,2 @@
+# Served as it is: iCalendar lines end in CRLF (RFC 5545), so git must not rewrite them.
+web/apex/public/samples/*.ics -text

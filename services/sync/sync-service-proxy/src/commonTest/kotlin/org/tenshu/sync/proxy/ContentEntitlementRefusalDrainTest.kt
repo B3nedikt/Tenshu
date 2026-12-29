@@ -25,6 +25,7 @@ import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.security.SyncCryptoManager
 import org.tenshu.core.security.syncCryptoManager
+import org.tenshu.identity.Entitlement
 import org.tenshu.identity.common.identityServiceCommonModule
 import org.tenshu.sync.ChangesResponse
 import org.tenshu.sync.GetChanges
@@ -66,7 +67,7 @@ class ContentEntitlementRefusalDrainTest {
             TestProxy(schemaRegistry = createSyntheticTestRegistry(), coroutineScope = scope)
         }
         var now = 1_000L
-        val hold = ContentEntitlementHold(nowMs = { now })
+        val hold = ContentEntitlementHold({ now }, credentialOf = { storedCredential(proxy.sessionContext, it) })
         val crypto = run {
             proxy.schemaRegistry.registerConfig(syncServiceCommonModule)
             proxy.schemaRegistry.registerConfig(identityServiceCommonModule)
@@ -405,6 +406,88 @@ class ContentEntitlementRefusalDrainTest {
     }
 
     @Test
+    fun aRefusedCopyIntoASharedRealmIsNotRepeatedInsideTheWindow() = runTest {
+        val f = Fixture()
+        val observer = f.observer()
+        f.fileDatabase.writeRawByteArray("/doc.bin", ByteArray(64))
+        observer.emitFileContent(f.entity("doc"), "${SyntheticTestData.ID}/data", "/doc.bin", "content-1", null)
+        f.sharedSink.failPutsWith = REFUSED_402
+        suspend fun copy() = observer.reconcileRealmContent("content-1", SHARED)
+
+        copy()
+        val downloads = f.personalSink.getCount
+        repeat(5) { assertEquals(RealmContentDescribe.Failed, copy()) }
+        assertEquals(1, f.sharedSink.attemptedRefs.size, "one refused upload per window")
+        assertEquals(downloads, f.personalSink.getCount, "and nothing downloaded for a copy that would be refused")
+
+        f.sharedSink.failPutsWith = null
+        f.now += 2_000
+        assertTrue(copy() is RealmContentDescribe.Described, "the copy goes once the window ends")
+    }
+
+    @Test
+    fun aRenewedRecordLetsTheCopyGoAtOnce() = runTest {
+        val f = Fixture()
+        val observer = f.observer()
+        f.fileDatabase.writeRawByteArray("/doc.bin", ByteArray(64))
+        observer.emitFileContent(f.entity("doc"), "${SyntheticTestData.ID}/data", "/doc.bin", "content-1", null)
+        f.sharedSink.failPutsWith = REFUSED_402
+        observer.reconcileRealmContent("content-1", SHARED)
+        f.sharedSink.failPutsWith = null
+        assertEquals(RealmContentDescribe.Failed, observer.reconcileRealmContent("content-1", SHARED), "control: held")
+
+        f.proxy.sessionContext.saveData(
+            Entitlement.create(
+                context = f.proxy.tContext,
+                ownerId = SHARED,
+                publisherId = "tenshu",
+                productId = "tenshu.realm.268435456",
+                validFrom = 1L,
+                validUntil = 2L,
+                publisherSignature = ByteArray(64),
+            ),
+        )
+
+        assertTrue(observer.reconcileRealmContent("content-1", SHARED) is RealmContentDescribe.Described)
+    }
+
+    @Test
+    fun theBackfillStillFindsContentAlreadyInAHeldRealm() = runTest {
+        val f = Fixture()
+        val observer = f.observer()
+        f.fileDatabase.writeRawByteArray("/doc.bin", ByteArray(64))
+        observer.emitFileContent(f.entity("doc"), "${SyntheticTestData.ID}/data", "/doc.bin", "content-1", null)
+        observer.placeRealmContent("content-1", SHARED)
+        f.sharedSink.failPutsWith = REFUSED_402
+        f.hold.refused(SHARED)
+
+        assertTrue(
+            observer.placeRealmContent("content-1", SHARED) is RealmContentDescribe.Described,
+            "it needs no upload, and a failure here would take a listed thumbnail off its row",
+        )
+    }
+
+    @Test
+    fun aRefusedManifestOfACopyHoldsTheRealm_andALandedCopyEndsTheHold() = runTest {
+        val f = Fixture()
+        val observer = f.observer()
+        f.fileDatabase.writeRawByteArray("/doc.bin", ByteArray(64))
+        observer.emitFileContent(f.entity("doc"), "${SyntheticTestData.ID}/data", "/doc.bin", "content-1", null)
+        f.sharedSink.failPutsForRefs += manifestContentRef("content-1")
+        f.sharedSink.failPutsForRefsWith = REFUSED_402
+
+        observer.placeRealmContent("content-1", SHARED)
+        assertTrue(f.hold.isHolding(SHARED))
+
+        f.sharedSink.failPutsForRefs.clear()
+        f.now += 2_000
+        observer.placeRealmContent("content-1", SHARED)
+        f.hold.refused(SHARED)
+        f.now += 2_000
+        assertFalse(f.hold.isHolding(SHARED), "the landed copy reset the schedule to its shortest window")
+    }
+
+    @Test
     fun aForcedPassGoesThroughTheWindow_butStopsAtItsFirstRefusal() = runTest {
         val f = Fixture()
         val observer = f.journalFiles(count = 8)
@@ -417,9 +500,44 @@ class ContentEntitlementRefusalDrainTest {
     }
 
     @Test
+    fun aClockSetBackDoesNotStretchAHold() {
+        var now = 3_600_000L
+        val hold = ContentEntitlementHold({ now }, credentialOf = { null })
+        hold.refused(SHARED)
+
+        now = 0
+
+        assertFalse(hold.isHolding(SHARED))
+    }
+
+    @Test
+    fun aRenewedRecordEndsOnlyItsOwnRealmsHold() {
+        val records = mutableMapOf(SHARED to 1, "shared-2" to 1)
+        val hold = ContentEntitlementHold(nowMs = { 0L }, credentialOf = { records[it] })
+        records.keys.forEach { hold.refused(it) }
+
+        records[SHARED] = 2
+        assertFalse(hold.isHolding(SHARED))
+        assertTrue(hold.isHolding("shared-2"))
+
+        hold.refused(SHARED)
+        assertTrue(hold.isHolding(SHARED), "the renewed record was refused too")
+    }
+
+    @Test
+    fun onlyTheFirstRefusalOfASpellIsReportedAsOne() {
+        val hold = ContentEntitlementHold({ 0L }, credentialOf = { null })
+        assertTrue(hold.refused(SHARED))
+        assertFalse(hold.refused(SHARED))
+
+        hold.accepted(SHARED, hold.refusals(SHARED))
+        assertTrue(hold.refused(SHARED), "a later lapse is news again")
+    }
+
+    @Test
     fun concurrentRefusalsCountAsOneWindow() {
         var now = 0L
-        val hold = ContentEntitlementHold(nowMs = { now })
+        val hold = ContentEntitlementHold({ now }, credentialOf = { null })
 
         repeat(4) { hold.refused(SHARED) }
         now = 2_000
@@ -429,7 +547,7 @@ class ContentEntitlementRefusalDrainTest {
 
     @Test
     fun aLandingThatBeganBeforeARefusalDoesNotEndTheHold() {
-        val hold = ContentEntitlementHold(nowMs = { 0L })
+        val hold = ContentEntitlementHold({ 0L }, credentialOf = { null })
         val startedBefore = hold.refusals(SHARED)
         hold.refused(SHARED)
 
@@ -443,7 +561,7 @@ class ContentEntitlementRefusalDrainTest {
     @Test
     fun recoveryIsOfferedOncePerElapsedWindow() {
         var now = 0L
-        val hold = ContentEntitlementHold(nowMs = { now })
+        val hold = ContentEntitlementHold({ now }, credentialOf = { null })
         assertFalse(hold.takeRecovery(SHARED), "no refusal, nothing to recover")
 
         hold.refused(SHARED)

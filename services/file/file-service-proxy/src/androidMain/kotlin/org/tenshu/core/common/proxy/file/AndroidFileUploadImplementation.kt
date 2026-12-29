@@ -15,7 +15,12 @@ import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.read
 import org.tenshu.core.file.system.UploadSourceFile
+import org.tenshu.core.common.content.largestUploadBytes
+import org.tenshu.core.common.util.LargestArrayBytes
+import org.tenshu.file.impl.InMemoryUploadSource
+import org.tenshu.file.impl.RangedUploadSource
 import org.tenshu.file.impl.UploadFileImplementation
+import org.tenshu.file.impl.UploadSource
 import org.tenshu.file.proxy.MotionThumbnailRenderer
 import org.tenshu.files.util.ParcelFileDescriptorCache
 import org.tenshu.storage.proxy.StorageCapacityHolder
@@ -61,14 +66,22 @@ internal class AndroidFileUploadImplementation(
         return (result as TResult.Success<*>).value as T
     }
 
-    // suspend: the shared core now chunks + content-plane-PUTs file
-    // bytes (docs/adr/0017-file-content-two-plane-channel.md P1), which is network IO.
-    private suspend fun uploadFile(
+    /**
+     * Suspends: the shared core chunks the file's bytes and PUTs them on the content plane
+     * (docs/adr/0017-file-content-two-plane-channel.md P1), which is network IO.
+     *
+     * [replaceExisting] is the overwrite `AndroidFileReplaceImplementation` asks for: the same read of
+     * the same descriptor, stored in the place of the file that is there. ⚠ An overwrite with no date
+     * from the client is stamped now, never with the descriptor's own ([dateFromDescriptor]).
+     */
+    internal suspend fun uploadFile(
         sessionContext: SessionContext,
         parentPath: String,
         fileName: String,
         contentUri: String,
         clientSourceModifiedAt: Long?,
+        replaceExisting: Boolean = false,
+        dateFromDescriptor: Boolean = true,
     ): TResult<Data?> {
 
         // Scoped to the client this session belongs to: the cache is one process-wide map
@@ -77,40 +90,71 @@ internal class AndroidFileUploadImplementation(
         // the same uri. The sender's identity is attested (uid → package), so this binds the
         // bytes we upload to the client that actually sent them.
         val clientId = sessionContext.clientId
-            ?: error("Upload has no client identity — refusing to read a descriptor for $contentUri")
-        val parcelFileDescriptor = fileDescriptorCache.getFrom(clientId, contentUri)
+            ?: error("${if (replaceExisting) "Replace" else "Upload"} has no client identity — refusing to read a descriptor for $contentUri")
+        // ⚠ Taken, not looked up: the upload reads it for as long as it runs, and a descriptor sent again under
+        // the same uri meanwhile must neither close this one nor be closed when this upload ends.
+        val parcelFileDescriptor = fileDescriptorCache.takeFrom(clientId, contentUri)
             ?: error("File descriptor not found for $contentUri")
 
-        val fileBytes = try {
-            FileInputStream(parcelFileDescriptor.fileDescriptor)
-                .use(FileInputStream::readBytes)
+        // ⚠ Closed here, after the upload that reads it by range: a dup'd fd left open stays open in the proxy
+        // for the life of the process.
+        try {
+            // Prefer the client-supplied date: Drive holds the content:// grant and can
+            // read the authoritative capture time (e.g. MediaStore DATE_TAKEN), which
+            // the Photo Picker's redacted descriptor does NOT expose to a proxy-side
+            // `fstat`. Fall back to `fstat` (then `now`) only when the client couldn't
+            // determine one — e.g. an older Drive build or an unqueryable provider.
+            val sourceModifiedAt = clientSourceModifiedAt ?: if (dateFromDescriptor) sourceLastModified(parcelFileDescriptor) else null
+            return UploadFileImplementation(
+                fileDatabase,
+                syncBlockEmitterHolder,
+                deviceId,
+                storageCapacityHolder,
+                motionThumbnailRenderer = motionThumbnailRenderer,
+                // `AndroidGetPreviewImplementation` reads a video's frame from the stored file by its path.
+                stillsFromStoredFile = true,
+            ).apply {
+                // ⚠ What is read whole for stills must fit this process's heap, which on a phone is smaller
+                // than the budget: over it the file is already in place, and the upload would fail there.
+                derivedFromWholeFileMaxBytes = minOf(derivedFromWholeFileMaxBytes, Runtime.getRuntime().maxMemory() / 2)
+            }.uploadFile(
+                sessionContext = sessionContext,
+                parentPath = parentPath,
+                fileName = fileName,
+                source = sourceOf(parcelFileDescriptor, sessionContext.context.largestUploadBytes()),
+                replaceExisting = replaceExisting,
+                sourceModifiedAt = sourceModifiedAt,
+            )
         } finally {
-            // The descriptor is consumed here and never read again — dropping it closes the
-            // dup'd fd. Nothing used to remove these, so every upload leaked one fd into the
-            // proxy for the life of the process.
-            fileDescriptorCache.removeFrom(clientId, contentUri)
+            runCatching { parcelFileDescriptor.close() }
         }
+    }
 
-        // Prefer the client-supplied date: Drive holds the content:// grant and can
-        // read the authoritative capture time (e.g. MediaStore DATE_TAKEN), which
-        // the Photo Picker's redacted descriptor does NOT expose to a proxy-side
-        // `fstat`. Fall back to `fstat` (then `now`) only when the client couldn't
-        // determine one — e.g. an older Drive build or an unqueryable provider.
-        val sourceModifiedAt = clientSourceModifiedAt ?: sourceLastModified(parcelFileDescriptor)
+    /**
+     * The descriptor as the upload reads it: by range, holding none of it, when it is a plain file and the
+     * upload can take a streamed source (a store with an incoming area, a proxy with a content emitter).
+     * ⚠ Anything else is read whole, as one array: a pipe or socket of a provider has no size and no offset.
+     */
+    private fun sourceOf(pfd: ParcelFileDescriptor, largest: Long): UploadSource {
+        val size = regularFileSize(pfd)
+        val streams = fileDatabase.incomingFiles() != null &&
+            (syncBlockEmitterHolder == null || syncBlockEmitterHolder.fileContentEmitter != null)
+        if (size == null || !streams) {
+            check(size == null || size <= LargestArrayBytes) { "the file is $size bytes; this upload takes $LargestArrayBytes at most" }
+            return InMemoryUploadSource(FileInputStream(pfd.fileDescriptor).use(FileInputStream::readBytes))
+        }
+        check(size <= largest) { "the file is $size bytes; uploads are limited to $largest" }
+        val descriptor = pfd.fileDescriptor
+        return RangedUploadSource(size) { offset, into, at, length -> Os.pread(descriptor, into, at, length, offset) }
+    }
 
-        return UploadFileImplementation(
-            fileDatabase,
-            syncBlockEmitterHolder,
-            deviceId,
-            storageCapacityHolder,
-            motionThumbnailRenderer = motionThumbnailRenderer,
-        ).uploadFile(
-            sessionContext,
-            parentPath,
-            fileName,
-            fileBytes,
-            sourceModifiedAt = sourceModifiedAt,
-        )
+    /** The length of the file behind [pfd], or `null` when it is no plain file or cannot be asked. */
+    private fun regularFileSize(pfd: ParcelFileDescriptor): Long? = try {
+        val stat = Os.fstat(pfd.fileDescriptor)
+        // ⚠ Zero is "does not say" as well: some providers state no size, and such a file is read to its end.
+        stat.st_size.takeIf { OsConstants.S_ISREG(stat.st_mode) && it > 0L }
+    } catch (_: Throwable) {
+        null
     }
 
     /**

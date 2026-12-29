@@ -32,12 +32,9 @@ import org.tenshu.core.common.TenshuClient
  * catalogue, the range-stream and the download op are all in-process here; nothing new had to be
  * hosted. The same holds for the route-2 EPC tier, which reaches Control's proxy.
  *
- * ⚠ **What is NOT durable yet.** The proxy's canonical region store writes bundle bytes through
- * `FileDatabase`, and the iOS `platformProxyModule` binds `InMemoryFileDatabase`. So a *downloaded*
- * region on iOS lives in RAM and dies with the process — the streamed read path (D10, what the
- * detail VMs actually prefer) is unaffected, but "keep this offline" cannot really land until iOS
- * gets a durable `FileDatabase`. The stager below is the render-hop staging layer, a separate
- * concern from that store.
+ * **A downloaded region is durable.** The proxy's canonical region store writes bundle bytes
+ * through `FileDatabase`, which the iOS `platformProxyModule` binds to `IosFileDatabase`. The stager
+ * below is the render-hop staging layer, a separate concern from that store.
  */
 object IosRegionSupport {
 

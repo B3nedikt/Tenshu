@@ -1,5 +1,6 @@
 package org.tenshu.file.impl
 
+import org.tenshu.core.common.util.LargestArrayBytes
 import org.tenshu.core.Composite
 import org.tenshu.core.Data
 import org.tenshu.core.TString
@@ -60,6 +61,10 @@ internal class GetDataImplementation(
             }
         }
 
+        // ⚠ Said here, as an error a caller can read: the read itself would end in an
+        // OutOfMemoryError, which is no Exception and takes whatever was reading with it.
+        val size = fileDatabase.fileSize(path) ?: return null as T
+        check(size <= LargestArrayBytes) { "'$path' is $size bytes: too large to read whole, read it by range" }
         val bytes = fileDatabase.readBytes(path) ?: return null as T
 
         return bytes as T

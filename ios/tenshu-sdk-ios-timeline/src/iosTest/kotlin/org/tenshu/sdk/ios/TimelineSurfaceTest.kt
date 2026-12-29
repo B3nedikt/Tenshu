@@ -1,5 +1,6 @@
 package org.tenshu.sdk.ios
 
+import app.tenshu.timeline.ui.screens.home.HomeTab
 import app.tenshu.timeline.ui.screens.moment.MomentDetailUiState
 import app.tenshu.timeline.ui.screens.place.PlaceDetailUiState
 import kotlinx.coroutines.Dispatchers
@@ -47,9 +48,13 @@ class TimelineSurfaceTest {
         advanceUntilIdle()
         assertTrue(moment.uiState.value is MomentDetailUiState.Loaded, "moment $momentId should load")
 
-        // Places tab data is loaded onto the same Home VM; a place resolves via its factory.
-        assertTrue(state.places.isNotEmpty(), "Places should surface mock places")
-        val place = vms.own(TimelineSurface.placeViewModel(state.places.first().id))
+        // Places are read when their tab is first shown, onto the same Home VM; a place resolves via
+        // its factory.
+        home.tabShown(HomeTab.Places)
+        advanceUntilIdle()
+        val places = home.uiState.value.places
+        assertTrue(places.isNotEmpty(), "Places should surface mock places")
+        val place = vms.own(TimelineSurface.placeViewModel(places.first().id))
         advanceUntilIdle()
         assertTrue(place.uiState.value is PlaceDetailUiState.Loaded, "place should load")
     }

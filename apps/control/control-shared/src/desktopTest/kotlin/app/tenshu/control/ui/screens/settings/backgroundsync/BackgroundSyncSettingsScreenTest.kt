@@ -4,6 +4,9 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.performClick
 import org.junit.Rule
 import org.junit.Test
@@ -42,6 +45,22 @@ class BackgroundSyncSettingsScreenTest {
 
         composeTestRule.onNodeWithText("Use Wi-Fi only for background data").performClick()
         assertEquals(true, toggled)
+    }
+
+    /** A screen reader finds one switch, named by the setting, with its state. */
+    @Test
+    fun theWifiSwitchIsNamedBySetting() {
+        composeTestRule.setContent {
+            BackgroundSyncSettingsScreenContent(
+                uiState = BackgroundSyncUiState(wifiOnly = true),
+                onWifiOnlyChange = {},
+                onBack = {},
+            )
+        }
+
+        composeTestRule
+            .onNode(isToggleable() and hasText("Use Wi-Fi only for background data"))
+            .assertIsOn()
     }
 
     @Test

@@ -1,11 +1,13 @@
 package org.tenshu.sdk.ios
 
+import app.tenshu.maps.data.HeldMapArea
 import app.tenshu.maps.data.MockPlaceRepository
 import app.tenshu.maps.data.PlaceRepository
 import app.tenshu.maps.data.RegionRepository
 import app.tenshu.maps.ui.screens.detail.PlaceDetailViewModel
 import app.tenshu.maps.ui.screens.places.PlacesViewModel
 import app.tenshu.maps.ui.screens.regions.RegionPickerViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.todayIn
@@ -30,6 +32,10 @@ import kotlin.time.Clock
  * [NotConnectedRegionRepository]): an unprovisioned app is *empty and says why* rather than full of
  * fabricated cafés (D4).
  * [MockPlaceRepository] survives for tests, previews and the render probes only ([installMock]).
+ *
+ * It also carries the two place writes ([addPlace], [renamePlace]) and what the pin chooser needs
+ * to know about downloaded regions. They sit here, not on a view model, because each is one call
+ * with one answer and the list and the detail already observe the store they write to.
  */
 object MapsSurface {
 
@@ -91,6 +97,43 @@ object MapsSurface {
 
     /** The offline-region picker (`maps-region-delivery.md` D5 — Maps owns it). */
     fun regionPickerViewModel(): RegionPickerViewModel = RegionPickerViewModel(regions)
+
+    // ── writes and the pin chooser's map sources, Swift-facing ───────────────────────
+    //
+    // ⚠ Each answers a value for "did not happen" and lets nothing but cancellation escape: Swift
+    // reaches these through a suspend bridge that declares no exception, where a throw ends the
+    // process.
+
+    /**
+     * Store a place the user pinned and named. Answers its id, or `null` when nothing was stored
+     * (a blank name, no usable coordinate, or no runtime to write through).
+     */
+    suspend fun addPlace(name: String, latitude: Double, longitude: Double): String? =
+        orNull { places.addPlace(name, latitude, longitude) }
+
+    /** Rename a place. Answers [id] when the new name was stored, `null` when it was not. */
+    suspend fun renamePlace(id: String, name: String): String? =
+        orNull { if (places.renamePlace(id, name)) id else null }
+
+    /** The downloaded regions a pin can be placed in, with the box each covers. */
+    suspend fun heldAreas(): List<HeldMapArea> = orNull { regions.heldAreas() }.orEmpty()
+
+    /**
+     * The archive of one downloaded region ([HeldMapArea.regionId]), as a path the map can open, or
+     * `null` when it is not resident. ⚠ The first call for a region copies it into the app's staging
+     * directory, which for a large region takes a while: show progress around it.
+     */
+    suspend fun regionPath(regionId: String): String? = orNull { regions.heldAreaPath(regionId) }
+
+    private suspend fun <T> orNull(block: suspend () -> T?): T? =
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            println("[maps] surface call failed: ${e::class.simpleName}: ${e.message}")
+            null
+        }
 
     // ── date helpers, Swift-facing ───────────────────────────────────────────────────
 

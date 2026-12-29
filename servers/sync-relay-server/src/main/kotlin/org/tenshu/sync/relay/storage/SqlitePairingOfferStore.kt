@@ -32,6 +32,9 @@ class SqlitePairingOfferStore(private val db: RelayDatabase) : PairingOfferRegis
             ps.executeQuery().use { rs -> rs.next() }
         }
         if (consumed) return@withConnection PairingOfferRegistry.PostResult.CONSUMED
+        if (!makeRoom(conn, "pairing_offer_response", response.ownerId, nowMs)) {
+            return@withConnection PairingOfferRegistry.PostResult.TOO_MANY
+        }
         conn.prepareStatement(
             """
             INSERT INTO pairing_offer_response(
@@ -83,6 +86,9 @@ class SqlitePairingOfferStore(private val db: RelayDatabase) : PairingOfferRegis
         // response that does not match it; letting a second announce overwrite the first would
         // re-point that pin and turn the lock into its opposite.
         if (announced) return@withConnection PairingOfferRegistry.AnnounceResult.ALREADY_ANNOUNCED
+        if (!makeRoom(conn, "pairing_offer_announce", response.ownerId, nowMs)) {
+            return@withConnection PairingOfferRegistry.AnnounceResult.TOO_MANY
+        }
         conn.prepareStatement(
             "INSERT INTO pairing_offer_announce(secret_hash, owner_id, status, public_key_a, expires_at) VALUES(?, ?, ?, ?, ?)"
         ).use { ps ->
@@ -94,6 +100,29 @@ class SqlitePairingOfferStore(private val db: RelayDatabase) : PairingOfferRegis
             ps.executeUpdate()
         }
         PairingOfferRegistry.AnnounceResult.STORED
+    }
+
+    /**
+     * False when the realm is at its cap and every row of it is still served; else the oldest lapsed one has gone.
+     * [table] is one of this class's two literals, never a caller's value.
+     */
+    private fun makeRoom(conn: java.sql.Connection, table: String, ownerId: String, nowMs: Long): Boolean {
+        val rows = conn.prepareStatement("SELECT COUNT(*) FROM $table WHERE owner_id = ?").use { ps ->
+            ps.setString(1, ownerId)
+            ps.executeQuery().use { rs -> rs.next(); rs.getInt(1) }
+        }
+        if (rows < PairingOfferRegistry.MAX_ROWS_PER_OWNER) return true
+        return conn.prepareStatement(
+            """
+            DELETE FROM $table WHERE secret_hash = (
+                SELECT secret_hash FROM $table WHERE owner_id = ? AND expires_at <= ? ORDER BY expires_at LIMIT 1
+            )
+            """.trimIndent(),
+        ).use { ps ->
+            ps.setString(1, ownerId)
+            ps.setLong(2, nowMs)
+            ps.executeUpdate() > 0
+        }
     }
 
     private fun fetchAnnounce(

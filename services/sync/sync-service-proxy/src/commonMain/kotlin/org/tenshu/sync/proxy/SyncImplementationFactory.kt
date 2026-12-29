@@ -338,6 +338,11 @@ fun syncProxyImplementationFactory(
             // Resolved per poll: the holder is filled after `initSyncService`, later than this
             // factory runs. No holder (web) ⇒ never refused ⇒ the bounded wait, as before.
             relayRefusesThisDevice = { syncSchedulerHolder?.scheduler?.relayRefusesThisDevice == true },
+            whileSyncIsQuiet = { block ->
+                val scheduler = syncSchedulerHolder?.scheduler
+                if (scheduler != null) scheduler.whileQuiet(block) else block()
+            },
+            discardHeldWork = { syncSchedulerHolder?.scheduler?.discardHeldWork() ?: 0 },
         )
         GetUnlockStatus.ID -> GetUnlockStatusImplementation(syncManager)
         SetUpLocalUnlock.ID -> SetUpLocalUnlockImplementation(syncManager)

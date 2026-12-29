@@ -4,8 +4,11 @@ import app.tenshu.photos.data.AlbumsResult
 import app.tenshu.photos.data.MockPhotosRepository
 import app.tenshu.photos.data.MutableLibraryWatch
 import app.tenshu.photos.data.PhotosRepository
+import app.tenshu.photos.model.FaceGroup
+import app.tenshu.photos.model.PeopleStatus
 import app.tenshu.photos.model.Photo
 import app.tenshu.photos.ui.screens.collections.CollectionsViewModel
+import app.tenshu.photos.ui.screens.collections.SectionLoad
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -39,13 +42,21 @@ class CollectionsWalksOnlyWhenChangedTest {
     /** Counts walks; can hold one open, and can fail the albums read. */
     private class Library(private val inner: MockPhotosRepository) : PhotosRepository by inner {
         var walks = 0
+        /** How often People was read — once per refresh, walked or not. */
+        var peopleReads = 0
         var hold: CompletableDeferred<Unit>? = null
         var failAlbums = false
+        var failWalks = false
 
         override suspend fun allPhotosRead(): List<Photo>? {
             walks++
             hold?.await()
-            return inner.allPhotosRead()
+            return if (failWalks) null else inner.allPhotosRead()
+        }
+
+        override suspend fun faceGroups(limit: Int): Pair<List<FaceGroup>, PeopleStatus> {
+            peopleReads++
+            return inner.faceGroups(limit)
         }
 
         override suspend fun albums(): AlbumsResult = if (failAlbums) AlbumsResult.Failed("boom") else inner.albums()
@@ -283,37 +294,76 @@ class CollectionsWalksOnlyWhenChangedTest {
     /**
      * ⚠⚠ The device-pass defect: a pass writes face templates and no `MediaLabel`, so the watch's
      * revision does not move — and the return said `walk=skipped (clean)` over the pre-pass People.
+     * ⚠ People is read again; the library, which a pass cannot change, is not (§8.22.4).
      */
     @Test
-    fun aPassThatWroteFacesButNoLabelIsWalkedForOnTheReturn() = tab {
+    fun aPassThatWroteFacesButNoLabelIsReadForOnTheReturn_withoutWalkingTheLibrary() = tab {
         passEnded()
         settle()
-        assertEquals(1, library.walks, "nobody is looking: nothing is walked")
+        assertEquals(1, library.peopleReads, "nobody is looking: nothing is read")
 
         vm.setShown("tab", true)
         vm.refreshIfChanged()
         settle()
-        assertEquals(2, library.walks, "the return walks: People is re-read")
+        assertEquals(2, library.peopleReads, "the return re-reads People")
+        assertEquals(1, library.walks, "against the library already walked")
+        assertEquals(6, vm.state.value.years.sumOf { it.photos.size }, "and the years still hold every photograph")
 
         vm.setShown("tab", false)
         vm.setShown("tab", true)
         vm.refreshIfChanged()
         settle()
-        assertEquals(2, library.walks, "and clean again after it")
+        assertEquals(2, library.peopleReads, "and clean again after it")
+    }
+
+    /** ⚠⚠ A pass beside any other change is not a reason to trust the kept library. */
+    @Test
+    fun aPassBesideAnEditOrASyncStillWalks() = tab {
+        vm.setShown("tab", true)
+        passEnded()
+        vm.changed() // an edit made here, whose own signal has not arrived
+        settle()
+        assertEquals(2, library.walks, "this app's edit is walked for")
+
+        passEnded()
+        watch!!.changed() // photographs arrived
+        settle()
+        assertEquals(3, library.walks, "so is what the watch saw")
+
+        passEnded()
+        watch.setWatching(false)
+        settle()
+        assertEquals(4, library.walks, "and with nobody vouching, the library is read")
+    }
+
+    /** ⚠⚠ The kept library is the LAST walk's, never an older one's when that walk failed. */
+    @Test
+    fun afterAWalkThatFailedAPassWalks() = tab {
+        vm.setShown("tab", true)
+        library.failWalks = true
+        watch!!.changed()
+        settle()
+        assertEquals(2, library.walks)
+        library.failWalks = false
+
+        passEnded()
+        settle()
+        assertEquals(3, library.walks)
     }
 
     /** The tab on screen when the pass ends redraws without being left and re-entered. */
     @Test
-    fun aPassThatEndsWhileTheTabIsShownIsWalkedFor() = tab {
+    fun aPassThatEndsWhileTheTabIsShownIsReadFor() = tab {
         vm.setShown("tab", true)
         passEnded()
         settle()
-        assertEquals(2, library.walks)
+        assertEquals(2, library.peopleReads)
+        assertEquals(1, library.walks)
     }
 
-    /** A pass ending mid-walk is one more walk after it, not a walk beside it. */
+    /** A pass ending mid-walk is one more read of People after it, against what that walk read. */
     @Test
-    fun aPassThatEndsDuringAWalkIsOneMoreWalk() = tab {
+    fun aPassThatEndsDuringAWalkIsOneMoreRead_notOneMoreWalk() = tab {
         vm.setShown("tab", true)
         val gate = CompletableDeferred<Unit>()
         library.hold = gate
@@ -326,7 +376,8 @@ class CollectionsWalksOnlyWhenChangedTest {
         library.hold = null
         gate.complete(Unit)
         settle()
-        assertEquals(3, library.walks)
+        assertEquals(3, library.peopleReads)
+        assertEquals(2, library.walks)
     }
 
     /** ⚠ Unlike `changed()`: with no watch a pass is still not a walk of a library nobody is looking at. */
@@ -430,10 +481,12 @@ class CollectionsWalksOnlyWhenChangedTest {
 
         vm.refreshIfChanged()
         settle()
-        assertEquals(3, library.walks, "the failed read was retried by the return")
+        assertEquals(3, library.peopleReads, "the return retried")
+        assertEquals(SectionLoad.LOADED, vm.state.value.albumsLoad, "the failed read")
+        assertEquals(2, library.walks, "the library was read well, and is kept")
         vm.refreshIfChanged()
         settle()
-        assertEquals(3, library.walks)
+        assertEquals(3, library.peopleReads)
     }
 
     /** `refresh()` is still unconditional — Try Again, a realm change, the Compose shells' nav item. */

@@ -13,8 +13,7 @@ import org.tenshu.inference.InferenceCapability
  * Whether the Control on this device lists a face model ([ControlModelOffer]), `null` while unknown or
  * where no holder is bound (a test, a shell without one), which keeps People's lines as they were.
  *
- * ⚠ Asked again when the window regains focus (on desktop the lifecycle stays RESUMED for the window's
- * life, so coming back from Control shows up only as focus), and only while the answer is not yet "yes".
+ * ⚠ Asked again when the window regains focus (how coming back from Control shows up on desktop), and only while the answer is not yet "yes".
  * ⚠ A focus gain is a request, not a read: [ControlModelOffer.refresh] asks Control again for a known
  * "no" at most once per [ControlModelOffer.MIN_INTERVAL]; the first show always reads.
  */

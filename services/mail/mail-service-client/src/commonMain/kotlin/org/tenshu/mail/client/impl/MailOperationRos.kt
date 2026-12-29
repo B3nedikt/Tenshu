@@ -14,7 +14,12 @@ import org.tenshu.core.request.roProvider
 import org.tenshu.core.schema.toType
 import org.tenshu.core.toTBoolean
 import org.tenshu.core.toTString
+import org.tenshu.mail.AddMailAccount
+import org.tenshu.mail.SetMailAccountSending
+import org.tenshu.mail.DiscoverMailServers
 import org.tenshu.mail.AddMailAttachment
+import org.tenshu.mail.MirrorMailAccounts
+import org.tenshu.mail.RemoveMailAccount
 import org.tenshu.mail.DeleteMailMessage
 import org.tenshu.mail.GetMailAttachmentData
 import org.tenshu.mail.MailSyncResult
@@ -26,6 +31,9 @@ import org.tenshu.mail.SaveMailDraft
 import org.tenshu.mail.SendMailMessage
 import org.tenshu.mail.SetMailMessageRead
 import org.tenshu.mail.SyncMail
+import org.tenshu.mail.RegisterMailAddress
+import org.tenshu.mail.ReleaseMailAddress
+import org.tenshu.mail.RotateMailInboxKey
 
 /*
  * Client ROs for the mail operations.
@@ -47,6 +55,8 @@ internal class SaveMailDraftRo(
         body: String,
         threadId: String?,
         htmlBody: String?,
+        fromAccountId: String?,
+        replyToMessageId: String?,
     ): RequestObject = send(
         buildMap {
             put(SaveMailDraft.Params.MESSAGE_ID, messageId.toTString(context))
@@ -55,6 +65,8 @@ internal class SaveMailDraftRo(
             put(SaveMailDraft.Params.BODY, body.toTString(context))
             if (threadId != null) put(SaveMailDraft.Params.THREAD_ID, threadId.toTString(context))
             if (htmlBody != null) put(SaveMailDraft.Params.HTML_BODY, htmlBody.toTString(context))
+            if (fromAccountId != null) put(SaveMailDraft.Params.FROM_ACCOUNT_ID, fromAccountId.toTString(context))
+            if (replyToMessageId != null) put(SaveMailDraft.Params.REPLY_TO_MESSAGE_ID, replyToMessageId.toTString(context))
         }
     )
 }
@@ -210,4 +222,104 @@ internal class ImportMailMessageRo(
             if (thunderbirdFlags != null) put(ImportMailMessage.Params.THUNDERBIRD_FLAGS, (thunderbirdFlags.toLong() and 0xFFFFFFFFL).toTInteger(context))
         }
     )
+}
+
+internal class RegisterMailAddressRo(
+    requestChain: RequestChain,
+    context: TContext,
+) : OperationRo(requestChain, context), RegisterMailAddress {
+
+    override fun registerMailAddress(address: TString): RequestObject = send(
+        mapOf(RegisterMailAddress.Params.ADDRESS to address)
+    )
+}
+
+internal class ReleaseMailAddressRo(
+    requestChain: RequestChain,
+    context: TContext,
+) : OperationRo(requestChain, context), ReleaseMailAddress {
+
+    override fun releaseMailAddress(address: TString): RequestObject = send(
+        mapOf(ReleaseMailAddress.Params.ADDRESS to address)
+    )
+}
+
+internal class RotateMailInboxKeyRo(
+    requestChain: RequestChain,
+    context: TContext,
+) : OperationRo(requestChain, context), RotateMailInboxKey {
+
+    override fun rotateMailInboxKey(addresses: List<String>): RequestObject = send(
+        mapOf(
+            RotateMailInboxKey.Params.ADDRESSES to
+                context.dataFactory().createList<Data>(addresses.map { it.toTString(context) }),
+        )
+    )
+}
+
+internal class AddMailAccountRo(
+    requestChain: RequestChain,
+    context: TContext,
+) : OperationRo(requestChain, context), AddMailAccount {
+
+    override fun addMailAccount(
+        address: String,
+        host: String,
+        port: Int,
+        security: String,
+        username: String,
+        password: String,
+    ): RequestObject = send(
+        mapOf(
+            AddMailAccount.Params.ADDRESS to address.toTString(context),
+            AddMailAccount.Params.HOST to host.toTString(context),
+            AddMailAccount.Params.PORT to port.toLong().toTInteger(context),
+            AddMailAccount.Params.SECURITY to security.toTString(context),
+            AddMailAccount.Params.USERNAME to username.toTString(context),
+            AddMailAccount.Params.PASSWORD to password.toTString(context),
+        )
+    )
+}
+
+internal class DiscoverMailServersRo(
+    requestChain: RequestChain,
+    context: TContext,
+) : OperationRo(requestChain, context), DiscoverMailServers {
+
+    override fun discoverMailServers(address: String): RequestObject = send(
+        mapOf(DiscoverMailServers.Params.ADDRESS to address.toTString(context)),
+    )
+}
+
+internal class SetMailAccountSendingRo(
+    requestChain: RequestChain,
+    context: TContext,
+) : OperationRo(requestChain, context), SetMailAccountSending {
+
+    override fun setMailAccountSending(accountId: String, host: String, port: Int, security: String): RequestObject = send(
+        mapOf(
+            SetMailAccountSending.Params.ACCOUNT_ID to accountId.toTString(context),
+            SetMailAccountSending.Params.HOST to host.toTString(context),
+            SetMailAccountSending.Params.PORT to port.toLong().toTInteger(context),
+            SetMailAccountSending.Params.SECURITY to security.toTString(context),
+        )
+    )
+}
+
+internal class RemoveMailAccountRo(
+    requestChain: RequestChain,
+    context: TContext,
+) : OperationRo(requestChain, context), RemoveMailAccount {
+
+    override fun removeMailAccount(accountId: String): RequestObject = send(
+        mapOf(RemoveMailAccount.Params.ACCOUNT_ID to accountId.toTString(context))
+    )
+}
+
+internal class MirrorMailAccountsRo(
+    requestChain: RequestChain,
+    context: TContext,
+) : OperationRo(requestChain, context), MirrorMailAccounts {
+
+    override fun mirrorMailAccounts(): RequestObject = send(emptyMap())
 }

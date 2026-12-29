@@ -1,8 +1,10 @@
 # Desktop basemap: a real default map for Mac and Windows
 
 **Status:** Spike and Fit memory measurement run 2026-11-22: **passes with conditions on the macOS
-direct build; Windows is untested** (§4a, §4b). ⭐ **The macOS renderer is built (§7).** D1–D3 in §6 are decided. Notarization, App Store validation and
-Windows are still owed.
+direct build; that spike did not run Windows** (§4a, §4b). ⭐ **The macOS renderer is built (§7).** D1–D3 in §6 are decided. Notarization and
+App Store validation are still owed. ⭐ **Linux runs it too** (§8), through MapLibre's OpenGL runtime. ⭐ **On `maplibre-compose`
+0.22.0 since 2026-12-21** (§10): the Windows blocker's fix, with Kotlin 2.5 and Compose 1.13. ⭐ **Windows x64 draws
+it since 2026-12-24** (§11), with Vulkan, its natives staged in the MSIX; Intel and NVIDIA are unverified.
 **Date:** 2026-11-22
 **Related:** [`maps-region-delivery.md`](maps-region-delivery.md) track 4a,
 [`ios-apple-maps-option.md`](ios-apple-maps-option.md) D1/D6/§8.5, threat model A35(f), T-MR-05.
@@ -89,7 +91,8 @@ Control, relay or user data. Apple Silicon, JDK 25, Compose 1.12.1, MapLibre Com
 3. Teach `embedMasNativeLibraries` to pre-extract and sign `libmaplibre-native-c.dylib` and
    `liblwjgl.dylib`. As shipped, library validation rejects the dylib the library extracts to temp.
    Set `org.maplibre.nativeffi.library.path`, `org.lwjgl.librarypath` and
-   `org.lwjgl.util.NoHashChecks=true`, since re-signing changes the hash LWJGL checks.
+   `org.lwjgl.util.NoHashChecks=true`, since re-signing changes the hash LWJGL checks. (⚠ Since 0.22 the
+   engine's property is Tenshu's `tenshu.maplibre.library`, §10.)
 4. Add LWJGL to the licence notices.
 5. ⚠⚠ **Never rely on a default style.** `rememberMapState` defaults to `BaseStyle.Demo`, and the engine
    embeds third-party tile hosts. Every call site passes our style and an explicit `cacheFile`, and
@@ -166,10 +169,16 @@ larger. Light palette, one 2x display. Long sessions and Windows are unmeasured.
 - **`:ui-map-maplibre`** holds the MapLibre code. ⚠⚠ It is separate because `maplibre-compose-jvm` is
   Java 25 bytecode and `:ui-map` targets 17. `:ui-map` discovers it through `ServiceLoader`, so no
   engine class loads until a map is composed. That is the D2 condition.
-- **Only the macOS shells depend on it**, so Windows packages are unchanged and keep "Map not available".
+- **The macOS, Linux and Windows shells depend on it** (Linux: §8; Windows since 2026-12-24: §11).
 - **Tile order:** streamed region, downloaded region, bundled demo, then no map. ⚠⚠ The catalog and the
   installed-region lookup both fall back to their *first* region when none covers a point, so an
   archive whose bounds miss the target is refused rather than drawn empty under an OSM credit.
+- **Scenes:** `DesktopBasemapScene.Route`, `.Point`, and `.Photos` (2026-12-15, `photos-places-map.md`
+  §6.2): a heat-map style plus one Compose marker overlay. ⚠⚠ `.Photos` is MapLibre only and opens
+  on installed data with no stream source; a stream attaches only after a user gesture, by a style swap
+  on the mounted map so the engine keeps the user's camera (`photos-places-map.md` §6.3). Its current
+  photo lives in snapshot state outside the scene's equality, so moving the marker never rebuilds the
+  style or the camera.
 - **Streaming is on demand.** A `MapResourceProvider` answers the engine's byte-range requests through
   Control's `streamRegionRange`, so panning reaches any tile in the region. ⚠⚠ Android's sparse
   prefetched file is a different mechanism and leaves holes outside its first camera. The engine's
@@ -198,7 +207,16 @@ larger. Light palette, one 2x display. Long sessions and Windows are unmeasured.
   the launcher at the bundle copies. It still refuses any other native entry.
 - ⚠⚠ **First-run race, found by the signed harness:** two maps on one screen extracted the bundled
   assets together and one fell back to no map. Extraction now uses per-writer temp files and an atomic
-  move, because every map app shares that directory.
+  move, because every map app shares that directory. ⚠ Windows refuses that replace while any handle
+  is open on the target (another writer's content check is enough), so a refused replace counts as done
+  when the file already holds the right bytes (`BundledBasemapAssetsTest.concurrentFirstRunsAllSucceed`).
+- **Windows paths, written before the Windows map shipped (2026-12-19; shipped in §11).** ⚠ The per-app id
+  (`DesktopMapRendererControl.appIdOf`) splits the launcher path on `\` as well as `/` and drops `.exe`:
+  before, a packaged app was named after its whole install path and a dev run never reached
+  `tenshu.appId` (`DesktopAppIdTest`). The id is now the launcher's name (`TenshuFit`), or
+  `fit-dev` in a dev run. So a Windows app's diagnostics log is `~\.tenshu\logs\<id>\diagnostics.log`,
+  and its tile cache `%LOCALAPPDATA%\Tenshu\app.tenshu.<id>\basemap`, which MSIX redirects into the
+  package, never `~\Library\Caches` (`BasemapCacheDirTest`).
 
 **Verified:** a Developer ID-mode bundle, signed with an Apple Development identity under the hardened
 runtime with library validation on, launched with all network denied from a data directory containing
@@ -213,3 +231,157 @@ smooth high-resolution mouse, Magic Mouse or pinch.
 fallback at runtime (forcing `skiko.renderApi` did not change the packaged app's backend); pan beyond the
 tiles fetched for the initial camera on a streamed full-screen map; notarization; App Store validation
 and review; Windows.
+
+## 8. As built on Linux (2026-12-15)
+
+`photos-places-map.md` §6.1 has the run. In short:
+
+- **Runtime by build host:** `maplibre-compose-runtime-linux-{arm64,x64}` on Linux (named
+  `-runtime-opengl-linux-*` before 0.22), `-runtime-macos-arm64` on a Mac; the backend is set per map (§10). `MapLibreDesktopHost` decides: Apple Silicon macOS into a Metal window, Linux into an OpenGL
+  window, nothing else. ⚠ Linux keeps every LWJGL binding, Vulkan included. The tile cache is the XDG
+  cache there, never `~/Library`.
+- **Fit, Maps, Timeline and Photos depend on it on Linux** (2026-12-15). Packaging moves its three natives into
+  the image (`linux_stage_natives.py`): `native/lwjgl/liblwjgl.so` and `liblwjgl_opengl.so` through
+  `-Dorg.lwjgl.librarypath`, and the engine through `-Dtenshu.maplibre.library` (before 0.22,
+  `-Dorg.maplibre.nativeffi.library.path`), which names the **file**, not a directory, and which
+  `StagedMapLibreNative` hands to the engine before the first map (§10). The engine never unpacks once that has run; ⚠⚠ LWJGL unpacks a classpath copy whatever its property says, so it is safe only because staging empties the jar.
+- ⚠⚠ **The GL stack is opened by name at run time, so `ldd` cannot see it.** The engine and LWJGL link
+  only the C runtime (libc, libm, libpthread, libdl). LWJGL's EGL opens `libEGL.so.1`, its GL `libGLX.so.0`, and the engine `libOpenGL.so.0` or
+  `libGL.so.1`. The four map packages therefore declare `libegl1, libglx0, libopengl0 | libgl1` by
+  hand (`linux-package.sh`). The driver behind them is the machine's.
+- ⚠⚠ **Skiko refuses `llvmpipe` and `virgl`** for OpenGL on Linux, so a machine with only Mesa's
+  software OpenGL (any GPU-less VM) gets a software window and "Map not available", by design.
+- **Verified:** an interactive route drew, panned and zoomed in the Lima VM (arm64, X11), through a
+  VM-only shim over Skiko's list. On x86-64 a packaged build loads all three natives from `/opt` with
+  nothing unpacked, and Fit, Maps and Timeline start from it; on arm64 all four are built and staged (`desktop-linux-port.md` §14.4).
+  **Not verified:** a map drawn on x86-64 or by a packaged build, real GPU hardware and Wayland.
+
+## 10. maplibre-compose 0.22 (2026-12-21)
+
+The whole repo moved to `maplibre-compose` **0.22.0**, with Kotlin **2.5.0**, Compose Multiplatform **1.13.0**
+(`compose-bom` **2026.11.01**) and SKIE **0.10.17**: 0.22 requires Compose 1.13 and Kotlin 2.5, and it is the
+release whose Windows Vulkan path survived the resizes that crashed 0.20 (the `spike/maplibre-022` run, never
+merged). The bump itself is in `cmp-version-upgrade.md` §15. The Windows map stayed off in that change; §11 turns
+it on.
+
+What 0.22 changed under this renderer, and what was decided:
+
+- **Runtimes, renamed.** One per OS and CPU, carrying every graphics API: `-runtime-macos-arm64` and
+  `-runtime-linux-{x64,arm64}`. Android's runtime is inside `maplibre-compose`.
+- ⚠⚠ **The backend is a per-map `RenderOptions.renderBackend`, defaulting to Vulkan on Linux and Windows, with
+  no fallback once chosen.** 0.22 can bridge a Vulkan map into a Linux OpenGL window, but Linux stays on
+  OpenGL, the path PM-0 ran: only LWJGL's OpenGL natives are staged and the packages declare no Vulkan loader.
+  So the desktop map passes `MapLibreDesktopHost.renderBackend()`: Metal on macOS, OpenGL on Linux.
+  Android pins OpenGL ES for the same reason (`ui-map-agent.md` *Render backend*).
+- ⚠⚠ **The engine's loader no longer reads `org.maplibre.nativeffi.library.path`** (`maplibre-native-ffi`
+  0.202612.5, read from `NativeLibrary`'s bytecode). It loads, in order: a library already loaded; the copy in
+  a runtime jar on the classpath, used in place when the classpath entry is a directory and otherwise extracted
+  once into a content-keyed user cache (`$XDG_CACHE_HOME` or `~/.cache`, then `maplibre-native-ffi/natives/…`,
+  on Linux; `~/Library/Caches/…` on macOS; `%LOCALAPPDATA%\maplibre-native-ffi\natives\…` on Windows; else a
+  temp directory); then `System.loadLibrary` over `java.library.path`. No property moves the cache. So the
+  packaged apps keep moving the library out of the jar (Linux `linux_stage_natives.py`, macOS
+  `embedMasNativeLibraries`), and name the staged file in Tenshu's own `-Dtenshu.maplibre.library`, which
+  `StagedMapLibreNative` hands to the public `loadNativeLibrary(Path)` before the first map. A named file that
+  is missing fails the map ("Map not available") rather than loading a copy from anywhere else. Chosen over
+  `java.library.path` because the launcher owns that property, and over the cache because a user-writable
+  cache is what §4a condition 3 and `desktop-linux-port.md` §4.1 exist to keep out.
+- **macOS LWJGL excludes kept.** `maplibre-compose-jvm` 0.22 depends on `lwjgl-{egl,opengl,vulkan}` (no
+  `opengles` any more); the Metal path (`MetalPresentationHost` → `MetalMapHost`) imports none of them, so the
+  excludes stand. The runtime brings only `lwjgl`'s own natives, as before. Read from the sources, not run.
+- **API port (mechanical):** `ExperimentalMaplibreComposeApi` moved to the root package; the AWT presentation
+  host became `map.ProvideDesktopMapPresentationHost` / `rememberDesktopAwtMapPresentationHost`;
+  `StyleLoadState` moved to `style`, `MapResource*` to `network`; `setCameraPosition(p)` became
+  `moveCamera(p.toCameraUpdate())`; camera gestures moved from `MapInteractions` to `GestureOptions` (⚠ an
+  unported `MapInteractions.None` still compiles and no longer stops a pan); `MapUiOptions.None` is gone.
+- **The natives jars carry the engine alone.** `maplibre-native-ffi-runtime-jvm` 0.202612.5's
+  `natives-{linux-x64,linux-arm64,macos-arm64}` jars hold only `libmaplibre-native-c` (plus licences and an SBOM),
+  so the staging lists are unchanged. ⚠ The explicit-path loader also loads companions it finds beside the file
+  (`libvulkan.so.1`, `libEGL.so.1`, `libGLESv2.so.2`; the Windows jar ships `dxcompiler.dll`, `vcruntime140.dll`):
+  a future version that ships them must have them staged next to the engine, and both stagers fail loudly on them.
+- **New dependency:** `dev.sargunv.regional-preferences` 0.1.0 (ISC), in the licence notices.
+- ⚠⚠ **Android `compileSdk` 37.2**: 0.22 and Compose 1.13 need it; raised repo-wide in the same change
+  (`cmp-version-upgrade.md` §15.1).
+
+**Verified on Windows:** every desktop shell and every Android app compiles; `:ui-map-maplibre`'s tests pass,
+including `StagedMapLibreNativeTest` and the backend choice in `MapLibreDesktopHostTest`. **Not verified:** a
+macOS or Linux map render, Linux packaging (`linux-package.sh`) and the signed macOS bundle with the new
+property, the iOS `actual`s, and an Android map on a device or on the smoke gate's emulator.
+
+## 11. As built on Windows (2026-12-24)
+
+Windows 11 x64, AMD Radeon RX 9070 XT beside an AMD iGPU, one 4K screen, `maplibre-compose` 0.22.0, Compose 1.13.0,
+JDK 25. The two spikes before this (2026-12-19, on the never-merged `spike/maplibre-022` branch, whose doc carries
+them as §9 and §9a) found: at 0.20 the OpenGL runtime drew a blank map and Vulkan crashed the JVM on the first
+resize; at 0.22 Vulkan renders and resizes, and OpenGL renders only through a system-memory copy.
+
+- **Wiring.** `:ui-map-maplibre` takes `maplibre-compose-runtime-windows-x64` on a Windows x64 build host, and
+  Fit, Maps, Timeline and Photos depend on the module on Windows, as on macOS and Linux. A Windows arm64 build host
+  gets no runtime and `MapLibreDesktopHost` answers no there. Windows keeps every LWJGL binding: the bridge opens
+  its Vulkan device through `lwjgl-vulkan`.
+- ⚠⚠ **The window is Direct3D 12, the engine is Vulkan.** The library bridges a Windows Compose window from
+  Direct3D 12 only (Skiko's default there): the engine renders into a texture shared with the window's D3D12 device.
+  `MapLibreDesktopHost` presents only into a `DIRECT3D` window, so a window forced to OpenGL or ANGLE, or one Skiko
+  fell back to software on, gets "Map not available". `renderBackend()` names **Vulkan**, the library's own
+  default there, so it cannot drift: the OpenGL producer still trips the WGL pixel-format bug (`wglCreateContext
+  failed`), cannot share the texture, and copies every frame through system memory (the 0.22 spike measured
+  +375 MiB working set fresh and up to +838, against +114 to +163 for Vulkan, and a lower frame rate).
+- ⚠⚠ **No Vulkan device: "Map not available", never OpenGL.** Without a driver the engine fails inside its render
+  thread (`Failed to create a Vulkan instance: Unable to find a Vulkan driver`), reports no style failure and leaves
+  an empty map under an OSM credit (seen, with the loader's driver list emptied by `VK_LOADER_DRIVERS_SELECT`).
+  So `canPresentIn` also asks `WindowsVulkanProbe`: `vulkan-1.dll` loads, an instance is created, at least one
+  physical device is listed. It runs once, when a map is first composed (D2), over FFM, with no new native.
+  ⚠ The probe is weaker than the engine's needs: a Vulkan 1.0 device that cannot share a texture with the window's
+  D3D12 device (an old driver, a translation layer in a VM) passes it and would still draw an empty map; checking
+  the device's API version and `VK_KHR_external_memory_win32` is the next step if that is ever seen. It runs on the
+  thread composing the first map (instance creation loads every driver and implicit layer; unmeasured), and its
+  answer is kept for the process, so an app started in a Remote Desktop session keeps no map until it restarts.
+  Rejected: falling back to OpenGL. A PC with no Vulkan is usually a VM, a Remote Desktop session or a pre-2016
+  GPU, where the OpenGL the engine needs is missing too, and where it is not, the readback path costs several
+  hundred MiB, which D2 never accepted.
+- **Natives in the MSIX.** `packageMsix` (`stageWindowsMapNatives` in `gradle/desktop-msix.gradle.kts`) moves them
+  out of their jars into the layout, rewrites the jars without them, and names them in the launcher's `.cfg`:
+
+  | File | Size | From | Found through |
+  |---|---:|---|---|
+  | `app\native\maplibre\maplibre-native-c.dll` | 19.6 MB, unsigned | `maplibre-native-ffi-runtime-jvm` `natives-windows-x64` | `-Dtenshu.maplibre.library=$APPDIR/native/maplibre/maplibre-native-c.dll` (`StagedMapLibreNative`) |
+  | `app\native\maplibre\dxcompiler.dll` | 22.3 MB, Microsoft-signed | same jar | beside the engine |
+  | `app\native\maplibre\vcruntime140.dll` | 0.1 MB, Microsoft-signed | same jar | beside the engine |
+  | `app\native\lwjgl\lwjgl.dll` | 0.5 MB, unsigned | `lwjgl` `natives-windows` | `-Dorg.lwjgl.librarypath=$APPDIR/native/lwjgl` |
+  | `app\native\lwjgl\lwjgl_opengl.dll` | 0.4 MB, unsigned | `lwjgl-opengl` `natives-windows` | same |
+
+  - ⚠⚠ **The engine's companions must sit beside it, not on `PATH`.** The explicit loader (`loadNativeLibrary(Path)`)
+    first `System.load`s `vcruntime140.dll` (and `vulkan-1.dll`, `libEGL.dll`, `libGLESv2.dll` if present) from the
+    engine's own folder, then the engine. `dxcompiler.dll` is one the engine loads itself; on the Vulkan path it was
+    never loaded in any run here, but it is the library's declared companion and stays, until the engine's source
+    says when it is needed (it is 22 MB of the delta).
+  - ⚠⚠ A native in those jars that the step does not know fails the build, so a new companion is audited rather
+    than unpacked at run time. LWJGL unpacks a classpath copy whatever its property says, which is why its DLLs
+    leave the jars rather than only being named.
+  - **Seen:** the packaged layout's own jars and natives, run with `-Dtenshu.maplibre.library` and
+    `-Dorg.lwjgl.librarypath` as its `.cfg` sets them, drew the photo scene and three route/point maps; every map
+    module (`maplibre-native-c.dll`, `vcruntime140.dll`, `lwjgl.dll`) loaded from `app\native\`, `vulkan-1.dll` from
+    System32, and neither `%LOCALAPPDATA%\maplibre-native-ffi` nor `%TEMP%\lwjgl_<user>` was created. ⚠ The
+    launcher itself could not be run (no package identity and no Control); the MSIX install is the maintainer's.
+  - **Size, Photos:** the MSIX grows from 136.7 to 173.0 MB (+36.3 MB download) and the installed folder by
+    60.8 MB: 43.0 MB of natives and 18 MB of jars (`lwjgl-vulkan` alone is 8.8 MB). Control, Drive and Calendar are
+    unchanged; Fit, Maps and Timeline have no MSIX yet.
+- **Signing.** The engine and LWJGL DLLs are unsigned; `dxcompiler.dll` and `vcruntime140.dll` carry Microsoft's
+  signature. An MSIX signature covers every file through the block map, so the package is intact either way, and
+  the Store re-signs the package, not the files in it. The App Certification Kit's "Digitally signed file test" is an
+  *optional* desktop-bridge test that warns on an unsigned PE and does not decide onboarding (Microsoft Learn,
+  *Windows Desktop Bridge app tests*, checked 2026-12-24); the packages already carry unsigned PEs (the jpackage
+  launcher, Skiko). ⚠ The direct-download package (`-Ptenshu.msix.direct`) is signed the same way, by package; to
+  clear that warning, or to be safe under Smart App Control, its release would Authenticode-sign the unsigned DLLs
+  with the release certificate before `makeappx` — not done, and not verified that Smart App Control needs it for a
+  packaged app.
+- **Measured** (working set / private bytes, a window of 1800×1200 px at scale 1.5; one run each, so they show no
+  slow leak): the photo scene on the staged package natives, fresh 431 / 583 MiB; after 240 resizes 30 ms apart 483 /
+  1,148; after three cycles of filling the 4K screen, restoring and minimising 478 / 1,246; after 90 s of posted
+  drags and wheel zooms 470 / 1,197. Three maps on one screen (hero, point, full route) 510 / 755 fresh, 570 / 1,288
+  after 150 resizes and a minimise. No crash, no `hs_err` file and no Application Error or WER event after the runs;
+  every close was clean. The no-map baseline was not re-measured (0.22 spike: 252 / 837 MiB).
+- **Not verified:** Intel and NVIDIA drivers (the D3D12/Vulkan texture sharing and the resize path are
+  driver-specific; only AMD has run), Windows on arm64, a real VM without a GPU (the probe was checked by hiding the
+  drivers), a second monitor, a resize dragged by hand, the installed MSIX, and Fit, Maps and Timeline with real
+  data: their dev runs need Control, so their scenes were drawn by a throwaway harness over the bundled Florence
+  archive.

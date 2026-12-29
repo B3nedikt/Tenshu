@@ -34,6 +34,7 @@ struct RootView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             case .connected:
                 PairedAppView()
+                    .deviceExportHost()
             case .absent:
                 ConnectToControlView(
                     appName: "Drive",

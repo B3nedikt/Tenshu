@@ -12,6 +12,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.koin.core.KoinApplication
 import org.koin.core.qualifier.named
 import org.koin.dsl.koinApplication
+import org.koin.dsl.module
+import org.tenshu.core.common.module.ModuleConfiguration
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -152,6 +154,22 @@ class TestSystem internal constructor(
         storageGate: org.tenshu.sync.common.SyncGate = org.tenshu.sync.common.SyncGate.AlwaysAllow,
         /** See `systemTestPlatformModule`'s parameter of the same name: `AwaitPairing`'s pause. */
         pairingWaitPacer: (suspend () -> Unit)? = null,
+        /**
+         * Schema modules only this device's build has, registered after the harness's own. Two
+         * devices handed the same service at different versions are two builds of one app.
+         */
+        extraSchemaConfigs: List<ModuleConfiguration> = emptyList(),
+        /**
+         * Where this device cuts content into segments (`file-large-file-segments.md`), so a test holds segmented
+         * content at a few MiB. ⚠ The same value on every device of a system: a device cutting elsewhere names
+         * other segments.
+         */
+        contentSegmentBytes: Long? = null,
+        /**
+         * A relay other than this system's own, for an opt-in run against a deployed one. ⚠ Nothing this system
+         * exposes of its relay (stores, sweep, clock) then says anything about the device.
+         */
+        deployedRelay: DeployedRelay? = null,
     ): TestClient {
         require(_clients.none { it.deviceId == deviceId }) {
             "TestClient with deviceId=$deviceId already registered"
@@ -165,7 +183,8 @@ class TestSystem internal constructor(
                 systemTestProxyModule(),
                 systemTestPlatformModule(
                     deviceId = deviceId,
-                    relayHttpClient = relayHttpClient,
+                    relayHttpClient = deployedRelay?.httpClient ?: relayHttpClient,
+                    relayUrl = deployedRelay?.url.orEmpty(),
                     pollingIntervalMs = pollingIntervalMs,
                     startBackgroundLoops = !stepped,
                     syncNowMs = syncClock?.let { clock -> { clock.nowMs() } } ?: { System.currentTimeMillis() },
@@ -175,7 +194,15 @@ class TestSystem internal constructor(
                     contentGate = contentGate,
                     storageGate = storageGate,
                     pairingWaitPacer = pairingWaitPacer,
-                )
+                ),
+                module {
+                    single<List<ModuleConfiguration>>(named("platformSchemaConfigs")) { extraSchemaConfigs }
+                    if (contentSegmentBytes != null) {
+                        single<org.tenshu.core.core.TComponent>(named(org.tenshu.core.common.content.ContentSegmentCut.ID)) {
+                            org.tenshu.core.common.content.ContentSegmentCut(contentSegmentBytes)
+                        }
+                    }
+                },
             )
         }
         val client = TestClient(deviceId = deviceId, role = role, koinApp = koinApp, stepped = stepped)
@@ -360,3 +387,6 @@ class TestSystem internal constructor(
         const val DEFAULT_POLLING_INTERVAL_MS = 100L
     }
 }
+
+/** A relay reached over the network: its address with no trailing slash, and the client to reach it with. */
+class DeployedRelay(val url: String, val httpClient: HttpClient)

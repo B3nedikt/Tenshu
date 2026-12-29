@@ -38,6 +38,14 @@ kotlin {
             export(project(":inference-service"))
             // `TenshuPagingPresenter` / `Flow<PagingData>`, which the feed rides.
             export(project(":core-paging"))
+            // PS-2: `CountryLookup` (`nameIn`, `countriesNamed`), so a Swift badge or line can name a
+            // country in the device's language. ⚠ Today Swift names none: the badge is the shared
+            // English copy (`PhotoSearchCopy.badge`), PS-1's posture.
+            export(project(":country-lookup"))
+            // The photo backup Photos runs while Drive is not on the iPhone
+            // (`photos-ios-standalone-library.md` §6): `PhotoBackupSurface`, the status copy and
+            // the background-upload bridge Swift implements. ⚠ Never `:tenshu-sdk-ios-drive`.
+            export(project(":tenshu-sdk-ios-backup"))
         }
     }
 
@@ -49,6 +57,8 @@ kotlin {
                 api(project(":control-shared-logic"))
                 api(project(":inference-service"))
                 api(project(":core-paging"))
+                api(project(":country-lookup"))
+                api(project(":tenshu-sdk-ios-backup"))
             }
         }
         getByName("iosTest") {

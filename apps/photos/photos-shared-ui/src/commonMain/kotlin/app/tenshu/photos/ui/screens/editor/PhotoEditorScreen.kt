@@ -1,5 +1,19 @@
 package app.tenshu.photos.ui.screens.editor
 
+import androidx.compose.foundation.horizontalScroll
+import app.tenshu.ui.input.focusedOnOpen
+import app.tenshu.ui.input.rememberOpenSelection
+import app.tenshu.ui.layout.rememberNavLabelGroup
+import app.tenshu.ui.layout.NavLabelGroup
+import app.tenshu.ui.layout.NavLabel
+import androidx.compose.material3.ProvideTextStyle
+import androidx.compose.foundation.layout.PaddingValues
+import app.tenshu.ui.layout.WindowHeightSizeClass
+import app.tenshu.ui.layout.LocalWindowHeightSizeClass
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.heightIn
 import app.tenshu.photos.shared.resources.*
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.foundation.Canvas
@@ -47,6 +61,7 @@ import androidx.compose.material.icons.outlined.Transform
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import app.tenshu.photos.ui.components.ON_BLACK_ACTION
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -106,6 +121,7 @@ import app.tenshu.photos.edit.TransformEdit
 import app.tenshu.photos.edit.TransformTool
 import app.tenshu.photos.edit.cropHandleAt
 import app.tenshu.photos.model.Photo
+import app.tenshu.ui.components.LightSystemBarIcons
 import app.tenshu.ui.image.decodeToUprightImageBitmap
 import app.tenshu.ui.input.AppKeyboardShortcutHost
 import app.tenshu.ui.input.AppShortcuts
@@ -161,7 +177,10 @@ class MarkupActions(
     val onCancelLabel: () -> Unit = {},
 )
 
-/** The tool panel's height, the same on every tab so the picture does not jump when switching. */
+/**
+ * The tool panel's height, the same on every tab so the picture does not jump when switching. A panel
+ * grows past it at large text, and the tools scroll.
+ */
 private val PANEL_HEIGHT = 96.dp
 
 /** The preview's decode edge. ⚠ The screen, not the save: the save decodes the original again. */
@@ -207,6 +226,9 @@ fun PhotoEditorScreen(
     markup: MarkupActions = MarkupActions(),
     onSaveAsCopy: () -> Unit = {},
 ) {
+    // ⚠ The editor is black in either theme, so the bars' icons must be light in both.
+    LightSystemBarIcons()
+
     // ⚠ Decoded upright off the main thread, once per original — the preview only; the save
     // decodes at full size in the renderer. ⚠ A decode that fails is REPORTED, or the spinner below
     // would spin for ever over bytes that are here and cannot be drawn.
@@ -240,55 +262,78 @@ fun PhotoEditorScreen(
                 )
             }
 
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                val bitmap = preview
-                when {
-                    state.source == EditorSource.UNREADABLE -> Text(
-                        stringResource(Res.string.photos_editor_unreadable),
-                        color = Color.White.copy(alpha = 0.85f),
-                        modifier = Modifier.padding(32.dp),
-                    )
-                    state.source == EditorSource.EDIT_UNKNOWN -> Text(
-                        stringResource(Res.string.photos_editor_edit_unknown),
-                        color = Color.White.copy(alpha = 0.85f),
-                        modifier = Modifier.padding(32.dp),
-                    )
-                    state.source == EditorSource.UNAVAILABLE -> Text(
-                        stringResource(Res.string.photos_editor_unavailable),
-                        color = Color.White.copy(alpha = 0.85f),
-                        modifier = Modifier.padding(32.dp),
-                    )
-                    bitmap == null -> CircularProgressIndicator(color = Color.White)
-                    else -> EditorCanvas(
-                        bitmap = bitmap,
-                        recipe = state.recipe,
-                        cropping = state.tab == EditorTab.TRANSFORM,
-                        marking = state.tab == EditorTab.MARKUP && state.labelDraft == null,
-                        markup = markup,
-                        comparing = state.comparing,
-                        aspectRatio = state.edit.aspectRatioOf(state.edit.aspect, bitmap.width, bitmap.height),
-                        onDragCrop = onDragCrop,
-                        onCompare = onCompare,
-                    )
+            // The photo and its tools: stacked, or side by side where the window is short (a phone
+            // on its side), so the photo keeps the height there is. The tools scroll in both, so
+            // large text never pushes the photo to nothing or a control off the screen.
+            val photo: @Composable (Modifier) -> Unit = { photoModifier ->
+                Box(photoModifier, contentAlignment = Alignment.Center) {
+                    val bitmap = preview
+                    when {
+                        state.source == EditorSource.UNREADABLE -> Text(
+                            stringResource(Res.string.photos_editor_unreadable),
+                            color = Color.White.copy(alpha = 0.85f),
+                            modifier = Modifier.padding(32.dp),
+                        )
+                        state.source == EditorSource.EDIT_UNKNOWN -> Text(
+                            stringResource(Res.string.photos_editor_edit_unknown),
+                            color = Color.White.copy(alpha = 0.85f),
+                            modifier = Modifier.padding(32.dp),
+                        )
+                        state.source == EditorSource.UNAVAILABLE -> Text(
+                            stringResource(Res.string.photos_editor_unavailable),
+                            color = Color.White.copy(alpha = 0.85f),
+                            modifier = Modifier.padding(32.dp),
+                        )
+                        bitmap == null -> CircularProgressIndicator(color = Color.White)
+                        else -> EditorCanvas(
+                            bitmap = bitmap,
+                            recipe = state.recipe,
+                            cropping = state.tab == EditorTab.TRANSFORM,
+                            marking = state.tab == EditorTab.MARKUP && state.labelDraft == null,
+                            markup = markup,
+                            comparing = state.comparing,
+                            aspectRatio = state.edit.aspectRatioOf(state.edit.aspect, bitmap.width, bitmap.height),
+                            onDragCrop = onDragCrop,
+                            onCompare = onCompare,
+                        )
+                    }
                 }
             }
-
-            val ready = state.source == EditorSource.READY && preview != null && !state.saving
-            TransformStrip(state, ready, onRotate, onMirror, onReset)
-            when (state.tab) {
-                EditorTab.TRANSFORM -> {
-                    ToolPanel(state, ready, onAspect, onStraighten, onPerspective)
-                    ToolRow(state.tool, ready, onSelectTool)
-                }
-                EditorTab.ADJUST -> AdjustPanel(state, ready, onSelectAdjustTool, onAdjust, onResetAdjust)
-                EditorTab.FILTER -> FilterPanel(state, ready, onSelectLook, onFilterIntensity)
-                EditorTab.MARKUP -> {
-                    MarkupPanel(state, ready, markup)
-                    MarkupToolRow(state.markupTool, ready, markup.onSelectTool)
+            val tools: @Composable (Modifier) -> Unit = { toolsModifier ->
+                Column(toolsModifier.verticalScroll(rememberScrollState())) {
+                    val ready = state.source == EditorSource.READY && preview != null && !state.saving
+                    TransformStrip(state, ready, onRotate, onMirror, onReset)
+                    when (state.tab) {
+                        EditorTab.TRANSFORM -> {
+                            ToolPanel(state, ready, onAspect, onStraighten, onPerspective)
+                            ToolRow(state.tool, ready, onSelectTool)
+                        }
+                        EditorTab.ADJUST -> AdjustPanel(state, ready, onSelectAdjustTool, onAdjust, onResetAdjust)
+                        EditorTab.FILTER -> FilterPanel(state, ready, onSelectLook, onFilterIntensity)
+                        EditorTab.MARKUP -> {
+                            MarkupPanel(state, ready, markup)
+                            MarkupToolRow(state.markupTool, ready, markup.onSelectTool)
+                        }
+                    }
+                    // ⚠ Drawn only for more than one tab — never a lone tab with nothing to switch to.
+                    if (state.tabs.size > 1) TabRow(state.tabs, state.tab, ready, onSelectTab)
                 }
             }
-            // ⚠ Drawn only for more than one tab — never a lone tab with nothing to switch to.
-            if (state.tabs.size > 1) TabRow(state.tabs, state.tab, ready, onSelectTab)
+            val shortWindow = LocalWindowHeightSizeClass.current == WindowHeightSizeClass.Compact
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                val toolsMax = maxHeight * EDITOR_TOOLS_MAX_FRACTION
+                if (shortWindow && maxWidth >= EDITOR_SIDE_BY_SIDE_MIN_WIDTH) {
+                    Row(Modifier.fillMaxSize()) {
+                        photo(Modifier.weight(1f).fillMaxHeight())
+                        tools(Modifier.width(EDITOR_SIDE_TOOLS_WIDTH).fillMaxHeight())
+                    }
+                } else {
+                    Column(Modifier.fillMaxSize()) {
+                        photo(Modifier.weight(1f).fillMaxWidth())
+                        tools(Modifier.fillMaxWidth().heightIn(max = toolsMax))
+                    }
+                }
+            }
         }
     }
 
@@ -308,11 +353,12 @@ fun PhotoEditorScreen(
             onDismissRequest = markup.onCancelLabel,
             title = { Text(if (draft.id == null) stringResource(Res.string.photos_editor_add_text) else stringResource(Res.string.photos_editor_edit_text)) },
             text = {
+                val field = rememberOpenSelection(text, { text = it.replace('\n', ' ') })
                 OutlinedTextField(
-                    value = text,
-                    onValueChange = { text = it.replace('\n', ' ') },
+                    value = field.value,
+                    onValueChange = field.onValueChange,
                     singleLine = true,
-                    modifier = Modifier.testTag(LABEL_FIELD_TAG),
+                    modifier = Modifier.focusedOnOpen().testTag(LABEL_FIELD_TAG),
                 )
             },
             confirmButton = {
@@ -358,6 +404,10 @@ private fun EditorTopBar(state: PhotoEditorUiState, onClose: () -> Unit, onSave:
             Button(
                 onClick = onSave,
                 enabled = state.canSave,
+                colors = ButtonDefaults.buttonColors(
+                    disabledContainerColor = DISABLED_CONTAINER,
+                    disabledContentColor = DISABLED_LABEL,
+                ),
                 modifier = Modifier.testTag(EDITOR_SAVE_TAG),
             ) { Text(stringResource(Res.string.photos_editor_save)) }
             var menuOpen by remember { mutableStateOf(false) }
@@ -415,25 +465,23 @@ private fun ToolPanel(
     onStraighten: (Float) -> Unit,
     onPerspective: (Float, Float) -> Unit,
 ) {
-    Box(Modifier.fillMaxWidth().height(PANEL_HEIGHT), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxWidth().heightIn(min = PANEL_HEIGHT), contentAlignment = Alignment.Center) {
         when (state.tool) {
             TransformTool.CROP -> LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
             ) {
                 items(AspectPreset.entries) { preset ->
+                    // ⚠ A ratio needs the frame's shape; until the preview is decoded only
+                    // Freeform can be honoured.
+                    val offered = enabled && (state.sourceKnown || preset == AspectPreset.FREEFORM)
                     FilterChip(
                         selected = state.edit.aspect == preset,
                         onClick = { onAspect(preset) },
-                        // ⚠ A ratio needs the frame's shape; until the preview is decoded only
-                        // Freeform can be honoured.
-                        enabled = enabled && (state.sourceKnown || preset == AspectPreset.FREEFORM),
+                        enabled = offered,
                         label = { Text(aspectLabel(preset)) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            labelColor = Color.White,
-                            selectedContainerColor = Color.White,
-                            selectedLabelColor = Color.Black,
-                        ),
+                        colors = editorChipColors(),
+                        border = editorChipBorder(offered, selected = state.edit.aspect == preset),
                     )
                 }
             }
@@ -474,47 +522,68 @@ private fun ToolPanel(
 
 @Composable
 private fun ToolRow(selected: TransformTool, enabled: Boolean, onSelect: (TransformTool) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().padding(vertical = 8.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-    ) {
-        ToolButton(stringResource(Res.string.photos_editor_tab_crop), Icons.Outlined.Crop, selected == TransformTool.CROP, enabled) { onSelect(TransformTool.CROP) }
-        ToolButton(stringResource(Res.string.photos_editor_straighten), Icons.Outlined.Straighten, selected == TransformTool.STRAIGHTEN, enabled) {
+    val labels = rememberNavLabelGroup()
+    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+        ToolButton(stringResource(Res.string.photos_editor_tab_crop), Icons.Outlined.Crop, selected == TransformTool.CROP, enabled, labels, Modifier.weight(1f)) { onSelect(TransformTool.CROP) }
+        ToolButton(stringResource(Res.string.photos_editor_straighten), Icons.Outlined.Straighten, selected == TransformTool.STRAIGHTEN, enabled, labels, Modifier.weight(1f)) {
             onSelect(TransformTool.STRAIGHTEN)
         }
-        ToolButton(stringResource(Res.string.photos_editor_perspective), Icons.Outlined.Transform, selected == TransformTool.PERSPECTIVE, enabled) {
+        ToolButton(stringResource(Res.string.photos_editor_perspective), Icons.Outlined.Transform, selected == TransformTool.PERSPECTIVE, enabled, labels, Modifier.weight(1f)) {
             onSelect(TransformTool.PERSPECTIVE)
         }
     }
 }
 
 @Composable
-private fun ToolButton(label: String, icon: ImageVector, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
-    val tint = if (selected) MaterialTheme.colorScheme.primary else Color.White
-    TextButton(onClick = onClick, enabled = enabled, colors = ButtonDefaults.textButtonColors(contentColor = tint)) {
+private fun ToolButton(
+    label: String,
+    icon: ImageVector,
+    selected: Boolean,
+    enabled: Boolean,
+    /** The names it shares one size with, in a row of equal slots; null to draw it at full size. */
+    labels: NavLabelGroup?,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val tint = if (selected) ON_BLACK_ACTION else Color.White
+    TextButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier,
+        contentPadding = EDITOR_TAB_PADDING,
+        // The scheme's own disabled colour is near-black in the light theme, on the editor's black.
+        colors = ButtonDefaults.textButtonColors(contentColor = tint, disabledContentColor = tint),
+    ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(icon, contentDescription = null, tint = tint)
-            Text(label, style = MaterialTheme.typography.labelMedium, color = tint)
+            if (labels != null) {
+                ProvideTextStyle(MaterialTheme.typography.labelMedium) { NavLabel(label, maxLines = 1, group = labels) }
+            } else {
+                Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
+            }
         }
     }
 }
 
+/** Equal slots with little inset: a side panel at large text has none to spare for the longest name. */
+private val EDITOR_TAB_PADDING = PaddingValues(horizontal = 2.dp, vertical = 8.dp)
+
 /** Crop · Adjust · Filters — Google's tab row, at the bottom (§1.1). */
 @Composable
 private fun TabRow(tabs: List<EditorTab>, current: EditorTab, enabled: Boolean, onSelect: (EditorTab) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().padding(bottom = 4.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-    ) {
+    val labels = rememberNavLabelGroup()
+    Row(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
         for (tab in tabs) {
             val on = tab == current
-            val tint = if (on) MaterialTheme.colorScheme.primary else Color.White
+            val tint = if (on) ON_BLACK_ACTION else Color.White
             TextButton(
                 onClick = { onSelect(tab) },
                 enabled = enabled,
-                modifier = Modifier.testTag(editorTabTag(tab)).semantics { selected = on },
-                colors = ButtonDefaults.textButtonColors(contentColor = tint),
-            ) { Text(stringResource(tab.title), color = tint, style = MaterialTheme.typography.labelLarge) }
+                contentPadding = EDITOR_TAB_PADDING,
+                modifier = Modifier.weight(1f).testTag(editorTabTag(tab)).semantics { selected = on },
+                // The scheme's own disabled colour is near-black in the light theme, on the editor's black.
+                colors = ButtonDefaults.textButtonColors(contentColor = tint, disabledContentColor = tint),
+            ) { NavLabel(stringResource(tab.title), maxLines = 1, group = labels) }
         }
     }
 }
@@ -531,7 +600,7 @@ private fun AdjustPanel(
     onAdjust: (AdjustTool, Float) -> Unit,
     onReset: (AdjustTool) -> Unit,
 ) {
-    Box(Modifier.fillMaxWidth().height(PANEL_HEIGHT), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxWidth().heightIn(min = PANEL_HEIGHT), contentAlignment = Alignment.Center) {
         val open = state.adjustTool
         if (open == null) {
             LazyRow(
@@ -547,6 +616,7 @@ private fun AdjustPanel(
                         label = { Text(stringResource(tool.title).let { if (value == 0) it else "$it  ${signed(value)}" }) },
                         modifier = Modifier.testTag(adjustToolTag(tool)),
                         colors = editorChipColors(),
+                        border = editorChipBorder(enabled, selected = value != 0),
                     )
                 }
             }
@@ -585,7 +655,7 @@ private fun FilterPanel(
 ) {
     val filter = state.recipe.filter
     Column(
-        Modifier.fillMaxWidth().height(PANEL_HEIGHT),
+        Modifier.fillMaxWidth().heightIn(min = PANEL_HEIGHT),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -614,6 +684,7 @@ private fun FilterPanel(
                     label = { Text(stringResource(Res.string.photos_editor_original)) },
                     modifier = Modifier.testTag(filterLookTag(null)),
                     colors = editorChipColors(),
+                    border = editorChipBorder(enabled, selected = filter == null),
                 )
             }
             items(FilterLook.entries) { look ->
@@ -624,6 +695,7 @@ private fun FilterPanel(
                     label = { Text(look.label) },
                     modifier = Modifier.testTag(filterLookTag(look)),
                     colors = editorChipColors(),
+                    border = editorChipBorder(enabled, selected = filter?.look == look),
                 )
             }
         }
@@ -637,7 +709,7 @@ private fun FilterPanel(
 @Composable
 private fun MarkupPanel(state: PhotoEditorUiState, enabled: Boolean, actions: MarkupActions) {
     Column(
-        Modifier.fillMaxWidth().height(PANEL_HEIGHT).padding(horizontal = 12.dp),
+        Modifier.fillMaxWidth().heightIn(min = PANEL_HEIGHT).padding(horizontal = 12.dp),
         verticalArrangement = Arrangement.Center,
     ) {
         val brush = state.brush
@@ -702,7 +774,12 @@ private fun MarkupPanel(state: PhotoEditorUiState, enabled: Boolean, actions: Ma
 /** Pen · Highlighter · Redact · Text — §1.2's order. */
 @Composable
 private fun MarkupToolRow(selected: MarkupTool, enabled: Boolean, onSelect: (MarkupTool) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+    // As wide as their names, scrolling where those do not fit: an equal quarter is too narrow for
+    // the longest at large text.
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 8.dp),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+    ) {
         for (tool in MarkupTool.entries) {
             val icon = when (tool) {
                 MarkupTool.PEN -> Icons.Outlined.Draw
@@ -711,18 +788,30 @@ private fun MarkupToolRow(selected: MarkupTool, enabled: Boolean, onSelect: (Mar
                 MarkupTool.TEXT -> Icons.Outlined.TextFields
             }
             Box(Modifier.testTag(markupToolTag(tool)).semantics { this.selected = selected == tool }) {
-                ToolButton(stringResource(tool.title), icon, selected == tool, enabled) { onSelect(tool) }
+                ToolButton(stringResource(tool.title), icon, selected == tool, enabled, labels = null) { onSelect(tool) }
             }
         }
     }
 }
+
+// ⚠ What is disabled on the editor's black. The light scheme's own disabled colours are near-black.
+private val DISABLED_LABEL = Color.White.copy(alpha = 0.6f)
+private val DISABLED_CONTAINER = Color.White.copy(alpha = 0.16f)
+private val DISABLED_SELECTED_CONTAINER = Color.White.copy(alpha = 0.24f)
+private val DISABLED_OUTLINE = Color.White.copy(alpha = 0.3f)
 
 @Composable
 private fun editorChipColors() = FilterChipDefaults.filterChipColors(
     labelColor = Color.White,
     selectedContainerColor = Color.White,
     selectedLabelColor = Color.Black,
+    disabledLabelColor = DISABLED_LABEL,
+    disabledSelectedContainerColor = DISABLED_SELECTED_CONTAINER,
 )
+
+@Composable
+private fun editorChipBorder(enabled: Boolean, selected: Boolean) =
+    FilterChipDefaults.filterChipBorder(enabled, selected, disabledBorderColor = DISABLED_OUTLINE)
 
 private fun signed(v: Int): String = if (v > 0) "+$v" else "$v"
 
@@ -1089,3 +1178,12 @@ fun PhotoEditorRoute(
         },
     )
 }
+
+/** The tool column beside the photo when the window is short. */
+private val EDITOR_SIDE_TOOLS_WIDTH = 360.dp
+
+/** The narrowest window that has room for a photo beside the tool column; below it the tools go under. */
+private val EDITOR_SIDE_BY_SIDE_MIN_WIDTH = 560.dp
+
+/** The most of the screen the tools may take under the photo before they scroll. */
+private const val EDITOR_TOOLS_MAX_FRACTION = 0.5f

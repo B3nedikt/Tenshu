@@ -61,33 +61,40 @@ class InMemoryCommerceStore(
             rail = rail,
             displayName = displayName,
         )
+        // ⚠ The row first: whoever finds the address must find the account behind it.
         accountsById[account.id] = account
-        accountIdByEmail[emailNormalised] = account.id
+        if (accountIdByEmail.putIfAbsent(emailNormalised, account.id) != null) {
+            accountsById.remove(account.id)
+            throw AccountExistsException()
+        }
         return account
     }
 
-    override fun closeAccount(accountId: String, closedAt: Long) {
+    override fun closeAccount(accountId: String, closedAt: Long): Unit = synchronized(lifecycleLock) {
         val existing = accountsById[accountId] ?: return
+        deleteSessionsForAccount(accountId)
         // ⚠ Idempotent, keeping the ORIGINAL closedAt: re-closing must not restart the grace
         // clock, or a repeated call would quietly extend retention past the published terms.
         if (existing.status == AccountStatus.Closed) return
         accountsById[accountId] = existing.copy(status = AccountStatus.Closed, closedAt = closedAt)
     }
 
-    override fun reopenAccount(accountId: String) {
+    override fun reopenAccount(accountId: String): Unit = synchronized(lifecycleLock) {
         val existing = accountsById[accountId] ?: return
         if (existing.status == AccountStatus.Active) return
         // ⚠ An erased account is never reopened: it names nobody, and reopening would stop the
         // content deletion its owner asked for.
         if (existing.erasedAt != null) return
         accountsById[accountId] = existing.copy(status = AccountStatus.Active, closedAt = null)
+        deleteSessionsForAccount(accountId)
     }
 
-    private val eraseLock = Any()
+    /** Held while an account's status changes, and by what may only be written while it stands (Postgres: the row lock). */
+    private val lifecycleLock = Any()
 
     // ⚠ Synchronised: the check-then-set below must not let two concurrent confirmations both
     // see "not erased" (Postgres gets the same from `SELECT … FOR UPDATE`).
-    override fun eraseAccount(accountId: String, erasedAt: Long): Boolean = synchronized(eraseLock) {
+    override fun eraseAccount(accountId: String, erasedAt: Long): Boolean = synchronized(lifecycleLock) {
         val existing = accountsById[accountId] ?: return false
         if (existing.erasedAt != null) return false
         val email = existing.emailNormalised
@@ -225,8 +232,16 @@ class InMemoryCommerceStore(
             it.status == AccountStatus.Closed &&
                 it.closedAt != null &&
                 it.closedAt >= closedSince &&
-                (!it.stripeCustomerId.isNullOrBlank() || !it.iapOriginalTxnId.isNullOrBlank())
+                (!it.stripeCustomerId.isNullOrBlank() || !it.iapOriginalTxnId.isNullOrBlank() ||
+                    openCheckoutSessions.containsKey(it.id))
         }
+
+    override fun accountsBilledByGoogleAndStripe(nowMs: Long): List<Account> = accountsById.values.filter { account ->
+        account.closedAt == null && account.rail == Rail.IapGoogle && account.stripeCustomerId != null &&
+            listOf(EntitlementSource.IapGoogle, EntitlementSource.Stripe).all { source ->
+                entitlements.any { it.accountId == account.id && it.source == source && nowMs in it.validFrom..it.validUntil }
+            }
+    }
 
     override fun countVerifiedOpenAccounts(verifiedSinceMs: Long): Int =
         accountsById.values.count { a ->
@@ -234,7 +249,7 @@ class InMemoryCommerceStore(
             verifiedAt != null && verifiedAt >= verifiedSinceMs && a.closedAt == null && a.erasedAt == null
         }
 
-    override fun expireUnverifiedAccounts(olderThanMs: Long): Int = synchronized(eraseLock) {
+    override fun expireUnverifiedAccounts(olderThanMs: Long): Int = synchronized(lifecycleLock) {
         // ⚠ Same guards as PostgresCommerceStore.expireUnverifiedAccounts — keep them in step.
         val eligible = accountsById.values.filter { account ->
             val id = account.id
@@ -274,21 +289,49 @@ class InMemoryCommerceStore(
     override fun findAccountById(id: String): Account? = accountsById[id]
 
     override fun findAccountByStripeCustomerId(stripeCustomerId: String): Account? =
-        accountsById.values.firstOrNull { it.stripeCustomerId == stripeCustomerId }
+        accountsById.values.filter { it.stripeCustomerId == stripeCustomerId }
+            .minByOrNull { if (it.status == AccountStatus.Active) 0 else 1 }
 
-    override fun markEmailVerified(accountId: String, verifiedAt: Long): Boolean =
-        accountsById.computeIfPresent(accountId) { _, a -> a.copy(emailVerifiedAt = a.emailVerifiedAt ?: verifiedAt) } != null
+    override fun markEmailVerified(accountId: String, verifiedAt: Long): Boolean = synchronized(lifecycleLock) {
+        if (accountsById[accountId]?.erasedAt != null) return false
+        return accountsById.computeIfPresent(accountId) { _, a -> a.copy(emailVerifiedAt = a.emailVerifiedAt ?: verifiedAt) } != null
+    }
 
     override fun attachStripeCustomer(accountId: String, stripeCustomerId: String): Boolean =
         accountsById.computeIfPresent(accountId) { _, a ->
             a.copy(stripeCustomerId = stripeCustomerId, rail = Rail.Stripe)
         } != null
 
+    override fun rememberStripeCustomer(accountId: String, stripeCustomerId: String) {
+        accountsById.computeIfPresent(accountId) { _, a -> a.copy(stripeCustomerId = a.stripeCustomerId ?: stripeCustomerId) }
+    }
+
+    private val openCheckoutSessions = ConcurrentHashMap<String, String>()
+
+    override fun openCheckoutSession(accountId: String): String? = openCheckoutSessions[accountId]
+
+    override fun replaceOpenCheckoutSession(accountId: String, expected: String?, sessionId: String?): Boolean {
+        var replaced = false
+        accountsById.computeIfPresent(accountId) { _, account ->
+            if (openCheckoutSessions[accountId] == expected && (sessionId == null || account.status == AccountStatus.Active)) {
+                if (sessionId == null) openCheckoutSessions.remove(accountId) else openCheckoutSessions[accountId] = sessionId
+                replaced = true
+            }
+            account
+        }
+        return replaced
+    }
+
+    override fun findAccountByStoreRef(storeRef: String): Account? =
+        accountsById.values.filter { it.iapOriginalTxnId == storeRef }
+            .minWithOrNull(compareBy({ it.status != AccountStatus.Active }, { it.createdAt }))
+
     override fun setStoreRail(accountId: String, rail: Rail, storeRef: String) {
         accountsById.computeIfPresent(accountId) { _, a -> a.copy(rail = rail, iapOriginalTxnId = storeRef) }
     }
 
-    override fun bindOwner(accountId: String, ownerId: String, boundAt: Long) {
+    override fun bindOwner(accountId: String, ownerId: String, boundAt: Long): Boolean = synchronized(lifecycleLock) {
+        if (accountsById[accountId]?.status == AccountStatus.Closed) return false
         synchronized(ownerLock) {
             // Supersede the account's current live binding, then insert the fresh live row.
             owners.replaceAll { row ->
@@ -296,10 +339,18 @@ class InMemoryCommerceStore(
             }
             owners.add(AccountOwner(accountId = accountId, ownerId = ownerId, boundAt = boundAt))
         }
+        return true
     }
 
     override fun liveOwner(accountId: String): String? = synchronized(ownerLock) {
         owners.firstOrNull { it.accountId == accountId && it.supersededAt == null }?.ownerId
+    }
+
+    override fun liveOwnerSince(accountId: String): Long? = synchronized(ownerLock) {
+        val ofAccount = owners.filter { it.accountId == accountId }
+        val live = ofAccount.firstOrNull { it.supersededAt == null } ?: return@synchronized null
+        ofAccount.filter { it.ownerId != live.ownerId }.mapNotNull { it.supersededAt }.maxOrNull()
+            ?: ofAccount.minOf { it.boundAt }
     }
 
     override fun accountIdForOwner(ownerId: String): String? = synchronized(ownerLock) {
@@ -325,9 +376,12 @@ class InMemoryCommerceStore(
         verifications.remove(emailNormalised)
     }
 
-    override fun createSession(tokenHash: String, accountId: String, createdAt: Long, expiresAt: Long) {
-        sessions[tokenHash] = Session(tokenHash, accountId, createdAt, expiresAt)
-    }
+    override fun createSession(tokenHash: String, accountId: String, createdAt: Long, expiresAt: Long): Boolean =
+        synchronized(lifecycleLock) {
+            if (accountsById[accountId]?.erasedAt != null) return false
+            sessions[tokenHash] = Session(tokenHash, accountId, createdAt, expiresAt)
+            return true
+        }
 
     override fun getSession(tokenHash: String): Session? = sessions[tokenHash]
 
@@ -393,8 +447,8 @@ class InMemoryCommerceStore(
     /** Test/read helper — the versioned acceptance trail, in insertion order. */
     fun acceptances(): List<Acceptance> = acceptances.toList()
 
-    // Under eraseLock, like the expiry sweep, so "exists, then append" cannot interleave with it.
-    override fun recordAcceptance(acceptance: Acceptance): Boolean = synchronized(eraseLock) {
+    // Under lifecycleLock, like the expiry sweep, so "exists, then append" cannot interleave with it.
+    override fun recordAcceptance(acceptance: Acceptance): Boolean = synchronized(lifecycleLock) {
         if (!accountsById.containsKey(acceptance.accountId)) return false
         acceptances.add(acceptance)
     }

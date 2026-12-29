@@ -180,3 +180,9 @@ private fun cosine(a: FloatArray, b: FloatArray): Float {
     for (i in a.indices) sum += a[i] * b[i]
     return sum
 }
+
+/** [clusterFaces]' own centroid steps, for PT-5a's candidates (`petGroupingCandidates`) to replay exactly. */
+internal fun normaliseTemplate(vector: FloatArray): FloatArray = normalise(vector)
+
+internal fun absorbTemplate(centroid: FloatArray, newSize: Int, vector: FloatArray): FloatArray =
+    absorb(centroid, newSize, vector)

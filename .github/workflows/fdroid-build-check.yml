@@ -59,7 +59,7 @@ jobs:
           echo "$VERSION_NAME" | grep -Eq '^[0-9]+(\.[0-9]+)*$' \
             || { echo "::error::version_name must look like 1.0.2, got '$VERSION_NAME'"; exit 1; }
 
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
       # The build image, the SDK it installs and one app's Gradle build do not fit beside the
       # runner's preinstalled toolchains.
@@ -99,7 +99,7 @@ jobs:
           cd "$RUNNER_TEMP/fdroiddata/tmp"
           find . -name '*.apk' -exec sha256sum {} + | tee -a "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: fdroid-build-${{ inputs.app }}-${{ inputs.version_code }}
           path: |

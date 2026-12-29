@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import app.tenshu.control.inference.ModelRow
 import app.tenshu.control.inference.ModelSetup
 import app.tenshu.control.inference.ModelsAvailability
 import org.junit.Rule
@@ -29,6 +30,13 @@ import org.tenshu.ui.test.NoMotion
  * hand.
  */
 class ModelsScreenStatesTest {
+
+    /**
+     * Control before OB-1: no download can be ended. ⚠ What these cases pin (no stop, no removal
+     * under an update) is the screen's rule for **any** repository without a cancel.
+     */
+    private val NoCancel = ControlModelsCapabilities.copy(cancel = false)
+
 
     @get:Rule
     val composeTestRule = createComposeRule(NoMotion)
@@ -121,14 +129,14 @@ class ModelsScreenStatesTest {
      */
     @Test
     fun aRunningDownloadIsShownOnOpenAndHoldsOnlyItsOwnRow() {
-        open(ModelsUiState(ControlModelsCapabilities, availability = listed(listOf(absent.row(download = download(104_857_600)), held.row()))))
+        open(ModelsUiState(NoCancel, availability = listed(listOf(absent.row(download = download(104_857_600)), held.row()))))
 
         composeTestRule.onNodeWithText("100 MB of 383 MB").assertIsDisplayed()
         assertEquals(setOf("Remove Faces"), rowButtons())
         composeTestRule.onNodeWithContentDescription("Remove Faces").assertIsEnabled().performClick()
         assertEquals(listOf("remove:faces"), pressed)
         // ⚠ A second download beside it can be pressed: this repository queues it.
-        state = ModelsUiState(ControlModelsCapabilities, availability = listed(listOf(absent.row(download = download(104_857_600)), absent.copy(modelId = "other", name = "Other").row())))
+        state = ModelsUiState(NoCancel, availability = listed(listOf(absent.row(download = download(104_857_600)), absent.copy(modelId = "other", name = "Other").row())))
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithContentDescription("Download Other").assertIsEnabled().performClick()
         assertEquals("download:other", pressed.last())
@@ -138,16 +146,16 @@ class ModelsScreenStatesTest {
         composeTestRule.onNodeWithText("383 MB · $QUEUED_FOR_A_DOWNLOAD").assertIsDisplayed()
         assertEquals(0, buttons("Download Other"))
         // And it goes when it starts.
-        state = ModelsUiState(ControlModelsCapabilities, availability = listed(listOf(absent.row(), absent.copy(modelId = "other", name = "Other").row(download = download(0)))))
+        state = ModelsUiState(NoCancel, availability = listed(listOf(absent.row(), absent.copy(modelId = "other", name = "Other").row(download = download(0)))))
         composeTestRule.waitForIdle()
         assertEquals(0, texts("383 MB · $QUEUED_FOR_A_DOWNLOAD"))
-        state = ModelsUiState(ControlModelsCapabilities, availability = listed(listOf(absent.row(download = download(104_857_600)), held.row())))
+        state = ModelsUiState(NoCancel, availability = listed(listOf(absent.row(download = download(104_857_600)), held.row())))
         composeTestRule.waitForIdle()
         // ⚠ No way to stop it is drawn where the repository has none.
         assertEquals(0, buttons("Stop downloading SigLIP"))
 
         // Before the first byte: said, with the size.
-        state = ModelsUiState(ControlModelsCapabilities, availability = listed(listOf(absent.row(download = download(null)))))
+        state = ModelsUiState(NoCancel, availability = listed(listOf(absent.row(download = download(null)))))
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("Downloading… · 383 MB").assertIsDisplayed()
     }
@@ -164,7 +172,7 @@ class ModelsScreenStatesTest {
         assertEquals(listOf("remove:faces", "download:faces"), pressed)
 
         // ⚠ While the update is fetched the model is still installed, and is not removed under it.
-        state = ModelsUiState(ControlModelsCapabilities, availability = listed(listOf(held.copy(updateAvailable = true).row(download = download(104_857_600)))))
+        state = ModelsUiState(NoCancel, availability = listed(listOf(held.copy(updateAvailable = true).row(download = download(104_857_600)))))
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("100 MB of 383 MB").assertIsDisplayed()
         assertEquals(emptySet(), rowButtons())
@@ -218,16 +226,15 @@ class ModelsScreenStatesTest {
 
     /**
      * ⚠⚠ What a repository cannot do is not drawn, and what it can is: the same screen over
-     * another platform's capabilities has a stop, a second download choice, no indexing section
+     * another platform's capabilities has a stop, a mobile-data question, no indexing section
      * and no switch for a feature that platform does not have.
      */
     @Test
     fun whatTheRepositoryCannotDoIsNotDrawn() {
         val rows = listed(listOf(absent.row(), absent.copy(modelId = "other", name = "Other").row(download = download(1))))
-        open(ModelsUiState(ControlModelsCapabilities, availability = rows, consents = listOf(CapabilityConsent(search))))
+        open(ModelsUiState(NoCancel, availability = rows, consents = listOf(CapabilityConsent(search))))
 
         assertEquals(0, buttons("Stop downloading Other"))
-        assertEquals(0, buttons("Download SigLIP using mobile data"))
         composeTestRule.onNodeWithText("Indexing photos").assertIsDisplayed()
 
         val elsewhere = ModelsCapabilities(
@@ -241,17 +248,18 @@ class ModelsScreenStatesTest {
         )
         val on = listOf(CapabilityConsent(search, realm = true, device = true))
         val others = mapOf(search to listOf(OtherDeviceConsent("dev-laptop", "Laptop", allowed = true)))
-        state = ModelsUiState(ControlModelsCapabilities, availability = rows, consents = on, consentsRead = true, otherDevices = others)
+        state = ModelsUiState(NoCancel, availability = rows, consents = on, consentsRead = true, otherDevices = others)
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("On for this device and 1 other device").assertIsDisplayed()
 
-        state = ModelsUiState(availability = rows, capabilities = elsewhere, consents = on, consentsRead = true, otherDevices = others)
+        state = ModelsUiState(availability = rows, capabilities = elsewhere, consents = on, consentsRead = true, otherDevices = others, onUnmeteredNetwork = false)
         composeTestRule.waitForIdle()
         // ⚠ A device the feature screen would not list is not counted in the summary either.
         composeTestRule.onNodeWithText("On for this device").assertIsDisplayed()
 
         composeTestRule.onNodeWithContentDescription("Stop downloading Other").performClick()
-        composeTestRule.onNodeWithContentDescription("Download SigLIP using mobile data").performClick()
+        composeTestRule.onNodeWithContentDescription("Download SigLIP").performClick()
+        composeTestRule.onNodeWithText("Use mobile data").performClick()
         assertEquals(listOf("cancel:other", "cellular:siglip"), pressed)
         assertEquals(0, texts("Indexing photos"))
         assertEquals(0, texts("Index now"))
@@ -261,6 +269,130 @@ class ModelsScreenStatesTest {
         state = state.copy(message = ModelsMessage.StoreReadOnly)
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText(STORE_REFUSED).assertIsDisplayed()
+    }
+
+    private val asksOffWifi = ControlModelsCapabilities.copy(cellularChoice = true)
+
+    private fun openOn(unmetered: Boolean?, capabilities: ModelsCapabilities = asksOffWifi, rows: List<ModelRow> = listOf(absent.row())) =
+        open(ModelsUiState(capabilities, availability = listed(rows), onUnmeteredNetwork = unmetered))
+
+    private fun pressDownload(name: String = "SigLIP") {
+        composeTestRule.onNodeWithContentDescription("Download $name").performClick()
+        composeTestRule.waitForIdle()
+    }
+
+    private fun assertNotAsked() = assertEquals(0, texts("Use mobile data?"))
+
+    @Test
+    fun onWifiADownloadStartsWithoutAQuestion() {
+        openOn(unmetered = true)
+        // ⚠ One button: the choice is a question, never a second icon.
+        assertEquals(0, buttons("Download SigLIP using mobile data"))
+        pressDownload()
+
+        assertNotAsked()
+        assertEquals(listOf("download:siglip"), pressed)
+    }
+
+    @Test
+    fun offWifiADownloadAsksFirstAndEachAnswerDoesWhatItSays() {
+        openOn(unmetered = false)
+        val answers = listOf(
+            "Use mobile data" to listOf("cellular:siglip"),
+            "Wait for Wi-Fi" to listOf("download:siglip"),
+            "Cancel" to emptyList(),
+        )
+        answers.forEach { (answer, starts) ->
+            pressed.clear()
+            pressDownload()
+            composeTestRule.onNodeWithText("Use mobile data?").assertIsDisplayed()
+            composeTestRule.onNodeWithText("You're not on Wi-Fi. Downloading SigLIP will use about 383 MB of mobile data.").assertIsDisplayed()
+            assertEquals(emptyList(), pressed, "asked before anything starts")
+
+            composeTestRule.onNodeWithText(answer).performClick()
+            composeTestRule.waitForIdle()
+            assertEquals(starts, pressed, answer)
+            assertNotAsked()
+        }
+    }
+
+    /** ⚠⚠ The answer is about the model that was pressed, not the first that could be downloaded. */
+    @Test
+    fun withTwoModelsTheAnswerStartsTheOneThatWasPressed() {
+        openOn(unmetered = false, rows = listOf(absent.row(), held.copy(updateAvailable = true).row()))
+        pressDownload("Faces")
+        composeTestRule.onNodeWithText("You're not on Wi-Fi. Downloading Faces", substring = true).assertIsDisplayed()
+
+        composeTestRule.onNodeWithText("Use mobile data").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(listOf("cellular:${held.modelId}"), pressed)
+    }
+
+    /** An update is a download too, of the size the catalog offers and not the size installed. */
+    @Test
+    fun offWifiAnUpdateAsksWithTheUpdatesOwnSize() {
+        val update = held.copy(updateAvailable = true).row()
+        val setup = update.setup as ModelSetup.Held
+        val offered = (setup.update as ModelSetup.Update.Available).model.copy(downloadBytes = 401_604_608)
+        openOn(unmetered = false, rows = listOf(update.copy(setup = setup.copy(update = ModelSetup.Update.Available(offered, last = null)))))
+        pressDownload("Faces")
+
+        composeTestRule.onNodeWithText("You're not on Wi-Fi. Downloading Faces will use about 383 MB of mobile data.").assertIsDisplayed()
+    }
+
+    /** ⚠⚠ Not known is not a yes: the download is held to Wi-Fi, and nothing false is said of the network. */
+    @Test
+    fun onAnUnknownNetworkADownloadIsWifiOnlyWithoutAQuestion() {
+        openOn(unmetered = null)
+        pressDownload()
+
+        assertNotAsked()
+        assertEquals(listOf("download:siglip"), pressed)
+    }
+
+    @Test
+    fun aPlatformWithoutTheChoiceNeverAsks() {
+        openOn(unmetered = false, capabilities = ControlModelsCapabilities)
+        pressDownload()
+
+        assertNotAsked()
+        assertEquals(listOf("download:siglip"), pressed)
+    }
+
+    /** ⚠ Its text says the phone is not on Wi-Fi, so it goes when that is no longer known to be true. */
+    @Test
+    fun theQuestionGoesWhenTheNetworkChanges() {
+        openOn(unmetered = false)
+        val offWifi = state
+        listOf(true, null).forEach { now ->
+            pressDownload()
+            composeTestRule.onNodeWithText("Use mobile data?").assertIsDisplayed()
+
+            state = offWifi.copy(onUnmeteredNetwork = now)
+            composeTestRule.waitForIdle()
+            assertNotAsked()
+            state = offWifi
+            composeTestRule.waitForIdle()
+            assertNotAsked()
+        }
+        assertEquals(emptyList(), pressed)
+    }
+
+    /** ⚠ The question goes with the button it came from, and does not come back by itself later. */
+    @Test
+    fun theQuestionGoesWhenItsRowOffersNoDownloadAnyMore() {
+        openOn(unmetered = false)
+        val offered = state
+        pressDownload()
+        composeTestRule.onNodeWithText("Use mobile data?").assertIsDisplayed()
+
+        state = offered.copy(availability = listed(listOf(absent.row(download = download(1)))))
+        composeTestRule.waitForIdle()
+        assertNotAsked()
+        state = offered
+        composeTestRule.waitForIdle()
+        assertNotAsked()
+        assertEquals(emptyList(), pressed)
     }
 
     /** A device that is offered no model says why, and offers nothing: no row, no section, no switch. */
@@ -290,7 +422,7 @@ class ModelsScreenStatesTest {
         composeTestRule.onNodeWithText("Laptop").assertIsDisplayed()
         composeTestRule.onNodeWithText(turnOffEverywhereLabel(search)).assertIsDisplayed()
         // ⚠⚠ A roster that is not known now: its rows stay, and none of them can be written.
-        val laptopSwitch = androidx.compose.ui.test.isToggleable() and androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.hasText("Laptop"))
+        val laptopSwitch = androidx.compose.ui.test.isToggleable() and androidx.compose.ui.test.hasText("Laptop")
         composeTestRule.onNode(laptopSwitch).assertIsEnabled()
         current = current.copy(otherDevicesKnown = false)
         composeTestRule.waitForIdle()

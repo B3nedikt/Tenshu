@@ -40,7 +40,9 @@ catch in app code. It stops the abort and should not be mistaken for the design.
 - **D3 — Rename rather than ship a lying name.** The op moves to a neutral id. ⚠ The `Params` keys
   are derived (`"${ID}/path"`), so the id change moves every param key with it — see §4.
 - **D4 — Desktop's op parameter is NOT decided yet**, because it depends on an unanswered
-  platform question (§5). iOS does not wait for it.
+  platform question (§5). iOS does not wait for it. ⚠ **Decided since, elsewhere**: the parameter
+  is the name of a staged copy, never a path
+  ([`file-streaming-upload.md`](file-streaming-upload.md) D5, as built §6e and §6f).
 - **D5 — Package flattening is a separate track** and stays in the *picker*, not the op. On iOS
   `stageForUpload` must copy while the security scope is live (`FilesView.swift`), which is before
   any op runs, so the op will always receive an already-flat source. Tracked in `tech-debt.md`.
@@ -131,7 +133,9 @@ from a `SocketChannel` via `--add-opens java.base/sun.nio.ch` — but `SCM_RIGHT
 alongside iOS"*) replaces with `macosMain` wholesale. A native in-process app is **its own
 responsible TCC subject**, so the cross-process question dissolves there exactly as the camera-TCC
 SIGKILL does (`desktop-qr-scanning.md` §9; milestones.md:267). Leaving desktop on `UploadFile(data)`
-with P0's guard is the cheaper answer and the right one.
+with P0's guard is the cheaper answer and the right one. ⚠ **Superseded**: desktop left
+`UploadFile(data)` without passing a descriptor, by staging a copy the proxy opens by name
+([`file-streaming-upload.md`](file-streaming-upload.md) §6f).
 
 ⚠ That native move is itself gated behind two cheap probes and milestones.md says outright that if
 both come back favourable the re-platform is not justified — so this is a reason **not to

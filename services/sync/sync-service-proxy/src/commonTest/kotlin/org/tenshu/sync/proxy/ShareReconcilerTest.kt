@@ -169,8 +169,8 @@ class ShareReconcilerTest {
             },
             describeAll = { _, contents -> described += contents.keys; true },
             rowVersion = { null },
-            copier = { _, _ -> null },
-            reviver = { _, _ -> RealmContentDescribe.Failed },
+            copier = { contentId, _ -> copies[contentId] },
+            reviver = { contentId, _ -> revives += contentId; revivedRefs[contentId]?.let { RealmContentDescribe.Freed(it) } ?: RealmContentDescribe.Failed },
             sourced = { true },
             readable = { contentId, _ -> onReadable(contentId); contentId !in unreadableNow },
             awaitEmitIdle = { onEmitIdle(); emitWait() },
@@ -179,6 +179,15 @@ class ShareReconcilerTest {
             passIntervalMs = 0L,
             publications = publications,
         )
+        /** What a revive answers, by content, and the revives asked for. */
+        val revivedRefs = mutableMapOf<String, List<String>>()
+        val revives = mutableListOf<String>()
+
+        /** What a restore's copy answers, by content. */
+        val copies = mutableMapOf<String, org.tenshu.sync.common.RealmContentCopy>()
+
+        /** Contents the personal relay holds as segments, with the size their index states. */
+        val segmentedNow = mutableMapOf<String, Long>()
         val reconciler = ShareReconciler(
             sessionContext = ctx,
             realmRegistry = registry,
@@ -190,7 +199,16 @@ class ShareReconcilerTest {
                     if (contentId in thumbnailsHeld) RealmContentDescribe.Described(listOf("blob-$contentId")) else RealmContentDescribe.Unsourced
                 } else {
                     placed += contentId
-                    if (contentId in placeFails || contentId in placeFailsNow) RealmContentDescribe.Failed else RealmContentDescribe.Described(listOf("blob-$contentId"))
+                    val segmented = segmentedNow[contentId]
+                    when {
+                        contentId in placeFails || contentId in placeFailsNow -> RealmContentDescribe.Failed
+                        segmented != null -> RealmContentDescribe.Described(
+                            refs = listOf("index-$contentId"),
+                            segments = mapOf("$contentId-s0" to listOf("blob-s0"), "$contentId-s1" to listOf("blob-s1")),
+                            segmentedSize = segmented,
+                        )
+                        else -> RealmContentDescribe.Described(listOf("blob-$contentId"))
+                    }
                 }
             },
             thumbnailPlacer = { contentId, _, _ ->
@@ -1427,6 +1445,79 @@ class ShareReconcilerTest {
     }
 
     // ---- size and date (`drive-shared-placements.md` §4.3, PL1b) ---------------------------------------------------
+
+    /** `file-large-file-segments.md` §11.12: the size says whether a row names segments, so only the copy sets one over the cut. */
+    @Test
+    fun aSegmentedFile_isDescribedWithItsSegments_andItsRowCarriesTheIndexsSize_throughARename() = runTest {
+        val f = Fixture(backgroundScope)
+        f.shared()
+        val indexSize = 20L * 1024 * 1024 * 1024
+        f.segmentedNow["c-big"] = indexSize
+        // The personal row states no size at all.
+        f.file("/trip/inner/big.bin", "c-big")
+        f.reconcile()
+        val added = assertNotNull(f.liveTree()["/trip/inner/big.bin"])
+        assertEquals(indexSize, f.metadataOf(added)?.size)
+        assertTrue(f.described.containsAll(listOf("c-big", "c-big-s0", "c-big-s1")), "described: ${f.described}")
+
+        // A date arriving later rewrites the row with no copy: the size stays.
+        f.sized("/trip/inner/big.bin", "c-big", size = 5, modified = 9_000)
+        f.reconcile()
+        assertEquals(SharedFileMetadata(indexSize, 9_000), f.metadataOf(added))
+    }
+
+    @Test
+    fun aRestore_writesTheIndexsSize_andNeverKeepsASizeOverTheCutForOneObject() = runTest {
+        val f = Fixture(backgroundScope)
+        f.shared()
+        f.sized("/trip/inner/new.bin", "c-new", size = 12, modified = 1_000)
+        f.reconcile()
+        val fileId = assertNotNull(f.liveTree()["/trip/inner/new.bin"])
+        val parent = assertNotNull(f.parentOf(fileId))
+        val indexSize = 20L * 1024 * 1024 * 1024
+        fun copy(id: String, size: Long?) = org.tenshu.sync.common.RealmContentCopy(
+            refs = listOf("index-$id"), described = false, freed = false, contentId = id,
+            segments = if (size == null) emptyList() else listOf(
+                org.tenshu.sync.common.RealmContentCopy(listOf("blob-s0"), described = false, freed = false, contentId = "$id-s0"),
+            ),
+            segmentedSize = size,
+        )
+
+        f.copies["c-big"] = copy("c-big", indexSize)
+        assertTrue(f.files.restore(realm, fileId, parent, "c-big"))
+        assertEquals(SharedFileMetadata(indexSize, 1_000), f.metadataOf(fileId))
+
+        // Back to content that is one object: the size that named segments goes.
+        f.copies["c-small"] = copy("c-small", null)
+        assertTrue(f.files.restore(realm, fileId, parent, "c-small"))
+        assertEquals(SharedFileMetadata(null, 1_000), f.metadataOf(fileId))
+    }
+
+    @Test
+    fun aReviveOverWhatOnePushTakes_waits_andIsNotCopiedAgain() = runTest {
+        val f = Fixture(backgroundScope)
+        val segment = List(4_033) { "blob-$it" }
+        listOf("s0", "s1", "s2").forEach { f.revivedRefs[it] = segment }
+
+        assertEquals(SharedRealmFiles.Revive.NotNow, f.files.reviveFor(realm, listOf("s0", "s1", "s2")))
+        assertEquals(listOf("s0", "s1", "s2"), f.revives)
+        assertEquals(SharedRealmFiles.Revive.NotNow, f.files.reviveFor(realm, listOf("s2", "s1", "s0")))
+        assertEquals(3, f.revives.size, "the set that did not fit is not copied again")
+
+        // Two segments fit.
+        val two = f.files.reviveFor(realm, listOf("s0", "s1"))
+        assertTrue(two is SharedRealmFiles.Revive.Revived && two.contents.map { it.contentId } == listOf("s0", "s1"), "two: $two")
+    }
+
+    @Test
+    fun aFileCopiedAsOneObject_neverCarriesASizeOverTheCut() = runTest {
+        val f = Fixture(backgroundScope)
+        f.shared()
+        f.sized("/trip/inner/odd.bin", "c-odd", size = 20L * 1024 * 1024 * 1024, modified = 1_000)
+        f.reconcile()
+        val added = assertNotNull(f.liveTree()["/trip/inner/odd.bin"])
+        assertEquals(SharedFileMetadata(null, 1_000), f.metadataOf(added))
+    }
 
     @Test
     fun aFilesSizeAndDate_reachItsRow_andAnEditUpdatesThem() = runTest {

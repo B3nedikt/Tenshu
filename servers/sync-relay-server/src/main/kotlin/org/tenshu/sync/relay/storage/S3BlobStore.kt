@@ -21,6 +21,7 @@ import software.amazon.awssdk.services.s3.model.NoSuchKeyException
 import software.amazon.awssdk.services.s3.model.PutObjectRequest
 import software.amazon.awssdk.services.s3.model.S3Exception
 import java.net.URI
+import java.time.Duration
 import java.util.UUID
 
 /**
@@ -87,7 +88,12 @@ class S3BlobStore(
 
     override fun exists(key: String): Boolean =
         try {
-            client.headObject(HeadObjectRequest.builder().bucket(bucket).key(objectKey(key)).build())
+            client.headObject(
+                HeadObjectRequest.builder().bucket(bucket).key(objectKey(key))
+                    // ⚠⚠ A content PUT may ask this with the database lock held.
+                    .overrideConfiguration { it.apiCallTimeout(UNDER_LOCK_TIMEOUT).apiCallAttemptTimeout(UNDER_LOCK_ATTEMPT_TIMEOUT) }
+                    .build(),
+            )
             true
         } catch (e: NoSuchKeyException) {
             false
@@ -121,60 +127,87 @@ class S3BlobStore(
      * ~1M requests to ~1,049.
      *
      * ⚠ `quiet(true)` suppresses the per-key success list, which for a 1,000-key batch is the bulk
-     * of the response body; errors still come back. And a partial failure is **reported, not
-     * thrown**: S3 answers `200` with a per-key error list, so a batch where some keys failed looks
-     * like success to a caller that only checks for an exception. Callers are GCs — leaving an
-     * orphaned body is survivable, but silently believing it was deleted is what makes the next
-     * sweep skip it forever, so the failures are raised.
+     * of the response body; errors still come back. S3 answers `200` with a per-key error list, so a
+     * batch where some keys failed looks like success to a caller that only checks for an exception:
+     * those keys are raised ([BlobsNotDeletedException]) after every batch was tried, because one
+     * undeletable key must not keep the rest of an owner's bytes. ⚠ A request that fails as a whole
+     * (no answer, bad credentials) is thrown at once, and the batches after it are not tried.
      */
     override fun deleteAll(keys: Collection<String>) {
-        keys.asSequence()
-            .map { ObjectIdentifier.builder().key(objectKey(it)).build() }
-            .chunked(BATCH_SIZE)
-            .forEach { batch ->
-                val response = client.deleteObjects(
-                    DeleteObjectsRequest.builder()
-                        .bucket(bucket)
-                        .delete(Delete.builder().objects(batch).quiet(true).build())
-                        .build()
-                )
-                if (response.hasErrors() && response.errors().isNotEmpty()) {
-                    val sample = response.errors().take(ERROR_SAMPLE)
-                        .joinToString("; ") { "${it.key()}: ${it.code()} ${it.message()}" }
-                    error(
-                        "deleteAll: ${response.errors().size} of ${batch.size} keys were not deleted — $sample"
-                    )
-                }
-            }
+        val kept = linkedSetOf<String>()
+        val codes = sortedSetOf<String>()
+        keys.asSequence().map(::objectKey).chunked(BATCH_SIZE).forEach { kept += deleteBatch(it, codes) }
+        if (kept.isNotEmpty()) {
+            throw BlobsNotDeletedException(
+                kept.mapTo(linkedSetOf()) { it.removePrefix(prefix) },
+                "${kept.size} of ${keys.size} objects were not deleted: $codes",
+            )
+        }
     }
 
-    override fun deleteByPrefix(prefix: String) {
-        val fullPrefix = objectKey(prefix)
+    /**
+     * One `DeleteObjects` call. @return the object keys it did not delete; their error codes go to [codes].
+     * ⚠ An error naming a key this call did not send says nothing about which of ours survived, so all count as kept.
+     */
+    private fun deleteBatch(objectKeys: List<String>, codes: MutableSet<String>): Set<String> {
+        val response = client.deleteObjects(
+            DeleteObjectsRequest.builder()
+                .bucket(bucket)
+                .delete(Delete.builder().objects(objectKeys.map { ObjectIdentifier.builder().key(it).build() }).quiet(true).build())
+                // ⚠⚠ The content drain waits for this answer with the database lock held.
+                .overrideConfiguration { it.apiCallTimeout(UNDER_LOCK_TIMEOUT).apiCallAttemptTimeout(UNDER_LOCK_ATTEMPT_TIMEOUT) }
+                .build(),
+        )
+        if (!response.hasErrors() || response.errors().isEmpty()) return emptySet()
+        response.errors().mapTo(codes) { it.code() ?: "no code" }
+        val sent = objectKeys.toSet()
+        val named = response.errors().mapTo(linkedSetOf()) { it.key() }
+        return if (sent.containsAll(named)) named else sent
+    }
+
+    /** Nothing to ask: [deleteAll] raises every key S3 did not delete, so one that returned left none. */
+    override fun survivorsOf(keys: Collection<String>): Set<String> = emptySet()
+
+    override fun totalSizeOf(prefix: String, keys: Collection<String>): Long {
+        var total = 0L
         var continuationToken: String? = null
         do {
-            val listReq = ListObjectsV2Request.builder()
-                .bucket(bucket)
-                .prefix(fullPrefix)
-                .continuationToken(continuationToken)
-                .build()
-            val listRes = client.listObjectsV2(listReq)
-            val identifiers = listRes.contents().map { ObjectIdentifier.builder().key(it.key()).build() }
-            if (identifiers.isNotEmpty()) {
-                for (chunk in identifiers.chunked(BATCH_SIZE)) {
-                    val delReq = DeleteObjectsRequest.builder()
-                        .bucket(bucket)
-                        .delete(Delete.builder().objects(chunk).quiet(true).build())
-                        .build()
-                    val delRes = client.deleteObjects(delReq)
-                    if (delRes.hasErrors() && delRes.errors().isNotEmpty()) {
-                        val sample = delRes.errors().take(ERROR_SAMPLE)
-                            .joinToString("; ") { "${it.key()}: ${it.code()} ${it.message()}" }
-                        error("deleteByPrefix: ${delRes.errors().size} of ${chunk.size} keys were not deleted — $sample")
-                    }
-                }
-            }
-            continuationToken = listRes.nextContinuationToken()
-        } while (listRes.isTruncated() == true)
+            val page = client.listObjectsV2(
+                ListObjectsV2Request.builder()
+                    .bucket(bucket)
+                    .prefix(objectKey(prefix))
+                    .continuationToken(continuationToken)
+                    .build(),
+            )
+            total += page.contents().sumOf { it.size() }
+            continuationToken = page.nextContinuationToken()
+        } while (page.isTruncated() == true)
+        return total
+    }
+
+    /** Every page is tried, and the keys kept are raised at the end, as in [deleteAll]. */
+    override fun deleteByPrefix(prefix: String) {
+        val fullPrefix = objectKey(prefix)
+        val kept = linkedSetOf<String>()
+        val codes = sortedSetOf<String>()
+        var continuationToken: String? = null
+        do {
+            val page = client.listObjectsV2(
+                ListObjectsV2Request.builder()
+                    .bucket(bucket)
+                    .prefix(fullPrefix)
+                    .continuationToken(continuationToken)
+                    .build(),
+            )
+            page.contents().map { it.key() }.chunked(BATCH_SIZE).forEach { kept += deleteBatch(it, codes) }
+            continuationToken = page.nextContinuationToken()
+        } while (page.isTruncated() == true)
+        if (kept.isNotEmpty()) {
+            throw BlobsNotDeletedException(
+                kept.mapTo(linkedSetOf()) { it.removePrefix(this.prefix) },
+                "${kept.size} objects under a prefix were not deleted: $codes",
+            )
+        }
     }
 
     /**
@@ -217,8 +250,16 @@ class S3BlobStore(
          */
         internal const val BATCH_SIZE = 1_000
 
-        /** Enough failed keys to diagnose a pattern, few enough not to log a 1,000-line error. */
-        private const val ERROR_SAMPLE = 5
+        /**
+         * How long any one call may take, every retry included. Without it the SDK's own defaults (a 30 s read, four
+         * attempts) hold a thread for minutes when the store stops answering.
+         */
+        private val CALL_TIMEOUT: Duration = Duration.ofSeconds(90)
+        private val CALL_ATTEMPT_TIMEOUT: Duration = Duration.ofSeconds(45)
+
+        /** For the small calls that may be waited for under the database lock (a batch delete, [exists]): much sooner. */
+        private val UNDER_LOCK_TIMEOUT: Duration = Duration.ofSeconds(20)
+        private val UNDER_LOCK_ATTEMPT_TIMEOUT: Duration = Duration.ofSeconds(10)
 
         /**
          * Build a client for any S3-compatible endpoint (AWS, Hetzner, Scaleway, R2, MinIO, B2).
@@ -260,6 +301,7 @@ class S3BlobStore(
                     StaticCredentialsProvider.create(AwsBasicCredentials.create(accessKey, secretKey))
                 )
                 .forcePathStyle(true)
+                .overrideConfiguration { it.apiCallTimeout(CALL_TIMEOUT).apiCallAttemptTimeout(CALL_ATTEMPT_TIMEOUT) }
                 .requestChecksumCalculation(RequestChecksumCalculation.WHEN_REQUIRED)
                 .responseChecksumValidation(ResponseChecksumValidation.WHEN_REQUIRED)
                 .serviceConfiguration(S3Configuration.builder().chunkedEncodingEnabled(false).build())

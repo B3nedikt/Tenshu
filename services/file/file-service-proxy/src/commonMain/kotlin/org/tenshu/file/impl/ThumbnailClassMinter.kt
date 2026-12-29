@@ -60,7 +60,7 @@ internal class ThumbnailClassMinter(
     private val lane: CoroutineDispatcher = MediaWorkBudget.lane,
 ) {
 
-    /** Whether this platform can mint the `MOTION` class at all (`photos-video-support.md` §4.4: Android only). */
+    /** Whether this platform can mint the `MOTION` class at all (`photos-video-support.md` §4.4, §17: Android and Windows). */
     val canRenderMotion: Boolean get() = motionThumbnailRenderer != null
 
     sealed interface Render {
@@ -162,11 +162,11 @@ internal class ThumbnailClassMinter(
     suspend fun renderStills(
         sessionContext: SessionContext,
         filePath: String,
-        data: ByteArray,
+        data: ByteArray?,
         rungs: List<ThumbnailClass.Still>,
         format: String,
     ): List<Render> =
-        thumbnailLadderRenderer?.let { renderLadder(it, filePath, data, rungs, format) }
+        thumbnailLadderRenderer?.let { renderer -> data?.let { renderLadder(renderer, filePath, it, rungs, format) } }
             ?: rungs.map { rung -> renderStill(sessionContext, filePath, rung.px, format, rung.maxBytes) }
 
     /** One ladder render, or `null` when the renderer does not handle this file. */
@@ -226,12 +226,22 @@ internal class ThumbnailClassMinter(
      * that arrived before the mint started is honoured, one that arrives during it waits for the
      * renderer's own time budget.
      */
-    suspend fun renderMotion(fileName: String, data: ByteArray, maxBytes: Int): Render {
+    suspend fun renderMotion(fileName: String, data: ByteArray, maxBytes: Int): Render =
+        renderMotion(fileName, maxBytes) { it.render(videoBytes = data, maxBytes = maxBytes) }
+
+    /** Whether [renderMotionStored] can make a clip: a renderer that reads a stored file by its path. */
+    val rendersMotionFromStoredFiles: Boolean get() = motionThumbnailRenderer?.rendersStoredFiles == true
+
+    /** [renderMotion] from the video stored at [storedPath], none of it held in memory. */
+    suspend fun renderMotionStored(fileName: String, storedPath: String, maxBytes: Int): Render =
+        renderMotion(fileName, maxBytes) { it.renderStored(storedPath = storedPath, maxBytes = maxBytes) }
+
+    private suspend fun renderMotion(fileName: String, maxBytes: Int, render: (MotionThumbnailRenderer) -> ByteArray?): Render {
         val renderer = motionThumbnailRenderer ?: return Render.Declined
         if (fileCategoryForName(fileName) != FileCategory.Video) return Render.Declined
         currentCoroutineContext().ensureActive()
         return try {
-            withContext(lane) { renderer.render(videoBytes = data, maxBytes = maxBytes) }
+            withContext(lane) { render(renderer) }
                 ?.takeIf { it.isNotEmpty() && it.size <= maxBytes }
                 ?.let { Render.Bytes(it) }
                 ?: Render.Declined

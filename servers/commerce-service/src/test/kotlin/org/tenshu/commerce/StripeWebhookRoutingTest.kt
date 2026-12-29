@@ -9,12 +9,14 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.server.testing.testApplication
+import org.tenshu.commerce.routing.RENEWAL_GRACE_MS
 import org.tenshu.commerce.routing.StripeSupport
 import org.tenshu.commerce.store.EntitlementSource
 import org.tenshu.commerce.store.InMemoryCommerceStore
 import org.tenshu.commerce.store.Rail
 import org.tenshu.commerce.stripe.BillingSubscription
 import org.tenshu.commerce.stripe.ChargeRefund
+import org.tenshu.commerce.stripe.CheckoutSession
 import org.tenshu.commerce.stripe.CheckoutSessionRequest
 import org.tenshu.commerce.stripe.InvoicePaymentEvidence
 import org.tenshu.commerce.stripe.StripeClient
@@ -35,10 +37,10 @@ class StripeWebhookRoutingTest {
     private val webhookSecret = "whsec_test"
 
     private object NoopStripeClient : StripeClient {
-        override suspend fun createCheckoutSession(request: CheckoutSessionRequest): String? = null
+        override suspend fun createCheckoutSession(request: CheckoutSessionRequest): CheckoutSession? = null
         override suspend fun createPortalSession(customerId: String, returnUrl: String): String? = null
         override suspend fun billingSubscriptions(customerId: String): List<BillingSubscription>? = emptyList()
-        override suspend fun refundsForCharge(chargeId: String): List<ChargeRefund>? = emptyList()
+        override suspend fun refundsForCharge(paymentRef: String): List<ChargeRefund>? = emptyList()
         override suspend fun invoicePaymentEvidence(invoiceId: String): InvoicePaymentEvidence? = null
         override suspend fun cancelActiveSubscriptions(customerId: String): Int = 0
     }
@@ -96,7 +98,7 @@ class StripeWebhookRoutingTest {
         assertNotNull(current)
         assertEquals(ProductCatalog.PREMIUM, current.productId)
         assertEquals(EntitlementSource.Stripe, current.source)
-        assertEquals(1_701_000_000_000L, current.validUntil)
+        assertEquals(1_701_000_000_000L + RENEWAL_GRACE_MS, current.validUntil)
 
         val invoices = store.allInvoices()
         assertEquals(1, invoices.size)

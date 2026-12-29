@@ -29,8 +29,6 @@ class OfflineMapsGroupingTest {
         assertEquals(RegionGroup.Europe, regionGroupOf("11.27,51.36,14.77,53.56"))     // de-berlin-brandenburg
         assertEquals(RegionGroup.Europe, regionGroupOf("9.53,46.37,17.16,49.02"))      // at
         assertEquals(RegionGroup.Europe, regionGroupOf("5.96,45.82,10.49,47.81"))      // ch
-        assertEquals(RegionGroup.Europe, regionGroupOf("11.14,43.73,11.35,43.83"))     // test-firenze
-        assertEquals(RegionGroup.Europe, regionGroupOf("10.6,43.3,12.0,44.3"))         // test-toscana
     }
 
     @Test

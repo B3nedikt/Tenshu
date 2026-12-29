@@ -25,7 +25,7 @@ import app.tenshu.ingest.backup.StorageStatusModel
 import app.tenshu.drive.data.ShareModel
 import app.tenshu.drive.data.SharedFolderEntry
 import app.tenshu.drive.data.SharedFolderModel
-import app.tenshu.drive.data.StreamingContentHandle
+import org.tenshu.sync.StreamingContentHandle
 import app.tenshu.drive.data.UploadProgress
 import androidx.paging.PagingData
 import kotlinx.coroutines.flow.Flow
@@ -318,8 +318,11 @@ internal class FakeFilesRepository(
         maxOpens: Int,
     ): RepositoryResult<ShareLinkPayload> = error("shareLink not stubbed")
 
+    /** What [revokeShareLink] answers; unset, a call is an error. */
+    var revokeResult: RepositoryResult<Unit>? = null
+
     override suspend fun revokeShareLink(shareId: String): RepositoryResult<Unit> =
-        error("revokeShareLink not stubbed")
+        revokeResult ?: error("revokeShareLink not stubbed")
 
     override fun shares(): Flow<ListLoadState<ShareModel>> = emptyFlow()
 

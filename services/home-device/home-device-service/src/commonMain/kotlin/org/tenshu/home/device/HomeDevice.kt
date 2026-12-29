@@ -109,6 +109,14 @@ interface HomeDevice : Composite {
          */
         const val BRIDGE_ZIGBEE2MQTT = "zigbee2mqtt"
 
+        /**
+         * The Matter bridge (a matter.js server sidecar). Announces itself as
+         * a row whose [deviceId] is its bridge id, like [BRIDGE_ZIGBEE2MQTT];
+         * its devices are one row per application endpoint,
+         * `"<bridgeId>:<nodeId>:<endpointId>"`.
+         */
+        const val BRIDGE_MATTER = "matter"
+
         const val KIND_LIGHT = "light"
         const val KIND_PLUG = "plug"
         const val KIND_SENSOR = "sensor"
@@ -127,6 +135,15 @@ interface HomeDevice : Composite {
         const val CAP_HUMIDITY = "humidity"
         const val CAP_BATTERY = "battery"
         const val CAP_COLOR_TEMP = "colorTemp"
+
+        /** The light can show a colour ([DeviceCommand.VERB_SET_COLOR]), not only a white tone. */
+        const val CAP_COLOR = "color"
+
+        /** [extras] key: the coolest white the light can show, in mireds. With [CAP_COLOR_TEMP]. */
+        const val EXTRA_COLOR_TEMP_MIN_MIREDS = "colorTempMinMireds"
+
+        /** [extras] key: the warmest white the light can show, in mireds. With [CAP_COLOR_TEMP]. */
+        const val EXTRA_COLOR_TEMP_MAX_MIREDS = "colorTempMaxMireds"
 
         /**
          * This row can open a time-bounded pairing window
@@ -155,7 +172,7 @@ interface HomeDevice : Composite {
                 string(Fields.NAME)
                 string(Fields.ROOM)
                 int(Fields.JOINED_AT_EPOCH_MS)
-                genericData(Fields.EXTRAS)
+                genericData(Fields.EXTRAS, of = TString.Schema)
             }
         )
 

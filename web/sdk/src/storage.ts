@@ -11,6 +11,9 @@ export interface StorageStatus {
   readonly hasStorage: boolean
   readonly usedBytes: number
   readonly limitBytes: number
+  // ⚠ True while there is no plan yet: a new realm signs itself a stand-in record that reads as
+  // storage, and the relay refuses every write under it.
+  readonly provisional?: boolean
 }
 
 // Operation: Promise-returning. Suspend lives on the Kotlin side; JS sees a

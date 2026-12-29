@@ -4,11 +4,16 @@ FUNKTIONIERT FÜR SICH ALLEIN
 Öffne Timeline und leg los. Timeline richtet deine Schlüssel für die Verschlüsselung in wenigen Sekunden auf diesem iPhone ein, und alles bleibt hier Ende-zu-Ende-verschlüsselt.
 
 WAS DU TUN KANNST
-- „Orte und Strecken aufzeichnen“ in den Einstellungen einschalten. Timeline fragt nach dem Standortzugriff „Immer“, damit es auch aufzeichnen kann, wenn die App geschlossen ist. iOS weckt Timeline, wenn du irgendwo ankommst oder losgehst, deshalb kann eine sehr kurze Strecke fehlen.
+- „Orte und Strecken aufzeichnen“ in den Einstellungen einschalten. Timeline fügt den Ort, an dem du gerade bist, als deinen ersten Aufenthalt hinzu, und „Home“ zeigt ihn mit der Zeit, die du schon dort bist.
+- Solange deine Timeline noch leer ist: den Ort, an dem du gerade bist, mit einem Tippen hinzufügen.
+- Deine Orte und ihre Aufenthalte sehen. Einen Ort benennen oder für einen Aufenthalt den richtigen Ort wählen.
+- Für die Karten Apple Maps verwenden, wenn du möchtest. Es ist aus, bis du es einschaltest.
+
+WENN DU UNTERWEGS BIST
+- Timeline fragt nach dem Standortzugriff „Immer“, damit es auch aufzeichnen kann, wenn die App geschlossen ist. iOS weckt Timeline, wenn du irgendwo ankommst oder losgehst, deshalb kann eine sehr kurze Strecke fehlen.
 - Deine Tage als Feed lesen: die Orte, an denen du warst, und die Strecken dazwischen, jeweils mit Route, Entfernung, Dauer und Fortbewegungsart.
 - Wenn mehrere Tage nach einer Reise aussehen, schlägt Timeline vor, sie zusammenzufassen. Nimm den Vorschlag an oder sag, dass es keine Reise war.
-- Alle deine Orte und ihre Aufenthalte sehen. Einen Ort benennen, zwei Orte zusammenführen, die derselbe sind, oder für einen Aufenthalt den richtigen Ort wählen.
-- Für die Karten Apple Maps verwenden, wenn du möchtest. Es ist aus, bis du es einschaltest.
+- Zwei Orte zusammenführen, die derselbe sind.
 
 SYNCHRONISIEREN MIT TENSHU CONTROL
 Tenshu Control ist eine kostenlose, optionale App, die deine Geräte verbindet. Installiere sie, wann du möchtest: Sie übernimmt, was Timeline eingerichtet hat, und nichts muss verschoben oder neu eingerichtet werden. Wenn du die Synchronisierung in Control einschaltest, kannst du außerdem:

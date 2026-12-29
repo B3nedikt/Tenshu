@@ -317,7 +317,7 @@
       "subtitle": "Devices in your realm. Each one holds your master identity and can sync everything the realm carries.",
       "loading": "Loading…",
       "count": "{count, plural, =1 {1 device} other {{count} devices}}",
-      "pairNew": "Pair a new device",
+      "pairNew": "Add a device",
       "empty": "No devices yet. Pair this browser's first peer to start syncing.",
       "thisDeviceBadge": "This device"
     },
@@ -362,45 +362,6 @@
     },
     "dialog": {
       "closeAriaLabel": "Close"
-    },
-    "pair": {
-      "dialogTitle": "Pair a new device",
-      "starting": "Generating pairing code…",
-      "failedStartFallback": "Pairing failed to start.",
-      "networkError": "Couldn't reach the relay. Check your connection and try again.",
-      "close": "Close",
-      "showing": {
-        "body": "Open Tenshu on your other device and enter the code below to add it to this realm.",
-        "label": "Pairing code",
-        "validity": "The code is valid for about 5 minutes. Keep this dialog open until the other device finishes pairing.",
-        "waiting": "Waiting for the other device…",
-        "cancel": "Cancel"
-      },
-      "request": {
-        "wantsToJoinSuffix": " wants to join your realm.",
-        "sasLabel": "Verify these digits match on the other device",
-        "versionHint": "If the codes don't match, don't continue. Make sure both devices are on the latest version of Tenshu.",
-        "noSasHint": "Confirm the device name above looks right before approving.",
-        "approve": "Approve",
-        "approving": "Approving…",
-        "approvalFailed": "Approval failed.",
-        "deviceRemoved": "That device was removed from your realm before, so it can't rejoin as the same device. To add it again, forget it on that device (\"Forget this device\" or \"Disconnect this browser\"), then pair again.",
-        "approverRevoked": "This device can no longer add devices. Remove it and pair it again from another device.",
-        "cancel": "Cancel"
-      },
-      "paired": {
-        "body": "Device paired. It'll appear in your devices list shortly.",
-        "done": "Done"
-      },
-      "autoContinue": {
-        "stay": "Stay",
-        "countdown": "{seconds, plural, one {Continuing in # second} other {Continuing in # seconds}}"
-      },
-      "cancelled": {
-        "body": "Pairing cancelled. The pairing code is no longer valid.",
-        "close": "Close"
-      },
-      "errorFallback": "Pairing failed."
     }
   },
   "recoverySetup": {
@@ -634,7 +595,8 @@
       },
       "active": {
         "title": "Your plan is active",
-        "body": "{plan} storage is now active on this device."
+        "body": "{plan} storage is now active on this device.",
+        "cta": "Continue"
       },
       "pending": {
         "title": "Thanks! Your plan is on its way",
@@ -668,7 +630,8 @@
       "body": "Anyone with the link to “{fileName}” will lose access. This can't be undone.",
       "cancel": "Cancel",
       "confirm": "Yes, revoke",
-      "inFlight": "Revoking…"
+      "inFlight": "Revoking…",
+      "failed": "Couldn't revoke this link, so it may still work. Check your connection and try again."
     },
     "caps": {
       "opens": "{count, plural, =1 {up to 1 open} other {up to {count} opens}}",

@@ -46,12 +46,13 @@ class RedeemRoutingTest {
 
     private fun appTest(
         redeemFailedPerIpPerHour: Int = CommerceConfig.DEFAULT_REDEEM_FAILED_PER_IP_PER_HOUR,
+        served: CommerceStore = store,
         block: suspend (HttpClient) -> Unit,
     ) = testApplication {
         application {
             module(
                 minter = EntitlementMinter(config, IssuerKeypair(config.issuerSeed, ed)),
-                store = store,
+                store = served,
                 now = { FIXED_NOW },
                 redeemFailedPerIpPerHour = redeemFailedPerIpPerHour,
             )
@@ -346,5 +347,51 @@ class RedeemRoutingTest {
             store.getRedemptionCode(OtpCodes.hash("GUARD-1"))?.usedCount,
             "the code must survive a refused redeem",
         )
+    }
+
+    private fun sessionOf(email: String, entitled: Boolean): Pair<String, String> {
+        val account = store.createAccount(emailNormalised = email, createdAt = FIXED_NOW, rail = Rail.Free)
+        val session = "session-of-$email"
+        store.createSession(SessionTokens.hash(session), account.id, createdAt = FIXED_NOW, expiresAt = FIXED_NOW + 1_000)
+        store.bindOwner(account.id, "owner-of-$email", FIXED_NOW)
+        if (entitled) {
+            store.appendEntitlementHistory(
+                EntitlementHistory(
+                    accountId = account.id, productId = ProductCatalog.FREE, validFrom = FIXED_NOW,
+                    validUntil = FIXED_NOW + 1_000_000, source = EntitlementSource.Free, issuedAt = FIXED_NOW,
+                ),
+            )
+        }
+        return account.id to session
+    }
+
+    @Test
+    fun redeemingRenewsTheSignIn_ofAnAccountWithAPlan() = appTest { client ->
+        for (entitled in listOf(true, false)) {
+            store.putRedemptionCode(RedemptionCode(OtpCodes.hash("CODE-$entitled"), ProductCatalog.BASIC, maxUses = 1, usedCount = 0))
+            val (accountId, session) = sessionOf("$entitled@example.com", entitled)
+
+            assertEquals(HttpStatusCode.OK, client.redeem("CODE-$entitled", "owner-of-$entitled@example.com", session).status)
+
+            val expiresAt = store.getSession(SessionTokens.hash(session))!!.expiresAt
+            assertEquals(entitled, expiresAt > FIXED_NOW + 1_000, "entitled=$entitled")
+            assertEquals(ProductCatalog.BASIC, store.currentEntitlement(accountId, FIXED_NOW)?.productId, "bound either way")
+        }
+    }
+
+    /** Signed out between the check and the spend: the code must not be spent for nobody. */
+    @Test
+    fun aSessionThatGoesDuringTheRedeem_doesNotConsumeTheCode() {
+        val racing = object : CommerceStore by store {
+            private var reads = 0
+            override fun getSession(tokenHash: String) = if (reads++ == 0) store.getSession(tokenHash) else null
+        }
+        appTest(served = racing) { client ->
+            store.putRedemptionCode(RedemptionCode(OtpCodes.hash("RACE-1"), ProductCatalog.BASIC, maxUses = 1, usedCount = 0))
+            val (_, session) = sessionOf("race@example.com", entitled = false)
+
+            assertEquals(HttpStatusCode.Unauthorized, client.redeem("RACE-1", "owner-r", session).status)
+            assertEquals(0, store.getRedemptionCode(OtpCodes.hash("RACE-1"))?.usedCount)
+        }
     }
 }

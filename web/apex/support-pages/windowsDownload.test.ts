@@ -97,9 +97,11 @@ describe('Windows download pages', () => {
       }
       // Drive on Windows needs Control beside it, so its panel sends the reader to Control's page first.
       expect(windowsPanel(fileOf(site.files, 'apps/drive/en/index.html'))).toContain('href="/apps/control/en/windows"')
-      const photos = windowsPanel(fileOf(site.files, 'apps/photos/en/index.html'))
-      expect(photos).toContain('Coming soon to the Microsoft Store')
-      expect(photos).not.toContain('href=')
+      for (const app of ['photos', 'calendar']) {
+        const panel = windowsPanel(fileOf(site.files, `apps/${app}/en/index.html`))
+        expect(panel, app).toContain('Coming soon to the Microsoft Store')
+        expect(panel, app).not.toContain('href=')
+      }
     },
   )
 
@@ -171,6 +173,7 @@ describe('Windows download pages', () => {
       [release({ chess: entry('chess') }), /unknown app "chess"/],
       [release({ maps: entry('maps') }), /apps\.maps: has no Windows package identity/],
       [release({ photos: { ...entry('photos'), identityName: '62647B3nedikt.TenshuDrive' } }), /apps\.photos: identityName/],
+      [release({ calendar: { ...entry('calendar'), identityName: '62647B3nedikt.TenshuPhotos' } }), /apps\.calendar: identityName/],
       [release({ drive: { ...entry('drive'), identityName: 'Tenshu.Drive2' } }), /apps\.drive: identityName/],
       [release({ drive: { ...entry('drive'), url: `${BASE}${HEX('b')}.msix` } }), /apps\.drive: url must be base/],
       [release({ drive: { ...entry('drive'), file: 'TenshuDrive-1.0.0.msix' } }), /apps\.drive: file/],

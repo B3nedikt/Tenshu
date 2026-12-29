@@ -418,12 +418,17 @@ use them.
 
 - **Downloads are bounded-memory**: the daemon copies through the sync service's seekable
   content stream ([`drive-streaming-preview.md`](drive-streaming-preview.md) §3.5) 256 KiB at a
-  time. A file with no stream yet (not synced; bytes only local) is read whole — the one case
-  where the bytes are already here.
-- ⚠⚠ **Uploads are not.** The file-service's upload takes one `ByteArray` on every platform, so
-  the hand-off removes the base64 copy, the JSON copy and the frame limit — not the engine's
-  own. A staged file is read into memory once, and one a `ByteArray` cannot hold (2 GiB) is
-  refused as `too_large`. Lifting that is a file-service change, not a bridge one.
+  time. A file with no stream yet (not synced; bytes only local) is copied out of the store by
+  range and checked against its row's content hash (`stageLocal`), since 2026-12-24: a file just
+  uploaded here is in that state.
+- **Uploads are too, since 2026-12-24**
+  ([`file-streaming-upload.md`](file-streaming-upload.md) §6e): the bridge names the staged file to
+  the file service, which writes it into the store by range. ⚠ Not flat yet: a file up to 256 MiB
+  is still read whole once, from the store, for its thumbnails and metadata, and before sync is
+  up the whole file is read as one array. ⚠ A file above 8,455,716,864 bytes
+  (4,032 chunks, what the relay can be told about) is refused as `too_large`; 2 GiB went on
+  2026-12-24 (`file-streaming-upload.md` §6h). ⚠ A file above 256 MiB
+  gets no thumbnails at upload.
 - **Progress and cancel**: the extension reads progress off the staging file's size as the
   daemon writes it; Finder's cancel is sent on its own connection and takes effect at the next
   chunk.
@@ -442,6 +447,49 @@ eviction, and re-download with a matching hash; the staging directory empty afte
 it, and cancel.
 
 ---
+
+## 5c. Keep Downloaded (as built, 2026-12-20)
+
+Finder's own *Keep Downloaded* entry belongs to iCloud Drive: the capability behind it
+(`NSFileProviderItemCapabilitiesAllowsPinning`, `FPPinningSupportedForItem`) is exported by the
+framework and absent from its headers. What a third-party provider has is the public half, a
+per-item `contentPolicy` of `.downloadEagerlyAndKeepDownloaded`, and a menu entry of its own.
+
+- **The menu.** Two `NSExtensionFileProviderActions` in the extension's `Info.plist`, *Keep
+  Downloaded* and *Stop Keeping Downloaded*, handled by `NSFileProviderCustomAction`. Each
+  activation rule reads `userInfo.tenshuKept` off the selected items: `"no"` offers the first,
+  `"self"` the second. An item kept by a folder above it (`"folder"`) is offered neither: the
+  folder is what to change.
+- **The choice lives in Control** (`FileProviderKept`, `fileprovider-kept.txt` in the group
+  container), by the §5a identifier, set through `fileProvider.v2.setKept`. Every item then
+  carries `kept: "self" | "folder"`, which is part of its version, so the change feed reports the
+  chosen item and everything under a chosen folder, and a file that arrives in a kept folder
+  later is kept from its first listing. Keyed by identifier it follows a rename or a move made in
+  Finder, and is dropped with the identifier.
+- **The bytes are the system's.** The extension only answers the policy; Finder's replica
+  downloads the item, follows remote changes and refuses to evict it. A kept file also drops
+  `.allowsEvicting`. ⚠ Finder still lists *Remove Download* on a kept item; choosing it is
+  answered "The file cannot be evicted" (seen on macOS 27.2).
+- **Every kept item says so itself**, chosen or covered, so nothing depends on a child inheriting
+  its folder's policy.
+- ⚠ **Not inside a folder shared with this account.** A per-device pin for a share does not
+  exist (`drive-shared-placements.md` §8 Q8). `setKept` refuses there, the items carry no
+  `tenshuKept`, and their policy is an explicit `.downloadLazily`, because a placement can sit in
+  a kept personal folder and would otherwise inherit from it.
+- ⚠ **A move made on another device ends it**, as it ends the identifier (§5a D1): the item is a
+  new one here.
+- ⚠ **A new file in a kept folder is downloaded when the system hears of it**, which is the
+  working-set poll (§5a D2): nothing downloads while no extension process is alive.
+- ⚠ **Drive and Control install apart.** A Control from before `setKept` answers
+  `unknown_method`, and the action reports "Update Tenshu Control" as its own alert. It must not
+  go through `FileProviderError.from`, whose "server unreachable" parks the whole domain.
+- **Tested:** `FileProviderKeptTest` (what a kept folder covers, a rename, a retired identifier, a
+  restart), `FileWriteBridgeRoundTripTest.keepingAFolderMarksEverythingUnderIt_throughTheChangeFeed`.
+  **Seen in Finder** (2026-12-20, macOS 27.2): *Keep Downloaded* on a folder of three online-only
+  photos downloaded all three within seconds and left a folder beside it untouched; the folder
+  then offered *Stop Keeping Downloaded* and its files neither entry; the undo emptied
+  `fileprovider-kept.txt` and brought *Keep Downloaded* back. ⚠ **Not yet seen**: a file arriving
+  in a kept folder from another device, and anything inside a folder shared with this account.
 
 ## 6. Phase 3 — Drive File Provider (write path + permissions)
 
@@ -470,6 +518,135 @@ it, and cancel.
 >   **Daemon-down/offline** (task 4): writes currently surface a retryable
 >   `serverUnreachable`; a proper offline queue is later.
 
+**What a refused write tells Finder (as built, 2026-12-20).** The bridge code decides what
+the system does next, so it carries the engine's own typed reason and `internal` is only what
+is left over (`writeFailureCode`):
+
+| Engine says | Bridge code | The extension answers | The system then |
+|---|---|---|---|
+| name taken | `already_exists` | `filenameCollision` | renames the local copy |
+| realm full | `over_quota` | `insufficientQuota` | holds the item until signalled |
+| folder to write into is gone, or is a file | `not_found` | `noSuchItem` | drops the local item |
+| row or bytes have not caught up | `unavailable` | `serverUnreachable` | parks, un-parked by the poll |
+| anything else | `internal` | Cocoa `NSXPCConnectionReplyInvalid` | retries that one item |
+
+⚠⚠ Two rules this table exists to keep. **"Server unreachable" is for a Control that did not
+answer** (and for the deliberate not-yet cases): it parks the whole domain, the 30 s poll
+un-parks it, and a refusal that cannot change then loops — staged, refused, parked, again.
+**`not_found` is absence and nothing else**, on reads and listings alike: Finder acts on it by
+removing the item and every downloaded copy under it, so a listing that merely *failed* is
+`unavailable`. Both were wrong until this date (every write failure was `internal` →
+unreachable; every listing failure was `not_found`).
+
+⚠ A held over-quota item is retried when the system is signalled, and only two things send
+that signal: a delete that went through in Finder, and Drive starting. Room made on another
+device is therefore picked up at the next Drive launch, not sooner. ⚠ None of this table has
+been watched in Finder; the codes are pinned by `FileWriteBridgeRoundTripTest`, the system's
+reactions are from `NSFileProviderReplicatedExtension.h`.
+
+### 6b. A save or a delete names what it was decided on (as built, 2026-12-20)
+
+Finder decides on its picture of the realm, which can be minutes old: the extension polls only
+while its process lives, and a save or a delete is often what starts it. Until this date both
+were applied blind — a save went over whatever another device had uploaded since, and a folder
+delete took everything under it, including files this Mac had never listed.
+
+- **Save.** `modifyContents[From]` carries `base`: the content version the edit started from,
+  as the hex of the digest the item was presented with (the system caps a version at 128 bytes,
+  so Finder only ever holds the digest). When the realm's version differs, the edit is uploaded
+  **beside** the file as `name (conflict, <this Mac>).ext` — `ExplorerWrites.conflictName`, the
+  same name the Windows and Linux mounts give — and the answer is the file as it is now. Finder
+  sees a content version it did not upload and fetches it; the copy arrives through the feed.
+- **Delete of a file.** `deleteItem` carries the same `base`; a mismatch is `stale`.
+- **Delete of a folder.** `deleteItem` carries `recursive`. Non-empty without it is `not_empty`.
+  With it, the subtree is compared with `FileProviderReported` — each item's content version as
+  of the last time it crossed the bridge (a listing, a feed refresh, the answer to a write) —
+  and anything new or changed since is `stale`.
+
+`stale` → `deletionRejected`, `not_empty` → `directoryNotEmpty`; for both the system re-creates
+the item from the provider's current state, so the user sees what they were about to remove.
+
+⚠⚠ **What the folder check does not do.** The system never tells a provider which items the user
+has *seen*; "handed to the extension" is the most Control can know. A folder with subfolders
+nobody ever opened still deletes whole, as it does in iCloud Drive. What is closed is the window
+this section opened with: content that reached the realm after the last report to Finder.
+⚠ `FileProviderReported` is in memory. After a Control restart nothing is refused as unseen
+until the first whole listing — Finder knows more than the new process does, and refusing
+everything would bounce every folder delete once.
+⚠ An extension that sends neither parameter is not checked, so an older Drive keeps the old
+behaviour against a new Control; a new Drive against an older Control has its parameters ignored.
+⚠ A file deleted on another device and then saved here is written back (the save wins; nothing
+is lost). ⚠ Pinned by `FileWriteBridgeRoundTripTest`; none of it has been watched in Finder.
+
+### 6c. What `createItem` is handed that is not a file or a folder (as built, 2026-12-20)
+
+The realm has files and folders. The system hands `createItem` four more shapes, and each was
+being read as "a file" — with a nil contents URL, so as an **empty** file on every device.
+
+- **A package** (`.rtfd`, `.app`, an Xcode project) is a directory. It is created as a realm
+  folder of that name and the system then creates what is inside it, one item at a time. Back
+  in Finder a folder whose name is a *declared* package type is presented as that type, so it
+  is the document it was dragged in as. ⚠ Only declared types: `UTType(filenameExtension:
+  conformingTo: .package)` invents a package type for any dotted folder name. ⚠ On Windows,
+  Linux, Android and the web it is a folder.
+- **A symbolic link** is refused as `excludedFromSync`: it stays on this disk, marked as not
+  synced. The realm has no links.
+- **A re-import** (`.mayAlreadyExist` — the system lost its state and found the item on disk)
+  is matched to what the realm already has at that name: a folder always, a file when it has
+  no contents URL or its size is the realm's. Unmatched with no contents, nothing is created.
+  Answered as a collision, every item would be renamed locally and uploaded a second time.
+- **An alias file** is a regular file with data and needs nothing.
+
+Also: every write reads the placements before its shared-folder check (a restart forgets them,
+and until then a write into a shared folder failed as `internal` instead of `read_only`); the
+bridge socket sets `SO_NOSIGPIPE`.
+
+**Watched in Finder the same day, and the first version was wrong twice.** A `.rtfd` created
+in the domain was split into an empty `Doc.rtfd` and a `Doc 2.rtfd` that never uploaded:
+
+- ⚠⚠ **The answer to a package template has to be a package.** The system asks to create `pkg`
+  and refuses a `dir` answer as `itemKindMismatch`. The folder exists in the realm by then.
+  `contentType` looked the extension up with `UTType(filenameExtension:)`, which searches
+  *data* types and invents one for `rtfd`, so every package came back as `.folder`. The lookup
+  is now `conformingTo: .package` and takes only a declared type (an undeclared one "conforms
+  to package" for any extension, `notes.txt` included).
+- ⚠⚠ **A collision has to carry the item that holds the name**
+  (`NSError.fileProviderErrorForCollision(with:)`). A bare `.filenameCollision` is logged as
+  "doesn't indicate colliding item" and the same create is retried under the same name
+  indefinitely. `createItem` and the rename/move half of `modifyItem` now look the holder up.
+- ⚠ **The kind is fixed when the system first hears of an item.** A folder it already holds as
+  `dir` that starts answering as a package (listed before this fix, or renamed to a package
+  name on another device) stays in `itemKindMismatch` on that Mac. Decided not to handle:
+  nothing is lost, and the realm this was built against has no such folder.
+
+Seen working after the fix: a fresh `.rtfd` uploads as one package with its contents and shows
+as a document; a symlink stays on disk, refused with the message above; edit, rename, create,
+delete and a recursive delete from the folder go through with no error; Finder's *Move to
+Trash* on an item asks to delete it immediately, so there is no trash that bypasses the realm.
+⚠ Still unwatched: the conflict copy and the refused stale delete (they need a second writer
+inside the poll window; the integration tests cover them) and `.mayAlreadyExist`. The
+extension still has no test target (Swift is typechecked only).
+
+### 6d. One upload in memory at a time, and a call that always returns (as built, 2026-12-20)
+
+⚠ Superseded in part: the bridge no longer reads a staged upload into Control's heap (§5b,
+`file-streaming-upload.md` §6e; what the file service still reads whole is listed there). What follows is how it stood while the file-service took a
+`ByteArray`, and the second and third points still hold:
+
+- **The staged file was read before the write lock.** Every upload Finder had in flight held
+  its whole file while it queued — a folder of large files dragged in was that many files at
+  once. It is read inside the lock now: one at a time, like the write.
+- **A handler that ran out of memory was never answered.** `NativeBridgeServer.dispatch` caught
+  `Exception`; an `Error` ended the request with nothing written. It catches `Throwable`.
+- **The extension waited without limit** for a reply, so its completion handler — which the
+  system waits on — never ran. A call now gives up after 30 minutes (`timeout`, answered like
+  `internal`: transient, that item only).
+
+⚠⚠ The limit is long on purpose and must stay long while Control does one write at a time: a
+listing asked for during a 2 GiB upload waits for that upload, and a short limit would fail
+it. ⚠ Still true: the lock is held for the whole upload, so listings and metadata stall behind
+a large one; the write paths have no cancellation; Control sets no heap limit of its own.
+
 **Tasks:**
 
 1. **Write ops.** Implement `createItem` / `modifyItem(contents)` / `deleteItem` /
@@ -492,6 +669,57 @@ devices; conflicts surface sanely; permission checks visibly apply (a denied gra
 blocks the write at the proxy). On-device round-trip + proxy permission test.
 
 ---
+
+### 6e. A listing that would remove most of the realm is asked again (as built, 2026-12-21)
+
+A realm listing can come back empty or partial for a moment and still be a success: a cold store, a reset, a realm
+not pulled yet. The feed refresh read it as the truth and retired every identifier whose path was missing, and with
+them every *Keep Downloaded* choice; Finder then dropped each downloaded copy. ⚠⚠ **Nothing puts those back** when the
+next listing is whole: the paths get new identifiers, so to Finder they are new files.
+
+- `ListingGuard`: a listing that would remove **more than 10 items and more than half** of what has an identifier is
+  held back, and believed only when it says the same again **20 s** later. The thresholds are the Windows mirror's
+  (`ExplorerMirror.isMassRemoval`); its wait is 30 s, but the extension polls every 30 s, and a wait of exactly one
+  poll would be confirmed only by the poll after next.
+- Held back, the request answers `unavailable` and **changes nothing**: the check runs before the deferred moves are
+  settled and before the prune. It covers the whole-realm listing (`listAll`, `currentAnchor`, `changesSince`) and
+  each folder's own (`listFolder`), each confirmed on its own.
+- A realm that really was emptied on another device is therefore shown as emptied 20 to 60 s later, and Finder reads
+  "not reachable" for the domain in between (`unavailable` is `serverUnreachable`, see below).
+- **Not asked of the user.** What is at stake is this Mac's identifiers and downloaded copies, not realm data, and
+  in the transient case the answer is always "wait".
+- ⚠ **Not covered:** `itemMetadata` of one item answers `not_found` from the same momentary emptiness, and Finder
+  removes that one item. Ten or fewer items, or half or fewer, are removed at once as before.
+- ⚠ **Linux has the same hole and no guard yet**: an empty listing drops the mount's whole cache
+  (`desktop-linux-file-manager.md` §15.2). `ListingGuard` is written to be shared.
+- **Tested:** `ListingGuardTest`; `FileWriteBridgeRoundTripTest` (held back, identifiers kept when the files return,
+  believed after the wait). **Not watched in Finder.**
+
+### 6f. A write asked again is the same write, and a conflict says so (as built, 2026-12-21)
+
+Three defects of §6b and §6c, found by a second read; none was reproduced in Finder.
+
+- ⚠⚠ **After a conflict copy the answer must say `conflict`.** Control answers with the file as it now is, the other
+  device's version, and §6b assumed Finder fetches a version it did not upload. But every successful upload also
+  returns a new version, so the system has no way to tell the two apart; the SDK header asks for `shouldFetchContent`
+  when the returned item's content is not what was sent. Without it the local edit stays on disk **under the other
+  device's version**, and the next save, or autosave, goes over that edit with a matching base. The reply now carries
+  `conflict: true` and the extension passes `shouldFetchContent`.
+- **A save whose reply was lost conflicted with itself.** The system asks again with the base it started from; the
+  realm holds this Mac's own upload, a different version, so an identical conflict copy was made. Likewise a create
+  asked again collided with itself and came back as "name 2". Control now compares the bytes with the realm's
+  whole-file hash first: the same bytes are the same write, answered with the item that is there.
+- **A re-import matched a file on name and size.** A local file of the same length and different bytes was recorded
+  as synced, never uploaded, and replaced by the next remote change. Only folders and files with no local contents
+  are matched by name now; a file with contents goes to the create, which matches on bytes or collides.
+  ⚠ The price: a re-import stages every such file for Control to hash.
+- **Tested:** `FileWriteBridgeRoundTripTest` (`conflict` in the answer; a create and a save asked again; a
+  different file of the same size still collides). The Swift half is typechecked only.
+- ⚠ **Still open from the same read:** `unavailable` and `invalid_request` are reported as the whole domain being
+  unreachable (a deferred move, bytes not local, a thumbnail timeout); after a Control restart the stale-folder-delete
+  check counts the whole realm as seen before Finder has been handed it; a save that lands after its identifier was
+  retired answers `noSuchItem`, which may cost the edit; whether a folder is a package depends on which apps are
+  installed.
 
 ## 6a. Phase 4 — Hardening & polish
 

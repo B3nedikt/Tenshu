@@ -1,5 +1,7 @@
 package app.tenshu.fit.ui.screens.workout
 
+import app.tenshu.fit.ui.components.StatGridCell
+import app.tenshu.fit.ui.components.StatGrid
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -329,44 +331,17 @@ private fun StatGrid(workout: Workout) {
     val energy = energyValueUnit(workout.activeEnergyKj)
     val bpm = stringResource(Res.string.fit_bpm)
     val cells = listOfNotNull(
-        GridCell(FitIcons.Clock, durationClock(workout.durationSec), null, stringResource(Res.string.fit_workout_stat_duration)),
-        GridCell(FitIcons.Distance, distance?.value ?: "—", distance?.unit, stringResource(Res.string.fit_workout_stat_distance)),
-        GridCell(FitIcons.Route, pace.value, pace.unit, stringResource(Res.string.fit_workout_stat_pace)),
-        GridCell(FitIcons.Flame, energy.value, energy.unit, stringResource(Res.string.fit_workout_stat_energy)),
-        GridCell(FitIcons.Heart, intOrDash(workout.avgHr), bpm, stringResource(Res.string.fit_workout_stat_avg_hr)),
-        GridCell(FitIcons.TrendingUp, intOrDash(workout.maxHr), bpm, stringResource(Res.string.fit_workout_stat_max_hr)),
-        workout.steps?.let { GridCell(FitIcons.Steps, groupThousands(it), null, stringResource(Res.string.fit_record_steps)) },
+        StatGridCell(durationClock(workout.durationSec), null, stringResource(Res.string.fit_workout_stat_duration), icon = FitIcons.Clock),
+        StatGridCell(distance?.value ?: "—", distance?.unit, stringResource(Res.string.fit_workout_stat_distance), icon = FitIcons.Distance),
+        StatGridCell(pace.value, pace.unit, stringResource(Res.string.fit_workout_stat_pace), icon = FitIcons.Route),
+        StatGridCell(energy.value, energy.unit, stringResource(Res.string.fit_workout_stat_energy), icon = FitIcons.Flame),
+        StatGridCell(intOrDash(workout.avgHr), bpm, stringResource(Res.string.fit_workout_stat_avg_hr), icon = FitIcons.Heart),
+        StatGridCell(intOrDash(workout.maxHr), bpm, stringResource(Res.string.fit_workout_stat_max_hr), icon = FitIcons.TrendingUp),
+        workout.steps?.let { StatGridCell(groupThousands(it), null, stringResource(Res.string.fit_record_steps), icon = FitIcons.Steps) },
     )
-    Surface(
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.outlineVariant,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            cells.chunked(3).forEach { rowCells ->
-                Row(horizontalArrangement = Arrangement.spacedBy(1.dp)) {
-                    rowCells.forEach { cell ->
-                        Surface(
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Box(Modifier.padding(horizontal = 8.dp, vertical = 12.dp)) {
-                                StatCell(value = cell.value, unit = cell.unit, label = cell.label, icon = cell.icon)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
+    StatGrid(cells)
 }
 
-private data class GridCell(
-    val icon: androidx.compose.ui.graphics.vector.ImageVector,
-    val value: String,
-    val unit: String?,
-    val label: String,
-)
 
 @Composable
 private fun RouteSection(

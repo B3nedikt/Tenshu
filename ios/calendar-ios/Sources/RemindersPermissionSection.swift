@@ -24,9 +24,19 @@ struct RemindersPermissionSection: View {
         // on the row and they disappear exactly when reminders are working — so a revocation in
         // Settings could never be noticed and the row could never come back.
         Group {
-            // ⚠ Nothing at all once reminders work. A permanent "notifications: on" row is a line
-            // every user reads once and then reads past forever.
-            if !canPost {
+            // ⚠ One quiet line once reminders work, never nothing: a section that vanishes on the
+            // tap that granted it leaves no sign the tap did anything, and no place that says
+            // where reminders are set.
+            if canPost {
+                Section {
+                    Label("Reminders are on", systemImage: "bell.fill")
+                        .foregroundStyle(.secondary)
+                } header: {
+                    Text("Reminders")
+                } footer: {
+                    Text("Reminders for your events are delivered by iOS, even when Calendar is closed.")
+                }
+            } else {
                 Section {
                     if refused {
                         Button {

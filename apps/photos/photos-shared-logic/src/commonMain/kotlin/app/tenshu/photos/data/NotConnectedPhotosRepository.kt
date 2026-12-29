@@ -120,6 +120,34 @@ class NotConnectedPhotosRepository : PhotosRepository {
     override suspend fun searchSemantic(query: String, limit: Int): Pair<List<Photo>, SemanticSearchStatus> =
         emptyList<Photo>() to SemanticSearchStatus.Failed
 
+    /** ⚠ `null`: the sheet then shows no caption, which is what it shows for a file that has none. */
+    override suspend fun syncedCaption(path: String): String? = null
+
+    override suspend fun showsCaptionsInViewer(): Boolean = false
+
+    /** ⚠ Unreadable, never None: with no proxy nothing was read, and the sheet must not offer to add one. */
+    override suspend fun userCaption(contentId: String): app.tenshu.photos.model.UserCaption =
+        app.tenshu.photos.model.UserCaption.Unreadable
+
+    override suspend fun setUserCaption(contentId: String, text: String): Boolean = false
+
+    override suspend fun setShowsCaptionsInViewer(shown: Boolean) = Unit
+
+    /** ⚠ `Failed`, as [searchSemantic]: a reason would name a switch, and nothing was asked. */
+    override suspend fun searchText(query: String, limit: Int): Pair<List<Pair<Photo, String>>, app.tenshu.photos.model.TextSearchStatus> =
+        emptyList<Pair<Photo, String>>() to app.tenshu.photos.model.TextSearchStatus.Failed
+
+    /** ⚠ `null`, could not look: no captions were read, which is not "none matched". */
+    override suspend fun searchUserCaptions(query: String, limit: Int): List<Pair<Photo, String>>? = null
+
+    /** ⚠ `null`, could not look: no photos were read, which is not "none taken there". */
+    override suspend fun photosAtPlaces(matched: List<PhotoPlace>, all: List<PhotoPlace>, limit: Int): app.tenshu.photos.model.PlacePhotos? = null
+    override suspend fun photosInBoxes(areas: List<app.tenshu.photos.model.PlaceArea>, limit: Int): app.tenshu.photos.model.AreaPhotos? = null
+    override suspend fun photosInCountries(codes: Set<String>, lookup: org.tenshu.country.CountryLookup, limit: Int): app.tenshu.photos.model.CountryPhotos? = null
+
+    /** ⚠ `null`, not empty: unread places are not "no places", which search says as a Photos-only user. */
+    override suspend fun placesRead(): List<PhotoPlace>? = null
+
     /** ⚠ `Failed`, not `Unavailable`, for the same reason as [searchSemantic]: its reasons are all model or consent causes. */
     override suspend fun faceGroups(limit: Int): Pair<List<FaceGroup>, PeopleStatus> =
         emptyList<FaceGroup>() to PeopleStatus.Failed

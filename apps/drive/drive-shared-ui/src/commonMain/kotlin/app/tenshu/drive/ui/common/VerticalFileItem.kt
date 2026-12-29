@@ -44,7 +44,8 @@ import app.tenshu.drive.shared.resources.file_item_offline_pending_description
 import app.tenshu.drive.shared.resources.file_item_online_only_description
 import app.tenshu.drive.shared.resources.files_owner_shared_badge
 import app.tenshu.drive.shared.resources.file_item_preview_description
-import app.tenshu.drive.shared.resources.file_item_toggle_selection
+import app.tenshu.drive.shared.resources.file_item_selected
+import app.tenshu.drive.shared.resources.file_item_not_selected
 import app.tenshu.drive.ui.model.FileUiModel
 import app.tenshu.ui.theme.spacing
 import org.jetbrains.compose.resources.stringResource
@@ -161,7 +162,9 @@ fun VerticalFileItem(
                     } else {
                         Icons.Default.RadioButtonUnchecked
                     },
-                    contentDescription = stringResource(Res.string.file_item_toggle_selection),
+                    contentDescription = stringResource(
+                        if (isSelected) Res.string.file_item_selected else Res.string.file_item_not_selected,
+                    ),
                     tint = if (isSelected) MaterialTheme.colorScheme.primary else Color.Gray,
                 )
             }

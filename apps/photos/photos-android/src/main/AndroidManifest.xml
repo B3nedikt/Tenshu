@@ -13,6 +13,11 @@
       with it and is requested at the point of use.
     -->
     <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
+    <!-- The places map (`photos-places-map.md` PM-4) brings MapLibre. Its 0.20.0 AARs declare no location
+         permission, but a later one may: the map draws where photos were taken, never where the phone is.
+         Stripped defensively, as Maps strips them (`ui-map-agent.md`). -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" tools:node="remove" />
 
     <!-- PH-4b (`photos-app.md` §19): enumerate this device's gallery folders so Photos can offer
          a source picker of its own. ⚠ READ only — Photos still has no INTERNET permission and
@@ -70,5 +75,15 @@
                 <action android:name="app.tenshu.control.android.IClientInterface" />
             </intent-filter>
         </service>
+
+        <!-- The viewer's video player (photos-video-support.md §18): serves an open content stream
+             to VideoView/MediaPlayer as a seekable content:// fd that decrypts on demand, so no
+             whole video is written to disk. Not exported and no URI grants: only Photos' own
+             process opens the uri. -->
+        <provider
+            android:name="app.tenshu.ui.video.StreamingVideoProvider"
+            android:authorities="${applicationId}.streaming"
+            android:exported="false"
+            android:grantUriPermissions="false" />
     </application>
 </manifest>

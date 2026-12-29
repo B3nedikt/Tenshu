@@ -100,6 +100,18 @@ class ProxyInitializationWiringTest {
         }
     }
 
+    /** ⚠⚠ Without it nothing notices that another device replaced a file, and the old copy is served for good. */
+    @Test
+    fun `every host gives up replaced copies`() {
+        for (host in listOf("desktop", "android", "ios")) {
+            val call = structureOf(File(ROOT.format(host)).readText()).substringAfter("initFileService(").substringBefore("ensureRootFolder")
+            assertTrue(
+                Regex("""replacedCopies = org\.tenshu\.file\.proxy\.ReplacedCopiesWiring\(blockEmitterHolder\) \{ syncManager\.currentDeviceId \},""").containsMatchIn(call),
+                "$host: initFileService must be passed the replaced-copies wiring.",
+            )
+        }
+    }
+
     /**
      * Android's `onDestroy` keeps Control's in-process session (§13.3 of the sync track): the
      * process hook's constraint gate and background scheduler read preferences as streams through
@@ -352,6 +364,7 @@ class ProxyInitializationWiringTest {
         }
 
         val DESKTOP = """
+            sessionScope.launch {
             get<org.tenshu.sync.proxy.SharedRealmEntitlements>().bind(this)
             val syncManager = get<SyncManager>()
             val cryptoManager = get<SyncCryptoManager>()
@@ -381,6 +394,7 @@ class ProxyInitializationWiringTest {
             initHubManagementService()
             initHomeDeviceService()
             initRoutineService()
+            startRoutineClock(
             initContactService { get<FileDatabase>() }
             initMailService { get<FileDatabase>() }
             sessionScope.launch { registerContactPhotoSweepSchedule() }
@@ -405,6 +419,8 @@ class ProxyInitializationWiringTest {
             val invitePickup = InviteResponsePickup(this, get<ContactProxyComponents>())
             components.scheduler.addSyncCycleHook { invitePickup.checkOnce() }
             if (get<String>(named("mailServerUrl")).isNotBlank()) {
+            val accountTick = MailAccountTick(
+            components.scheduler.addSyncCycleHook { accountTick.onSyncCycle() }
             orphanedFileSweeper?.let { sweeper ->
             get<EntitlementRecordCredentialProvider>().onRecordUsable = {
             components.realmRegistry.sharedRealmEntitlements = get<org.tenshu.sync.proxy.SharedRealmEntitlements>()
@@ -427,7 +443,7 @@ class ProxyInitializationWiringTest {
             val realmRegistryHolder = get<org.tenshu.sync.proxy.RealmRegistryHolder>()
             val syncSchedulerHolder = get<org.tenshu.sync.proxy.SyncSchedulerHolder>()
             val scheduledOpDispatcherHolder = get<org.tenshu.sync.proxy.ScheduledOpDispatcherHolder>()
-            val orphanedFileSweeper = initFileService(emitterHolder, get<FileDatabase>(), get<ObjectStore>())
+            val orphanedFileSweeper = initFileService(
             get<org.tenshu.file.proxy.RootFolderSeed>().bind(this)
             sessionScope.launch { registerOfflineKeeperSchedule() }
             sessionScope.launch { registerThumbnailBackfillSchedule() }
@@ -446,6 +462,7 @@ class ProxyInitializationWiringTest {
             initHubManagementService()
             initHomeDeviceService()
             initRoutineService()
+            startRoutineClock(
             initContactService { get<FileDatabase>() }
             initMailService { get<FileDatabase>() }
             sessionScope.launch { registerContactPhotoSweepSchedule() }
@@ -479,6 +496,7 @@ class ProxyInitializationWiringTest {
             syncSchedulerHolder.scheduler = components.scheduler
             scheduledOpDispatcherHolder.install(this)
             get<app.tenshu.control.indexing.ManualIndexContextHolder>().sessionContext = this
+            sessionScope.launch {
             BackgroundSyncScheduler(
             get<org.tenshu.sync.proxy.SyncPushScheduler>().start()
         """

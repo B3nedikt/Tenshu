@@ -65,6 +65,25 @@ class AccountClosureReclaimerTest {
         assertEquals(1, store.blobCount("alice"), "nothing was touched")
     }
 
+    /**
+     * ⚠⚠ A record commerce minted for the mail server (scope `mail_address`, `mail-private-email-service.md` §3.10
+     * *M1b-3 as built*) erases nothing here, past grace, witnessed or not. Commerce mints one for contested closures
+     * too, so this is what keeps such a record, if it ever reached a relay, from erasing a realm still in use.
+     */
+    @Test
+    fun `a mail-scoped record erases nothing`() {
+        val store = storeWith("alice")
+        val reclaimer = reclaimerOver(AccountErasure(listOf(store)), config(reclaim = true, graceMs = 0))
+
+        val outcome = reclaimer.reclaimIfDue(
+            closure(closedAtMs = 0).copy(scope = org.tenshu.core.common.security.AccountClosureScope.MAIL_ADDRESS),
+            nowMs = 365 * day,
+        )
+
+        assertIs<AccountClosureReclaimer.Outcome.NoMasterProof>(outcome)
+        assertEquals(1, store.blobCount("alice"), "nothing was touched")
+    }
+
     @Test
     fun `holds inside the grace window and reports what remains`() {
         val store = storeWith("alice")
@@ -157,6 +176,57 @@ class AccountClosureReclaimerTest {
         assertIs<AccountClosureReclaimer.Outcome.Reclaimed>(
             reclaimer.reclaimIfDue(lateRecord, nowMs = 31 * day),
         )
+    }
+
+    /** ⚠⚠ The owner signs in again on a new account between the decision and the erasure. */
+    @Test
+    fun `a device that comes back while the erasure starts keeps the realm`() {
+        val store = storeWith("carol")
+        val realms = org.tenshu.sync.relay.mailbox.RealmStore()
+        val witnesses = AccountWitnessStore()
+        val devices = org.tenshu.sync.relay.auth.KnownDevicesStore()
+        val issued = org.tenshu.sync.relay.mailbox.CredentialIssuanceStore()
+        devices.register("carol", "phone", ByteArray(32))
+        witnesses.record("carol", "w", "phone")
+        fun reclaimer(beforeTheRows: () -> Unit) = AccountClosureReclaimer(
+            AccountErasure(listOf(store, devices)) { block -> beforeTheRows(); block() },
+            config(reclaim = true),
+            witnesses, devices, realms,
+            org.tenshu.sync.relay.mailbox.MembershipStore(),
+            org.tenshu.core.common.security.BouncyCastleEd25519Backend(),
+            issued,
+        )
+        val due = closure("carol", closedAtMs = 0).copy(accountWitness = "w")
+
+        val held = reclaimer { issued.raise("carol", 30 * day) }.reclaimIfDue(due, nowMs = 31 * day)
+
+        assertIs<AccountClosureReclaimer.Outcome.ContestedHold>(held)
+        assertEquals(1, store.blobCount("carol"))
+        assertTrue(devices.getPublicKey("carol", "phone") != null)
+        issued.eraseOwner("carol")
+        assertIs<AccountClosureReclaimer.Outcome.Reclaimed>(reclaimer {}.reclaimIfDue(due, nowMs = 31 * day))
+    }
+
+    /** ⚠⚠ A request that was under way writes its credential after the rows went, and the byte phase is cut short. */
+    @Test
+    fun `a credential written after the rows went does not keep the rest of an erased owner`() {
+        val store = storeWith("carol")
+        val realms = org.tenshu.sync.relay.mailbox.RealmStore()
+        val issued = org.tenshu.sync.relay.mailbox.CredentialIssuanceStore()
+        realms.eraseOwner("carol")
+        issued.raise("carol", 30 * day)
+        val reclaimer = AccountClosureReclaimer(
+            AccountErasure(listOf(store)), config(reclaim = true),
+            AccountWitnessStore(), org.tenshu.sync.relay.auth.KnownDevicesStore(), realms,
+            org.tenshu.sync.relay.mailbox.MembershipStore(),
+            org.tenshu.core.common.security.BouncyCastleEd25519Backend(),
+            issued,
+        )
+
+        val outcome = reclaimer.reclaimIfDue(closure("carol", closedAtMs = 0).copy(heldUntilSec = Long.MAX_VALUE / 1_000), nowMs = 31 * day)
+
+        assertIs<AccountClosureReclaimer.Outcome.Reclaimed>(outcome)
+        assertEquals(0, store.blobCount("carol"))
     }
 
     @Test

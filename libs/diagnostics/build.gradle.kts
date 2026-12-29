@@ -25,7 +25,7 @@ kotlin {
 
     android {
         namespace = "app.tenshu.diagnostics"
-        compileSdk = 37
+        compileSdk { version = release(37) { minorApiLevel = 2 } }
         minSdk = 24
     }
 

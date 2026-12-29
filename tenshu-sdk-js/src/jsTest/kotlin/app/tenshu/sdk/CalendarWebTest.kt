@@ -14,6 +14,7 @@ import app.tenshu.sdk.internal.CalendarPlugin
 import app.tenshu.sdk.internal.JsRuntimeBuilder
 import app.tenshu.sdk.internal.calendarWebOperation
 import org.tenshu.calendar.CalendarPreferences
+import org.tenshu.calendar.ConfirmReminderHandoff
 import org.tenshu.calendar.DeliverDueReminders
 import org.tenshu.calendar.RefreshSubscriptions
 import org.tenshu.calendar.client.calendarService
@@ -561,7 +562,7 @@ class CalendarWebTest : SdkRuntimeTest() {
     @Test
     fun theExcludedOps_haveNoImplementation_anywhereInTheChain() = GlobalScope.promise {
         TenshuSdk.awaitReady().await()
-        for (id in listOf(DeliverDueReminders.ID, RefreshSubscriptions.ID)) {
+        for (id in CalendarPlugin.EXCLUDED_OPS + listOf(DeliverDueReminders.ID, RefreshSubscriptions.ID, ConfirmReminderHandoff.ID)) {
             assertTrue(id in CalendarPlugin.EXCLUDED_OPS, id)
             assertNull(calendarWebOperation(id), "the calendar plugin maps no $id")
             assertNull(implementationFactory(id), "core maps no $id")

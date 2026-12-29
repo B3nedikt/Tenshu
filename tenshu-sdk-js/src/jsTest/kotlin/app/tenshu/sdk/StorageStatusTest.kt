@@ -15,6 +15,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.promise
+import org.tenshu.storage.client.storageService
+import org.tenshu.storage.client.status
+import org.tenshu.core.entity.DataId
 import org.tenshu.identity.Entitlement
 import org.tenshu.identity.EntitlementRecordCredential
 import org.tenshu.storage.proxy.EntitlementProducts
@@ -205,6 +208,124 @@ class StorageStatusTest : SdkRuntimeTest() {
         }
         assertTrue(figures.hasStorage, "web genesis mints a default-free entitlement")
         assertEquals(EntitlementProducts.FREE_LIMIT_BYTES, figures.limitBytes)
+    }
+
+    // ⚠⚠ The genesis record shows storage and the relay refuses every write under it. Whoever asks
+    // "is there a plan?" must be able to tell it from a record commerce signed.
+    @Test
+    fun genesisRecordIsAStandIn_aCommerceRecordIsNot() = GlobalScope.promise {
+        TenshuSdk.awaitReady().await()
+        val ec = JsRuntime.sessionContext
+        assertEquals(false, ec.isStandInEntitlement("owner-stand-in"), "no record at all")
+
+        ec.mintEntitlement(
+            ownerId = "owner-stand-in",
+            productId = EntitlementProducts.FREE,
+            email = null,
+            mintClient = JsRuntime.entitlementMintClient,
+            nowMs = 0L,
+        )
+        assertTrue(ec.isStandInEntitlement("owner-stand-in"), "the genesis mint is a stand-in")
+
+        ec.saveData(
+            Entitlement.create(
+                context = ec.context,
+                ownerId = "owner-stand-in",
+                publisherId = "tenshu.commerce",
+                productId = EntitlementProducts.FREE,
+                validFrom = 0L,
+                validUntil = 10_000L,
+                publisherSignature = ByteArray(0),
+            ),
+        )
+        assertEquals(false, ec.isStandInEntitlement("owner-stand-in"), "commerce's record replaced it")
+    }
+
+    // ⚠⚠ A reload used to answer before the reader had looked at the plan record, so a realm with a
+    // plan was told "your data lives only in this browser".
+    @Test
+    fun awaitPlanFigures_waitsForARecordItCanSee_andNotForOneThatIsNotThere() = GlobalScope.promise {
+        TenshuSdk.awaitReady().await()
+        val ctx = JsRuntime.sessionContext.context
+        fun status(has: Boolean) = org.tenshu.storage.StorageStatus.create(
+            context = ctx, hasStorage = has, usedBytes = 0L, limitBytes = 100L,
+        )
+        val statuses = MutableStateFlow<org.tenshu.storage.StorageStatus?>(status(false))
+        var owner: String? = null
+        GlobalScope.launch {
+            delay(150)
+            owner = "owner"
+            delay(150)
+            statuses.value = status(true)
+        }
+        awaitPlanFigures(statuses, ownerId = { owner }, hasRecord = { true })
+        assertEquals(true, statuses.value?.hasStorage?.get(), "waited for the owner, then the figures")
+
+        val startedMs = kotlin.js.Date.now()
+        awaitPlanFigures(MutableStateFlow(status(false)), ownerId = { "owner" }, hasRecord = { false })
+        assertTrue(kotlin.js.Date.now() - startedMs < 1_000.0, "no record: the answer is already final")
+    }
+
+    /** A realm for the test, put back as it was: the other suites assume no realm, plan or proof. */
+    private suspend fun withRealm(body: suspend (ownerId: String) -> Unit) {
+        val created = !JsRuntime.syncManager.isEnabled()
+        if (created) Realm.create(Bip39.generateMnemonic(), "storage-test-device").await()
+        val ec = JsRuntime.sessionContext
+        val owner = assertNotNull(JsRuntime.syncManager.currentOwnerId, "precondition: the runtime holds a realm")
+        try {
+            body(owner)
+        } finally {
+            // ⚠ Locking keeps the owner, so the runtime's reader would go on presenting this plan.
+            // Only deleting the record withdraws the proof.
+            ec.deleteData(DataId.StringDataId.create(context = ec.context, type = Entitlement.ID, keyValue = owner))
+            if (created) JsRuntime.syncManager.lock()
+        }
+    }
+
+    // The two above test the helpers; this is `status()` itself, which is what the pages read.
+    @Test
+    fun status_marksTheStandIn_andWaitsForThePlanFigures() = GlobalScope.promise {
+        TenshuSdk.awaitReady().await()
+        withRealm { owner ->
+            val ec = JsRuntime.sessionContext
+            suspend fun saveRecord(publisherId: String) = ec.saveData(
+                Entitlement.create(
+                    context = ec.context,
+                    ownerId = owner,
+                    publisherId = publisherId,
+                    productId = EntitlementProducts.FREE,
+                    validFrom = 0L,
+                    validUntil = Double.MAX_VALUE.toLong(),
+                    publisherSignature = ByteArray(0),
+                ),
+            )
+            val figures = MutableStateFlow(StorageFigures(hasStorage = false, usedBytes = 0L, limitBytes = 0L))
+            JsRuntime.usageWaitSpent = true
+            saveRecord("tenshu.dev")
+            delay(200)
+            ec.initStorageService(
+                scope = CoroutineScope(Dispatchers.Default),
+                provider = object : StorageProvider {
+                    override fun observe(): Flow<StorageFigures> = figures.asStateFlow()
+                },
+            )
+            var attempts = 0
+            while (JsRuntime.tenshuClient.storageService.status().first()?.hasStorage?.get() != false && attempts < 50) {
+                delay(20); attempts++
+            }
+            JsRuntime.planWaitSpent = false
+            GlobalScope.launch {
+                delay(300)
+                figures.value = StorageFigures(hasStorage = true, usedBytes = 0L, limitBytes = 100L)
+            }
+            val standIn: dynamic = Storage.status().await()
+            assertEquals(true, standIn.hasStorage, "the first read waited for the plan's figures")
+            assertEquals(true, standIn.provisional, "the genesis record is not a plan")
+
+            saveRecord("tenshu.commerce")
+            val plan: dynamic = Storage.status().await()
+            assertEquals(false, plan.provisional, "commerce's record is")
+        }
     }
 
     // Track B3 regression guard. The web is ALWAYS a session-less device — a commerce bearer

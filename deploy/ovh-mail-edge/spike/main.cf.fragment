@@ -1,0 +1,42 @@
+# M1b-0 spike: the main.cf settings §3.10 *M1b: the plan* names for the edge.
+# run-spike.sh appends this to an otherwise empty main.cf; Postfix's defaults fill the rest.
+
+compatibility_level = 3.6
+
+# Postfix's notices carry session transcripts and are queued to disk.
+notify_classes =
+
+# Logs go to stdout through the postlog service, never to a file.
+maillog_file = /dev/stdout
+
+# postscreen: protocol tests before 220 only; the after-220 "deep" tests stay off.
+postscreen_access_list =
+postscreen_greet_action = enforce
+postscreen_dnsbl_action = enforce
+postscreen_pipelining_enable = no
+postscreen_non_smtp_command_enable = no
+postscreen_bare_newline_enable = no
+postscreen_cache_retention_time = 7d
+
+# STARTTLS with no TLS session cache on either side; tlsproxy uses the smtpd setting.
+smtpd_tls_security_level = may
+smtpd_tls_session_cache_database =
+smtp_tls_session_cache_database =
+
+# The D11 size limit (25 MiB).
+message_size_limit = 26214400
+
+# Nothing is delivered locally; the edge's domain is a relay domain that the proxy filter answers for.
+mydestination =
+local_recipient_maps =
+local_transport = error:5.1.1 no local delivery
+relay_recipient_maps =
+smtpd_recipient_restrictions = reject_unauth_destination
+
+# One DATA is one message. Postfix 3.8 otherwise takes LF.CRLF for the end of a message, so a provider that passes
+# it on unchanged lets its user put a second message, with any sender at that provider, inside the first.
+smtpd_forbid_bare_newline = normalize
+smtpd_forbid_unauth_pipelining = yes
+
+# The edge takes ASCII addresses only: a sender is told at once, not after days of deferrals.
+smtputf8_enable = no

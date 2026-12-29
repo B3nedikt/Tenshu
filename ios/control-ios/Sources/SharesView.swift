@@ -40,6 +40,8 @@ final class SharesModel: ObservableObject {
     @Published fileprivate var folders: [FolderRow] = []
     /// Non-nil while the user is confirming a revoke of that share.
     @Published fileprivate var pendingRevokeId: String?
+    /// The relay did not confirm the last revoke, so that link may still work.
+    @Published fileprivate var revokeFailed = false
 
     private let viewModel = ControlSurface.shared.sharesViewModel()
 
@@ -91,6 +93,7 @@ final class SharesModel: ObservableObject {
             )
         }
         pendingRevokeId = state.pendingRevokeShareId
+        revokeFailed = state.revokeFailed
     }
 }
 
@@ -107,6 +110,14 @@ struct SharesView: View {
                 )
                 .listRowBackground(Color.clear)
             } else {
+                if model.revokeFailed {
+                    Section {
+                        Text("Couldn't revoke this link, so it may still work. Check your connection and try again.")
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                            .accessibilityIdentifier("share-revoke-failed")
+                    }
+                }
                 if !model.shares.isEmpty {
                     Section("Links") {
                         ForEach(model.shares) { share in

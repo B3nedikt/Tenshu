@@ -207,6 +207,39 @@ class ShareFilesTest(unittest.TestCase):
         self.assertIn("java-options=-Dagent=/opt/tenshu/common/compose.jar", self.cfg("maps"))
         self.assertIn("java-options=-Dalso=/opt/tenshu/common/native/sqlite", self.cfg("maps"))
 
+    def test_an_option_naming_a_file_follows_it_when_it_moves_and_stays_when_it_does_not(self):
+        # MapLibre's engine is found by a property naming the library FILE, not its directory.
+        engine = "-Dtenshu.maplibre.library=$APPDIR/native/maplibre/libmaplibre-native-c.so"
+        self.three_apps()
+        for name in ("drive", "maps"):
+            pathlib.Path(self.cfg_path(name)).write_text("\n".join(self.cfg(name) + [f"java-options={engine}"]) + "\n")
+        # Maps and Drive carry the same engine, Control none: it is not in every app, so it stays home.
+        for name in ("drive", "maps"):
+            target = self.app_file(name, "native", "maplibre", "libmaplibre-native-c.so")
+            os.makedirs(os.path.dirname(target))
+            pathlib.Path(target).write_text("engine")
+        self.assertEqual(0, self.share()[0])
+        for name in ("drive", "maps"):
+            self.assertIn(f"java-options={engine}", self.cfg(name), name)
+            self.assertTrue(os.path.isfile(self.app_file(name, "native", "maplibre", "libmaplibre-native-c.so")), name)
+
+    def test_an_option_naming_a_file_every_app_carries_points_at_the_shared_copy(self):
+        engine = "-Dtenshu.maplibre.library=$APPDIR/native/maplibre/libmaplibre-native-c.so"
+        self.three_apps()
+        for name in LAUNCHERS:
+            pathlib.Path(self.cfg_path(name)).write_text("\n".join(self.cfg(name) + [f"java-options={engine}"]) + "\n")
+            target = self.app_file(name, "native", "maplibre", "libmaplibre-native-c.so")
+            os.makedirs(os.path.dirname(target))
+            pathlib.Path(target).write_text("engine")
+        self.assertEqual(0, self.share()[0])
+        self.assertTrue(os.path.isfile(self.shared("common", "native", "maplibre", "libmaplibre-native-c.so")))
+        for name in LAUNCHERS:
+            self.assertIn("java-options=-Dtenshu.maplibre.library="
+                          "/opt/tenshu/common/native/maplibre/libmaplibre-native-c.so", self.cfg(name), name)
+
+    def cfg_path(self, name):
+        return os.path.join(self.root(name), "lib", "app", LAUNCHERS[name] + ".cfg")
+
     def test_a_class_path_entry_that_is_nowhere_fails_and_nothing_moves(self):
         self.three_apps()
         os.remove(self.app_file("drive", "pdfbox.jar"))

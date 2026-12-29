@@ -86,12 +86,9 @@ class EpcRendezvousChannel private constructor(
                 throw t
             }
         }
-        return try {
-            withTimeout(callTimeoutMs) { deferred.await() }
-        } catch (t: Throwable) {
-            pendingMutex.withLock { pending.remove(deferred) }
-            throw t
-        }
+        // ⚠⚠ A caller that gives up keeps its place in [pending]: its request is sent and the proxy answers every one, so
+        // the late reply has to find this entry and not the next call's.
+        return withTimeout(callTimeoutMs) { deferred.await() }
     }
 
     private fun startReader() {

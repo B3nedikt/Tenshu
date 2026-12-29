@@ -264,10 +264,8 @@ Renders the IA's Data sections (§5). Web-specific:
   `web/architecture.md` §4.2 with a clear *"This browser shares its identity with other
   browsers signed into your {Chrome|Firefox} sync account"* indicator. Link to
   browser-specific instructions.
-- **Pair-new-device action** at the top of the devices list — initiates the apex-side
-  pairing flow per `pairing-flow.md`. The web is both pairing-initiator and
-  pairing-acceptor: the action defaults to *"Show my pairing code"* with *"Scan one
-  instead"* as a secondary option.
+- **"Add a device"** at the top of the devices list — opens the add-a-device wizard
+  ([`onboarding-low-friction.md`](onboarding-low-friction.md) §8.4).
 - **Device detail panel** (`/control/data/devices/:deviceId`) — rename, revoke, view
   fingerprint, current realm-epoch.
 

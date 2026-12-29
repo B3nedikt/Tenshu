@@ -18,6 +18,22 @@ import org.tenshu.mail.AddMailAttachment
 import org.tenshu.mail.GetMailAttachmentBytes
 import org.tenshu.mail.GetMailAttachmentData
 import org.tenshu.mail.ImportMailMessage
+import org.tenshu.mail.AddMailAccount
+import org.tenshu.mail.SetMailAccountSending
+import org.tenshu.mail.DiscoverMailServers
+import org.tenshu.mail.MirrorMailAccounts
+import org.tenshu.mail.RegisterMailAddress
+import org.tenshu.mail.RemoveMailAccount
+import org.tenshu.mail.ReleaseMailAddress
+import org.tenshu.mail.client.impl.AddMailAccountRo
+import org.tenshu.mail.client.impl.SetMailAccountSendingRo
+import org.tenshu.mail.client.impl.DiscoverMailServersRo
+import org.tenshu.mail.client.impl.MirrorMailAccountsRo
+import org.tenshu.mail.client.impl.RegisterMailAddressRo
+import org.tenshu.mail.client.impl.RemoveMailAccountRo
+import org.tenshu.mail.client.impl.ReleaseMailAddressRo
+import org.tenshu.mail.RotateMailInboxKey
+import org.tenshu.mail.client.impl.RotateMailInboxKeyRo
 import org.tenshu.mail.PublishMailDraft
 import org.tenshu.mail.RemoveMailAttachment
 import org.tenshu.mail.client.impl.AddMailAttachmentRo
@@ -110,6 +126,49 @@ val mailServiceClientModule = tModule {
         interfaceClass = ImportMailMessage::class,
         protocolSchema = ImportMailMessage.Schema,
         roFactory = ::ImportMailMessageRo
+    )
+
+    operation(
+        interfaceClass = RegisterMailAddress::class,
+        protocolSchema = RegisterMailAddress.Schema,
+        roFactory = ::RegisterMailAddressRo
+    )
+    operation(
+        interfaceClass = AddMailAccount::class,
+        protocolSchema = AddMailAccount.Schema,
+        roFactory = ::AddMailAccountRo
+    )
+    operation(
+        interfaceClass = SetMailAccountSending::class,
+        protocolSchema = SetMailAccountSending.Schema,
+        roFactory = ::SetMailAccountSendingRo
+    )
+    operation(
+        interfaceClass = DiscoverMailServers::class,
+        protocolSchema = DiscoverMailServers.Schema,
+        roFactory = ::DiscoverMailServersRo
+    )
+    operation(
+        interfaceClass = RemoveMailAccount::class,
+        protocolSchema = RemoveMailAccount.Schema,
+        roFactory = ::RemoveMailAccountRo
+    )
+    operation(
+        interfaceClass = MirrorMailAccounts::class,
+        protocolSchema = MirrorMailAccounts.Schema,
+        roFactory = ::MirrorMailAccountsRo
+    )
+
+    operation(
+        interfaceClass = ReleaseMailAddress::class,
+        protocolSchema = ReleaseMailAddress.Schema,
+        roFactory = ::ReleaseMailAddressRo
+    )
+
+    operation(
+        interfaceClass = RotateMailInboxKey::class,
+        protocolSchema = RotateMailInboxKey.Schema,
+        roFactory = ::RotateMailInboxKeyRo
     )
 
     operation(

@@ -106,7 +106,27 @@ class SqliteMembershipStore(private val db: RelayDatabase) : MembershipRegistry 
             Unit
         }
 
-    override fun appendRevocation(record: MembershipRegistry.RevocationRecord) = db.withConnection { conn ->
+    override fun appendRevocation(record: MembershipRegistry.RevocationRecord, maxOnRecord: Int) = db.inTransaction { conn ->
+        val newestKept = conn.prepareStatement(
+            "SELECT MAX(revoked_at) FROM member_revocation WHERE realm_id = ? AND member_authority_pub = ?",
+        ).use { ps ->
+            ps.setString(1, record.realmId)
+            ps.setBytes(2, record.memberAuthorityPublicKey)
+            ps.executeQuery().use { rs -> if (rs.next()) rs.getLong(1).takeUnless { rs.wasNull() } else null }
+        }
+        if (newestKept != null && newestKept >= record.revokedAt) return@inTransaction true
+        if (newestKept == null && isFull(conn, record.realmId, maxOnRecord) &&
+            admittedDevices(record.realmId, record.memberAuthorityPublicKey).isEmpty()
+        ) {
+            return@inTransaction false
+        }
+        conn.prepareStatement(
+            "DELETE FROM member_revocation WHERE realm_id = ? AND member_authority_pub = ?",
+        ).use { ps ->
+            ps.setString(1, record.realmId)
+            ps.setBytes(2, record.memberAuthorityPublicKey)
+            ps.executeUpdate()
+        }
         conn.prepareStatement(
             """
             INSERT INTO member_revocation(realm_id, member_authority_pub, epoch, revoked_at, signature)
@@ -120,7 +140,40 @@ class SqliteMembershipStore(private val db: RelayDatabase) : MembershipRegistry 
             ps.setBytes(5, record.signature)
             ps.executeUpdate()
         }
-        Unit
+        true
+    }
+
+    /** ⚠ Counts no further than the cap: members with a device are recorded past it, so the list has no end. */
+    private fun isFull(conn: java.sql.Connection, realmId: String, maxOnRecord: Int): Boolean =
+        conn.prepareStatement("SELECT COUNT(*) FROM (SELECT 1 FROM member_revocation WHERE realm_id = ? LIMIT ?)").use { ps ->
+            ps.setString(1, realmId)
+            ps.setInt(2, maxOnRecord)
+            ps.executeQuery().use { rs -> rs.next() && rs.getInt(1) >= maxOnRecord }
+        }
+
+    override fun revocationOf(
+        realmId: String,
+        memberAuthorityPublicKey: ByteArray,
+    ): MembershipRegistry.RevocationRecord? = db.withConnection { conn ->
+        conn.prepareStatement(
+            """
+            SELECT epoch, revoked_at, signature FROM member_revocation
+            WHERE realm_id = ? AND member_authority_pub = ? ORDER BY revoked_at DESC LIMIT 1
+            """.trimIndent(),
+        ).use { ps ->
+            ps.setString(1, realmId)
+            ps.setBytes(2, memberAuthorityPublicKey)
+            ps.executeQuery().use { rs ->
+                if (!rs.next()) return@withConnection null
+                MembershipRegistry.RevocationRecord(
+                    realmId = realmId,
+                    memberAuthorityPublicKey = memberAuthorityPublicKey,
+                    epoch = rs.getLong(1),
+                    revokedAt = rs.getLong(2),
+                    signature = rs.getBytes(3),
+                )
+            }
+        }
     }
 
     override fun revocations(realmId: String): List<MembershipRegistry.RevocationRecord> =

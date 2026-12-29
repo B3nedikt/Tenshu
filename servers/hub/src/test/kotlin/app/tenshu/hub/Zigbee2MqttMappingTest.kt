@@ -7,6 +7,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.tenshu.home.device.DeviceCommand
+import org.tenshu.home.device.DeviceState
 import org.tenshu.home.device.HomeDevice
 
 /**
@@ -97,9 +98,10 @@ class Zigbee2MqttMappingTest {
     @Test
     fun theBridgeAnnouncesItselfAsThePermitJoinTarget() {
         val self = Zigbee2Mqtt.bridgeSelfDevice(
+            "zigbee2mqtt:hub-1",
             Zigbee2Mqtt.coordinatorModel(Zigbee2MqttFixtures.BRIDGE_DEVICES),
         )
-        assertEquals(HomeDevice.BRIDGE_ZIGBEE2MQTT, self.deviceId)
+        assertEquals("zigbee2mqtt:hub-1", self.deviceId)
         assertEquals(HomeDevice.KIND_BRIDGE, self.kind)
         assertEquals(listOf(HomeDevice.CAP_PERMIT_JOIN), self.capabilityIds)
     }
@@ -263,6 +265,102 @@ class Zigbee2MqttMappingTest {
         assertNull(Zigbee2Mqtt.setPayload("danceTheJig", ""))
         assertNull(Zigbee2Mqtt.setPayload(DeviceCommand.VERB_SET_LEVEL, "brightly"))
         assertNull(Zigbee2Mqtt.setPayload(DeviceCommand.VERB_SET_POWER, "maybe"))
+    }
+
+    // ---- colour ---------------------------------------------------------------------
+
+    /** A colour bulb as zigbee2mqtt lists it: a white-tone range and a colour in both forms. */
+    private val colourLampInventory = """
+        [{"ieee_address":"0x00178801aabbccdd","type":"Router","friendly_name":"desk lamp","power_source":"Mains (single phase)",
+          "definition":{"model":"9290022166","vendor":"Philips","exposes":[{"type":"light","features":[
+            {"type":"binary","name":"state","property":"state","value_on":"ON","value_off":"OFF"},
+            {"type":"numeric","name":"brightness","property":"brightness","value_min":0,"value_max":254},
+            {"type":"numeric","name":"color_temp","property":"color_temp","value_min":153,"value_max":500,"unit":"mired"},
+            {"type":"numeric","name":"color_temp_startup","property":"color_temp_startup","value_min":100,"value_max":600},
+            {"type":"composite","name":"color_xy","property":"color","features":[
+              {"type":"numeric","name":"x","property":"x"},{"type":"numeric","name":"y","property":"y"}]},
+            {"type":"composite","name":"color_hs","property":"color","features":[
+              {"type":"numeric","name":"hue","property":"hue"},{"type":"numeric","name":"saturation","property":"saturation"}]}
+          ]},{"type":"numeric","name":"linkquality","property":"linkquality"}]}}]
+    """.trimIndent()
+
+    @Test
+    fun aColourBulbAdvertisesItsWhiteRangeAndThatItTakesAColour() {
+        val lamp = assertNotNull(Zigbee2Mqtt.parseInventory(colourLampInventory)).single().device
+
+        assertEquals(
+            listOf(HomeDevice.CAP_POWER, HomeDevice.CAP_LEVEL, HomeDevice.CAP_COLOR_TEMP, HomeDevice.CAP_COLOR),
+            lamp.capabilityIds,
+        )
+        assertTrue(lamp.extras.contains(""""colorTempMinMireds":153,"colorTempMaxMireds":500"""), lamp.extras)
+
+        // The white-only lamp of the recorded inventory stays as it was.
+        val plain = assertNotNull(Zigbee2Mqtt.parseInventory(Zigbee2MqttFixtures.BRIDGE_DEVICES))
+            .first { it.ieeeAddress == Zigbee2MqttFixtures.LAMP_IEEE }.device
+        assertFalse(HomeDevice.CAP_COLOR in plain.capabilityIds)
+    }
+
+    @Test
+    fun aReportedColourIsReadFromItsXyAndFromHueAndSaturationWhenThatIsAllThereIs() {
+        val id = "zigbee2mqtt:0x00178801aabbccdd"
+        val set = assertNotNull(
+            Zigbee2Mqtt.mergeState(
+                id,
+                """{"state":"ON","brightness":254,"color_mode":"hs","color_temp":370,""" +
+                    """"color":{"hue":120,"saturation":50},"linkquality":96}""",
+                previous = null,
+            ),
+        )
+        assertEquals(DeviceState.COLOR_MODE_COLOR, set.colorMode)
+        assertEquals(120 to 50, set.colorHue to set.colorSaturation)
+        assertEquals(370, set.colorTempMireds, "the white it holds meanwhile")
+        assertFalse(set.extras.contains("color"), "typed, so not carried a second time: ${set.extras}")
+
+        // What a light answers to the payload we send for 300°, 80 %. The hue and
+        // saturation zigbee2mqtt adds beside the xy are its own arithmetic, and are not read.
+        val fromXy = assertNotNull(
+            Zigbee2Mqtt.mergeState(
+                id,
+                """{"color_mode":"xy","color":{"hue":287,"saturation":61,"x":0.3826,"y":0.1627}}""",
+                previous = set,
+            ),
+        )
+        assertEquals(
+            """{"color":{"x":0.3826,"y":0.1627}}""",
+            Zigbee2Mqtt.setPayload(DeviceCommand.VERB_SET_COLOR, DeviceCommand.colorArg(300, 80)),
+        )
+        assertEquals(300 to 80, fromXy.colorHue to fromXy.colorSaturation)
+        assertEquals(DeviceState.COLOR_MODE_COLOR, fromXy.colorMode)
+        assertEquals(true, fromXy.powerOn, "a partial report keeps the rest")
+
+        val white = assertNotNull(Zigbee2Mqtt.mergeState(id, """{"color_mode":"color_temp","color_temp":250}""", fromXy))
+        assertEquals(DeviceState.COLOR_MODE_TEMP, white.colorMode)
+        assertEquals(250, white.colorTempMireds)
+        assertEquals(300 to 80, white.colorHue to white.colorSaturation, "the colour it holds meanwhile")
+    }
+
+    @Test
+    fun colourVerbsProduceZigbee2MqttSetPayloads() {
+        assertEquals("""{"color_temp":250}""", Zigbee2Mqtt.setPayload(DeviceCommand.VERB_SET_COLOR_TEMP, "250"))
+        // Every colour, as the four-place xy sent for it, reads back as itself
+        // within what a command is confirmed by.
+        for (hue in 0 until 360 step 7) for (saturation in 10..100 step 9) {
+            val payload = assertNotNull(
+                Zigbee2Mqtt.setPayload(DeviceCommand.VERB_SET_COLOR, DeviceCommand.colorArg(hue, saturation)),
+            )
+            val back = assertNotNull(
+                Zigbee2Mqtt.mergeState("zigbee2mqtt:0x1", payload.replace("{\"color\"", "{\"color_mode\":\"xy\",\"color\""), null),
+            )
+            assertTrue(
+                CommandConfirmation.confirms(
+                    DeviceCommand.VERB_SET_COLOR, DeviceCommand.colorArg(hue, saturation), before = null, now = back,
+                ) == true,
+                "$hue,$saturation went out as $payload and came back ${back.colorHue},${back.colorSaturation}",
+            )
+        }
+        assertNull(Zigbee2Mqtt.setPayload(DeviceCommand.VERB_SET_COLOR_TEMP, "warm"))
+        assertNull(Zigbee2Mqtt.setPayload(DeviceCommand.VERB_SET_COLOR, "blue"))
+        assertNull(Zigbee2Mqtt.setPayload(DeviceCommand.VERB_SET_COLOR, "400,50"))
     }
 
     @Test

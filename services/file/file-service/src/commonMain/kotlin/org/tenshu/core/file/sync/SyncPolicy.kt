@@ -1,5 +1,6 @@
 package org.tenshu.core.file.sync
 
+import org.tenshu.preference.PreferenceValue
 import org.tenshu.core.TConstant
 import org.tenshu.core.schema.ConstantSchema
 import org.tenshu.core.schema.constant
@@ -48,7 +49,8 @@ sealed interface SyncPolicy : TConstant {
 
     companion object {
         const val ID = "tenshu/file/sync/policy"
-        val Schema: ConstantSchema = constant(ID)
+        /** Under [PreferenceValue.ConstantRoot]: the default policy is stored as a preference value. */
+        val Schema: ConstantSchema = constant(ID, PreferenceValue.ConstantRoot)
 
         /**
          * All members, in declaration order (replaces the former enum `entries`).

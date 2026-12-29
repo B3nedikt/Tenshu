@@ -12,9 +12,13 @@ import org.tenshu.sync.client.syncConnectivity
 import org.tenshu.sync.client.syncService
 import app.tenshu.calendar.shared.resources.Res
 import app.tenshu.calendar.shared.resources.calendar_control_fenced_update_app
+import app.tenshu.calendar.shared.resources.calendar_control_held_update_app
 import app.tenshu.calendar.shared.resources.calendar_control_fenced_update_both
+import app.tenshu.calendar.shared.resources.calendar_control_held_update_both
 import app.tenshu.calendar.shared.resources.calendar_control_fenced_update_control
+import app.tenshu.calendar.shared.resources.calendar_control_held_update_control
 import app.tenshu.calendar.shared.resources.calendar_control_fenced_update_unknown
+import app.tenshu.calendar.shared.resources.calendar_control_held_update_unknown
 import app.tenshu.calendar.shared.resources.calendar_control_get_action
 import app.tenshu.calendar.shared.resources.calendar_control_not_installed
 import app.tenshu.calendar.shared.resources.calendar_control_not_installed_other_channel
@@ -32,7 +36,12 @@ import app.tenshu.ui.feedback.appControlCheckingLabel
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Scaffold
@@ -58,8 +67,6 @@ import org.tenshu.core.common.TenshuClient
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -77,6 +84,7 @@ import androidx.compose.material3.IconButton
 // `:calendar-shared-logic` declares them in `app.tenshu.calendar.ui`, this file's own package.
 import app.tenshu.calendar.ui.interop.OpenedIcsFile
 import app.tenshu.calendar.ui.navigation.Destination
+import app.tenshu.calendar.ui.navigation.rememberCalendarNavState
 import app.tenshu.calendar.ui.screens.CalendarCreateButton
 import app.tenshu.calendar.ui.screens.CalendarSidebar
 import app.tenshu.calendar.ui.screens.CalendarInteropSheet
@@ -93,6 +101,8 @@ import app.tenshu.ui.layout.LocalWindowWidthSizeClass
 import app.tenshu.ui.layout.WindowWidthSizeClass
 import app.tenshu.ui.layout.appWindowMargin
 import app.tenshu.ui.navigation.KmpNavHost
+import app.tenshu.ui.navigation.popOrLeaveApp
+import app.tenshu.ui.navigation.rememberAppExit
 import app.tenshu.ui.navigation.kmpEntryProvider
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
@@ -163,8 +173,14 @@ fun App(
     AnnounceAtLaunch { GlobalContext.get().get<TenshuClient>() }
     val repository = koinInject<CalendarRepository>()
 
-    val backStack = remember { mutableStateListOf<Destination>(Destination.Calendar) }
-    fun pop() { if (backStack.size > 1) backStack.removeLastOrNull() }
+    val navState = rememberCalendarNavState()
+    val backStack = navState.backStack
+    // ⚠⚠ Through `popOrLeaveApp`: after a cross-app open the editor is the only entry, and closing
+    // it with a plain pop would empty the stack (a `NavDisplay` crash). On Android it leaves for
+    // the app that sent the user (CO-D11); where there is no exit (desktop) it shows the calendar,
+    // since a save or a cancel that went nowhere would trap the user in the editor.
+    val exitApp = rememberAppExit()
+    fun pop() = backStack.popOrLeaveApp(exitApp, root = Destination.Calendar)
     fun push(destination: Destination) { backStack.add(destination) }
 
     /**
@@ -183,8 +199,11 @@ fun App(
      *
      * ⚠ Never cleared on close. The outgoing entry is still composed for the length of the host's
      * fade, and clearing here would make it render its own absence mid-animation.
+     *
+     * ⚠⚠ Kept in [CalendarNavState] with the stack: an editor route kept across a rotation without
+     * its occurrence pops itself.
      */
-    var openedOccurrence: ResolvedOccurrence? by remember { mutableStateOf(null) }
+    var openedOccurrence: ResolvedOccurrence? by navState::openedOccurrence
 
     /**
      * Opens [occurrence] in the editor.
@@ -193,11 +212,7 @@ fun App(
      * open *replaces* it; pushing instead would bury the first editor under the second and cost the
      * user two Back presses to reach the calendar, having asked for one event.
      */
-    fun openOccurrence(occurrence: ResolvedOccurrence) {
-        openedOccurrence = occurrence
-        while (backStack.size > 1) backStack.removeLastOrNull()
-        push(Destination.Editor.Existing(occurrence.eventId, occurrence.recurrenceId))
-    }
+    fun openOccurrence(occurrence: ResolvedOccurrence) = navState.openOverCalendar(occurrence)
 
     // ⚠ Hoisted above the routes so the sheet outlives whichever screen is showing —
     // and so a `.ics` handed over by the OS never has to move the user to find it.
@@ -236,7 +251,13 @@ fun App(
     // ⚠⚠ That is why the shell resolves BEFORE navigating rather than pushing an address and
     // letting the editor resolve it: only here is "there is nothing to open" still an answer the
     // user can be given by doing nothing.
+    //
+    // ⚠⚠ Once per payload per holder: a rotation hands the same payload to a new composition, and
+    // with the stack kept, opening it again would throw the user back into an editor they had left
+    // (see [CalendarNavState.handledTapPayload]).
     LaunchedEffect(tapPayload) {
+        if (tapPayload == navState.handledTapPayload) return@LaunchedEffect
+        navState.handledTapPayload = tapPayload
         val link = tapPayload?.let(ReminderDeepLink::parse) ?: return@LaunchedEffect
         repository.resolveReminderLink(link)?.let(::openOccurrence)
     }
@@ -268,11 +289,15 @@ fun App(
     // calendar as it now stands rather than a blank editor. ⚠⚠ This is §6b's open question showing
     // up for real, and it is answered here for Calendar only — the receiving half of CO-D7 belongs
     // to whichever app implements the route.
+    //
+    // ⚠⚠ The resolver is shared with reminders, the navigation is not: a cross-app open REPLACES
+    // the stack (CO-D11), so back leaves for the app that sent the user instead of landing on the
+    // month. A reminder tap keeps the calendar underneath, through [openOccurrence].
     LaunchedEffect(openTargets) {
         openTargets.collect { target ->
             val (eventId, recurrenceId) = OccurrenceId.parse(target) ?: return@collect
             repository.resolveReminderLink(ReminderDeepLink(eventId, recurrenceId))
-                ?.let(::openOccurrence)
+                ?.let(navState::openFromAnotherApp)
         }
     }
 
@@ -378,7 +403,16 @@ fun App(
                 // ⚠ Pop rather than render an empty form. An editor with nothing loaded looks
                 // exactly like a *create*, so the user would be one Save away from a duplicate
                 // blank event — the same reasoning that makes an unresolvable reminder tap a no-op.
-                LaunchedEffect(occurrence == null) { if (occurrence == null) pop() }
+                // ⚠ Never leaves the app: an editor with nothing to show is this app's own fault, so
+                // it falls back to the calendar rather than closing on the user.
+                // ⚠⚠ Only while this entry is still the top. An editor on its way OUT (the host's fade)
+                // sees the slot already holding the next occurrence, and popping then would remove
+                // the editor that replaced it: a second cross-app open would land on the month.
+                LaunchedEffect(occurrence == null) {
+                    if (occurrence == null && backStack.lastOrNull() == route) {
+                        backStack.popOrLeaveApp(exitApp = null, root = Destination.Calendar)
+                    }
+                }
                 if (occurrence != null) {
                     EditorPane(
                         viewModelKey = route.key,
@@ -415,6 +449,10 @@ private fun ControlBanner(repository: CalendarRepository = koinInject()) {
     ControlBannerFor(reason)
 }
 
+/** Beside a camera cutout or a 3-button bar on a phone on its side: a top bar insets only itself. */
+@Composable
+private fun besideTheBars() = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
+
 /** [ControlBanner] for a verdict the caller already holds — the shared strip's Control slot (SS-1). */
 @Composable
 private fun ControlBannerFor(reason: UnreachableReason?) {
@@ -445,6 +483,16 @@ private fun ControlBannerFor(reason: UnreachableReason?) {
                 // wrong under route 1 and "update Calendar" is wrong on Android and desktop.
                 null ->
                     stringResource(Res.string.calendar_control_fenced_update_unknown)
+            }
+            is UnreachableReason.Held -> when (r.update) {
+                UpdateTarget.CONTROL ->
+                    stringResource(Res.string.calendar_control_held_update_control)
+                UpdateTarget.THIS_APP ->
+                    stringResource(Res.string.calendar_control_held_update_app)
+                UpdateTarget.BOTH ->
+                    stringResource(Res.string.calendar_control_held_update_both)
+                null ->
+                    stringResource(Res.string.calendar_control_held_update_unknown)
             }
             // ⚠ Normally behind the wall (ADR 0025 §Decision 8); worded anyway, never as an outage.
             // Never reaches a banner — the root shows AppControlCheckingGate first (ADR 0025 §8.6).
@@ -549,10 +597,12 @@ private fun CalendarPane(
                     }
                 },
             )
-            SuiteSyncBanner(
-                problem = syncProblem,
-                controlBanner = { ControlBannerFor(it) },
-            )
+            Box(Modifier.windowInsetsPadding(besideTheBars())) {
+                SuiteSyncBanner(
+                    problem = syncProblem,
+                    controlBanner = { ControlBannerFor(it) },
+                )
+            }
           }
         },
         floatingActionButton = { if (!wide) CalendarCreateButton(state, onCreate) },
@@ -641,7 +691,7 @@ private fun CalendarsPane(
                     onBack = onClose,
                     actions = { if (wide) CalendarAddMenuButton(addActions) },
                 )
-                ControlBanner()
+                Box(Modifier.windowInsetsPadding(besideTheBars())) { ControlBanner() }
             }
         },
     ) { padding ->

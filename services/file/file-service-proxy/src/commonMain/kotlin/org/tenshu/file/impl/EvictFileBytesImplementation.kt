@@ -14,6 +14,7 @@ import org.tenshu.core.file.Data as FileDataProperty
 import org.tenshu.core.file.File
 import org.tenshu.core.file.system.ContentPinnedError
 import org.tenshu.core.file.system.EvictFileBytes
+import org.tenshu.file.proxy.LocalFileWrites
 import org.tenshu.sync.common.SyncBlockEmitterHolder
 
 /**
@@ -64,12 +65,25 @@ internal class EvictFileBytesImplementation(
             type = File.ID,
             keyValue = path.get(),
         )
-        if (syncBlockEmitterHolder?.fileContentEmitter?.hasQueuedContentFor(dataId, File.FileDataProperty.id) == true) {
+        // ⚠⚠ And by the path: the row of a file whose edit lost against another device's names that device's content,
+        // while this device's own version still waits here to go out, to become the conflict copy there.
+        val emitter = syncBlockEmitterHolder?.fileContentEmitter
+        if (emitter?.hasQueuedContentFor(dataId, File.FileDataProperty.id) == true || emitter?.hasQueuedContentAt(path.get()) == true) {
             throw TenshuException(
                 ContentPinnedError.create(
                     context = sessionContext.context,
                     message = "${path.get()} has not finished uploading — the relay has never seen " +
                         "these bytes, so evicting them would destroy the only copy",
+                )
+            )
+        }
+
+        // ⚠⚠ The relay never heard of an edit whose write was cut off.
+        if (fileDatabase.fileSize(path.get()) != null && LocalFileWrites.isUnfinished(fileDatabase, path.get())) {
+            throw TenshuException(
+                ContentPinnedError.create(
+                    context = sessionContext.context,
+                    message = "${path.get()} may hold an edit that was cut off before it was saved, and this is the only copy of it",
                 )
             )
         }

@@ -1,21 +1,14 @@
 package app.tenshu.ui.storage
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
+import app.tenshu.ui.feedback.BannerContent
 import app.tenshu.ui.resources.Res
 import app.tenshu.ui.resources.realm_storage_full_text
 import app.tenshu.ui.resources.realm_storage_no_plan_text
@@ -66,26 +59,13 @@ fun RealmStorageBanner(
         contentColor = if (isError) MaterialTheme.colorScheme.onErrorContainer
         else MaterialTheme.colorScheme.onSecondaryContainer,
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Icon(
-                imageVector = if (isError) Icons.Default.Warning else Icons.Default.CloudOff,
-                contentDescription = null,
-            )
-            Text(
-                text = text,
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.weight(1f),
-            )
-            if (actionLabel != null && onManageStorage != null) {
-                TextButton(onClick = onManageStorage) { Text(actionLabel) }
-            }
-        }
+        BannerContent(
+            text = text,
+            icon = if (isError) Icons.Default.Warning else Icons.Default.CloudOff,
+            textStyle = MaterialTheme.typography.bodyMedium,
+            actionLabel = actionLabel,
+            onAction = onManageStorage,
+        )
     }
 }
 

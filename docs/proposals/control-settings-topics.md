@@ -92,8 +92,9 @@ CO-D8 rules out.
 
 ### ST-D6: a topic with nothing useful behind it is refused, not opened
 
-- **Windows maps:** no renderer exists, so downloading a region changes nothing on screen.
-  `maps.offline` stays **unrouted on Windows** until one ships. macOS has MapLibre and is routed.
+- **Windows maps:** no renderer existed when this was decided, so downloading a region changed nothing on
+  screen, and `maps.offline` is **unrouted on Windows**. ⚠ A renderer shipped on Windows x64 on 2026-12-24
+  (`desktop-basemap-renderer.md` §11): routing the topic there is owed, not done. macOS has MapLibre and is routed.
 - **iOS maps from Fit or Timeline:** each app keeps its own install index, so whether a download made
   in Maps serves them must be **proven on a real device** before this route ships. Until then, the
   honest iOS answer may be a picker inside the calling app.
@@ -156,7 +157,7 @@ The onboarding row must:
 - lead to the same two consents (realm and device), so choosing it writes nothing by itself until the
   owner's page confirms it (ST-D4).
 
-⚠⚠ **The flag stays `false` until the feature can deliver what the row promises.** On a real device,
+*(Superseded: the flag is `true` since OB-4, by the maintainer's amendment below.)* The flag stayed `false` until the feature could deliver what the row promises. On a real device,
 four photographs of one dog produced an empty People & pets (`photos-pets.md` §11.1), because
 PT-D11's safe 0.85 cut leaves such animals ungrouped. Promoting that at first run would show a new
 user a feature that appears not to work. Flip `PET_RECOGNITION` to `offerableInOnboarding = true`
@@ -164,6 +165,11 @@ when **both** hold:
 
 1. PT-5a's *"Are these the same pet?"* has shipped and passed M7 (`photos-pets.md` §11.3).
 2. The cross-day re-measurement PT-D11 owes shows no automatic merge (§10.8).
+
+⭐ **Amended 2026-12-17 ([`photos-feature-onboarding.md`](photos-feature-onboarding.md) OB-D5):** gate 2 is
+dropped by the maintainer; 0.85 stays and changes only if real users report wrong merges. Gate 1 stands.
+⭐ **Amended again 2026-12-18 (maintainer): pets ship in OB-4 before M7's second half runs.** Its local run follows; if it moves 0.65 / 0.05, only `PetCandidateRules.BestGuess` changes. The flag is `true` (`photos-feature-onboarding.md` §17).
+Face clustering joins onboarding as an unticked row there (OB-D4), which supersedes the line below.
 
 ⚠⚠ **Face clustering stays out of onboarding.** Its flag is not part of this decision.
 
@@ -596,6 +602,9 @@ the question is answered, so the two never show together.
 never stream** (the streamed source cannot be built from Swift), so there that text would be false:
 nobody sees where the user looks, the map always works offline, and areas without map data show a
 sketch. iOS says exactly that. ⚠ If iOS ever streams, its copy becomes false and must change with it.
+⚠ Maps on iOS words the question itself (`MapChoiceSection` in `ios/maps-ios`): shorter, about places
+only, and naming *Offline maps* as the way back because Maps has no Settings screen. The same is true
+of its switch's disclosure (`RegionPickerView`). A change to either rule has to reach both copies.
 
 **"Change this in Settings" had to be made true.** Maps on desktop had no renderer setting at all. It now
 sits at the top of the screen Maps' settings gear opens, as it does on iOS (`RegionPickerScreen`).

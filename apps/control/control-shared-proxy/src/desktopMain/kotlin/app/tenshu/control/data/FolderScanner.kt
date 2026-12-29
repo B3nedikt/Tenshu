@@ -1,5 +1,6 @@
 package app.tenshu.control.data
 
+import org.tenshu.core.file.isCameraRawName
 import java.io.File
 
 /** One on-disk file the desktop [FolderWatcher] may ingest. */
@@ -42,6 +43,10 @@ object FolderScanner {
     fun countImages(path: String): Int? =
         File(path).listFiles()?.count { it.isFile && isImage(it.name) }
 
+    /**
+     * Camera raw backs up too (`desktop-windows-port.md` §3.13, decision 2), from `:file-service`'s
+     * one list — the same one Drive's `DesktopMediaSourceProvider` reads, so both desktop walks agree.
+     */
     private fun isImage(name: String): Boolean =
-        name.substringAfterLast('.', "").lowercase() in IMAGE_EXTENSIONS
+        name.substringAfterLast('.', "").lowercase() in IMAGE_EXTENSIONS || isCameraRawName(name)
 }

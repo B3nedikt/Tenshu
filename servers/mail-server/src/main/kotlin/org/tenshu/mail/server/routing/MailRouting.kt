@@ -1,6 +1,7 @@
 package org.tenshu.mail.server.routing
 
 import io.ktor.http.HttpStatusCode
+import io.ktor.server.application.ApplicationCall
 import io.ktor.server.request.receive
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
@@ -8,9 +9,12 @@ import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.route
 import java.util.Base64
+import org.tenshu.mail.server.AnonymousRateLimits
 import org.tenshu.mail.server.MailServerConfig
 import org.tenshu.mail.server.SenderAuth
 import org.tenshu.mail.server.mailbox.MailRegistry
+import org.tenshu.mail.server.refuseIfLimited
+import org.tenshu.mail.server.storage.DiskFloor
 
 /**
  * The mailbox routes (`docs/proposals/mail-private-email-service.md` §3.5):
@@ -32,6 +36,8 @@ fun Route.configureMailRouting(
     config: MailServerConfig,
     senderAuth: SenderAuth,
     mailStore: MailRegistry,
+    rateLimits: AnonymousRateLimits = AnonymousRateLimits.OFF,
+    diskFloor: DiskFloor? = null,
     nowEpochMillis: () -> Long = { System.currentTimeMillis() },
 ) {
     route("/mail/{address}") {
@@ -42,6 +48,7 @@ fun Route.configureMailRouting(
                 call.respond(HttpStatusCode.BadRequest, "Invalid mail address")
                 return@post
             }
+            if (refuseUnderDiskFloor(call, diskFloor)) return@post
             val body = try {
                 call.receive<PostMailRequest>()
             } catch (e: Exception) {
@@ -62,6 +69,8 @@ fun Route.configureMailRouting(
                 call.respond(HttpStatusCode.BadRequest, "Empty message")
                 return@post
             }
+            // ⚠ Again: the sender decides how long a body takes, so many can be under way when the room ends.
+            if (refuseUnderDiskFloor(call, diskFloor)) return@post
             val now = nowEpochMillis()
             when (
                 val result = mailStore.append(
@@ -86,6 +95,7 @@ fun Route.configureMailRouting(
         }
 
         get {
+            if (rateLimits.read.refuseIfLimited(call)) return@get
             val address = call.parameters["address"]
             if (!isValidMailAddress(address)) {
                 call.respond(HttpStatusCode.BadRequest, "Invalid mail address")
@@ -107,6 +117,7 @@ fun Route.configureMailRouting(
         }
 
         post("/ack") {
+            if (rateLimits.ack.refuseIfLimited(call)) return@post
             val address = call.parameters["address"]
             if (!isValidMailAddress(address)) {
                 call.respond(HttpStatusCode.BadRequest, "Invalid mail address")
@@ -138,6 +149,20 @@ private fun decodeMailCapped(encoded: String): ByteArray? {
     if (encoded.length > (MAX_MAIL_BLOB_BYTES * 4 / 3) + 4) return null
     val decoded = Base64.getDecoder().decode(encoded)
     return decoded.takeIf { it.size <= MAX_MAIL_BLOB_BYTES }
+}
+
+/** The `error` code of the `507` new mail gets while the database volume is under its [DiskFloor]. */
+internal const val DISK_FLOOR_ERROR: String = "mail_disk_floor"
+
+/**
+ * Answers `507` and returns true while the server's disk is too full to take more mail. ⚠ Only where message bytes come
+ * in: an ack, a sweep and a registration must go on, and a commit writes the header and the chunks' rows, never their bytes again
+ * ([org.tenshu.mail.server.storage.SqliteInboxStore]).
+ */
+internal suspend fun refuseUnderDiskFloor(call: ApplicationCall, diskFloor: DiskFloor?): Boolean {
+    if (diskFloor == null || diskFloor.hasRoom()) return false
+    call.respond(HttpStatusCode.InsufficientStorage, mapOf("error" to DISK_FLOOR_ERROR))
+    return true
 }
 
 private fun b64(bytes: ByteArray): String = Base64.getEncoder().encodeToString(bytes)

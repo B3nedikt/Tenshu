@@ -4,7 +4,13 @@
 /** The landing page's root classes (LandingPage.tsx); a support page's <body> carries the same. */
 export const MARKETING_PAGE_CLASSES = 'bg-surface text-text'
 
-export const DOCS_HREF = 'https://github.com/B3nedikt/Tenshu/tree/master/docs'
+/**
+ * The header's "Docs" entry: the How it works pages (support-pages/howItWorks.ts). The
+ * language-neutral URL is a static page that sends the visitor on to `/how-it-works/<lang>`, like
+ * SUPPORT_HREF. The repository's design docs stay one step further, linked from those pages and
+ * the footer (whitepaper, threat model, GitHub).
+ */
+export const DOCS_HREF = '/how-it-works'
 
 /**
  * Where the header's "Support" entry goes from the SPA's pages: the support hub's entry point, a
@@ -35,5 +41,5 @@ export interface MarketingNavProps {
   /** The "Support" entry's target; default SUPPORT_HREF. */
   readonly supportHref?: string
   /** The entry marked as the current page (`aria-current="page"` + the active style). */
-  readonly current?: 'support' | 'vision' | 'pricing'
+  readonly current?: 'support' | 'vision' | 'pricing' | 'docs'
 }

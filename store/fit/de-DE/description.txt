@@ -4,12 +4,12 @@ FUNKTIONIERT FÜR SICH ALLEIN
 Öffne Fit und leg los. Fit richtet deine Schlüssel für die Verschlüsselung in wenigen Sekunden auf diesem iPhone ein, und alles bleibt hier Ende-zu-Ende-verschlüsselt.
 
 WAS DU TUN KANNST
-- Einen Lauf, einen Spaziergang, eine Radfahrt oder ein Krafttraining aufzeichnen. Unterwegs siehst du Zeit, Distanz, Pace und Schritte, dazu die Route per GPS.
+- Einen Lauf, einen Spaziergang, eine Radfahrt oder ein Krafttraining aufzeichnen. Unterwegs siehst du Zeit, Distanz und Pace, dazu die Route per GPS.
 - Einen Bluetooth-Herzfrequenz-Brustgurt verbinden, um während der Aufzeichnung deine Herzfrequenz zu sehen.
 - Die Trainings, die du aufzeichnest, zu Apple Health hinzufügen.
-- Die letzten 30 Tage aus Apple Health importieren, wenn du es erlaubst: Trainings, Schritte, Distanz, aktive Energie, Schlaf, Gewicht und Größe, Ruheherzfrequenz, Blutsauerstoff, Atemfrequenz, Nahrungsenergie, Wasser und Zyklusdaten. Fit importiert erneut, wenn du es öffnest.
+- Die letzten 30 Tage aus Apple Health importieren, wenn du es erlaubst: Trainings, Schritte, Distanz, aktive Energie, Schlaf, Gewicht und Größe, Ruheherzfrequenz, Blutsauerstoff, Atemfrequenz, Nahrungsenergie und Zyklusdaten. Fit importiert erneut, wenn du es öffnest.
 - Trainings aus einer .zip-Datei von Google Takeout oder aus .gpx- und .tcx-Dateien importieren.
-- Auf deine Trainings zurückblicken, jedes mit Route, Runden und Herzfrequenz, und einfache Trends über die Zeit sehen.
+- Auf deine Trainings zurückblicken, jedes mit Route und Herzfrequenz, und einfache Trends über die Zeit sehen.
 - Ein Tagesziel für aktive Minuten festlegen.
 - Für Trainingskarten Apple Maps verwenden, wenn du möchtest. Es ist aus, bis du es einschaltest.
 

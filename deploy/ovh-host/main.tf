@@ -1,5 +1,5 @@
 # One Tenshu box on OVHcloud Public Cloud: the instance, its firewall and (optionally) its durable
-# data volume. A CHILD module, used by deploy/ovh-relay, deploy/ovh-commerce and deploy/ovh-apex,
+# data volume. A CHILD module, used by deploy/ovh-relay, deploy/ovh-commerce, deploy/ovh-apex and deploy/ovh-mail,
 # so each box keeps its own state, the way every other deploy/ module does.
 #
 # Built on the provider's `ovh_cloud_*` family (Public Cloud API v2). ⚠ Not the `ovh_cloud_project_*`
@@ -36,6 +36,7 @@ locals {
   user_data = templatefile("${path.module}/cloud-init.yaml.tftpl", {
     role             = var.role
     data_mount       = var.data_volume_size_gb > 0 ? var.data_mount : ""
+    data_owner       = var.data_owner
     swapfile_size_gb = var.swapfile_size_gb
     ssh_v4           = join(", ", [for c in var.ssh_allowed_cidrs : c if !strcontains(c, ":")])
     ssh_v6           = join(", ", [for c in var.ssh_allowed_cidrs : c if strcontains(c, ":")])

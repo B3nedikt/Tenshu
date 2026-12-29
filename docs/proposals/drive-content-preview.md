@@ -66,14 +66,16 @@ viewer change.
   serves the stream from its verified copy when it has one (`drive-streaming-preview.md` §3.6), so a member opens a
   file offline. ⚠⚠ A personal file reads whole through `getRemoteFile`, as before: that is the read that caches the
   bytes in Control's store for the next offline open. Streaming a personal image would bypass that cache. Video
-  streams for both where the platform can, and text reads its beginning from the stream. ⚠⚠ A personal text file with
+  streams for both where the platform can, and where the player needs a file a personal video is copied from the
+  stream in ranges too, reading whole only when no stream opens (§5.2). Text reads its beginning from the stream. ⚠⚠ A personal text file with
   no stream (offline) has no viewer and keeps the hand-off: reading it whole to cut it could exhaust the heap.
 - **The source decides which actions show.** `FileRole.OWNER` (a personal file): the file-actions sheet, and *Open in
   another app* for any type. `FileRole.MEMBER` (a shared file): *Save a copy*, and *Open in another app* only for
   passive types (`isInertSharedFile`). The model refuses an action its role lacks, whatever the screen offers.
 - **What the platform can draw is asked before any byte loads** (`FilePreviewSupport`): a video with no player, or a
   HEIC with no decoder, is a kind with no viewer, which offers the hand-off. ⚠ `playVideo` is a function, asked only
-  for a video: on desktop it loads the platform player through the foreign-function API.
+  for a video and on the IO context (like `drawImage`): on desktop it loads the platform player through the
+  foreign-function API, and on Windows Media Foundation's DLLs.
 - ⚠ A shared file's viewer closes when access ends, confirmed with Control first (`shared-realm-lifecycle.md` §5.3).
   A personal one never watches for that.
 - ⚠ Every private copy (image, PDF, non-streamed video, save, open) goes through `SharedFileStore`, filed under its
@@ -194,6 +196,11 @@ match the Android decoder's ceiling. The desktop `decodeToImageBitmap` tries Ski
 falls back to the helper *on Skia failing* rather than on a format list — ImageIO also reads
 exotic TIFFs, camera raw and (on recent macOS) AVIF, so all of them come along without anyone
 enumerating them, and JPEG/PNG never pay for the fallback.
+
+⚠ Camera raw is the exception to "on failing" (2026-12-18, `desktop-windows-port.md` §3.13): it is an
+`Image` by name now, and on the proxy side it goes **only** to the platform codec (and the index pass reads
+only its preview), because `javax.imageio` does not fail on most raws — it reads their small IFD 0 thumbnail
+as the photograph.
 
 Two constraints shaped this and should survive any rewrite — and one exit condition:
 
@@ -341,9 +348,11 @@ listings/detail instead of just the glyph. It rides the existing `GetPreview`/`F
 pipeline (no new op, no schema change): `AndroidGetPreviewImplementation` detects a video by
 filename and extracts a frame (~1 s in, nearest keyframe) via `MediaMetadataRetriever` over an
 in-memory `MediaDataSource`, then runs it through the same scale/encode path as an image — so
-the poster eager-syncs to every device as `File.Thumbnail`/`ThumbnailLarge`. Desktop/JVM has
-no built-in video decoder, so `JvmGetPreviewImplementation` can't *generate* a poster; it
-*serves* any poster synced from Android (`storedThumbnail`) and otherwise shows the glyph. iOS
+the poster eager-syncs to every device as `File.Thumbnail`/`ThumbnailLarge`. The JVM has no
+built-in video decoder, but **Windows** does: there `JvmGetPreviewImplementation` *generates* the
+poster through Media Foundation (`MfVideoFrameExtractor`, `photos-video-support.md` §16). On macOS
+and Linux it still only *serves* a poster synced from a device that minted one
+(`storedThumbnail`) and otherwise shows the glyph. iOS
 poster generation (`AVAssetImageGenerator`) landed later in `IosGetPreviewImplementation` — ⚠ this
 line claimed it was *deferred* until 2026-09-08, which `photos-video-support.md` §2 caught; the
 poster offset is now one shared rule on Android (`MotionClipPlan.posterOffsetUs`, its §14.1).
@@ -429,11 +438,12 @@ it reads the receiver as the result pointer and corrupts memory. `CoreMediaTest`
 trip against `NSValue`'s CMTime category, needing no media file, and a one-field offset error
 turns it red.
 
-**Scope.** macOS only — Windows would need a Media Foundation bridge, Linux GStreamer, and both
-keep the `UnsupportedPreviewScreen` OS hand-off that the router now sends them to. Byte delivery
-is **D2a** (the temp file the view model already writes): the D2b streaming twin needs an
-`AVAssetResourceLoaderDelegate` as a runtime-registered class, which the bridge can express
-(`registerClass`) but which is its own slice.
+**Scope.** macOS only at the time — Windows would need a Media Foundation bridge (⭐ built, §5.2),
+Linux GStreamer, and Linux keeps the `UnsupportedPreviewScreen` OS hand-off that the router sends it to. Byte delivery
+was **D2a** (the temp file the view model writes) when this shipped. ⭐ Since 2026-12-25 macOS
+streams instead (D2b): an `AVAssetResourceLoaderDelegate` registered from Kotlin answers
+AVFoundation's range requests from the open stream, and the temp file is only the fallback
+(`drive-streaming-preview.md` §9).
 
 **Verified:** `CoreMediaTest` (5, mutation-checked) plus a real 4.4 MB H.264 asset opened through
 `MacVideoPlayer` — 35.07 s duration read back through the struct return, 288 frames at 1600×756,
@@ -449,6 +459,32 @@ takes the admission while the other's ops fail the §6.5 gate. Control was never
 socket was intact; `ps -ax | grep TenshuDrive` is the check, and it must show exactly one.
 
 ⚠ Still unverified in the app: seeking (the transport slider) and the decode-failure path.
+
+### 5.2 Desktop playback on Windows — BUILT (2026-12-25)
+
+The Media Foundation bridge §5.1 named. `MfVideoPlayer` (`:windows-helpers`) runs
+`IMFMediaEngine` in frame-server mode over FFM: the engine keeps decode, the clock and audio, and
+each new frame is transferred into a WIC bitmap (scaled to a 1920 px long edge) that
+`VideoPlayback.desktop.kt` draws under the same transport row as the Mac. `isVideoPlaybackSupported()`
+is true on Windows where `mfplat.dll` and `mfmediaengine.dll` load, so `FilePreviewViewModel` keeps a
+video a `VIDEO` there and plays it from the same D2a temp file; on a Windows N edition without the
+Media Feature Pack it is still downgraded to `OTHER` (Save / Open). The engine applies the track's
+rotation itself, and opens the temp file share-delete, so `release()`'s delete succeeds before the
+player's own thread lets go of it. Design, tests and what is owed:
+[`photos-video-support.md`](photos-video-support.md) §19. ⭐ Run in the packaged Drive (2026-12-25, the
+maintainer): an iPhone video played in the preview with sound, and the slider seeked. ⚠ Portrait HEVC with and
+without the extension, leaving mid-play and large files are still owed (§19.5 there).
+
+⚠⚠ **A personal video is copied in ranges, not read whole** (2026-12-25, `photos-video-support.md` §19.7 D36). A
+file player (desktop, Mac and Windows alike at the time) used to get a personal video through `materialiseWhole` — one
+`ByteArray`, an OOM at a few hundred MB and impossible past 2 GiB. `loadPersonal` now opens the range stream for a
+video on every platform and, where the player needs a file, writes it with the same 256 KiB `materialise(handle)`
+copy a shared video uses, deleted by `release()`. Only when no stream opens (offline) does it read whole. ⚠ That
+ranged copy keeps no copy in Control's store (`drive-streaming-preview.md` §3.6), so watching a personal video on
+desktop no longer caches it for offline — the trade the streaming platforms already made. The player probe
+(`FilePreviewSupport.playVideo`) is asked on the IO context with the image gate, not while the ViewModel is built.
+⚠ Since the Mac streams (§5.1, `drive-streaming-preview.md` §9) the ranged copy is Windows' path alone: a Mac's
+`streamVideo` is `true`, so its personal video goes to the player as the open stream, unchanged by this work.
 
 ---
 
@@ -599,12 +635,16 @@ Canonical handoff — file-level insertion points (paths are current as of this 
   the existing scale/encode path → stored as `File.Thumbnail`/`ThumbnailLarge` at upload.
 - `services/file/file-service-proxy/jvmMain/.../JvmGetPreviewImplementation.kt`: video guard returns
   `storedThumbnail` (serves an Android-synced poster; the JVM can't decode video — FFmpeg out
-  of scope). iOS GetPreview impl still doesn't exist → deferred.
+  of scope). iOS GetPreview impl still doesn't exist → deferred. ⚠ Superseded on Windows by
+  `photos-video-support.md` §16: the guard now applies only where `JvmVideoPosterExtractor` is
+  unavailable (macOS, Linux).
 - Tests: `videoFileWithLocalBytes*` cases in `JvmGetPreviewImplementationThumbnailFallbackTest`.
   ⚠ Android `MediaMetadataRetriever` extraction isn't unit-testable (framework class) — needs
   on-device verification.
 
-**Phase 4 (video playback) — as built:**
+**Phase 4 (video playback) — as built:** ⚠ The seam and its actuals have since moved to `:ui-core`
+(`ui/ui-core/.../app/tenshu/ui/video/`) so Photos' viewer can use them: `photos-video-support.md` §18.1.
+The paths below are where they were built.
 - Seam (`apps/drive/drive-shared-ui/commonMain/.../common/`): `VideoPlayback.kt`
   (`isVideoPlaybackSupported()` + `@Composable VideoPlayer(filePath, modifier)`) +
   `PreviewTempFile.kt` (`writePreviewTempFile(bytes, ext)` / `deletePreviewTempFile` — the

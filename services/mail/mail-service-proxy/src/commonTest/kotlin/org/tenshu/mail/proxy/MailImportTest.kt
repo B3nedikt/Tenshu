@@ -459,7 +459,7 @@ class MailImportTest {
 
     /**
      * ⚠⚠ Gmail's labels file a message in any language Takeout writes them in: Sent mail is the
-     * user's, Trash and Spam go to Trash, Starred stars it, and Inbox does not reach the Inbox.
+     * user's, Trash goes to Trash and Spam to Spam (in both, to Trash), Starred stars it, and Inbox does not reach the Inbox.
      */
     @Test
     fun gmailLabelsFileAMessageInAnyLanguage() = runTest {
@@ -469,7 +469,9 @@ class MailImportTest {
             "Archived,Sent,Opened" to (MailOrigin.OWN to MailFolder.SENT),
             "Posteingang,Gesendet" to (MailOrigin.OWN to MailFolder.ARCHIVE),
             "Papierkorb,Geöffnet" to (MailOrigin.RECEIVED to MailFolder.TRASH),
-            "Spam" to (MailOrigin.RECEIVED to MailFolder.TRASH),
+            "Spam" to (MailOrigin.RECEIVED to MailFolder.SPAM),
+            "Spam,Unread" to (MailOrigin.RECEIVED to MailFolder.SPAM),
+            "Spam,Trash" to (MailOrigin.RECEIVED to MailFolder.TRASH),
             "Inbox,Unread,\"Travel, 2024\"" to (MailOrigin.RECEIVED to MailFolder.ARCHIVE),
             "boîte de réception,messages envoyés" to (MailOrigin.OWN to MailFolder.ARCHIVE),
         )
@@ -550,7 +552,7 @@ class MailImportTest {
         assertEquals(true, readOf("X-GM-THRID: 3", "X-Gmail-Labels: Posteingang", "Message-ID: <u3@x>", "", "3"))
         assertEquals(true, readOf("Message-ID: <u4@x>", "X-GM-THRID: 4", "X-Gmail-Labels: Unread", "", "4"), "a sender made it unread")
         assertEquals(true, readOf("X-Mozilla-Status: 0004", "Message-ID: <u5@x>", "", "5"), "Thunderbird's flags made it unread")
-        assertEquals(true, readOf("X-GM-THRID: 8", "X-Gmail-Labels: Spam,Unread", "Message-ID: <u8@x>", "", "8"), "unread mail in Trash")
+        assertEquals(true, readOf("X-GM-THRID: 8", "X-Gmail-Labels: Spam,Unread", "Message-ID: <u8@x>", "", "8"), "unread mail in Spam")
         assertEquals(true, readOf("X-Mozilla-Status: 0001", "Message-ID: <u6@x>", "", "6"))
         assertEquals(true, readOf("Message-ID: <u7@x>", "", "7"))
 
@@ -596,7 +598,7 @@ class MailImportTest {
         assertEquals(MailOrigin.RECEIVED, at(noList).first)
         // Gmail filed it as spam: its labels decide, whatever `From` says.
         val spam = ana.importOk(mail("X-GM-THRID: 5", "X-Gmail-Labels: Spam", "From: ana@example.org", "", "5"), own)
-        assertEquals(Triple(MailOrigin.RECEIVED, MailFolder.TRASH, MailSecurity.IMPORTED), at(spam))
+        assertEquals(Triple(MailOrigin.RECEIVED, MailFolder.SPAM, MailSecurity.IMPORTED), at(spam))
     }
 
     /** ⚠⚠ A sender's own export headers neither make mail the user's nor leave it out. */

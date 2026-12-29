@@ -28,17 +28,32 @@ import java.io.File
 import java.nio.file.Files
 
 /**
- * macOS only, through AVFoundation over the `:macos-helpers` FFM bridge — the same bridge Drive's
- * viewer uses (`VideoPlayback.desktop.kt`), for the same reason: the JVM ships no decoder, and
- * Windows and Linux have nothing equivalent, so they report `false` and the grid stays static.
+ * macOS through AVFoundation over the `:macos-helpers` FFM bridge — the same bridge Drive's viewer
+ * uses (`VideoPlayback.desktop.kt`) — and Windows through Media Foundation over `:windows-helpers`
+ * ([WindowsMotionTilePlayer], `photos-video-support.md` §17.4). Linux has nothing equivalent and
+ * reports `false`, so its grid stays static.
  *
- * ⚠⚠ `runCatching`, and not decoration: `:photos-shared-ui` is on `jvmToolchain(17)` and the
- * bridge needs `java.lang.foreign` (22+), so merely *touching* `MacVideoPlayer` in a `desktopTest`
- * dies with `NoClassDefFoundError` — an `Error`, which is why it is `Throwable` that is caught. The
- * packaged app runs on the embedded JDK 25 and never sees this branch.
+ * ⚠⚠ `runCatching`, and not decoration: `:photos-shared-ui` is on `jvmToolchain(17)` and both bridges
+ * need `java.lang.foreign` (22+), so merely *touching* `MacVideoPlayer` in a `desktopTest` dies with
+ * `NoClassDefFoundError` — an `Error`, which is why it is `Throwable` that is caught. The packaged
+ * app runs on the embedded JDK 25 and never sees this branch.
  */
 actual fun isMotionPlaybackSupported(): Boolean =
-    runCatching { MacVideoPlayer.isAvailable }.getOrDefault(false)
+    runCatching { MacVideoPlayer.isAvailable }.getOrDefault(false) ||
+        runCatching { WindowsMotionClips.isSupported }.getOrDefault(false)
+
+@Composable
+actual fun MotionTilePlayer(
+    turn: MotionTurn,
+    onFinished: () -> Unit,
+    modifier: Modifier,
+) {
+    if (runCatching { WindowsMotionClips.isSupported }.getOrDefault(false)) {
+        WindowsMotionTilePlayer(turn, onFinished, modifier)
+    } else {
+        MacMotionTilePlayer(turn, onFinished, modifier)
+    }
+}
 
 /**
  * ⚠ The bridge opens a *path*, so the clip spends its turn in a temp file — ≤ 96 KB, deleted with
@@ -47,7 +62,7 @@ actual fun isMotionPlaybackSupported(): Boolean =
  * session exposes.
  */
 @Composable
-actual fun MotionTilePlayer(
+private fun MacMotionTilePlayer(
     turn: MotionTurn,
     onFinished: () -> Unit,
     modifier: Modifier,

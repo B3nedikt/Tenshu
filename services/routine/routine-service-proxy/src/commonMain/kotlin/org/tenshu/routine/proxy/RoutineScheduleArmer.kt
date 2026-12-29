@@ -38,13 +38,14 @@ internal class RoutineScheduleArmer(
     private val nowEpochMs: () -> Long,
 ) {
 
-    operator fun invoke(nextWakeEpochMs: Long?) {
-        if (nextWakeEpochMs == null) return
-        val impl = implementationFactory(Schedule.ID) as? SyncOperationImplementation ?: return
+    /** Whether the wake is planned. ⚠ One that is not costs the routine, when this process ends before it. */
+    operator fun invoke(nextWakeEpochMs: Long?): Boolean {
+        if (nextWakeEpochMs == null) return true
+        val impl = implementationFactory(Schedule.ID) as? SyncOperationImplementation ?: return false
         val context = sessionContext.context
         val delay = (nextWakeEpochMs - nowEpochMs()).coerceAtLeast(0)
 
-        runCatching {
+        return runCatching {
             impl.execute<Data?>(
                 sessionContext = sessionContext,
                 operationContext = null,
@@ -63,7 +64,7 @@ internal class RoutineScheduleArmer(
                     Schedule.Params.DEDUP_KEY to DEDUP_KEY.toTString(context),
                 ),
             )
-        }
+        }.onFailure { println("tenshu-routines: ${it::class.simpleName} while planning the next wake") }.isSuccess
     }
 
     private companion object {

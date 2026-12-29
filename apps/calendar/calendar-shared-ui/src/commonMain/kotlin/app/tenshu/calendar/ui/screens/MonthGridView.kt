@@ -1,12 +1,20 @@
 package app.tenshu.calendar.ui.screens
 
+import androidx.compose.ui.platform.testTag
+import kotlinx.coroutines.flow.first
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -61,10 +69,12 @@ import org.tenshu.calendar.common.recurrence.ResolvedOccurrence
  * weeks *and* the day list below them silently disappeared, and widening the window
  * made it worse rather than better. `MonthGridFillsWindowTest` pins both halves.
  *
- * ⚠ Weighted rows have no minimum height by design — a weight in a fixed-height
+ * ⚠ Weighted rows have no minimum height of their own: a weight in a fixed-height
  * `Column` measures its child with `min == max`, so a `heightIn(min = …)` inside one
- * is a no-op. The grid squeezes instead of overflowing, which is what a calendar
- * that must always show six weeks has to do.
+ * is a no-op. Instead the grid measures once: where six rows would each be shorter
+ * than a day number (a phone on its side, or large text), the rows take that height
+ * and the month scrolls, rather than squeezing the numbers out of their cells.
+ * The phone grid scrolls too when its parent gives it less height than it needs.
  */
 @Composable
 fun MonthGridView(
@@ -78,6 +88,9 @@ fun MonthGridView(
     modifier: Modifier = Modifier,
 ) {
     val fillsHeight = LocalWindowWidthSizeClass.current >= WindowWidthSizeClass.Medium
+    // The day number grows with the text; every height the grid budgets grows with it.
+    val textScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+    val dayBlock = DAY_NUMBER_BLOCK * textScale
 
     Column(modifier = if (fillsHeight) modifier.fillMaxSize() else modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth()) {
@@ -100,9 +113,39 @@ fun MonthGridView(
         BoxWithConstraints(
             if (fillsHeight) Modifier.fillMaxWidth().weight(1f) else Modifier.fillMaxWidth(),
         ) {
-            val capacity = if (fillsHeight) chipCapacity(maxHeight / MonthGrid.ROWS) else 0
+            val minRowHeight = dayBlock + ROW_CHROME
+            val cellWidth = maxWidth / DAYS_PER_WEEK
+            val scrolls = fillsHeight && maxHeight / MonthGrid.ROWS < minRowHeight
+            val rowHeight = when {
+                // Square, unless large text needs a taller cell for its number and dots.
+                !fillsHeight -> maxOf(cellWidth, minRowHeight)
+                scrolls -> minRowHeight
+                else -> maxHeight / MonthGrid.ROWS
+            }
+            val capacity = if (fillsHeight) chipCapacity(rowHeight, dayBlock, CHIP_ROW_HEIGHT * textScale) else 0
 
-            Column(if (fillsHeight) Modifier.fillMaxSize() else Modifier.fillMaxWidth()) {
+            // Where the month scrolls it keeps the chosen day in view, or today: it is what says which
+            // day the list beside or under it belongs to.
+            val scroll = rememberScrollState()
+            val dayInView = selectedDate ?: today
+            val rowHeightPx = with(LocalDensity.current) { rowHeight.roundToPx() }
+            LaunchedEffect(grid, dayInView, rowHeightPx) {
+                val row = grid.rows.indexOfFirst { week -> week.any { it.date == dayInView } }.coerceAtLeast(0)
+                val viewport = snapshotFlow { scroll.viewportSize }.first { it > 0 }
+                val top = row * rowHeightPx
+                when {
+                    top < scroll.value -> scroll.scrollTo(top)
+                    top + rowHeightPx > scroll.value + viewport -> scroll.scrollTo(top + rowHeightPx - viewport)
+                }
+            }
+
+            Column(
+                if (fillsHeight && !scrolls) {
+                    Modifier.fillMaxSize()
+                } else {
+                    Modifier.fillMaxWidth().verticalScroll(scroll)
+                },
+            ) {
                 grid.rows.forEach { week ->
                     // ⚠ Rules only once the cells are rectangles. At phone size the square
                     // cells read as a grid on their own, and lines between them are noise;
@@ -112,10 +155,9 @@ fun MonthGridView(
                     }
 
                     Row(
-                        if (fillsHeight) {
-                            Modifier.fillMaxWidth().weight(1f)
-                        } else {
-                            Modifier.fillMaxWidth()
+                        when {
+                            fillsHeight && !scrolls -> Modifier.fillMaxWidth().weight(1f)
+                            else -> Modifier.fillMaxWidth().height(rowHeight)
                         },
                     ) {
                         week.forEachIndexed { index, cell ->
@@ -132,6 +174,7 @@ fun MonthGridView(
                                 events = eventsByDate[cell.date].orEmpty(),
                                 capacity = capacity,
                                 fillsHeight = fillsHeight,
+                                dayBlock = minOf(dayBlock, cellWidth),
                                 onClick = { onSelectDate(cell.date) },
                                 onOpen = onOpen,
                                 modifier = Modifier.weight(1f),
@@ -151,8 +194,8 @@ fun MonthGridView(
  * that as "fall back to the dots" — a cell with room for half a title has room for
  * neither a title nor the "+N more" that would stand in for it.
  */
-private fun chipCapacity(rowHeight: Dp): Int =
-    ((rowHeight - DAY_NUMBER_BLOCK) / CHIP_ROW_HEIGHT).toInt().coerceAtLeast(0)
+private fun chipCapacity(rowHeight: Dp, dayBlock: Dp, chipRowHeight: Dp): Int =
+    ((rowHeight - dayBlock) / chipRowHeight).toInt().coerceAtLeast(0)
 
 @Composable
 private fun DayCell(
@@ -164,6 +207,8 @@ private fun DayCell(
     capacity: Int,
     /** See [MonthGridView] — square cell (phone) vs. one that fills its row (desktop). */
     fillsHeight: Boolean,
+    /** The day-number circle, grown with the text: see [DAY_NUMBER_BLOCK]. */
+    dayBlock: Dp,
     onClick: () -> Unit,
     onOpen: (ResolvedOccurrence) -> Unit,
     modifier: Modifier = Modifier,
@@ -183,7 +228,7 @@ private fun DayCell(
         modifier = if (fillsHeight) {
             modifier.fillMaxHeight().clickable(onClick = onClick).padding(top = 4.dp)
         } else {
-            modifier.aspectRatio(1f).clickable(onClick = onClick)
+            modifier.fillMaxHeight().clickable(onClick = onClick)
         },
         // ⚠ A rectangular cell hangs its number from the top the way a wall
         // calendar does; centring it in a 200×120dp box leaves the number
@@ -205,7 +250,7 @@ private fun DayCell(
             Box(
                 modifier = Modifier
                     .then(if (showTitles) Modifier.align(Alignment.CenterHorizontally) else Modifier)
-                    .size(DAY_NUMBER_BLOCK)
+                    .size(dayBlock)
                     .clip(CircleShape)
                     .background(
                         when {
@@ -253,7 +298,7 @@ private fun DayCell(
                 // identical, which is worse than a coarse marker.
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    modifier = Modifier.padding(top = 2.dp),
+                    modifier = Modifier.padding(top = 2.dp).testTag(MONTH_DOTS_TAG),
                 ) {
                     repeat(minOf(events.size, MAX_DOTS)) {
                         Box(
@@ -301,10 +346,17 @@ private fun EventChip(event: MonthCellEvent, onOpen: (ResolvedOccurrence) -> Uni
 }
 
 private const val MAX_DOTS = 3
+
+/** Test handle for a day's event dots. */
+internal const val MONTH_DOTS_TAG = "month-dots"
+private const val DAYS_PER_WEEK = 7
 private const val CHIP_TINT = 0.30f
 
 /** The day-number circle — the vertical budget a cell spends before any titles. */
 private val DAY_NUMBER_BLOCK = 32.dp
+
+/** What a row needs beside its day number: the cell's top padding and the dots under it. */
+private val ROW_CHROME = 12.dp
 
 /** One title row: the chip itself plus the padding that separates it from the next. */
 private val CHIP_ROW_HEIGHT = 18.dp

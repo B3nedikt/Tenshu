@@ -1,5 +1,8 @@
 # Synced Folders Phase 2 — Control-side generic ingest engine + app-owned background triggers
 
+> ⚠ `uploadPlatformFileCancellable`, named below, is gone: the per-file upload is the plain
+> `uploadPlatformFile` inside the drain's task ([`file-remove-bg-upload-variants.md`](file-remove-bg-upload-variants.md) §9).
+
 - **Status:** **Design sketch**; the Android trigger is built — as-built in §4.1a/§4.1b (2026-10-23). Operationalises the *Background-service story*
   decision recorded in [`milestones.md`](../milestones.md) (2026-06-08)
   for the first ingesting app. **Gated on bgproc Phase 6/7** (the per-platform

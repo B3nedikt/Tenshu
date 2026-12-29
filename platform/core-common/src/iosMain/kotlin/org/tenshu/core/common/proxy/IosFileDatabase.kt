@@ -41,6 +41,13 @@ import platform.Foundation.timeIntervalSince1970
 import platform.Foundation.writeData
 import platform.Foundation.writeToFile
 import platform.posix.memcpy
+import platform.posix.O_CREAT
+import platform.posix.O_WRONLY
+import platform.posix.close
+import platform.posix.errno
+import platform.posix.open
+import platform.posix.pwrite
+import platform.posix.rename
 import platform.posix.rmdir
 import platform.posix.unlink
 
@@ -143,6 +150,9 @@ class IosFileDatabase(
         return (attributes[NSFileSize] as? Number)?.toLong()
     }
 
+    override fun localPath(filePath: String): String? =
+        resolve(filePath)?.takeIf { regularFileAttributes(it) != null }
+
     /**
      * True positional read — one `CHUNK`-sized window, never the whole file.
      * Returns an empty array past EOF and a short array for the final chunk,
@@ -206,8 +216,13 @@ class IosFileDatabase(
     override fun moveFile(fromPath: String, toPath: String) {
         // A source outside the root holds no bytes of this store, so it is the absent case below.
         val from = resolve(fromPath) ?: return
-        val fm = NSFileManager.defaultManager
         if (regularFileAttributes(from) == null) return
+        moveOnto(from, fromPath, toPath)
+    }
+
+    /** The regular file at the absolute path [from] becomes the file at [toPath]; [fromName] is for the message. */
+    private fun moveOnto(from: String, fromName: String, toPath: String) {
+        val fm = NSFileManager.defaultManager
         // ⚠ Resolved only once there are bytes to move: `MoveFileImplementation` has already detached
         // the row by now, so a metadata-only move must not start throwing here.
         val to = resolveForWrite(toPath)
@@ -243,9 +258,80 @@ class IosFileDatabase(
             }
         }
         if (failureReason != null) {
-            error("moveFile($fromPath -> $toPath) failed: $failureReason")
+            error("moveFile($fromName -> $toPath) failed: $failureReason")
         }
     }
+
+    /**
+     * A directory **beside** the root, which no logical path resolves into, in the same container
+     * and so on the same volume. ⚠ Every process that opens this store shares it.
+     */
+    private val incoming: IncomingFiles by lazy {
+        val directory = normalizedRoot + INCOMING_SUFFIX
+        val store = IosFileDatabase(directory)
+        object : IncomingFiles {
+            private fun path(name: String): String {
+                IncomingFiles.requireName(name)
+                return "/$name"
+            }
+
+            /**
+             * ⚠⚠ Through `pwrite`, not [writeBytesRange]: `NSFileHandle.writeData` raises an
+             * Objective-C exception on a full disk, which Kotlin/Native cannot catch, and a file
+             * written here is as large as a video. A full disk must fail the write, not the app.
+             */
+            override fun writeRange(name: String, offset: Long, bytes: ByteArray) {
+                IncomingFiles.requireName(name)
+                NSFileManager.defaultManager.createDirectoryAtPath(directory, withIntermediateDirectories = true, attributes = null, error = null)
+                val target = "$directory/$name"
+                val descriptor = open(target, O_WRONLY or O_CREAT, 0x180)
+                check(descriptor >= 0) { "cannot open incoming file '$name' for writing (errno $errno)" }
+                try {
+                    var written = 0
+                    bytes.usePinned { pinned ->
+                        while (written < bytes.size) {
+                            val n = pwrite(descriptor, pinned.addressOf(written), (bytes.size - written).convert(), offset + written)
+                            check(n > 0) { "writing incoming file '$name' failed at ${offset + written} (errno $errno)" }
+                            written += n.toInt()
+                        }
+                    }
+                } finally {
+                    close(descriptor)
+                }
+            }
+
+            override fun availableSpaceBytes(): Long? = this@IosFileDatabase.availableSpaceForUserRequestBytes()
+
+            override fun size(name: String): Long? = store.fileSize(path(name))
+
+            override fun readRange(name: String, offset: Long, length: Int): ByteArray? =
+                store.readBytesRange(path(name), offset, length)
+
+            override fun moveInto(name: String, toPath: String): Boolean {
+                val from = directory + path(name)
+                if (regularFileAttributes(from) == null) return false
+                // ⚠⚠ `rename` replaces in one step: the destination holds the old file or the new one,
+                // never neither, and a failure leaves the old one. [moveOnto] removes first, and is
+                // for what a rename cannot do (a destination that is a directory left empty).
+                val to = resolveForWrite(toPath)
+                ensureParentDirectory(to)
+                if (rename(from, to) != 0) moveOnto(from, "incoming $name", toPath)
+                return true
+            }
+
+            override fun delete(name: String) = store.deleteFile(path(name))
+
+            override fun deleteWrittenBefore(epochMs: Long) {
+                val names = NSFileManager.defaultManager.contentsOfDirectoryAtPath(directory, error = null) ?: return
+                for (name in names) {
+                    val written = store.lastModifiedMs("/$name") ?: continue
+                    if (written < epochMs) store.deleteFile("/$name")
+                }
+            }
+        }
+    }
+
+    override fun incomingFiles(): IncomingFiles = incoming
 
     /**
      * Removes the file at [filePath] and never a directory, as on the JVM and Android.
@@ -276,11 +362,12 @@ class IosFileDatabase(
         return (modified.timeIntervalSince1970 * 1000.0).toLong()
     }
 
+    /** ⚠⚠ A full disk is `0`, not unknown: unknown switches the free-disk floor off. */
     override fun availableSpaceBytes(): Long? {
         val attributes = NSFileManager.defaultManager
             .attributesOfFileSystemForPath(root, error = null)
             ?: return null
-        return (attributes[NSFileSystemFreeSize] as? Number)?.toLong()?.takeIf { it > 0L }
+        return (attributes[NSFileSystemFreeSize] as? Number)?.toLong()
     }
 
     /** ⚠ Falls back to the free blocks when the volume does not answer: unknown is not none. */
@@ -398,6 +485,11 @@ class IosFileDatabase(
     }
 
     companion object {
+        private const val INCOMING_SUFFIX = ".incoming"
+
+        /** The [incomingFiles] directory of the store at [CONTENT_SUBDIRECTORY], beside it in the container. */
+        const val INCOMING_SUBDIRECTORY: String = "files" + INCOMING_SUFFIX
+
         /** Sibling of the object store's `objects/` in the same replica root. */
         const val CONTENT_SUBDIRECTORY: String = "files"
     }

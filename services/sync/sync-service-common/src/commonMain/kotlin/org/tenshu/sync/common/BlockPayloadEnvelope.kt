@@ -19,10 +19,12 @@ import org.tenshu.core.core.TContext
  *   is readable with zero schema machinery, so even a peer whose composite
  *   parser can't handle these bytes can still name the version that produced
  *   them (the freeze-robust floor of the design).
- * - `stampBytes` — the emitter's full [org.tenshu.core.common.schema.VersionVector],
+ * - `stampBytes` — a [org.tenshu.core.common.schema.VersionVector] of the emitter's versions,
  *   serialized under its **frozen-forever** schema (§6.2). Payloads embed
  *   foreign-service types (`genericData` precedent), so decode needs a coherent
  *   multi-service snapshot — one version can't describe a block (§4.1.2).
+ *   Production emit scopes it to the services the payload holds ([BlockStampScope]);
+ *   a reader takes a service the stamp does not name as absent from the payload.
  *   `stampLen == 0` means "core-only stamp" (test convenience; production emit
  *   always writes the vector).
  *
@@ -130,11 +132,12 @@ object BlockPayloadEnvelope {
     }
 
     /**
-     * This runtime's stamp bytes — the serialized frozen `VersionVector`
-     * assembled by walking the registered module graph (§4.1.1/§4.1.2).
+     * This runtime's **full** stamp bytes — the serialized frozen `VersionVector`
+     * assembled by walking the registered module graph (§4.1.1/§4.1.2). Production
+     * emit seals with [BlockStampScope] and falls back to this; a full stamp is
+     * always a valid one, only a less informative one.
      *
-     * Extracted so the one *production* emitter ([seal] call sites in
-     * `SyncObserver`) and any hand-built block share one definition. ⚠ Hand-built
+     * ⚠ Hand-built
      * blocks **must** pass a real stamp: from E2c on, a core-only (empty) stamp is
      * dropped BY DECISION whenever any migration chain is registered — its
      * producing per-service versions cannot be proven — and a chain is registered

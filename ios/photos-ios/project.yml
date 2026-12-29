@@ -8,11 +8,13 @@
 #
 # ⚠ Photos is **born on route 1** (ios-first-party-route-1-migration.md): no EPC tier.
 #
-# ⚠ No `MapBearingApp` template: Photos draws no map (nor does Android's). That include would pull
-# ~40 MB of tile archive into an app with nothing to plot.
+# ⚠ No `MapBearingApp` template: Photos' only map is Apple's (MapKit, the places map behind the user's
+# *Apple Maps* switch, photos-feature-onboarding.md §21), so no MapLibre and no ~40 MB tile archive.
+# MapKit needs no entitlement on iOS.
 #
-# ⚠ No `NSPhotoLibraryUsageDescription` yet: PIO-1 never touches PhotoKit — Drive runs the backup
-# drain (PIO-D5). PIO-5's album picker adds it, in the same change that first asks.
+# ⚠ `NSPhotoLibraryUsageDescription`: Photos runs the photo-library backup while Tenshu Drive is not
+# on the iPhone (`photos-ios-standalone-library.md` §6), and asks at the first tap of Settings →
+# Backup, never at launch. Its German is `Resources/InfoPlist.xcstrings`.
 name: PhotosIos
 options:
   bundleIdPrefix: app.tenshu
@@ -92,9 +94,16 @@ targets:
         # Lets canOpenURL("tenshu-control://services") answer truthfully so the storage banner
         # can offer "Manage storage". ⚠⚠ Without it iOS reports Control absent even when
         # installed and the action silently disappears.
+        # ⚠ `tenshu-drive` decides who adds photos (`photos-ios-standalone-library.md` PSL-D5):
+        # Photos offers *Add Photos* only while Drive is absent, and names Drive once it is here.
         LSApplicationQueriesSchemes:
           - tenshu-control
+          - tenshu-drive
         CFBundleDisplayName: Tenshu Photos
+        # Asked by the backup switch in Settings (`PhotoBackup.swift`), and by nothing else.
+        NSPhotoLibraryUsageDescription: Tenshu Photos backs up your photos, and videos if you turn them on, end-to-end encrypted, after you turn on backup in Settings.
+        # Asked by *Save to Device* when the library is not already open to the app (`DeviceLibrary.swift`).
+        NSPhotoLibraryAddUsageDescription: Tenshu Photos saves the photos and videos you choose to your photo library.
         # Export compliance (`docs/how-to/ios-testflight.md`): libsodium ships standard (IETF)
         # algorithms beside Apple's own, so App Store Connect's answer is "standard algorithms".
         ITSAppUsesNonExemptEncryption: true
@@ -136,10 +145,15 @@ targets:
           # behind the build flag. `PhotosProcessingWakeTaskDeclaredTest` keeps this in step with
           # `PhotosProcessingWakeTask`.
           - app.tenshu.photos.processing
+          # The backup's refresh wake (`PhotoBackupRefresh`), armed only while the backup is Photos'
+          # (Drive not installed) and on.
+          - app.tenshu.photos.backup-refresh
         # ⚠⚠ What a `BGProcessingTaskRequest` needs, or `submit` refuses it. App Review: "index photos
         # on device while charging" (PR-6). PR-7's continued task did not need one (§15.7 Q3).
+        # ⚠ `fetch` is what a `BGAppRefreshTaskRequest` needs: the backup's refresh wake.
         UIBackgroundModes:
           - processing
+          - fetch
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.tenshu.photos.ios

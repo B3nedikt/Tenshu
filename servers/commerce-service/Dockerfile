@@ -10,7 +10,7 @@
 # whitelist (A28); neither ever reaches the relay. Deploy it independently of the relay.
 
 # ---- build stage: assemble the Ktor fat jar ----
-FROM eclipse-temurin:21-jdk AS build
+FROM eclipse-temurin:21-jdk@sha256:a23dfdaf46f0fed2a5332565fe504fc02cfe0149ca68f6a58722ab96020cf68d AS build
 WORKDIR /src
 
 # Copy the whole repo (multi-module Gradle). .dockerignore prunes build outputs / .git /
@@ -41,7 +41,7 @@ RUN chmod +x ./gradlew && ./gradlew --no-daemon :commerce-service:buildFatJar
 # so with CI down there is otherwise no way to ship a commerce image. The jar is Java bytecode and
 # architecture-independent, so nothing in it needs amd64 EXECUTION — only the base layers do. Build
 # it natively, then assemble an image whose only instructions are COPY and metadata.
-FROM eclipse-temurin:21-jre AS base
+FROM eclipse-temurin:21-jre@sha256:29a28010cbba870b62ada5c495c258393aef8476c9ba886059de4901024bbd6b AS base
 WORKDIR /app
 
 # Documentary; the service actually binds $PORT (default 8081) via CommerceConfig.fromEnv().

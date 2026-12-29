@@ -50,7 +50,7 @@ struct EventEditorScreen: View {
                         Button("Delete event", role: .destructive) { model.viewModel.delete() }
                     }
                 }
-                if let error = state.errorMessage {
+                if let error = CalendarSurface.shared.problemText(problem: state.problem) {
                     Section { Text(error).foregroundStyle(.red) }
                 }
             } else {

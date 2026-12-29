@@ -75,7 +75,10 @@ enum SyncActivityCapsuleProbe {
 final class SyncActivityModel: ObservableObject {
     @Published private(set) var line: String?
     @Published private(set) var accessibilityLabel: String?
-    /// `RealmStorageBanner` has text. Read here so the capsule yields without the host passing it.
+    /// `RealmStorageBanner` has a strip to draw. Read here so the capsule yields without the host
+    /// passing it.
+    /// ⚠ The same decision the banner renders (`observeStrip(controlInstalled:)`), so a standalone
+    /// notice the owner closed does not hold the capsule back.
     @Published private(set) var storageBarShown = false
 
     /// Which call of [observe] owns the published values. A cancelled call unwinds some time after
@@ -91,11 +94,12 @@ final class SyncActivityModel: ObservableObject {
         run += 1
         let mine = run
         clear()
+        let controlInstalled = RealmStorageSurface.shared.canOpenControl()
         await withTaskGroup(of: Void.self) { group in
             group.addTask { @MainActor in
-                for await text in RealmStorageSurface.shared.observeBannerText() {
+                for await strip in RealmStorageSurface.shared.observeStrip(controlInstalled: controlInstalled) {
                     guard self.run == mine else { return }
-                    self.storageBarShown = text != nil
+                    self.storageBarShown = strip != nil
                 }
             }
             group.addTask { @MainActor in
@@ -139,11 +143,15 @@ final class SyncActivityModel: ObservableObject {
 /// - `showsStorageBar`: whether this host mounts `RealmStorageBanner`. `false` makes the capsule
 ///   ignore the storage state, since nothing here would be showing it.
 /// - `hidden`: the host's own reason to hide it, e.g. a selection bar is up.
+///
+/// `bottomClearance` lifts the capsule over whatever the host itself floats at the bottom of the same
+/// screen; 0 where it floats nothing.
 struct SyncActivityCapsuleSlot: View {
     @ObservedObject var model: SyncActivityModel
     let hostProblem: Bool
     let showsStorageBar: Bool
     let hidden: Bool
+    var bottomClearance: CGFloat = 0
 
     @Environment(\.scenePhase) private var scenePhase
 
@@ -166,7 +174,7 @@ struct SyncActivityCapsuleSlot: View {
         ZStack {
             if let shown {
                 SyncActivityCapsule(line: shown, accessibilityLabel: model.accessibilityLabel ?? shown)
-                    .padding(.bottom, 12)
+                    .padding(.bottom, 12 + bottomClearance)
                     .transition(.opacity)
             }
             #if DEBUG
@@ -175,6 +183,7 @@ struct SyncActivityCapsuleSlot: View {
             #endif
         }
         .animation(.easeInOut(duration: 0.25), value: shown)
+        .animation(.easeInOut(duration: 0.25), value: bottomClearance)
         // Decoration: a touch that lands on it belongs to the content underneath.
         .allowsHitTesting(false)
     }
@@ -202,6 +211,7 @@ private struct SyncActivityCapsuleMount: ViewModifier {
     let hostProblem: Bool
     let showsStorageBar: Bool
     let hidden: Bool
+    let bottomClearance: CGFloat
 
     @StateObject private var model = SyncActivityModel()
 
@@ -212,7 +222,8 @@ private struct SyncActivityCapsuleMount: ViewModifier {
             // and anything that resizes the content moves the photographs under the user.
             .overlay(alignment: .bottom) {
                 SyncActivityCapsuleSlot(
-                    model: model, hostProblem: hostProblem, showsStorageBar: showsStorageBar, hidden: hidden
+                    model: model, hostProblem: hostProblem, showsStorageBar: showsStorageBar, hidden: hidden,
+                    bottomClearance: bottomClearance
                 )
             }
             .syncActivityObservation(model)
@@ -222,8 +233,12 @@ private struct SyncActivityCapsuleMount: ViewModifier {
 extension View {
     /// Mount the sync-activity capsule over this view: one observation and one place to draw.
     /// For a root with a single `NavigationStack`; the parameters are `SyncActivityCapsuleSlot`'s.
-    func syncActivityCapsule(hostProblem: Bool, showsStorageBar: Bool, hidden: Bool) -> some View {
-        modifier(SyncActivityCapsuleMount(hostProblem: hostProblem, showsStorageBar: showsStorageBar, hidden: hidden))
+    func syncActivityCapsule(
+        hostProblem: Bool, showsStorageBar: Bool, hidden: Bool, bottomClearance: CGFloat = 0
+    ) -> some View {
+        modifier(SyncActivityCapsuleMount(
+            hostProblem: hostProblem, showsStorageBar: showsStorageBar, hidden: hidden, bottomClearance: bottomClearance
+        ))
     }
 
     /// Observe sync activity into `model` — ONCE per app, above whatever draws it.

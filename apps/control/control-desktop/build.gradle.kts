@@ -174,7 +174,7 @@ kotlin {
                 implementation(libs.savedstate.compose)
                 implementation(libs.kotlinx.coroutines.swing)
                 implementation(libs.kotlinx.coroutines.test)
-                implementation("org.slf4j:slf4j-simple:2.0.19")
+                implementation("org.slf4j:slf4j-simple:2.0.20")
 
             }
         }
@@ -212,7 +212,7 @@ kotlin {
 // would only reach the Gradle daemon, never the forked app — hence a `-P` the build forwards
 // explicitly.
 val qrImpl: String? = (project.findProperty("tenshu.qr.impl") as String?)?.takeIf { it.isNotBlank() }
-val desktopMarketingVersion = "1.0.7"
+val desktopMarketingVersion = "1.0.9"
 
 // Windows MSIX (desktop-windows-port.md §5.2, D1): `:control-desktop:packageMsix`; the Store build is
 // docs/how-to/windows-store-submission.md. The identity name is Partner Center's Package/Identity/Name (Store ID
@@ -334,6 +334,9 @@ compose.desktop {
             // "could not load (NoClassDefFoundError …UnixSystem)" and carries on without. `./gradlew
             // run` never shows it, because it uses the full toolchain JDK.
             modules("jdk.security.auth")
+            // Mail's server discovery reads MX and SRV records through the JDK's DNS provider, which
+            // jlink leaves out unless told; without it every lookup answers nothing.
+            modules("java.naming", "jdk.naming.dns")
             // Windows: the launcher .exe's icon (ADR 0026 §6b; scripts/windows-app-icons.py).
             windows { iconFile.set(project.file("icons/windows/control.ico")) }
             // The 1024 px tile. jpackage puts it beside the launcher, and scripts/linux-package.sh cuts the
@@ -548,6 +551,8 @@ tasks.register("buildTrayAgent") {
         project.file("macos/TrayAgent/TrayHeartbeat.swift"),
         // The "Update Control to keep syncing" notification on a schema fence.
         project.file("macos/TrayAgent/SchemaFenceNotifier.swift"),
+        // "Photos turned on features", OB-D6 (photos-feature-onboarding.md §20).
+        project.file("macos/TrayAgent/FeatureSetupNotifier.swift"),
     )
     val out = layout.buildDirectory.file("macos/tray-agent")
     val swiftTarget = "arm64-apple-macos${project.property("tenshu.macosDeploymentTarget")}"

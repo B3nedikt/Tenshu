@@ -59,6 +59,9 @@ internal class RejectFaceSuggestionImplementation(
         val zero = 0L.toTInteger(sessionContext.context) as T
         if (name.isBlank() || paths.isEmpty() || boxes.size != paths.size * 4) return zero
         if (paths.any { it.isBlank() } || boxes.any { it !in 0..1000 }) return zero
+        // ⚠⚠ The proxy's own namespace (`PetPairs`, `photos-pets.md` §11.4): a caller sending
+        // `\u0001same:…` would forge — or, mistyped, corrupt — a PT-5a cannot-link.
+        if (PetPairs.isReserved(name)) return zero
 
         if (storeGate != null && !storeGate.invoke()) {
             throw TenshuException(
@@ -133,7 +136,9 @@ internal class FaceSuggestionRejectionsImplementation(
         }
         // ⚠⚠ An unreadable rejections file THROWS here (`RejectionsUnreadable`) and the op fails:
         // answering empty would fold and ask about every No this device was ever told.
-        val held = faces.rejections().map { rejection ->
+        // ⚠⚠ PT-5a's cannot-links share the file and never leave it (`PetPairs`): served, one would reach
+        // Photos' name suggestions as a pet called `\u0001same:…`.
+        val held = faces.rejections().filterNot { PetPairs.isReserved(it.name) }.map { rejection ->
             RejectedFace.create(
                 context = sessionContext.context,
                 filePath = rejection.filePath,

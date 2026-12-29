@@ -654,7 +654,11 @@ chapter under *Bound chapters* at the feed's end, opened — the route of its vi
 Every capture waits for the sync capsule to stay gone 3 s, as the other walks do.
 
 **Defects this walk found (2026-10-30).**
-- ⚠⚠ **"Can't reach Tenshu Control" over a working runtime — OPEN.** On five of ten launches tried by
+- ⚠ **The banner half is fixed (2026-12-21), the failing read is not:** the route-1 repository no
+  longer takes a failed read for Control being gone (`proxyInProcess`, `ios-5-6-audit.md` T6), so
+  the walk's relaunch loop should never fire; it stays as a check. What follows is the finding as
+  it was made.
+- ⚠⚠ **"Can't reach Tenshu Control" over a working runtime — OPEN (the internal error).** On five of ten launches tried by
   hand (iOS 27.2 simulator, just after the seed or long after it) the first read of an empty place-service collection
   — `placeService.merges`, then `roles` — comes back as a message-less `InternalErrorDto` from the
   in-process runtime. `TimelineProjectionRepository.foldTracked` takes any failure for Control being
@@ -729,11 +733,10 @@ check for a named row.
   on a Friday it is a weekend; *next week* is always seven full days.
 - ⚠ **One launch for the whole walk.** Mia holds the conversation in memory (MQ-D8): History lists
   the current session only, as one row titled by its first question, and is empty in any other launch.
-- **Never captured: Settings.** Every row there is *Coming soon*; a listing must not show one.
+- **Not captured: Settings.** ⚠⚠ And the App Store listing takes only `04-calendar`, `06-history` and
+  `01-welcome`: the screens App Review can reproduce on one device (`ios-5-6-audit.md`, Mia).
 - **The iPad has no `05-workouts`.** `screens.json` marks it `"devices": ["iphone69"]`, which
-  `check_screens` honours, and `listing.json`'s `ipad13` list names it anyway: `store-listing.py
-  screenshots` warns that the iPad set has one screen fewer and pushes the rest (each device has its own
-  list, so dropping it there is a one-line change). Recovering the iPhone's realm on the
+  `check_screens` honours. `listing.json` names it for neither device now. Recovering the iPhone's realm on the
   iPad (Fit's way, §3e) would add it, at the cost of an iPad run that seeds nothing of its own.
 - **German.** Mia's grammar is English (`TimeGrammar`, MQ-D4) and its answers are Kotlin strings, so a
   `--lang de` run types the same English questions into Mia's German chrome — what a German user gets.
@@ -1186,7 +1189,8 @@ Florence end.
 - **Fixed (2026-11-05):** the Places line was a hard-coded *"N visits · last …"* — *1 visits*, and
   English on a German capture. It is now `timeline_place_visits_one/other`, with German.
 - ⚠ **Open:** the trip detail offers *Keep Firenze (test) offline* — production's region catalog
-  (`deploy/tiles/regions.json`) names its Florence region *Firenze (test)*. And a movement's detail
+  named its Florence region *Firenze (test)* until that region left the catalog on 2026-12-26, so
+  only a new capture loses the line. And a movement's detail
   ends with *CAPTURED AUTOMATICALLY · tenshu://timeline/g-move:…*, a raw id, and wrong for an import.
   Both are on the captures because they are on the app; the listing's set leaves out `03-trip`.
 

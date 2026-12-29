@@ -9,8 +9,8 @@ plugins {
     alias(libs.plugins.kotlin.multiplatform) apply false
     alias(libs.plugins.kotlin.android) apply false
 
-    id("io.github.ben-manes.versions") version("0.63.1")
-    id("nl.littlerobots.version-catalog-update") version("1.1.1")
+    id("io.github.ben-manes.versions") version("0.67.0")
+    id("nl.littlerobots.version-catalog-update") version("1.1.2")
     alias(libs.plugins.kotlin.compose) apply false
     alias(libs.plugins.jetbrains.compose) apply false
     alias(libs.plugins.android.kotlin.multiplatform.library) apply false
@@ -423,6 +423,16 @@ subprojects {
         // command-line `-D` also wins over a `JAVA_TOOL_OPTIONS` one. Covers every `Test` task:
         // desktopTest, jvmTest and the Android host tests alike.
         jvmArgs("-Duser.language=en", "-Duser.country=US")
+        // ⚠⚠ No test JVM talks to the live relay or commerce server. The platform modules default to
+        // both, and a harness that fakes `SyncRelay` still builds the real content, share and grant
+        // clients on the relay's address. Port 9 refuses the connection at once. Android host tests
+        // included; `NoLiveServerInTestsTest` (:control-shared-proxy) goes red if this stops applying.
+        // A test that wants a relay binds `syncRelayUrl` itself, which wins.
+        systemProperty("tenshu.relayUrl", "http://127.0.0.1:9")
+        systemProperty("tenshu.commerceUrl", "http://127.0.0.1:9")
+        // The platform modules read these first, so one exported in the shell would win. Blank is unset.
+        environment("TENSHU_RELAY_URL", "")
+        environment("TENSHU_COMMERCE_URL", "")
         // ⚠⚠ Every desktop/JVM test JVM gets a home of its OWN, never the developer's. Desktop code
         // resolves app data under `user.home` (`DesktopAppPaths` → `~/.tenshu/<appId>`, window
         // state, sockets), and the integration harnesses keep the real `SecureStorageDelegate`,
@@ -533,7 +543,7 @@ subprojects {
 //    each app's `<App>DeclaredServiceVersionsTest` pins them.
 //
 
-val iosSdkLibraryModules = setOf("tenshu-sdk-ios-core", "tenshu-sdk-ios-region")
+val iosSdkLibraryModules = setOf("tenshu-sdk-ios-core", "tenshu-sdk-ios-region", "tenshu-sdk-ios-backup")
 val iosAppFrameworkBaseExports = listOf(
     ":tenshu-sdk-ios-core",
     ":core",
@@ -1016,6 +1026,18 @@ val generatePhotosIosProject by tasks.registering(Exec::class) {
     args("generate")
 }
 
+val generateMailIosProject by tasks.registering(Exec::class) {
+    group = "ios"
+    description = "Regenerate ios/mail-ios/MailIos.xcodeproj from project.yml (XcodeGen)."
+    workingDir = layout.projectDirectory.dir("ios/mail-ios").asFile
+    inputs.file("ios/mail-ios/project.yml")
+    inputs.dir("ios/mail-ios/Sources")
+    outputs.dir("ios/mail-ios/MailIos.xcodeproj")
+    environment("TENSHU_TEAM_ID", tenshuIosTeamId)
+    executable = "xcodegen"
+    args("generate")
+}
+
 val generateMiaIosProject by tasks.registering(Exec::class) {
     group = "ios"
     description = "Regenerate ios/mia-ios/MiaIos.xcodeproj from project.yml (XcodeGen)."
@@ -1046,12 +1068,12 @@ tasks.register("generateXcodeProjects") {
     group = "ios"
     description = "Regenerate all iOS Xcode projects (control-ios + drive-ios + timeline-ios + " +
         "fit-ios + home-ios + mia-ios + maps-ios + contacts-ios + calendar-ios + photos-ios + " +
-        "the IN-3m harness)."
+        "mail-ios + the IN-3m harness)."
     dependsOn(
         generateControlIosProject, generateDriveIosProject, generateTimelineIosProject,
         generateFitIosProject, generateHomeIosProject, generateMiaIosProject,
         generateMapsIosProject, generateContactsIosProject, generateCalendarIosProject,
-        generatePhotosIosProject, generateInferenceHarnessIosProject,
+        generatePhotosIosProject, generateMailIosProject, generateInferenceHarnessIosProject,
     )
 }
 
@@ -1066,13 +1088,14 @@ tasks.register("iosKotlinCheck") {
     // executed") and surfaces only when someone builds for iOS.
     //
     // Every iOS app links one `:tenshu-sdk-ios-<app>` framework (`ios-per-app-frameworks.md`), so
-    // compiling the ten app modules, plus `-core` and `-region` they build on, for one simulator
-    // arch typechecks every `iosMain` any app reaches: the union of their dependency graphs. One
-    // arch, not four: this is a source-level check, and the other
+    // compiling the eleven app modules (Mail's in dev builds only), plus `-core` and `-region` they
+    // build on, for one simulator arch typechecks every `iosMain` any app reaches: the union of
+    // their dependency graphs. One arch, not four: this is a source-level check, and the other
     // slices would report the same errors for four times the wall clock.
     // ⚠ A new iOS app module must be added here, or its code compiles in no check.
     dependsOn(":tenshu-sdk-ios-core:compileKotlinIosSimulatorArm64")
     dependsOn(":tenshu-sdk-ios-region:compileKotlinIosSimulatorArm64")
+    dependsOn(":tenshu-sdk-ios-backup:compileKotlinIosSimulatorArm64")
     dependsOn(":tenshu-sdk-ios-control:compileKotlinIosSimulatorArm64")
     dependsOn(":tenshu-sdk-ios-drive:compileKotlinIosSimulatorArm64")
     dependsOn(":tenshu-sdk-ios-calendar:compileKotlinIosSimulatorArm64")
@@ -1083,6 +1106,7 @@ tasks.register("iosKotlinCheck") {
     dependsOn(":tenshu-sdk-ios-photos:compileKotlinIosSimulatorArm64")
     dependsOn(":tenshu-sdk-ios-timeline:compileKotlinIosSimulatorArm64")
     dependsOn(":tenshu-sdk-ios-fit:compileKotlinIosSimulatorArm64")
+    dependsOn(":tenshu-sdk-ios-mail:compileKotlinIosSimulatorArm64")
 
     // ⚠⚠ **The app frameworks do not in fact reach everything.** `:ui-core` has an `iosMain` (design
     // tokens for Compose-Multiplatform-on-iOS, consumed by `:ui-map`) and nothing in the SDK's
@@ -1144,12 +1168,14 @@ tasks.register("iosTestCheck") {
     listOf(
         ":app-outbox",
         ":core-common",
+        ":country-lookup",
         ":fit-projection",
         ":fit-shared-data",
         ":fit-shared-file",
         ":inference-harness-ios",
         ":inference-service-proxy",
         ":map-region-app",
+        ":tenshu-sdk-ios-backup",
         ":tenshu-sdk-ios-calendar",
         ":tenshu-sdk-ios-contacts",
         ":tenshu-sdk-ios-control",
@@ -1157,6 +1183,7 @@ tasks.register("iosTestCheck") {
         ":tenshu-sdk-ios-drive",
         ":tenshu-sdk-ios-fit",
         ":tenshu-sdk-ios-home",
+        ":tenshu-sdk-ios-mail",
         ":tenshu-sdk-ios-maps",
         ":tenshu-sdk-ios-mia",
         ":tenshu-sdk-ios-photos",

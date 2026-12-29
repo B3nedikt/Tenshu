@@ -28,6 +28,7 @@ class ReminderDeepLinkTest {
             client = proxy.asTenshuClient(),
             deviceIdentity = CalendarDeviceIdentity { "device-a" },
             reachability = null /* test: no reachability engine */,
+            held = { false } /* test: nothing is held */,
         )
 
     private suspend fun service(proxy: TestProxy): CalendarService =

@@ -105,7 +105,7 @@ so House Rule #1 is untouched.
 | Route | Answers | Notes |
 |---|---|---|
 | `GET /` | *Is the process up?* | A static string. ⚠⚠ **Cannot fail while the process lives** — it returned 200 for the whole 2026-08-14 outage while every `POST /sync/push` returned 500. Never use it as a health check. |
-| `GET /health` | *Can this relay accept a write?* | Writes a few bytes to the blob volume and deletes them. `200 {"status":"ok","durable":true}` / `503 {"status":"degraded",…}`. |
+| `GET /health` | *Can this relay accept a write?* | Writes a few bytes to the blob volume and deletes them, at most once in 5 s (a verdict is reused until then). `200 {"status":"ok","durable":true}` / `503 {"status":"degraded",…}`. |
 
 `GET /health` answers `{"status":"ok","durable":false}` when the relay has no `DATABASE_URL` — there
 is no durable volume to probe, and in production that flag is itself an alarm (registrations are
@@ -629,7 +629,7 @@ clear envelope value, not the rest of the volume metadata).
 ⭐ **As built from CR-2 B3c (2026-10-02):** tombstones go to `POST /sync/push-tombstone` as a binary
 `CascadedTombstonePush` — `relayProtocolVersion`, the `DeleteBlock`, and `cascade` (the wire names of
 every descendant the recursive delete removed). In one transaction the relay stores the tombstone and
-applies rule 2 to the target and every cascade name at `T = block.hlc`: each holder's watermark rises
+applies rule 2 to the target and every cascade name (the first 20 000, T-R-19 (h)) at `T = block.hlc`: each holder's watermark rises
 to T and its edge registers stamped ≤ T become none. The response is still the assigned sequence. A
 out-of-range version gets `426`; a bare `DeleteBlock` is an unparseable `400` (it was `426` until the
 2026-10 reset). Device-revocation handling is unchanged.
@@ -1048,6 +1048,8 @@ Content-Type: application/json
 
 - Rule 2 per entry, at the entry's `hlc` (the **folder tombstone's**, §10.12 Q4 revised); one
   transaction per request. Idempotent: every reaping device sends the same `(holder, T)`.
+- ⚠⚠ A stamp more than 5 minutes past the relay's clock is bounded, not refused, here and for a tombstone's cascade
+  names: a watermark far ahead would leave every later write of that holder without an edge (threat model, CR-2 B3).
 - Covers the children a deleter's cascade could not name — the ones a peer pushed before the deleter
   pulled them.
 - **Errors:** `400` (empty, more than 1,000 removals, a malformed holder or an unreadable stamp — the
@@ -1397,6 +1399,17 @@ every 15s is the convention.
   `/sync/push-tombstone` 64 MiB. Over the limit is `413` with
   `{"error":"payload_too_large"}`. ⚠ A new route that carries more than 256 KiB must be added to
   that table, or it answers `413`.
+- **A body that is not what the route reads** is `400` with `{"error":"malformed_body"}`.
+- **`507` with `{"error":"relay_disk_floor"}`** on `/sync/push`, `/sync/push-tombstone`, `/sync/content/declare`,
+  `/sync/content/reap`, a content upload, a share create or chunk, and an EPC session or frame: the relay's own disk is nearly full
+  (`MIN_FREE_DISK_MIB`). A refused block stays queued on the client and is retried. Under **half** of that floor also for
+  a new device (other than by a recovery claim), a new realm, an invitation, its answer or ack, a grant, an approved pairing offer, and the
+  removal or revocation of a device, key or member the relay does not know, once the realm has 256 of that kind on record.
+- **`429` with `{"error":"too_many_devices"}`** wherever a device is registered, other than by a recovery claim: 1 000
+  owner devices per realm, 100 per member (threat model T-R-19). A device already registered always passes.
+- **`429` with `{"error":"too_many_revocations"}`** on `/sync/realm-member/revoke` and `/sync/admission/revoke`: the realm
+  already has 10 000 of that kind on record. Renewing one of them always passes, and so does `/sync/realm-member/revoke` for a member with a device admitted.
+- **A write clock's `deviceId`** is at most 256 characters, in a block, a tombstone, a reap and a tip: `400` otherwise.
 
 ### 5.2 Errors
 

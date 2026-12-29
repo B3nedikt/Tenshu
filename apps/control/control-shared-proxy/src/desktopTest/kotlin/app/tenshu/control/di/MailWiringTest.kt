@@ -61,12 +61,44 @@ class MailWiringTest {
                     ?.let { "$platform: the mail tick does not share the runtime's gate." },
                 "syncGate = get(),".takeIf { it !in text }
                     ?.let { "$platform: SyncMail is not single-flight (no syncGate in its components)." },
+                // ⚠⚠ The registry takes a token that names the account, and no other server may see that token.
+                "addressTokenProvider = { get<MailAddressTokenProvider>().token() },".takeIf { it !in text }
+                    ?.let { "$platform: addresses are not registered with the registry's own token." },
+                "get<MailAddressTokenProvider>()".takeIf { text.split(it).size != 2 }
+                    ?.let { "$platform: the registry's token is used for something else as well." },
+                "purpose = MailAccountKey.TOKEN_PURPOSE,".takeIf { text.split(it).size != 2 }
+                    ?.let { "$platform: exactly one token names the account." },
                 // The share plane, or attachments stay on the device that attached them.
                 "shareReader = RestShareReader(".takeIf { it !in text }
                     ?.let { "$platform: mail has no share reader, so received attachments are never fetched." },
             )
         }
         assertTrue(violations.isEmpty(), "Mail's exchange is wired incompletely:\n" + violations.joinToString("\n"))
+    }
+
+    /**
+     * Accounts at other providers (`mail-private-email-service.md` §3.11): desktop only, the one
+     * platform with an `ImapConnector`. ⚠⚠ On a gate of its own, so a slow provider never holds up the
+     * Tenshu exchange, and installed whether or not a mail server is configured.
+     */
+    @Test
+    fun `the desktop proxy mirrors accounts at other providers on a gate of its own`() {
+        val (platform, path) = MODULES.single { it.first == "desktop" }
+        val text = sourceOf(platform, path)
+        val violations = listOfNotNull(
+            "connector = JvmImapConnector(),".takeIf { it !in text }?.let { "no IMAP connector in the mail components." },
+            "secrets = get(),".takeIf { it !in text }?.let { "the account's login is not kept in the secret store." },
+            "single(named(MAIL_ACCOUNT_GATE)) { MailSyncGate() }".takeIf { it !in text }
+                ?.let { "the mirror has no runtime-wide gate of its own." },
+            "gate = get(named(MAIL_ACCOUNT_GATE)),".takeIf { text.split(it).size != 3 }
+                ?.let { "the tick and the components do not share the mirror's gate." },
+            "addSyncCycleHook { accountTick.onSyncCycle() }".takeIf { it !in text }
+                ?.let { "the mirror is not on the sync cycle." },
+        )
+        assertTrue(violations.isEmpty(), "Accounts are wired incompletely on $platform:\n" + violations.joinToString("\n"))
+        // The account hook must not sit inside the mail-server gate.
+        val gated = text.substringAfter("if (get<String>(named(\"mailServerUrl\")).isNotBlank()) {").substringBefore("}")
+        assertTrue("accountTick" !in gated, "the account mirror runs only with a Tenshu mail server configured.")
     }
 
     private companion object {

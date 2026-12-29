@@ -1,5 +1,6 @@
 package org.tenshu.sdk.ios
 
+import org.tenshu.contact.ContactService
 import app.tenshu.control.di.proxyGraphJob
 import app.tenshu.reachability.MutableSchemaSkewSource
 import kotlinx.coroutines.cancelAndJoin
@@ -56,6 +57,7 @@ object ContactsLocalRuntime {
         FirstPartyLocalRuntime.Config(
             clientId = CONTACTS_CLIENT_ID,
             secureStorageService = SECURE_STORAGE_SERVICE,
+            heldServicesShown = listOf(ContactService.ID),
         ),
     )
 
@@ -164,6 +166,7 @@ object ContactsLocalRuntime {
             base.ownSchemaFence(),
             scope,
         )
+        schemaAlerts.bindHold(base.ownSchemaHold(listOf(ContactService.ID)), scope)
         return Assembly(
             koin = base.koin,
             tenshuClient = client,
@@ -173,6 +176,7 @@ object ContactsLocalRuntime {
                     client,
                     probeScope = scope,
                     schemaFence = schemaAlerts.fence,
+                    schemaHold = schemaAlerts.hold,
                     proxyHost = schemaAlerts.host,
                     controlHasRealm = app.tenshu.reachability.RealmProbe.None("iOS route-1: provisioning is ControlProvisioning's, not this engine's"),
                 ),

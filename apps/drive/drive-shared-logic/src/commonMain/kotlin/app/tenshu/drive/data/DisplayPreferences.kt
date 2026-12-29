@@ -2,11 +2,8 @@ package app.tenshu.drive.data
 
 import app.tenshu.ingest.DeviceIdentity
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.emitAll
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.onStart
 import org.tenshu.core.common.TenshuClient
 import org.tenshu.preference.client.preferenceService
 import org.tenshu.preference.client.readForDevice
@@ -47,30 +44,20 @@ class TenshuDisplayPreferences(
     // ⚠ Seed FIRST, then await identity — never `emit(default); return`. A read flow that
     // completes while identity is still resolving strands the screen on the default for the
     // rest of the session (see [DeviceIdentity]).
-    override fun observeSort(): Flow<FileSort> = flow {
-        emit(DrivePreferences.ListSort.default.decodeSort())
-        emitAll(
-            client.preferenceService.readForDevice(DrivePreferences.ListSort, identity.await())
-                .map { it.decodeSort() }
-                // readForDevice is silent until a row exists (core-preference-service
-                // §6.5); seed the default so a cold device emits promptly.
-                .onStart { emit(DrivePreferences.ListSort.default.decodeSort()) }
-        )
-    }
+    override fun observeSort(): Flow<FileSort> =
+        identity.observe(DrivePreferences.ListSort.default.decodeSort()) { id ->
+            client.preferenceService.readForDevice(DrivePreferences.ListSort, id).map { it.decodeSort() }
+        }
 
     override suspend fun setSort(sort: FileSort) {
         val id = identity.awaitOrNull() ?: return
         client.preferenceService.setForDevice(DrivePreferences.ListSort, sort.encode(), id)
     }
 
-    override fun observeViewMode(): Flow<FileViewMode> = flow {
-        emit(DrivePreferences.ListViewMode.default.decodeViewMode())
-        emitAll(
-            client.preferenceService.readForDevice(DrivePreferences.ListViewMode, identity.await())
-                .map { it.decodeViewMode() }
-                .onStart { emit(DrivePreferences.ListViewMode.default.decodeViewMode()) }
-        )
-    }
+    override fun observeViewMode(): Flow<FileViewMode> =
+        identity.observe(DrivePreferences.ListViewMode.default.decodeViewMode()) { id ->
+            client.preferenceService.readForDevice(DrivePreferences.ListViewMode, id).map { it.decodeViewMode() }
+        }
 
     override suspend fun setViewMode(mode: FileViewMode) {
         val id = identity.awaitOrNull() ?: return

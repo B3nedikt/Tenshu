@@ -1,5 +1,6 @@
 package app.tenshu.drive.ui.screens.shared
 
+import app.tenshu.drive.shared.resources.image_preview_more_actions
 import app.tenshu.drive.ui.error.driveLabel
 import app.tenshu.drive.data.ShareAvailabilityModel
 import org.tenshu.core.common.util.TimestampUtil
@@ -106,6 +107,7 @@ import app.tenshu.drive.shared.resources.my_shares_copy_id
 import app.tenshu.drive.shared.resources.my_shares_empty_body
 import app.tenshu.drive.shared.resources.my_shares_empty_title
 import app.tenshu.drive.shared.resources.my_shares_revoke
+import app.tenshu.drive.shared.resources.my_shares_revoke_failed
 import app.tenshu.drive.shared.resources.shared_folders_links_section
 import app.tenshu.drive.shared.resources.shared_folders_section
 import app.tenshu.drive.shared.resources.shared_tab_my_shares
@@ -167,7 +169,10 @@ fun SharedScreen(
                 title = stringResource(Res.string.shared_title),
                 actions = {
                     IconButton(onClick = { overflowOpen = true }) {
-                        Icon(Icons.Default.MoreVert, contentDescription = null)
+                        Icon(
+                            Icons.Default.MoreVert,
+                            contentDescription = stringResource(Res.string.image_preview_more_actions),
+                        )
                     }
                     DropdownMenu(
                         expanded = overflowOpen,
@@ -281,12 +286,22 @@ fun SharedScreen(
                     onAcceptPendingGrant = viewModel::onAcceptPendingGrant,
                     onDeclinePendingGrant = viewModel::onDeclinePendingGrant,
                 )
-                Tab.MY_SHARES -> MySharesContent(
-                    uiState = uiState,
-                    onRevokeClicked = viewModel::onRevokeShareClicked,
-                    onShareRowClicked = viewModel::onShareRowClicked,
-                    onOpenSharedFolder = onOpenSharedFolder,
-                )
+                Tab.MY_SHARES -> {
+                    if (uiState.revokeFailed) {
+                        Text(
+                            text = stringResource(Res.string.my_shares_revoke_failed),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        )
+                    }
+                    MySharesContent(
+                        uiState = uiState,
+                        onRevokeClicked = viewModel::onRevokeShareClicked,
+                        onShareRowClicked = viewModel::onShareRowClicked,
+                        onOpenSharedFolder = onOpenSharedFolder,
+                    )
+                }
             }
         }
     }

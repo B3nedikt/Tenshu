@@ -325,4 +325,61 @@ class MotionRotationTest {
         assertTrue(!store.has("/huge"))
         assertEquals(3, store.size)
     }
+
+    // ── the motion log (§17.7) ────────────────────────────────────────────────────────
+
+    /**
+     * ⚠⚠ The packaged desktop app has no console, so these lines are the only evidence of where a
+     * static tile stopped: no video on screen, switched off, the clip absent, or a turn given that
+     * the tile never played. Each step must say so, in order.
+     */
+    @Test
+    fun theTraceNamesEveryStepOfATurn() = runTest {
+        val lines = mutableListOf<String>()
+        val fetcher = Fetcher(mutableMapOf("/v/a.mp4" to clip('a')))
+        val rotation = MotionRotation(backgroundScope, fetcher::fetch, traceTo = { lines += it })
+        runCurrent()
+
+        rotation.setVisible(listOf("/v/a.mp4", "/v/b.mp4"))
+        runCurrent()
+        rotation.turnFinished("/v/a.mp4")
+        runCurrent()
+        rotation.setEnabled(false)
+        runCurrent()
+        // ⚠⚠ Scrolling while idle is no transition: one line per scroll step was a whole-file rewrite
+        // of the motion log per step (§17.7).
+        rotation.setVisible(listOf("/v/a.mp4"))
+        runCurrent()
+        rotation.setVisible(listOf("/v/b.mp4", "/v/c.mp4"))
+        runCurrent()
+
+        assertEquals(
+            listOf(
+                "rotation: 0 video(s) eligible []",
+                "rotation: 2 video(s) eligible [a.mp4, b.mp4]",
+                "clip requested: a.mp4",
+                "clip found: a.mp4 (64 B)",
+                "turn given: a.mp4 turn 1 (64 B)",
+                "clip requested: b.mp4",
+                "clip absent: b.mp4 — skipped this cycle",
+                "finished: a.mp4 turn 1",
+                "turn given: a.mp4 turn 2 (64 B)",
+                // The wrap starts a new cycle, so the miss is asked again (§5.3).
+                "clip requested: b.mp4",
+                "clip absent: b.mp4 — skipped this cycle",
+                "rotation idle: enabled=false paused=false, video(s) on screen",
+                "rotation: 0 video(s) eligible []",
+            ),
+            lines,
+        )
+    }
+
+    /** ⚠ With no sink installed (Android, iOS) the rotation builds no line at all. */
+    @Test
+    fun noSinkBuildsNoLine() = runTest {
+        app.tenshu.photos.ui.screens.feed.MotionTrace.install(null)
+        var built = 0
+        app.tenshu.photos.ui.screens.feed.MotionTrace.line { built++; "never" }
+        assertEquals(0, built)
+    }
 }

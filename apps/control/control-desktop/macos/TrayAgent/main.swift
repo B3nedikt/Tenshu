@@ -94,6 +94,10 @@ final class TrayModel: ObservableObject {
     /// unreachable or has not evaluated the fence yet — neither is "the fence cleared".
     var onSchemaFence: ((Bool) -> Void)?
 
+    /// Fires with the feature setups to say after each poll that could read them (§20 of
+    /// photos-feature-onboarding.md), so the AppDelegate can drive the [FeatureSetupNotifier].
+    var onFeatureSetupNotices: (([FeatureSetupNoticeRow]) -> Void)?
+
     private let bridge = BridgeClient()
     private var pollTimer: Timer?
     /// Calendar reminders: set by the app delegate, driven by the same poll.
@@ -213,8 +217,11 @@ final class TrayModel: ObservableObject {
             // The fence alert rides the same poll, so it fires with the popover closed —
             // the only way anyone hears of it while Control's window is hidden.
             let fenced = self.fetchSchemaFence()
+            // An app that turned features on is said with Control backgrounded, as on Android.
+            let setups = self.fetchFeatureSetupNotices()
             DispatchQueue.main.async {
                 if let fenced { self.onSchemaFence?(fenced) }
+                if let setups { self.onFeatureSetupNotices?(setups) }
                 if let requests { self.publishPendingRequests(requests) }
                 if pairing.ok { self.onPairingApproval?(pairing.id) }
                 // ⚠ `nil` means the daemon was unreachable — distinct from a
@@ -232,6 +239,18 @@ final class TrayModel: ObservableObject {
         guard let r = try? bridge.call("pendingRequests"),
               let rows = r["requests"] as? [[String: Any]] else { return nil }
         return rows.compactMap(Self.pendingRequestRow)
+    }
+
+    /// `featureSetupNotices` bridge call → the setups to say, or `nil` when the daemon is
+    /// unreachable or the call fails (an older daemon has no such method).
+    private func fetchFeatureSetupNotices() -> [FeatureSetupNoticeRow]? {
+        guard let r = try? bridge.call("featureSetupNotices"),
+              let rows = r["notices"] as? [[String: Any]] else { return nil }
+        return rows.compactMap { raw in
+            guard let key = raw["key"] as? String,
+                  let id = raw["notificationId"] as? String else { return nil }
+            return FeatureSetupNoticeRow(key: key, notificationId: id, app: raw["app"] as? String)
+        }
     }
 
     /// `getSyncState.schemaFenced`, or `nil` when the daemon is unreachable or has not
@@ -420,6 +439,9 @@ final class TrayModel: ObservableObject {
     private static func syncDisplay(_ s: [String: Any]) -> (label: String, warning: Bool) {
         switch s["state"] as? String {
         case "SYNCED": return ("Synced", false)
+        // Some data waits for a Control update and the rest is current. Not a warning: nothing
+        // is lost and nothing needs doing now, but it must not read as plainly "Synced".
+        case "UPDATE_PENDING": return ("Synced. Some data is waiting for a Control update", false)
         case "SYNCING": return ("Syncing…", false)
         case "OFFLINE": return ("Offline", true)
         // ⚠ NOT "Sync issue detected". That read as "your sync is broken", which is precisely
@@ -729,6 +751,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let pairingNotifier = PairingApprovalNotifier()
     private let reminderNotifier = ReminderNotifier()
     private let schemaFenceNotifier = SchemaFenceNotifier()
+    private let featureSetupNotifier = FeatureSetupNotifier()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         installStatusItem()
@@ -741,6 +764,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.onPairingApproval = { [weak self] id in self?.pairingNotifier.reconcile(pendingId: id) }
         model.onCalendarReminders = { [weak self] rows in self?.reminderNotifier.reconcile(rows) }
         model.onSchemaFence = { [weak self] fenced in self?.schemaFenceNotifier.reconcile(fenced: fenced) }
+        model.onFeatureSetupNotices = { [weak self] rows in self?.featureSetupNotifier.reconcile(rows) }
         notifier.start()
         model.startPolling()
     }

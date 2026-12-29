@@ -8,6 +8,7 @@ plugins {
 // proxy's MapRegionService plus a platform RegionBundleStager, it drains an installed region's
 // bytes over `readRegionRange` into the app sandbox and returns the staged `.pmtiles` path for the
 // basemap (`OfflineBasemap`/`RouteBasemap` `regionBundlePath`).
+// The desktop binds no stager and reads an installed region in place instead (§7.2 of that doc).
 //
 // Compose-free AND maplibre-free by construction, so an app *data* layer can depend on it without
 // pulling the basemap engine's native libraries (that dependency stays in :ui-map, the render
@@ -19,7 +20,7 @@ kotlin {
 
     android {
         namespace = "app.tenshu.mapregion.app"
-        compileSdk = 37
+        compileSdk { version = release(37) { minorApiLevel = 2 } }
         minSdk = 24
     }
 
@@ -51,6 +52,14 @@ kotlin {
             dependencies {
                 implementation(libs.kotlin.test)
                 implementation(libs.kotlinx.coroutines.test)
+            }
+        }
+        // `RegionTerminusInPlaceTest`: the terminus over a real client and an in-process map-region proxy.
+        getByName("desktopTest") {
+            dependencies {
+                implementation(project(":map-region-service-test-utils"))
+                implementation(project(":map-region-service-proxy"))
+                implementation(project(":core-test-utils"))
             }
         }
         // JVM (Android + desktop) share the file-backed stager; iOS has no stager actual yet

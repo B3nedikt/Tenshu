@@ -20,6 +20,8 @@ import org.tenshu.core.number.TInteger
 import org.tenshu.core.file.File
 import org.tenshu.core.file.GetPreview
 import org.tenshu.core.file.GetStoredThumbnail
+import org.tenshu.core.file.Thumbnail
+import org.tenshu.core.file.ThumbnailLarge
 import org.tenshu.core.file.ThumbnailMotion
 import org.tenshu.core.file.ThumbnailXLarge
 import org.tenshu.core.file.system.BackfillThumbnailClasses
@@ -52,6 +54,206 @@ class BackfillThumbnailClassesOpTest {
     private val fakeStill = ByteArray(2_048) { (it * 3 % 251).toByte() }
     private val fakeClip = ByteArray(1_000) { (it % 13).toByte() }
     private val fileBytes = ByteArray(4_096) { (it * 7 % 251).toByte() }
+    private val uploadStill = ByteArray(64) { 9 }
+
+    private val list = GetStoredThumbnail.CLASS_LIST
+    private val large = GetStoredThumbnail.CLASS_LARGE
+
+    // ---- the default classes (`file-streaming-upload.md` D4) ----
+
+    /**
+     * An upload that could make no still (no decoder there, a failed render, a file read by range)
+     * leaves a file with no thumbnail on any device. The first one that holds the bytes and can
+     * render them makes both, with no device having asked.
+     */
+    @Test
+    fun aDefaultThumbnailNoDeviceMade_isMintedHere() = runTest {
+        val h = harness(renderer = null)
+        h.file("/a.jpg", contentId = "content-a", local = true, stills = false)
+        h.emitter.resolvability = ContentResolvability.ABSENT
+
+        h.run()
+
+        assertContentEquals(fakeStill, h.blob("content-a", list))
+        assertContentEquals(fakeStill, h.blob("content-a", large))
+        assertEquals(
+            listOf(File.Thumbnail.id, File.ThumbnailLarge.id),
+            h.emitter.calls.map { it.propertyId },
+            "emitted under the upload's own property ids, the list tile first",
+        )
+
+        h.emitter.resolvabilityChecks.clear()
+        h.run()
+        assertEquals(2, h.emitter.calls.size, "present now: nothing is minted twice")
+        assertTrue(h.emitter.resolvabilityChecks.isEmpty(), "and a class that is here is not asked after")
+    }
+
+    /**
+     * ⚠⚠ Absent here is not absent: a device that holds a file's bytes and never pulled its
+     * thumbnail sees the same thing. Minting then would publish a second copy of every thumbnail
+     * this device holds the original for.
+     */
+    @Test
+    fun aDefaultThumbnailAnotherDeviceMade_isNotMintedAgain() = runTest {
+        val h = harness(renderer = null, clock = clock)
+        h.file("/a.jpg", contentId = "content-a", local = true, stills = false)
+        h.emitter.resolvability = ContentResolvability.RESOLVABLE
+
+        h.run()
+
+        assertEquals(0, h.previewCalls, "nothing is rendered")
+        assertTrue(h.emitter.calls.isEmpty())
+        assertNull(h.blob("content-a", list))
+        assertEquals(2, h.emitter.resolvabilityChecks.size, "one question per class")
+
+        h.run()
+        assertEquals(2, h.emitter.resolvabilityChecks.size, "the answer is kept: the relay is not asked every tick")
+
+        // ⚠⚠ Nor a week on. A re-ask of every kept answer would spend each run's questions on the
+        // files at the head of the walk for good, and the ones behind them would never be asked.
+        clock.advance(30L * 24 * 60 * 60 * 1000)
+        h.run()
+        assertEquals(2, h.emitter.resolvabilityChecks.size)
+    }
+
+    /** ⚠ The two budgets are apart: a library of unpulled thumbnails takes no revalidation from an evicted hero. */
+    @Test
+    fun theDefaultQuestions_takeNoneFromTheEvictionSentinels() = runTest {
+        val h = harness(renderer = null, clock = clock)
+        repeat(BackfillThumbnailClassesImplementation.MAX_DEFAULT_QUESTIONS_PER_RUN) {
+            h.file("/p$it.jpg", contentId = "content-$it", local = true, stills = false)
+        }
+        h.evicted("/z.jpg", contentId = "content-z", stampedMs = 1L)
+        h.wantHero()
+        h.emitter.resolvability = ContentResolvability.RESOLVABLE
+
+        h.run()
+
+        assertTrue(
+            FileBytesPropertyWriter.derivedThumbnailContentId("content-z", GetStoredThumbnail.CLASS_XLARGE) in
+                h.emitter.resolvabilityChecks,
+            "the stale sentinel behind them was still revalidated",
+        )
+    }
+
+    /** A question that throws is no answer: nothing is minted on it, and the pass goes on. */
+    @Test
+    fun aQuestionThatThrows_mintsNothing_andDoesNotEndThePass() = runTest {
+        val h = harness(renderer = null)
+        h.file("/a.jpg", contentId = "content-a", local = true, stills = false)
+        h.file("/b.jpg", contentId = "content-b", local = true)
+        h.wantHero()
+        h.emitter.failResolvabilityFor = ThumbnailClasses.DEFAULTS.map { it.id }
+            .map { FileBytesPropertyWriter.derivedThumbnailContentId("content-a", it) }.toSet()
+
+        h.run()
+
+        assertEquals(
+            listOf(File.ThumbnailXLarge.id, File.ThumbnailXLarge.id),
+            h.emitter.calls.map { it.propertyId },
+            "no default was minted on a question that failed, and both files' heroes still were",
+        )
+    }
+
+    /** ⚠⚠ An unreachable relay is never "nobody has it", or an offline device mints its whole library. */
+    @Test
+    fun anUnreachableRelay_mintsNoDefaultThumbnail_andIsAskedAgain() = runTest {
+        val h = harness(renderer = null)
+        h.file("/a.jpg", contentId = "content-a", local = true, stills = false)
+        h.emitter.resolvability = ContentResolvability.UNKNOWN
+
+        h.run()
+        assertEquals(0, h.previewCalls)
+        assertTrue(h.emitter.calls.isEmpty())
+
+        h.emitter.resolvability = ContentResolvability.ABSENT
+        h.run()
+        assertEquals(2, h.emitter.calls.size, "minted once the relay says no device made it")
+    }
+
+    /**
+     * ⚠⚠ Every render here reads the file whole, and a streamed upload stores files far larger than
+     * an array. One over the budget is not rendered, not read, and not asked after.
+     */
+    @Test
+    fun aFileOverTheBudget_isNeitherReadNorAskedAfter() = runTest {
+        val renderer = RecordingRenderer { fakeClip }
+        val h = harness(renderer)
+        h.file("/big.jpg", contentId = "content-big", local = true, stills = false)
+        h.file("/big.mp4", contentId = "content-film", local = true, stills = false)
+        h.proxy.sessionContext.writeWantedThumbnailClasses(
+            "desktop", setOf(GetStoredThumbnail.CLASS_XLARGE, GetStoredThumbnail.CLASS_MOTION),
+        )
+        h.emitter.resolvability = ContentResolvability.ABSENT
+        h.passWith(maxWholeFileBytes = fileBytes.size - 1L)
+
+        h.run()
+
+        assertEquals(0, h.previewCalls)
+        assertTrue(renderer.calls.isEmpty(), "the clip encoder is not handed the file either")
+        assertTrue(h.emitter.calls.isEmpty())
+        assertTrue(h.emitter.resolvabilityChecks.isEmpty())
+
+        h.passWith(maxWholeFileBytes = fileBytes.size.toLong())
+        h.run()
+        assertTrue(h.emitter.calls.isNotEmpty(), "at the budget it is minted")
+    }
+
+    /** Where nothing can take a frame out of a video, its poster is another device's to make. */
+    @Test
+    fun withNoVideoDecoder_aVideoIsNotAskedAfter_andAPhotoStillIs() = runTest {
+        val h = harness(renderer = null)
+        h.file("/film.mp4", contentId = "content-film", local = true, stills = false)
+        h.file("/a.jpg", contentId = "content-a", local = true, stills = false)
+        h.emitter.resolvability = ContentResolvability.ABSENT
+        h.passWith(videoStills = false)
+
+        h.run()
+
+        assertEquals(setOf("/a.jpg"), h.emitter.calls.map { it.entityId }.toSet())
+        assertTrue(h.emitter.resolvabilityChecks.none { "content-film" in it }, "got ${h.emitter.resolvabilityChecks}")
+        assertNull(
+            h.proxy.fileDatabase.readBytes(BackfillThumbnailClassesImplementation.thumbnailDeclinePath("content-film", list)),
+            "and it is not recorded as declined: a device that can will make it",
+        )
+    }
+
+    /** A default class this device cannot render is recorded once, and costs no question after that. */
+    @Test
+    fun aDeclinedDefaultThumbnail_isNeitherRenderedNorAskedAfterAgain() = runTest {
+        val h = harness(renderer = null, declines = setOf("/undecodable.jpg"))
+        h.file("/undecodable.jpg", contentId = "content-bad", local = true, stills = false)
+        h.emitter.resolvability = ContentResolvability.ABSENT
+
+        h.run()
+        assertEquals(2, h.previewCalls)
+        assertEquals(2, h.emitter.resolvabilityChecks.size)
+
+        h.run()
+        assertEquals(2, h.previewCalls)
+        assertEquals(2, h.emitter.resolvabilityChecks.size)
+    }
+
+    /** ⚠ The relay is asked a bounded number of questions a run; what was not asked waits, unminted. */
+    @Test
+    fun theQuestionsOfOneRunAreBounded_andWhatWasNotAskedIsNotMinted() = runTest {
+        val h = harness(renderer = null)
+        val files = BackfillThumbnailClassesImplementation.MAX_DEFAULT_QUESTIONS_PER_RUN
+        repeat(files) { h.file("/p$it.jpg", contentId = "content-$it", local = true, stills = false) }
+        h.emitter.resolvability = ContentResolvability.ABSENT
+
+        h.run()
+
+        assertEquals(BackfillThumbnailClassesImplementation.MAX_DEFAULT_QUESTIONS_PER_RUN, h.emitter.resolvabilityChecks.size)
+        assertEquals(
+            BackfillThumbnailClassesImplementation.MAX_DEFAULT_QUESTIONS_PER_RUN,
+            h.emitter.calls.size,
+            "two classes a file: half the files are served, the rest wait",
+        )
+
+        h.run()
+        assertEquals(2 * files, h.emitter.calls.size, "and the next run serves them")
+    }
 
     @Test
     fun mintsTheWantedStillForAPhotoHeldLocally_andLatches() = runTest {
@@ -254,7 +456,8 @@ class BackfillThumbnailClassesOpTest {
         /** The `GetPreview.Params.QUALITY` of each render, in order — `null` is the platform default. */
         val previewQualities = mutableListOf<Int?>()
 
-        suspend fun file(path: String, contentId: String, local: Boolean) {
+        /** [stills]: whether its upload minted the default classes, as an upload that could does. */
+        suspend fun file(path: String, contentId: String, local: Boolean, stills: Boolean = true) {
             val entity = Entity.create<File>(
                 context = proxy.tContext,
                 composite = File.create(proxy.tContext, path),
@@ -263,6 +466,26 @@ class BackfillThumbnailClassesOpTest {
             }
             proxy.sessionContext.saveData(entity)
             if (local) proxy.fileDatabase.writeByteArray(path, fileBytes.toTByteArray(proxy.tContext))
+            if (local && stills) {
+                for (rung in ThumbnailClasses.DEFAULTS) {
+                    proxy.fileDatabase.writeRawByteArray(FileBytesPropertyWriter.thumbnailPath(contentId, rung.id), uploadStill)
+                }
+            }
+        }
+
+        fun blob(contentId: String, thumbnailClass: String): ByteArray? =
+            proxy.fileDatabase.readBytes(FileBytesPropertyWriter.thumbnailPath(contentId, thumbnailClass))?.get()
+
+        /** This pass with its own limits, in place of the factory's. */
+        fun passWith(videoStills: Boolean = true, maxWholeFileBytes: Long = Long.MAX_VALUE) {
+            proxy.additionalImplementations[BackfillThumbnailClasses.ID] = BackfillThumbnailClassesImplementation(
+                fileDatabase = proxy.fileDatabase,
+                objectStore = store,
+                deviceId = "device-1",
+                syncBlockEmitterHolder = SyncBlockEmitterHolder().apply { fileContentEmitter = this@Harness.emitter },
+                videoStills = { videoStills },
+                maxWholeFileBytes = maxWholeFileBytes,
+            )
         }
 
         /** A file whose hero rung the keeper evicted at [stampedMs], with its bytes still here. */
@@ -579,7 +802,11 @@ class BackfillThumbnailClassesOpTest {
             return true
         }
 
+        /** A content id whose question throws, as a transport that failed mid-read does. */
+        var failResolvabilityFor: Set<String> = emptySet()
+
         override suspend fun contentResolvability(targetEntityId: DataId, contentId: String): ContentResolvability {
+            if (contentId in failResolvabilityFor) error("the relay could not be read")
             resolvabilityChecks += contentId
             return resolvability
         }

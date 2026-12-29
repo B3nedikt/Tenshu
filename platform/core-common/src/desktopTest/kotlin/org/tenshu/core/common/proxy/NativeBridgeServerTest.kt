@@ -82,6 +82,21 @@ class NativeBridgeServerTest {
         assertEquals("unknown_method", reply["error"]!!.jsonObject["code"]!!.jsonPrimitive.content)
     }
 
+    /**
+     * A request is answered whatever its handler did. An `Error` that escaped `dispatch` ended the
+     * request with nothing written, and the File Provider extension, which waits for its reply,
+     * waited for good.
+     */
+    @Test
+    fun aHandlerThatRunsOutOfMemory_isStillAnswered() {
+        val server = NativeBridgeServer()
+        server.register("huge") { throw OutOfMemoryError("Java heap space") }
+
+        val error = parse(server.dispatch(request("9", "huge")))["error"]!!.jsonObject
+        assertEquals("internal", error["code"]!!.jsonPrimitive.content)
+        assertEquals("internal error", error["message"]!!.jsonPrimitive.content)
+    }
+
     @Test
     fun handlerExceptionBecomesStructuredError() {
         val server = NativeBridgeServer()

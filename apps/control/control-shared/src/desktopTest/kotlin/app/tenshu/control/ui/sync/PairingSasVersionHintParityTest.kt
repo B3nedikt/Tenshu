@@ -10,8 +10,8 @@ import kotlin.test.assertTrue
  *
  * ⚠⚠ Why it matters: SAS v2 is lockstep (threat model T-P-14) — a device on an older Tenshu shows a
  * different code by construction, so "update both devices" is now part of what a mismatch means,
- * and a user comparing a phone with a laptop reads the two screens side by side. The four
- * catalogues cannot see each other (Compose resources, a Swift file, two i18next JSONs), so like
+ * and a user comparing a phone with a laptop reads the two screens side by side. The
+ * catalogues cannot see each other (Compose resources, a Swift file, an i18next JSON), so like
  * `ErrorCopyParityTest` this reads their sources.
  */
 class PairingSasVersionHintParityTest {
@@ -32,18 +32,16 @@ class PairingSasVersionHintParityTest {
         val ios = Regex("""static let sasVersionHint = String\(localized: "([^"]+)"\)""")
             .find(read("ios/control-ios/Sources/PairingView.swift"))
             ?.groupValues?.get(1)
-        val webJoiner = Regex(""""versionHint": "([^"]+)"""")
-            .find(read("web/apex/locales/en/onboarding.json"))
-            ?.groupValues?.get(1)
-        val webHost = Regex(""""versionHint": "([^"]+)"""")
-            .find(read("web/apex/locales/en/control.json"))
-            ?.groupValues?.get(1)
+        // The browser joining (pairing.await) and the browser adding a device (addDevice.confirm).
+        val web = Regex(""""versionHint": "([^"]+)"""")
+            .findAll(read("web/apex/locales/en/onboarding.json"))
+            .map { it.groupValues[1] }
+            .toList()
 
         val expected = "If the codes don't match, don't continue. Make sure both devices are on " +
             "the latest version of Tenshu."
         assertEquals(expected, compose, "Compose (Android + desktop)")
         assertEquals(expected, ios, "iOS PairingStrings")
-        assertEquals(expected, webJoiner, "web joiner (onboarding.json pairing.await)")
-        assertEquals(expected, webHost, "web host (control.json devices.pair.request)")
+        assertEquals(listOf(expected, expected), web, "web joiner and web host (onboarding.json)")
     }
 }

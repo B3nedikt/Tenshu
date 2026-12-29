@@ -9,6 +9,9 @@ interface NativeStorageStatus {
   readonly hasStorage: boolean
   readonly usedBytes: number
   readonly limitBytes: number
+  // True while the figures rest on the stand-in a new realm signs itself: shown as storage, refused
+  // by the relay. Not a plan.
+  readonly provisional: boolean
 }
 
 interface StorageInstance {

@@ -20,6 +20,8 @@ import app.tenshu.photos.ui.components.ALBUM_COVER_TAG
 import app.tenshu.photos.ui.components.FACE_AVATAR_TAG
 import app.tenshu.photos.ui.screens.collections.CollectionsScreen
 import app.tenshu.photos.ui.screens.collections.CollectionsUiState
+import app.tenshu.photos.ui.screens.collections.IndexingRemedy
+import app.tenshu.photos.ui.screens.collections.NOT_INDEXED_INDEX_NOW_IN_CONTROL
 import app.tenshu.photos.ui.screens.collections.PEOPLE_STATUS_TAG
 import app.tenshu.photos.ui.screens.collections.SmartAlbum
 import app.tenshu.photos.ui.screens.collections.peopleStatusLine
@@ -96,10 +98,8 @@ class PeopleSectionTest {
     @Test
     fun aRefusalStillSpeaksWhenSyncedNamesFillTheSection() {
         // A name from another device comes from labels alone; this device still groups nobody.
-        assertEquals(
-            peopleStatusLine(PeopleStatus.Unavailable(Reasons.NO_CONSENT), hasPeople = false, groupingRunsHere = true),
-            peopleStatusLine(PeopleStatus.Unavailable(Reasons.NO_CONSENT), hasPeople = true, groupingRunsHere = true),
-        )
+        val line = peopleStatusLine(PeopleStatus.Unavailable(Reasons.NO_CONSENT), hasPeople = true, groupingRunsHere = true)
+        assertEquals(true, line?.startsWith("To see everyone here, turn on "), "said: $line")
     }
 
     @Test
@@ -204,8 +204,62 @@ class PeopleSectionTest {
             onNodeWithText("People").assertIsDisplayed()
             onNodeWithTag(PEOPLE_STATUS_TAG)
                 .assertIsDisplayed()
-                .assertTextEquals(peopleStatusLine(status, hasPeople = false, groupingRunsHere = true)!!)
+                .assertTextEquals(peopleStatusLine(status, hasPeople = false, groupingRunsHere = true, indexingRemedy = indexingRemedyHere)!!)
         }
+    }
+
+    /**
+     * ⚠⚠ The desktop build names *Index now*, never a charger: desktop Control's scheduled pass runs only
+     * while it is running, on mains power and after five idle minutes (`inference-service.md` §32.9),
+     * so waiting is not the remedy there. The screen takes it from [indexingRemedyHere] by default.
+     */
+    @Test
+    fun onADesktopTheNotIndexedLineNamesIndexNow() = runComposeUiTest(effectContext = NoMotion) {
+        assertEquals(IndexingRemedy.INDEX_NOW, indexingRemedyHere)
+        setContent {
+            TenshuTheme {
+                CollectionsScreen(
+                    state = state(status = PeopleStatus.Unavailable(Reasons.NOT_INDEXED)),
+                    loadPreview = { _, _ -> null },
+                    onOpenAlbum = { _, _ -> },
+                    onOpenSmartAlbum = {},
+                    onOpenFavourites = {},
+                    onOpenDuplicates = {},
+                    onCreateAlbum = {},
+                    onRetry = {},
+                    groupingRunsHere = true,
+                )
+            }
+        }
+
+        waitUntil { onAllNodesWithTag(PEOPLE_STATUS_TAG).fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithTag(PEOPLE_STATUS_TAG).assertIsDisplayed().assertTextEquals(NOT_INDEXED_INDEX_NOW_IN_CONTROL)
+    }
+
+    /** Android's line, through the same screen: the phone's wording is unchanged. */
+    @Test
+    fun onAPhoneTheNotIndexedLineStillNamesIdleAndCharging() = runComposeUiTest(effectContext = NoMotion) {
+        setContent {
+            TenshuTheme {
+                CollectionsScreen(
+                    state = state(status = PeopleStatus.Unavailable(Reasons.NOT_INDEXED)),
+                    loadPreview = { _, _ -> null },
+                    onOpenAlbum = { _, _ -> },
+                    onOpenSmartAlbum = {},
+                    onOpenFavourites = {},
+                    onOpenDuplicates = {},
+                    onCreateAlbum = {},
+                    onRetry = {},
+                    groupingRunsHere = true,
+                    indexingRemedy = IndexingRemedy.WAIT_FOR_IDLE_AND_CHARGING,
+                )
+            }
+        }
+
+        waitUntil { onAllNodesWithTag(PEOPLE_STATUS_TAG).fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithTag(PEOPLE_STATUS_TAG)
+            .assertIsDisplayed()
+            .assertTextEquals("People appear after this device indexes your photos, while it's idle and charging.")
     }
 
     @Test

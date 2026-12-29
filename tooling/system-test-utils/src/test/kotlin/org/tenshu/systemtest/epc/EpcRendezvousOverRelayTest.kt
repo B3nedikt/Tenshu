@@ -8,8 +8,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 import org.tenshu.core.StreamElement
 import org.tenshu.core.common.assembleRemoteConsumeStack
 import org.tenshu.core.common.createSyntheticTestRegistry
@@ -26,6 +28,7 @@ import org.tenshu.core.security.BootstrapSyncCryptoManager
 import org.tenshu.core.toTString
 import org.tenshu.epc.rendezvous.EpcRendezvousChannel
 import org.tenshu.epc.rendezvous.RendezvousDirection
+import org.tenshu.epc.rendezvous.RendezvousFetch
 import org.tenshu.epc.rendezvous.RendezvousRelayClient
 import org.tenshu.sync.proxy.epc.EpcRendezvousAcceptor
 import org.tenshu.sync.relay.RelayConfig
@@ -262,6 +265,62 @@ class EpcRendezvousOverRelayTest {
         } finally {
             channel?.unbind()
             serveScope.cancel()
+        }
+    }
+
+    /** ⚠⚠ Replies carry no call id: one that nobody takes would answer the next call, and every later one a step off. */
+    @OptIn(ExperimentalStdlibApi::class)
+    @Test
+    fun aCallThatWasGivenUp_stillTakesItsOwnReply() = testApplication {
+        val ed = BouncyCastleEd25519Backend()
+        val proxyDeviceSeed = ByteArray(32) { (it + 7).toByte() }
+        application {
+            module(
+                config = RelayConfig(devMode = false, bindHost = "127.0.0.1", port = 8080),
+                knownDevices = KnownDevicesStore().apply { register("proxy-owner", "proxy-device", ed.derivePublicKey(proxyDeviceSeed)) },
+                ed25519 = ed,
+            )
+        }
+        val http = createClient { install(ContentNegotiation) { json() } }
+        val sessionId = deriveEpcRendezvousSessionId("late-reply-seed".encodeToByteArray()).toHexString()
+        val proxyToken = jwtTokenProvider(
+            ownerIdProvider = { "proxy-owner" },
+            deviceIdProvider = { "proxy-device" },
+            signer = { msg -> ed.sign(proxyDeviceSeed, msg) },
+            nowEpochSec = { System.currentTimeMillis() / 1000 },
+        )
+        val appClient = RendezvousRelayClient(baseUrl = "", httpClient = http, authTokenProvider = { null })
+        val acceptor = EpcRendezvousAcceptor(crypto, RendezvousRelayClient(baseUrl = "", httpClient = http, authTokenProvider = proxyToken), sessionId)
+        acceptor.provision()
+        val scope = CoroutineScope(Dispatchers.Default)
+        val firstArrived = CompletableDeferred<Unit>()
+        val answerFirst = CompletableDeferred<Unit>()
+        scope.launch {
+            acceptor.serve { request ->
+                if (request.contentEquals("first".encodeToByteArray())) {
+                    firstArrived.complete(Unit)
+                    answerFirst.await()
+                }
+                "echo:".encodeToByteArray() + request
+            }
+        }
+        var channel: EpcRendezvousChannel? = null
+        try {
+            channel = EpcRendezvousChannel.connect(crypto = crypto, client = appClient, sessionId = sessionId)
+            val givenUp = scope.async { channel.call("first".encodeToByteArray()) }
+            firstArrived.await()
+            givenUp.cancelAndJoin()
+
+            val second = scope.async { channel.call("second".encodeToByteArray()) }
+            // The hello, the first call and the second: both calls are waiting when the first reply comes.
+            while ((appClient.fetch(sessionId, RendezvousDirection.CLIENT_TO_PROXY, 0) as RendezvousFetch.Frames).frames.size < 3) yield()
+            answerFirst.complete(Unit)
+
+            assertEquals("echo:second", second.await().decodeToString())
+            assertEquals("echo:third", channel.call("third".encodeToByteArray()).decodeToString())
+        } finally {
+            channel?.unbind()
+            scope.cancel()
         }
     }
 }

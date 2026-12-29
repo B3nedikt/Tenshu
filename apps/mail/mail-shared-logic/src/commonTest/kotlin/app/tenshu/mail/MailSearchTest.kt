@@ -9,6 +9,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import org.tenshu.mail.MailFolder
+import org.tenshu.mail.MailLabel
+import app.tenshu.mail.model.MailSearchFilter
 
 /** The matching rules and the result rows of device-local mail search. */
 class MailSearchTest {
@@ -169,5 +171,32 @@ class MailSearchTest {
     @Test
     fun no_match_is_no_result() {
         assertTrue(MailSearch.results(listOf(entry("m1", subject = "Hello")), "goodbye").isEmpty())
+    }
+
+    @Test
+    fun each_filter_narrows_the_matches_and_all_of_them_must_hold() {
+        fun summary(id: String, read: Boolean = true, starred: Boolean = false, attachments: Int = 0) = entry(id, subject = "Report $id").let {
+            it.copy(summary = it.summary.copy(read = read, attachmentCount = attachments, labels = if (starred) setOf(MailLabel.STARRED) else emptySet()))
+        }
+        val mailbox = listOf(
+            summary("plain"),
+            summary("unread", read = false),
+            summary("starred", starred = true),
+            summary("attached", attachments = 2),
+            summary("all", read = false, starred = true, attachments = 1),
+        )
+        fun ids(vararg filters: MailSearchFilter) = MailSearch.results(mailbox, "report", filters.toSet()).map { it.conversation.threadId }.toSet()
+
+        assertEquals(mailbox.map { it.summary.threadId }.toSet(), ids())
+        assertEquals(setOf("unread", "all"), ids(MailSearchFilter.UNREAD))
+        assertEquals(setOf("starred", "all"), ids(MailSearchFilter.STARRED))
+        assertEquals(setOf("attached", "all"), ids(MailSearchFilter.ATTACHMENT))
+        assertEquals(setOf("all"), ids(MailSearchFilter.UNREAD, MailSearchFilter.STARRED, MailSearchFilter.ATTACHMENT))
+    }
+
+    @Test
+    fun a_filter_without_a_query_matches_nothing() {
+        val unread = entry("m1", subject = "Hello").let { it.copy(summary = it.summary.copy(read = false)) }
+        assertTrue(MailSearch.results(listOf(unread), "", setOf(MailSearchFilter.UNREAD)).isEmpty())
     }
 }

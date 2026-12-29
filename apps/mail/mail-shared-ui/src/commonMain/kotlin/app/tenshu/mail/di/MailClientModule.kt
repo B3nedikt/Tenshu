@@ -1,5 +1,6 @@
 package app.tenshu.mail.di
 
+import org.tenshu.mail.MailService
 import app.tenshu.reachability.MutableSchemaSkewSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -20,6 +21,7 @@ import org.tenshu.core.common.request.TaskExecutor
 import org.tenshu.mail.client.mailServiceClientModule
 import org.tenshu.mail.common.mailServiceCommonModule
 import org.tenshu.sync.client.runtimeIdentity
+import org.tenshu.sync.client.heldServices
 import org.tenshu.sync.client.schemaFence
 import org.tenshu.sync.client.syncService
 import org.tenshu.sync.client.syncServiceClientModule
@@ -86,6 +88,11 @@ val mailClientModule = module {
             )
             get<MutableSchemaSkewSource>().bindFence(
                 client.syncService.schemaFence().map { it?.fencedServices() ?: emptyList() },
+                get<CoroutineScope>(),
+            )
+            get<MutableSchemaSkewSource>().bindHold(
+                // The services this app's banner speaks for, not every one it reads.
+                client.syncService.heldServices(listOf(MailService.ID)),
                 get<CoroutineScope>(),
             )
         }

@@ -1,1 +1,1 @@
-The people you connect with in Tenshu, encrypted. Sync with Tenshu Control to see your contacts from your other devices, verify them and merge duplicates.
+Your contacts, encrypted on your iPhone. Add them by hand or from a .vcf file, search them and merge duplicates. Add Tenshu Control to sync across your devices.

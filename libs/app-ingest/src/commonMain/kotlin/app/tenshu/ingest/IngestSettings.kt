@@ -1,8 +1,6 @@
 package app.tenshu.ingest
 
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.emitAll
-import kotlinx.coroutines.flow.flow
 import org.tenshu.core.common.TenshuClient
 import org.tenshu.preference.client.preferenceService
 import org.tenshu.preference.client.readForDevice
@@ -35,14 +33,8 @@ class IngestSettingsStore(
     private val identity: DeviceIdentity = DeviceIdentity(client),
 ) : IngestSettings {
 
-    override fun observeSkipExistingContent(): Flow<Boolean> = flow {
-        emit(IngestPreferences.SkipExistingContent.default)
-        emitAll(
-            client.preferenceService.readForDevice(
-                IngestPreferences.SkipExistingContent,
-                identity.await(),
-            )
-        )
+    override fun observeSkipExistingContent(): Flow<Boolean> = identity.observe(IngestPreferences.SkipExistingContent.default) { id ->
+        client.preferenceService.readForDevice(IngestPreferences.SkipExistingContent, id)
     }
 
     /**

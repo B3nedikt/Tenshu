@@ -125,6 +125,9 @@ class ContentReclaimJob(
      */
     fun enqueue(ownerId: String, minIdleMs: Long, nowMs: Long, expectDigest: String): EnqueueResult {
         requireIdleWindow(minIdleMs)
+        if (db.restoredFromSnapshotAtMs() != null) {
+            throw Refused("this database was restored from a snapshot: content declared since reads as undescribed while it is in use")
+        }
         return db.withConnection { conn ->
             val plan = planIn(conn, ownerId, minIdleMs, nowMs)
             if (plan.edgeOnlyWithManifestCount > 0) {
@@ -180,13 +183,17 @@ class ContentReclaimJob(
                 // bytes uncharged (threat model T-R-18).
                 val inFlight = edgeOnlyWithManifestIn(conn, ownerId)
                 if (inFlight.isNotEmpty()) pausedOn = inFlight.size
+                // ⚠⚠ A restored database queues refs that were taken back into use after the snapshot. Only an erased
+                // owner's are gone for certain.
+                val restored = db.restoredFromSnapshotAtMs() != null
                 val queuedLen = conn.prepareStatement(
                     "SELECT ref, byte_len FROM content_free_queue WHERE owner_id = ? " +
-                        "AND (? OR origin IN ('${FreeQueueOrigin.FREE}', '${FreeQueueOrigin.ERASURE}')) ORDER BY ref LIMIT ?",
+                        "AND (? OR origin = '${FreeQueueOrigin.ERASURE}' OR (? AND origin = '${FreeQueueOrigin.FREE}')) ORDER BY ref LIMIT ?",
                 ).use { ps ->
                     ps.setString(1, ownerId)
-                    ps.setBoolean(2, inFlight.isEmpty())
-                    ps.setInt(3, batchSize)
+                    ps.setBoolean(2, inFlight.isEmpty() && !restored)
+                    ps.setBoolean(3, !restored)
+                    ps.setInt(4, batchSize)
                     ps.executeQuery().use { rs -> buildMap { while (rs.next()) put(rs.getString(1), rs.getLong(2)) } }
                 }
                 val queued = queuedLen.keys.toList()
@@ -211,11 +218,14 @@ class ContentReclaimJob(
                 // PUT of the same ref writes its bytes outside the lock, so its commit sees the bump and
                 // checks its bytes are still there before it writes an index row (`SqliteContentBlobStore.store`).
                 db.contentByteDeletions.incrementAndGet()
-                blobs.deleteAll(toDelete.map { "$ownerId/$it" })
                 // ⚠⚠ Verified, not assumed: `FileBlobStore.delete` ignores a failed
                 // `File.delete()`. A blob still present keeps its queue row, which is then the ONLY record of
                 // it, since its index row is gone. The next drain retries it, and it is reported meanwhile.
-                val stuck = toDelete.filter { blobs.exists("$ownerId/$it") }.toSet()
+                // ⚠⚠ Asked of the backend, never with one `exists` per ref: on S3 that is a round trip each,
+                // 200 a batch, while every request on the relay waits for this lock.
+                val keys = toDelete.map { "$ownerId/$it" }
+                val kept = blobs.deleteAllReturningKept(keys)
+                val stuck = toDelete.filterTo(mutableSetOf()) { "$ownerId/$it" in kept }
                 val settled = queued.filter { it !in stuck }
                 conn.prepareStatement("DELETE FROM content_free_queue WHERE owner_id = ? AND ref = ?").use { ps ->
                     for (ref in settled) {
@@ -235,6 +245,14 @@ class ContentReclaimJob(
             batches++
         }
         return DrainResult(deleted, freed, spared, remaining = queued(ownerId), pausedOnEdgeOnly = pausedOn, failedDeletes = failed)
+    }
+
+    /** Every owner with refs a free or an erasure queued: the drains a restart interrupted. */
+    fun ownersWithFreesQueued(): List<String> = db.withConnection { conn ->
+        conn.prepareStatement(
+            "SELECT DISTINCT owner_id FROM content_free_queue " +
+                "WHERE origin IN ('${FreeQueueOrigin.FREE}', '${FreeQueueOrigin.ERASURE}') ORDER BY owner_id",
+        ).use { ps -> ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.getString(1)) } } }
     }
 
     fun queued(ownerId: String): Int = db.withConnection { conn -> queuedIn(conn, ownerId) }

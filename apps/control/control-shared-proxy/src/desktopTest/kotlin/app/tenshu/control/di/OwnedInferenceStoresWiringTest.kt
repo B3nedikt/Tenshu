@@ -26,9 +26,15 @@ class OwnedInferenceStoresWiringTest {
     fun `the custody's cancel is the runner's`() {
         // ⚠ Anti-vacuity: if the path moves, go red rather than quietly stop guarding.
         assertTrue(owned.isFile, "the scanned file moved; this test guards nothing")
+        val text = owned.readText()
         assertTrue(
-            "cancelPass = { get<MediaIndexRunner>().cancelRunningPass() }" in owned.readText(),
+            Regex("""cancelPass = \{\s*get<MediaIndexRunner>\(\)\.cancelRunningPass\(\)""").containsMatchIn(text),
             "the owning graph's InferenceStoreCustody no longer stops the running pass before it clears.",
+        )
+        // Photos' graph also holds a text index: its document pass is stopped by the same cancel.
+        assertTrue(
+            "get<DocumentPassRunner>().cancelRunningPass()" in text,
+            "the custody no longer stops the document pass before it clears the text index.",
         )
     }
 

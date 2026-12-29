@@ -1,12 +1,15 @@
 package org.tenshu.sdk.ios
 
+import kotlinx.coroutines.test.runTest
 import org.tenshu.core.common.delegate.InMemorySecureStorageDelegate
 import platform.Foundation.NSTemporaryDirectory
 import kotlin.random.Random
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertSame
+import kotlin.test.assertTrue
 
 /**
  * `ios-shared-store-sqlite.md` B.16 (228): the live capture is a process-level
@@ -21,6 +24,10 @@ class TimelineCaptureRebuildTest {
         val calls = ArrayList<String>()
         override fun start() { calls += "start" }
         override fun stop() { calls += "stop" }
+        override fun recordCurrentPlace(automatic: Boolean, onDone: (Boolean) -> Unit) {
+            calls += if (automatic) "place:auto" else "place:asked"
+            onDone(true)
+        }
         override fun detach() { calls += "detach" }
     }
 
@@ -118,5 +125,30 @@ class TimelineCaptureRebuildTest {
         assertEquals(2, parkedReleases)
         TimelineCaptureRuntime.abandonParked()
         assertEquals(3, parkedReleases)
+    }
+
+    @Test
+    fun onlyTheSwitchOpensAVisitForWhereTheDeviceIs() = runTest {
+        // `timeline-movement-capture.md` §41: a launch or a background wake re-arms capture and
+        // must not add a place; the switch and "Add this place" are the user asking.
+        val graph = assembly()
+        TimelineCaptureRuntime.enabled = { true }
+        TimelineCaptureRuntime.currentAssembly = { graph }
+        TimelineCaptureRuntime.factory = { a -> FakeCapture(a).also { made += it } }
+
+        assertFalse(TimelineCaptureRuntime.addCurrentPlace(), "no capture running: nothing to add to")
+
+        TimelineCaptureRuntime.startIfEnabled()
+        assertEquals(listOf("start"), made[0].calls)
+
+        try {
+            TimelineCaptureRuntime.setCaptureEnabled(true)
+            assertEquals(listOf("start", "place:auto"), made[0].calls)
+
+            assertTrue(TimelineCaptureRuntime.addCurrentPlace())
+            assertEquals(listOf("start", "place:auto", "place:asked"), made[0].calls)
+        } finally {
+            TimelineCaptureRuntime.setCaptureEnabled(false) // the opt-in is persisted
+        }
     }
 }

@@ -18,6 +18,10 @@
     <string name="calendar_control_fenced_update_app">This device is behind the rest of your realm and has stopped receiving events. Update Calendar to catch up.</string>
     <string name="calendar_control_fenced_update_both">This device is behind the rest of your realm and has stopped receiving events. Update Calendar and Tenshu Control to catch up.</string>
     <string name="calendar_control_fenced_update_unknown">This device is behind the rest of your realm and has stopped receiving events. Update Tenshu on this device to catch up.</string>
+    <string name="calendar_control_held_update_app">Update Calendar to get new events. New events from your other devices will appear after the update, and events can't be changed on this device until then. Everything already here is safe.</string>
+    <string name="calendar_control_held_update_both">Update Calendar and Tenshu Control to get new events. New events from your other devices will appear after the update, and events can't be changed on this device until then. Everything already here is safe.</string>
+    <string name="calendar_control_held_update_control">Update Tenshu Control to get new events. New events from your other devices will appear after the update, and events can't be changed on this device until then. Everything already here is safe.</string>
+    <string name="calendar_control_held_update_unknown">Update Tenshu on this device to get new events. New events from your other devices will appear after the update, and events can't be changed on this device until then. Everything already here is safe.</string>
     <!-- The rest of the app (i18n rollout). Shared words first. -->
     <string name="calendar_cancel">Cancel</string>
     <string name="calendar_done">Done</string>
@@ -46,6 +50,7 @@
     <string name="calendar_view_agenda">Agenda</string>
     <string name="calendar_nothing_coming_up">Nothing coming up</string>
     <string name="calendar_all_day">All day</string>
+    <string name="calendar_show_on_device">Show %1$s on this device</string>
     <string name="calendar_pick_a_day">Pick a day</string>
     <string name="calendar_no_events">No events</string>
     <!-- The Calendars screen (screens/CalendarsScreen.kt). -->
@@ -217,6 +222,7 @@
     <string name="calendar_problem_delete">Could not delete</string>
     <string name="calendar_problem_subscribe">Could not subscribe</string>
     <string name="calendar_problem_unsubscribe">Could not unsubscribe</string>
+    <string name="calendar_problem_refresh">Could not refresh</string>
     <string name="calendar_problem_stop_syncing">Could not stop syncing</string>
     <string name="calendar_problem_with_detail">%1$s: %2$s</string>
     <string name="calendar_problem_name_missing">Give the calendar a name</string>

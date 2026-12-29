@@ -56,6 +56,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.tenshu.home.model.Device
 import app.tenshu.home.model.DeviceKind
@@ -116,6 +117,7 @@ import app.tenshu.home.shared.resources.home_kind_thermostat
 import app.tenshu.home.shared.resources.home_room_unassigned
 import app.tenshu.ui.chrome.AppExtendedFab
 import app.tenshu.ui.chrome.appFabInset
+import app.tenshu.ui.input.focusedOnOpen
 import org.jetbrains.compose.resources.stringResource
 
 /**
@@ -163,6 +165,8 @@ fun DevicesScreen(
                     currentDay = currentDay,
                     onSetPower = { on -> viewModel.setDevicePower(device.id, on) },
                     onSetLevel = { percent -> viewModel.setDeviceLevel(device.id, percent) },
+                    onSetColorTemp = { mireds -> viewModel.setDeviceColorTemp(device.id, mireds) },
+                    onSetColor = { hue, saturation -> viewModel.setDeviceColor(device.id, hue, saturation) },
                     onDismissNote = { viewModel.dismissDeviceCommandNote(device.id) },
                 )
             }
@@ -339,6 +343,7 @@ private fun EmptyDevices() {
             stringResource(Res.string.home_devices_empty_body),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
         )
     }
 }
@@ -351,6 +356,8 @@ private fun DeviceRow(
     currentDay: State<CurrentDay>,
     onSetPower: (Boolean) -> Unit,
     onSetLevel: (Int) -> Unit,
+    onSetColorTemp: (Int) -> Unit,
+    onSetColor: (hue: Int, saturation: Int) -> Unit,
     onDismissNote: () -> Unit,
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
@@ -395,6 +402,15 @@ private fun DeviceRow(
                             levelPercent = c.levelPercent ?: 0,
                             enabled = !c.busy,
                             onSetLevel = onSetLevel,
+                        )
+                    }
+                    // A light that is off shows no colour to judge the sliders by.
+                    if (c.on == true) {
+                        LightColourControls(
+                            controls = c,
+                            enabled = !c.busy,
+                            onSetColorTemp = onSetColorTemp,
+                            onSetColor = onSetColor,
                         )
                     }
                     if (c.hasNote) {
@@ -522,7 +538,7 @@ private fun AddDeviceDialog(
                     onValueChange = { name = it },
                     label = { Text(stringResource(Res.string.home_add_name_label)) },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().focusedOnOpen(),
                 )
                 Text(
                     stringResource(Res.string.home_add_kind_label),

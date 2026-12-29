@@ -31,25 +31,26 @@ import java.util.concurrent.atomic.AtomicBoolean
  * frame clock at the end of it.
  *
  * ⚠⚠ **macOS only, and it says so** rather than pretending: [isAvailable] is false off macOS
- * (or without a usable FFM linker), and `VideoPlayback.desktop.kt` reports that through
- * `isVideoPlaybackSupported()` so the *router* sends the file to the OS hand-off instead.
- * Windows and Linux have no equivalent here and are expected to keep taking that route.
+ * (or without a usable FFM linker), and `VideoPlayback.desktop.kt` then asks the Windows player
+ * (`MfVideoPlayer`) or reports no player through `isVideoPlaybackSupported()`.
  */
 object MacVideoPlayer {
 
-    /** Whether in-process playback can be attempted here. */
+    /**
+     * Whether in-process playback can be attempted here.
+     *
+     * ⚠ Loads AVFoundation itself: the class lookup finds `AVPlayer` only once the framework is in
+     * the process, and nothing else is bound to have loaded it first.
+     */
     val isAvailable: Boolean
-        get() = ObjC.isAvailable && !ObjC.isNull(ObjC.cls("AVPlayer"))
+        get() = ObjC.framework("AVFoundation") != null && !ObjC.isNull(ObjC.cls("AVPlayer"))
 
     /**
      * Open [filePath] — a decrypted local file — for playback, or `null` if AVFoundation is
      * unreachable or refuses the asset.
      *
-     * ⚠ A local path on purpose. The D2b streaming path (an `AVAssetResourceLoaderDelegate` over
-     * `ReadContentRange`, as iOS does in `StreamingVideoLoader.swift`) is the next slice and
-     * needs a runtime-registered delegate class; this one takes the D2a temp file the video view
-     * model already produces when streaming is unavailable, so desktop gets playback without
-     * waiting for it.
+     * The D2a temp file a screen falls back to when a stream cannot be opened; [openStream] is the
+     * path that writes nothing.
      */
     fun open(filePath: String): MacVideoSession? {
         if (!isAvailable) return null
@@ -61,32 +62,91 @@ object MacVideoPlayer {
 
             val item = ObjC.send(ObjC.cls("AVPlayerItem"), "playerItemWithURL:", url)
             if (ObjC.isNull(item)) return@autoreleasePool null
-
-            // BGRA, so the frame lands in the one format CoreVideo.readBgra + Compose agree on.
-            // The dictionary is built by hand because the key is a framework constant compared by
-            // identity, exactly like the camera's pixel-format attributes.
-            val attributes = pixelBufferAttributes() ?: return@autoreleasePool null
-            val output = ObjC.send(
-                ObjC.send(ObjC.cls("AVPlayerItemVideoOutput"), "alloc"),
-                "initWithPixelBufferAttributes:",
-                attributes,
-            )
-            if (ObjC.isNull(output)) return@autoreleasePool null
-            ObjC.sendVoid(item, "addOutput:", output)
-
-            val player = ObjC.send(ObjC.cls("AVPlayer"), "playerWithPlayerItem:", item)
-            if (ObjC.isNull(player)) {
-                ObjC.release(output)
-                return@autoreleasePool null
-            }
-
-            // Retained because everything above is autoreleased and this pool drains on return.
-            MacVideoSession(
-                player = ObjC.send(player, "retain"),
-                item = ObjC.send(item, "retain"),
-                output = output,
-            )
+            sessionFor(item)
         }
+    }
+
+    /**
+     * Open a video that exists only as [source]'s ranged reads, or `null` if AVFoundation is
+     * unreachable. [fileName]'s extension tells AVFoundation which container to expect.
+     *
+     * ⚠⚠ **Blocks until the file's index has been read**, which is several reads of [source]: the
+     * orientation step asks the asset for its tracks. Never call it on the UI thread.
+     *
+     * ⚠ [source] stays the caller's: closing the session stops the reads and does not close it.
+     */
+    fun openStream(source: MacVideoByteSource, fileName: String): MacVideoSession? {
+        if (!isAvailable) return null
+        return ObjC.autoreleasePool {
+            val (asset, loader) = MacVideoStreamLoader.assetOver(source, fileName)
+                ?: return@autoreleasePool null
+            var session: MacVideoSession? = null
+            try {
+                val item = ObjC.send(ObjC.cls("AVPlayerItem"), "playerItemWithAsset:", asset)
+                if (!ObjC.isNull(item)) session = sessionFor(item, onClose = loader::close)
+            } finally {
+                // The session closes the loader from here on; without one nothing else would.
+                if (session == null) loader.close()
+            }
+            session
+        }
+    }
+
+    /** A session playing [item]. ⚠ Inside an autorelease pool: the item is not retained until the end. */
+    private fun sessionFor(item: MemorySegment, onClose: () -> Unit = {}): MacVideoSession? {
+        // BGRA, so the frame lands in the one format CoreVideo.readBgra + Compose agree on.
+        // The dictionary is built by hand because the key is a framework constant compared by
+        // identity, exactly like the camera's pixel-format attributes.
+        val attributes = pixelBufferAttributes() ?: return null
+        val output = ObjC.send(
+            ObjC.send(ObjC.cls("AVPlayerItemVideoOutput"), "alloc"),
+            "initWithPixelBufferAttributes:",
+            attributes,
+        )
+        if (ObjC.isNull(output)) return null
+        applyTrackOrientation(item)
+        ObjC.sendVoid(item, "addOutput:", output)
+
+        val player = ObjC.send(ObjC.cls("AVPlayer"), "playerWithPlayerItem:", item)
+        if (ObjC.isNull(player)) {
+            ObjC.release(output)
+            return null
+        }
+
+        // Retained because everything above is autoreleased and this pool drains on return.
+        return MacVideoSession(
+            player = ObjC.send(player, "retain"),
+            item = ObjC.send(item, "retain"),
+            output = output,
+            onClose = onClose,
+        )
+    }
+
+    /**
+     * Make the output deliver upright frames.
+     *
+     * ⚠⚠ An `AVPlayerItemVideoOutput` hands back the track's pixels as stored, and a phone stores a
+     * portrait video as landscape pixels plus a rotation (`preferredTransform`). Without a video
+     * composition nothing applies it, and every portrait phone video plays on its side. The
+     * composition built from the asset's own properties carries that transform and the rotated
+     * render size, so the frames arrive as the user shot them.
+     *
+     * ⚠⚠ Only for an asset that has a video track. A composition built from one without has no
+     * render size, and setting it raises an Objective-C exception, which through a downcall ends
+     * the process. An audio-only or truncated file therefore plays, or fails, as it did before.
+     */
+    private fun applyTrackOrientation(item: MemorySegment) {
+        val compositionClass = ObjC.cls("AVVideoComposition")
+        if (ObjC.isNull(compositionClass)) return
+        val selector = "videoCompositionWithPropertiesOfAsset:"
+        if (!ObjC.sendBool(compositionClass, "respondsToSelector:", ObjC.sel(selector))) return
+        val asset = ObjC.send(item, "asset")
+        if (ObjC.isNull(asset)) return
+        // `AVMediaTypeVideo` is the string "vide"; the framework compares it by value.
+        val videoTracks = ObjC.send(asset, "tracksWithMediaType:", ObjC.nsString("vide"))
+        if (ObjC.isNull(videoTracks) || ObjC.sendLong(videoTracks, "count") <= 0L) return
+        val composition = ObjC.send(compositionClass, selector, asset)
+        if (!ObjC.isNull(composition)) ObjC.sendVoid(item, "setVideoComposition:", composition)
     }
 
     /** `@{ kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA) }`. */
@@ -117,6 +177,7 @@ class MacVideoSession internal constructor(
     private val player: MemorySegment,
     private val item: MemorySegment,
     private val output: MemorySegment,
+    private val onClose: () -> Unit = {},
 ) {
     private val closed = AtomicBoolean(false)
 
@@ -206,6 +267,7 @@ class MacVideoSession internal constructor(
         ObjC.release(output)
         ObjC.release(item)
         ObjC.release(player)
+        onClose()
     }
 
     private companion object {

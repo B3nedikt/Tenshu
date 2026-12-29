@@ -46,7 +46,30 @@ class MotionRotation(
     /** The `MOTION` class for a path, or `null` for "not in hand on this device (yet)". */
     private val fetch: suspend (path: String) -> ByteArray?,
     private val store: MotionClipStore = MotionClipStore(),
+    /** One line per step — [MotionTrace]'s when `null`, unless a test listens itself. */
+    private val traceTo: ((String) -> Unit)? = null,
 ) {
+    /** ⚠ Lazy: with no sink installed (Android, iOS) no line is ever built. */
+    private inline fun trace(message: () -> String) {
+        val to = traceTo
+        if (to != null) to(message()) else MotionTrace.line(message)
+    }
+
+    /**
+     * What the rotation may use, without a string in it: built on every change of the visible set — every
+     * scroll step — and compared, so only a real transition reaches the collector and the log.
+     */
+    private data class Gate(
+        val paths: List<String>,
+        val enabled: Boolean,
+        val paused: Boolean,
+        /** Off or paused with videos on screen — what the idle line reports. */
+        val idleWithVideos: Boolean,
+    )
+
+    /** The eligible set last logged, so a gate change that leaves it alone logs nothing. */
+    private var lastLogged: List<String>? = null
+
     private val enabled = MutableStateFlow(true)
     private val paused = MutableStateFlow(false)
     private val visible = MutableStateFlow<List<String>>(emptyList())
@@ -70,11 +93,23 @@ class MotionRotation(
 
     init {
         scope.launch {
+            // ⚠⚠ Nothing is logged in here: this runs on every scroll step, before the dedupe. A line
+            // per step was a whole-file rewrite of the motion log per step (§17.7).
             combine(enabled, paused, visible) { on, halted, paths ->
-                if (on && !halted) paths else emptyList()
+                if (on && !halted) {
+                    Gate(paths, enabled = true, paused = false, idleWithVideos = false)
+                } else {
+                    Gate(emptyList(), enabled = on, paused = halted, idleWithVideos = paths.isNotEmpty())
+                }
             }
                 .distinctUntilChanged()
-                .collect { paths ->
+                .collect { gate ->
+                    val paths = gate.paths
+                    if (gate.idleWithVideos) trace { "rotation idle: enabled=${gate.enabled} paused=${gate.paused}, video(s) on screen" }
+                    if (paths != lastLogged) {
+                        lastLogged = paths
+                        trace { "rotation: ${paths.size} video(s) eligible" + paths.joinToString(prefix = " [", postfix = "]") { MotionTrace.name(it) } }
+                    }
                     active = paths
                     // A different set of tiles is a different cycle: a clip that had not arrived
                     // when this path was last asked for may have by now.
@@ -103,6 +138,7 @@ class MotionRotation(
     fun turnFinished(path: String) {
         val current = _turn.value ?: return
         if (current.path != path) return
+        trace { "finished: ${MotionTrace.name(path)} turn ${current.serial}" }
         _turn.value = null
         reconcile()
     }
@@ -130,6 +166,7 @@ class MotionRotation(
         anchor = next
         val clip = store.get(next) ?: return prefetchAfter(anchor)
         _turn.value = MotionTurn(path = next, clip = clip, serial = ++serial)
+        trace { "turn given: ${MotionTrace.name(next)} turn $serial (${clip.size} B)" }
         prefetchAfter(next)
     }
 
@@ -138,6 +175,7 @@ class MotionRotation(
         val target = MotionRotationRules.prefetchTarget(after, active, inHand = store::has, skip = missed)
             ?: return
         fetching = true
+        trace { "clip requested: ${MotionTrace.name(target)}" }
         scope.launch {
             val bytes = try {
                 fetch(target)
@@ -145,9 +183,16 @@ class MotionRotation(
                 fetching = false
                 throw e
             } catch (e: Throwable) {
+                trace { "clip read failed: ${MotionTrace.name(target)}: $e" }
                 null
             }
-            if (bytes != null && bytes.isNotEmpty()) store.put(target, bytes) else missed += target
+            if (bytes != null && bytes.isNotEmpty()) {
+                trace { "clip found: ${MotionTrace.name(target)} (${bytes.size} B)" }
+                store.put(target, bytes)
+            } else {
+                trace { "clip absent: ${MotionTrace.name(target)} — skipped this cycle" }
+                missed += target
+            }
             fetching = false
             reconcile()
         }

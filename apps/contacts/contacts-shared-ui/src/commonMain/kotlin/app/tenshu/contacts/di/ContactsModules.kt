@@ -59,6 +59,7 @@ fun contactsRepositoryModule(): Module = module {
             // version" rather than "the channel is down" (SK-1b).
             schemaSkew = get<MutableSchemaSkewSource>().flow,
             schemaFence = get<MutableSchemaSkewSource>().fence,
+            schemaHold = get<MutableSchemaSkewSource>().hold,
             proxyHost = get<MutableSchemaSkewSource>().host,
             // ADR 0025 §Decision 8: Control installed and answering, no realm on this device → the
             // wall. The same two reads as Control's landing router; `get()` throws on a failed read,

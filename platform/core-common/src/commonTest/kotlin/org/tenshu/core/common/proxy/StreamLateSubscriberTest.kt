@@ -32,10 +32,13 @@ import kotlin.time.Duration.Companion.seconds
  * A **late** subscriber to an already-live stream must see the list as it is *now*
  * (`core-client-resubscription.md` R3 / Q2).
  *
- * `streamId` is derived deterministically from the callstack, so two collectors of the same
- * relation share one `StreamInteractorImpl` — the property R1's replay is built on. The second one
- * registers after the subscribe, so it cannot be sent a fresh snapshot; it is caught up from the
- * interactor's buffered `elements` instead.
+ * ⚠ Since ids are minted per subscription (`mintStreamId`), a second collector opens its own stream
+ * and is sent its own snapshot, so these pin only the outcome — and the bound test below passes
+ * trivially (a fresh signal-only stream has nothing to replay). The buffer itself is pinned directly
+ * by `StreamInteractorReplayBufferTest`. While `streamId` was the callstack's hash
+ * two collectors of the same relation shared one `StreamInteractorImpl`, and the second was caught
+ * up from the interactor's buffered `elements` — the buffer every first subscriber still replays
+ * what arrived before it registered from.
  *
  * That buffer is an *event log*, and it has to be a faithful one. Buffering only the additions
  * would replay a history in which nothing was ever deleted.
@@ -60,9 +63,6 @@ class StreamLateSubscriberTest {
         )
         await(first) { it == setOf("beta") }
 
-        // Same callstack ⇒ same streamId ⇒ this attaches to the live interactor rather than
-        // opening its own stream, and is caught up from the buffer.
-        //
         // ⚠ Await the asserted set, not merely "something arrived". The catch-up is now folded into
         // one emission (`aLateSubscribersFirstEmissionIsTheBuffersState`), but a removal still in
         // the element queue when this registers is not in the buffer yet: it arrives after, as
@@ -106,7 +106,6 @@ class StreamLateSubscriberTest {
         )
         await(first) { it.lastOrNull() == setOf("alpha", "beta") }
 
-        // Same callstack ⇒ joins the live interactor ⇒ caught up from its buffer.
         val joiner = record(proxy.client, backgroundScope)
         await(joiner, "the joiner's first emission") { it.isNotEmpty() }
         assertEquals(

@@ -1,5 +1,6 @@
 package app.tenshu.control.data
 
+import org.tenshu.core.file.CAMERA_RAW_EXTENSIONS
 import java.io.File
 import java.nio.file.Files
 import kotlin.test.Test
@@ -45,6 +46,24 @@ class FolderScannerTest {
         )
 
         assertEquals(setOf("a.jpg", "b.png"), result.map { it.name }.toSet())
+    }
+
+    // Backup folders back up camera raw (desktop-windows-port.md §3.13, decision 2): every format on
+    // :file-service's list, both halves of a RAW+JPEG pair, and the count a folder shows agrees.
+    @Test
+    fun cameraRawIsScanned_everyListedFormat_andBothHalvesOfAPair() {
+        val dir = tempDir()
+        // Whole seconds apart, so a file system with coarse mtimes still orders them.
+        write(dir, "IMG_0001.CR3", 1_000)
+        write(dir, "IMG_0001.JPG", 2_000)
+        write(dir, "scan.raw", 3_000)  // `.raw` is not on the list: it names too much else
+        CAMERA_RAW_EXTENSIONS.forEachIndexed { i, ext -> write(dir, "p$i.$ext", 10_000L + i * 1_000L) }
+
+        val names = FolderScanner.scanNewImages(listOf(dir.absolutePath), Long.MIN_VALUE).map { it.name }
+
+        assertEquals(listOf("IMG_0001.CR3", "IMG_0001.JPG"), names.take(2))
+        assertEquals(2 + CAMERA_RAW_EXTENSIONS.size, names.size)
+        assertEquals(names.size, FolderScanner.countImages(dir.absolutePath))
     }
 
     @Test

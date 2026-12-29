@@ -76,6 +76,10 @@ class MirrorRefresher(
 
     /** Refreshes every mirror bound here. Cheap when nothing changed: a read, a digest, no writes. */
     suspend fun refreshAll(force: Boolean = false): List<MirrorRefreshOutcome> {
+        // ⚠ Skipped whole while Calendar is held: the mirror rows read below have stopped
+        // following the realm, and each write would be refused. Not recorded in [digests], so the
+        // first refresh after the hold reconciles in full.
+        if (mirrors.calendarHeld()) return emptyList()
         val bound = mirrors.mirrors().filter { it.boundHere }
         if (bound.isEmpty()) return emptyList()
         val sources = runCatchingCancellable { reader.calendars() }.getOrElse { failure ->

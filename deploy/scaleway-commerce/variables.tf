@@ -464,6 +464,25 @@ variable "google_play_rtdn_token" {
   sensitive   = true
 }
 
+variable "apple_iap_private_key" {
+  description = "The App Store Connect In-App Purchase key, the .p8 file's text (Keychain item `apple-iap-key`, which `security -w` prints as hex). Empty => Apple rail off. Needs apple_iap_key_id and apple_iap_issuer_id too; commerce refuses to start without them."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
+variable "apple_iap_key_id" {
+  description = "The id of apple_iap_private_key, as App Store Connect lists it."
+  type        = string
+  default     = ""
+}
+
+variable "apple_iap_issuer_id" {
+  description = "The issuer id App Store Connect shows above its In-App Purchase keys."
+  type        = string
+  default     = ""
+}
+
 # ⚠⚠ Account-closure delivery (retention-quota-model.md §3.3). With this set AND the relay's
 # account_closure_reclaim = "true", a closed account's stored content is permanently deleted after
 # the grace window (30 days). Empty = closure records are never delivered.

@@ -7,7 +7,8 @@ import app.tenshu.photos.model.MotionTurn
 /**
  * Whether this platform can play a `MOTION` clip inside a grid tile (`photos-video-support.md`
  * §4.4 "Playback of the class"): Android through `MediaPlayer`; desktop on macOS through the
- * `:macos-helpers` AVFoundation bridge; Windows and Linux not at all — a static poster, honestly.
+ * `:macos-helpers` AVFoundation bridge, on Windows through Media Foundation (§17.4); Linux not at
+ * all — a static poster, honestly.
  *
  * ⚠⚠ **The shell asks this and gates the rotation on it.** A platform with no player must never
  * be handed a turn: the tile could not finish it, and a rotation waiting on a turn that never ends

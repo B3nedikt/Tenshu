@@ -1,5 +1,7 @@
 package app.tenshu.control.ui.screens.sync
 
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -191,10 +193,17 @@ fun PairingWizardScreen(
             )
         }
     ) { padding ->
+        // The steps with a text field scroll, so the field and its button stay above the keyboard. The
+        // scanner and code steps size themselves by weight, which a scrolling parent does not allow.
+        val formScroll = rememberScrollState()
+        val isForm = state.mode == AddDeviceMode.Scan &&
+            (state.step == PairingStep.ManualCode || state.step == PairingStep.NameDevice)
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .consumeWindowInsets(padding)
+                .imePadding()
                 .appCancelAutoContinueOnTouch(autoContinue),
             contentAlignment = Alignment.Center,
         ) {
@@ -202,6 +211,7 @@ fun PairingWizardScreen(
                 modifier = Modifier
                     .widthIn(max = 480.dp)
                     .fillMaxSize()
+                    .then(if (isForm) Modifier.verticalScroll(formScroll) else Modifier)
                     .padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 // Fill the height and centre the content. The Scan step's camera claims the

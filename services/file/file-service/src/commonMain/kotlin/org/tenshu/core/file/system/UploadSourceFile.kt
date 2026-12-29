@@ -21,7 +21,7 @@ import org.tenshu.core.trait.TerminalOperation
  *
  * [uri] is a platform source reference the *implementation* knows how to resolve — a `content://`
  * URI whose descriptor the client planted out of band (Android), a `phasset://` or `file://`
- * source (iOS), a filesystem path (desktop). The schema is deliberately platform-neutral; only
+ * source (iOS), the name a file is offered or staged under for its upload, never a path (desktop). The schema is deliberately platform-neutral; only
  * the `OperationImplementation` behind it is platform-specific, exactly as with `GetPreview`.
  *
  * ⭐ Prefer this over [uploadFile] whenever the client is holding a *reference*. Reading the bytes

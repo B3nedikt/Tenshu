@@ -150,9 +150,9 @@ template, cluster and box is device-local [C for the label write; D for the cons
 
 ### 1.5 How consent gates it
 
-- `FACE_CLUSTERING` carries `offerableInOnboarding = false`
-  (`services/inference/inference-service/.../InferenceCapability.kt:57`) [C]. It is a Settings-only switch, off by
-  default, and needs realm ∧ device (IN-D3) [D].
+- `FACE_CLUSTERING` is off by default and needs realm ∧ device (IN-D3) [D]. ⚠ Since OB-3
+  (`photos-feature-onboarding.md` OB-D4) Photos' first-run sheet offers it **unticked**
+  (`offerableInOnboarding = true`); before that it was Settings-only [C].
 - **The index pass** re-reads face consent **per file**. An explicit withdrawal clears the store,
   while an absent row skips the file and deletes nothing (`MediaIndexer.kt:507-524`) [C]. The pass
   resolves its face backend as its own "third half" (`:420-422`) [C].
@@ -1766,7 +1766,8 @@ titled, *Add another person*, never *Rename*; Mia's face once this phone has clu
 - ~~People refreshes after a pass that writes clusters but no new label~~ — **fixed 2026-11-11**
   (`photos-ios.md` §8.22.3, as-built *People after an index pass*): the tab follows the index runner's
   pass endings, not the library watch. ⚠ Still owed on the phone: a pass with the tab shown redraws when
-  it ends, and a return after one walks (`Collections ->` timings, not `walk=skipped (clean)`). The pass
+  it ends, and a return after one reads People again (`Collections -> why=index pass library=kept`, not
+  `walk=skipped (clean)`; `photos-ios.md` §8.22.4). The pass
   line's new `faces=` field says whether the face half ran at all.
 
 ### 17.7 F8 as run (2026-11-28 / 29)

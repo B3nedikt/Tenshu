@@ -86,6 +86,11 @@ class InMemoryFileDatabase : FileDatabase {
         return true
     }
 
+    /** One for the life of the store, so a test can look into it. */
+    val incoming = InMemoryIncomingFiles { toPath, bytes -> writeRawByteArray(toPath, bytes) }
+
+    override fun incomingFiles(): IncomingFiles = incoming
+
     /** ⚠ A write-order counter, not epoch millis — see [writeStamps]. */
     override fun lastModifiedMs(filePath: String): Long? = writeStamps[filePath]
 }

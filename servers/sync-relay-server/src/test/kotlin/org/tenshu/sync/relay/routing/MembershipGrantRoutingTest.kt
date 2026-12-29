@@ -111,7 +111,7 @@ class MembershipGrantRoutingTest {
         """.trimIndent()
     }
 
-    private fun revokeBody(signer: ByteArray = masterKey, epoch: Long = 1L): String {
+    private fun revokeBody(signer: ByteArray = masterKey, epoch: Long = 1L, memberAuthority: ByteArray = this.memberAuthority): String {
         val sig = stubEd25519Signature(
             signer,
             MembershipRevocation.message(realmId, memberAuthority, epoch, revokedAt = 3_000L),
@@ -154,6 +154,22 @@ class MembershipGrantRoutingTest {
         // Single-pickup: the second GET finds nothing.
         assertEquals(HttpStatusCode.NotFound, client.get("/sync/grant/$address").status)
         assertEquals(0, grantStore.recordCount())
+    }
+
+    /** ⚠ Each realm may keep many of both, 4 and 8 KiB each, and a realm is free: made beforehand, they filled the reserve. */
+    @Test
+    fun underHalfTheDiskFloor_noNewGrantAndNoNewInvitation() {
+        for ((free, grant, invite) in listOf(
+            Triple(500L, HttpStatusCode.InsufficientStorage, HttpStatusCode.InsufficientStorage),
+            Triple(501L, HttpStatusCode.NoContent, HttpStatusCode.Created),
+        )) testApplication {
+            application { testModule(diskFloor = org.tenshu.sync.relay.storage.DiskFloor(1_000, volumeBytes = { free })) }
+            suspend fun post(path: String, body: String) = client.post(path) {
+                header("X-Dev-Owner", "alice"); contentType(ContentType.Application.Json); setBody(body)
+            }.status
+            assertEquals(grant, post("/sync/grant/$address", """{"sealedGrant":"${b64(ByteArray(8))}"}"""))
+            assertEquals(invite, post("/sync/invite", """{"inviteId":"${"ab".repeat(16)}"}"""))
+        }
     }
 
     @Test
@@ -382,6 +398,21 @@ class MembershipGrantRoutingTest {
         assertEquals(0, membershipStore.recordCount())
     }
 
+    /** ⚠ The realm's own master picks the key, and the row is for ever. */
+    @Test
+    fun revoke_ofAKeyThatIsNot32Bytes_returns400() = testApplication {
+        val membershipStore = MembershipStore()
+        application { testModule(realmStore = RealmStore(), membershipStore = membershipStore) }
+        bootstrapRealm()
+        for (size in listOf(0, 31, 33, 100_000)) {
+            val revoke = client.post("/sync/realm-member/revoke") {
+                contentType(ContentType.Application.Json); setBody(revokeBody(memberAuthority = ByteArray(size) { 1 }))
+            }
+            assertEquals(HttpStatusCode.BadRequest, revoke.status, "$size bytes")
+        }
+        assertEquals(0, membershipStore.recordCount())
+    }
+
     @Test
     fun revoke_unknownRealm_returns404() = testApplication {
         application { testModule(realmStore = RealmStore()) }
@@ -389,5 +420,83 @@ class MembershipGrantRoutingTest {
             contentType(ContentType.Application.Json); setBody(revokeBody())
         }
         assertEquals(HttpStatusCode.NotFound, revoke.status)
+    }
+
+    /** ⚠⚠ The device keys are the member's to mint: without a cap one member slows and clogs the realm for all. */
+    @Test
+    fun aMemberWithTooManyDevices_addsNoMore_untilOneLeaves() = testApplication {
+        val devices = KnownDevicesStore()
+        val members = MembershipStore()
+        application { testModule(knownDevices = devices, membershipStore = members) }
+        bootstrapRealm()
+        repeat(MAX_DEVICES_PER_MEMBER) {
+            members.recordAdmission(realmId, memberAuthority, "flood-$it")
+            devices.register(realmId, "flood-$it", ByteArray(32))
+        }
+        suspend fun admit() = client.post("/sync/realm-member/admit") {
+            contentType(ContentType.Application.Json); setBody(admitBody())
+        }
+        val refused = admit()
+        assertEquals(HttpStatusCode.TooManyRequests, refused.status)
+        assertTrue(TOO_MANY_DEVICES_ERROR in refused.bodyAsText())
+
+        devices.revoke(realmId, "flood-0")
+        assertTrue(admit().status.value in 200..299, "a device that left makes room")
+        assertTrue(admit().status.value in 200..299, "and one it knows is always re-admitted")
+    }
+
+    @Test
+    fun underHalfTheDiskFloor_aMemberAddsNoNewDevice_butIsStillRemoved() = testApplication {
+        val devices = KnownDevicesStore()
+        val members = MembershipStore()
+        var free = 501L
+        val floor = org.tenshu.sync.relay.storage.DiskFloor(1_000, volumeBytes = { free }, refreshMs = 1, nowMs = System::nanoTime)
+        application { testModule(knownDevices = devices, membershipStore = members, diskFloor = floor) }
+        bootstrapRealm()
+        suspend fun post(path: String, body: String) = client.post(path) {
+            contentType(ContentType.Application.Json); setBody(body)
+        }.status
+        free = 500
+        assertEquals(HttpStatusCode.InsufficientStorage, post("/sync/realm-member/admit", admitBody()))
+        assertNull(devices.getPublicKey(realmId, memberDeviceId))
+        suspend fun withdrawInvitation() = post("/sync/realm-member/revoke", revokeBody(memberAuthority = ByteArray(32) { 8 }))
+        repeat(org.tenshu.sync.relay.mailbox.MAX_REVOCATIONS_UNDER_HALF_THE_FLOOR - 1) { n ->
+            members.appendRevocation(
+                org.tenshu.sync.relay.mailbox.MembershipRegistry.RevocationRecord(realmId, ByteArray(32) { if (it < 2) (n shr (8 * it)).toByte() else 9 }, 1, 1, ByteArray(64)),
+            )
+        }
+        // ⚠⚠ The app withdraws an open invitation before it removes the member, and stops if that fails.
+        assertEquals(HttpStatusCode.NoContent, withdrawInvitation())
+        assertEquals(HttpStatusCode.InsufficientStorage, post("/sync/realm-member/revoke", revokeBody()), "nobody to cut off yet")
+        free = 501
+        // ⚠⚠ An installed app refused here keeps half a membership, so the first level must let it through.
+        assertEquals(HttpStatusCode.OK, post("/sync/realm-member/admit", admitBody()))
+        free = 500
+        assertEquals(HttpStatusCode.NoContent, post("/sync/realm-member/revoke", revokeBody()))
+        assertNull(devices.getPublicKey(realmId, memberDeviceId))
+        assertEquals(HttpStatusCode.NoContent, post("/sync/realm-member/revoke", revokeBody()), "one on record is renewed")
+    }
+
+    /** ⚠⚠ Whoever holds the realm's master key can fill the list; the owner must still get every real member out. */
+    @Test
+    fun aFullRevocationList_refusesAMadeUpMember_neverOneWithADevice() = testApplication {
+        val devices = KnownDevicesStore()
+        val members = MembershipStore()
+        application { testModule(knownDevices = devices, membershipStore = members) }
+        bootstrapRealm()
+        suspend fun post(path: String, body: String) = client.post(path) {
+            contentType(ContentType.Application.Json); setBody(body)
+        }
+        assertEquals(HttpStatusCode.OK, post("/sync/realm-member/admit", admitBody()).status)
+        repeat(org.tenshu.sync.relay.mailbox.MAX_REVOCATIONS_PER_REALM) { n ->
+            val madeUp = ByteArray(32) { if (it < 4) (n shr (8 * it)).toByte() else 9 }
+            members.appendRevocation(org.tenshu.sync.relay.mailbox.MembershipRegistry.RevocationRecord(realmId, madeUp, 1, 1, ByteArray(64)))
+        }
+        val refused = post("/sync/realm-member/revoke", revokeBody(memberAuthority = ByteArray(32) { 8 }))
+        assertEquals(HttpStatusCode.TooManyRequests, refused.status)
+        assertTrue("too_many_revocations" in refused.bodyAsText())
+        assertEquals(HttpStatusCode.NoContent, post("/sync/realm-member/revoke", revokeBody()).status)
+        assertNull(devices.getPublicKey(realmId, memberDeviceId))
+        assertEquals(HttpStatusCode.Forbidden, post("/sync/realm-member/admit", admitBody()).status)
     }
 }

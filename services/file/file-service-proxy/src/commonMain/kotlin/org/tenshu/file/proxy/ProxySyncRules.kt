@@ -12,6 +12,7 @@ import org.tenshu.core.file.sync.SyncRuleSet
 import org.tenshu.preference.DeviceSetting
 import org.tenshu.preference.LongAdapter
 import org.tenshu.preference.Setting
+import org.tenshu.preference.StringListAdapter
 
 /**
  * Reads [deviceId]'s effective [SyncRuleSet] directly off the proxy DB — the
@@ -21,11 +22,8 @@ import org.tenshu.preference.Setting
  * (`OfflineKeeperImplementation`). Mirrors `FileSyncSettingsRelationMaintainer`'s
  * read path.
  *
- * NB: this does **not** fold the legacy per-file `drive.offline.files` pins
- * (they live in the `:drive-shared-logic` app module, out of reach here) — the
- * keeper reconciles folder-granular rules only. A per-file pin still downloads
- * immediately when set; the keeper covers content arriving later under a
- * `KEEP_OFFLINE` folder rule.
+ * ⚠⚠ The files kept offline one by one ([FileSyncPreferences.PINNED_FILES_ID]) count like a rule of their own. Without them
+ * the keeper would never fetch a new version of such a file, and would drop it like cache.
  */
 internal fun SessionContext.readFileSyncRuleSet(deviceId: String): SyncRuleSet {
     // defaultPolicy is stored as the SyncPolicy constant itself (no codec); the
@@ -36,7 +34,8 @@ internal fun SessionContext.readFileSyncRuleSet(deviceId: String): SyncRuleSet {
     val overrides = readDeviceSettingValue(deviceId, FileSyncPreferences.Overrides.id)
         ?.let { PathSyncOverrideSetAdapter.fromData(it) }
         ?: FileSyncPreferences.Overrides.default
-    return SyncRuleSet(deviceDefault = defaultPolicy, overrides = overrides)
+    val pinned = StringListAdapter.fromData(readDeviceSettingValue(deviceId, FileSyncPreferences.PINNED_FILES_ID)).orEmpty()
+    return SyncRuleSet(deviceDefault = defaultPolicy, overrides = overrides).withPinnedPaths(pinned.toSet())
 }
 
 /**

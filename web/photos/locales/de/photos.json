@@ -51,7 +51,11 @@
     "partial": "{done} von {total} erledigt.",
     "clear": "Auswahl aufheben",
     "trash": "In den Papierkorb",
-    "actions": "Auswahl"
+    "actions": "Auswahl",
+    "download": "Herunterladen",
+    "downloadFailed": "Der Download konnte nicht erstellt werden. Es wurde nichts gespeichert.",
+    "downloadTooLarge": "Das ist zu viel für einen Download (höchstens 4 GB). Wähle weniger Fotos aus.",
+    "downloadPartial": "{saved} heruntergeladen. Nicht enthalten: {failed}."
   },
   "albums": {
     "addTo": "Zu Album hinzufügen",
@@ -126,6 +130,8 @@
     "error_invalid_caller": "Diese App darf das nicht.",
     "error_unannounced_session": "Tenshu muss sich neu verbinden. Bitte versuche es erneut.",
     "error_unsupported_operation": "Diese Version unterstützt das noch nicht.",
+    "error_service_held": "Das lässt sich hier erst ändern, wenn Tenshu aktualisiert wurde. Ein anderes deiner Geräte hat es mit einer neueren Version gespeichert. Lade die Seite neu, das kann helfen.",
+    "error_read_needs_update": "Das wurde mit einer neueren Version von Tenshu gespeichert. Lade die Seite neu, das kann helfen.",
     "bridge": "Tenshu ist nicht erreichbar. Stelle sicher, dass es geöffnet und entsperrt ist, und versuche es erneut.",
     "bridge_timeout": "Tenshu hat zu lange nicht geantwortet. Versuche es erneut.",
     "error_photos_bad_cursor": "Die Mediathek hat sich beim Laden geändert. Aktualisiere, um neu zu beginnen.",

@@ -15,7 +15,10 @@ import org.tenshu.mapregion.proxy.RegionEntryData
  * coverage-aware region resolution: every `parseBbox` returned null, so the terminus always fell back
  * to "the first region" no matter where the place was.
  */
-class MockRegionCatalogSource : RegionCatalogSource {
+class MockRegionCatalogSource(
+    /** Rows after the DACH set, for a test that needs one more (the whole-world region). */
+    private val extra: List<RegionEntryData> = emptyList(),
+) : RegionCatalogSource {
 
     override suspend fun load(): RegionCatalogData = RegionCatalogData(
         schemaVersion = 1,
@@ -36,6 +39,6 @@ class MockRegionCatalogSource : RegionCatalogSource {
                 byteSize = 120_000_000L, sha256 = "dev-ch", tileSchemaVersion = 4,
                 path = "regions/2026-07/ch.pmtiles",
             ),
-        ),
+        ) + extra,
     )
 }

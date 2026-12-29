@@ -20,7 +20,8 @@ import app.tenshu.fit.ui.theme.tabular
 /**
  * A single metric cell (fit-agent.md §2): optional leading glyph, a big tabular value with
  * an optional unit, and a quiet label. Used across Home, History, and the workout-detail
- * stat grid. [big] promotes the value to headline size for hero stats.
+ * stat grid. [big] promotes the value to headline size for hero stats. [unitBelow] puts the unit
+ * on its own line under the value, where a narrow cell has no room for both side by side.
  */
 @Composable
 fun StatCell(
@@ -31,6 +32,7 @@ fun StatCell(
     icon: ImageVector? = null,
     center: Boolean = false,
     big: Boolean = false,
+    unitBelow: Boolean = false,
 ) {
     val alignment = if (center) Alignment.CenterHorizontally else Alignment.Start
     Column(
@@ -46,13 +48,15 @@ fun StatCell(
                 modifier = Modifier.size(16.dp),
             )
         }
-        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+        val valueText: @Composable () -> Unit = {
             Text(
                 text = value,
                 style = (if (big) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleLarge)
                     .tabular().copy(fontWeight = FontWeight.Medium),
                 color = MaterialTheme.colorScheme.onSurface,
             )
+        }
+        val unitText: @Composable () -> Unit = {
             if (unit != null) {
                 Text(
                     text = unit,
@@ -60,6 +64,15 @@ fun StatCell(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(bottom = 2.dp),
                 )
+            }
+        }
+        if (unitBelow) {
+            valueText()
+            unitText()
+        } else {
+            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                valueText()
+                unitText()
             }
         }
         Text(

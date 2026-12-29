@@ -57,8 +57,9 @@ store/
 ```
 
 **Pushed and copy-only apps.** Control, Drive, Fit, Calendar, Contacts, Photos, Timeline and Mia are *pushed*
-(`PUSHED_APPS` in the script): every file above is required but the secondary category. Maps is
-*copy-only* for now (`COPY_ONLY_APPS`): it has the `en-US/` copy, `claims.md`,
+(`PUSHED_APPS` in the script): every file above is required but the secondary category. Maps and
+Home are *copy-only* for now (`COPY_ONLY_APPS`; Home since 2026-12-21, and ⚠ not ready for review:
+`store/home/claims.md` *Before a first submission*): each has the `en-US/` copy, `claims.md`,
 `privacy-label.md` and review notes, but not every pipeline file (`listing.json`, `age_rating.json`, the
 primary category, published App Store screenshots). `check` holds their copy to every rule below and
 checks any pipeline file that does exist; `store-listing.py pushable`, `assemble` and `screenshots`

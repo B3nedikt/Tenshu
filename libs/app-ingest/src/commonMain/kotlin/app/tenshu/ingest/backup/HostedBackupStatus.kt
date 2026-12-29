@@ -99,10 +99,9 @@ class IngestRecordBackupStatus(
 
     @OptIn(ExperimentalCoroutinesApi::class)
     override fun state(): Flow<HostedBackup> =
-        // ⚠ await(), never awaitOrNull(): a read flow resolved once at subscribe time and then
-        // completed would leave the footer dead for the screen's life when Control is slow to come
-        // up (DeviceIdentity's own warning). await() retries until the id resolves.
-        flow { emit(identity.await()) }
+        // ⚠ ids(), never awaitOrNull(): an id resolved once at subscribe time would leave the footer
+        // dead, or on another device's row, for the screen's life ([DeviceIdentity]).
+        identity.ids()
             .flatMapLatest { deviceId ->
                 val folder = HostedBackupStateFolder()
                 client.ingestService.sources.flow().map { result ->

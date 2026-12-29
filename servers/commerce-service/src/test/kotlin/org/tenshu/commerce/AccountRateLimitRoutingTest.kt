@@ -34,6 +34,7 @@ class AccountRateLimitRoutingTest {
         sendPerEmailPerHour: Int = 0,
         verifyPerEmailPerHour: Int = 0,
         sendGlobalPerDay: Int = 0,
+        verifyPerIpPerHour: Int = 0,
         block: suspend (HttpClient) -> Unit,
     ) = testApplication {
         application {
@@ -49,6 +50,7 @@ class AccountRateLimitRoutingTest {
                     sendPerEmailPerHour = sendPerEmailPerHour,
                     verifyPerEmailPerHour = verifyPerEmailPerHour,
                     sendGlobalPerDay = sendGlobalPerDay,
+                    verifyPerIpPerHour = verifyPerIpPerHour,
                 ),
             )
         }
@@ -61,8 +63,9 @@ class AccountRateLimitRoutingTest {
         setBody("""{"email":"$email","tosVersion":"v1","privacyVersion":"v1"}""")
     }
 
-    private suspend fun HttpClient.verify(email: String, code: String) =
+    private suspend fun HttpClient.verify(email: String, code: String, from: String? = null) =
         post("/commerce/account/verify") {
+            if (from != null) header("X-Forwarded-For", from)
             contentType(ContentType.Application.Json)
             setBody("""{"email":"$email","code":"$code","ownerId":"owner-1"}""")
         }
@@ -217,5 +220,33 @@ class AccountRateLimitRoutingTest {
         assertEquals("johnsmith@gmail.com", key(" J.o.h.n.Smith+x@GoogleMail.com "))
         assertEquals("john.smith@example.com", key("John.Smith+news@example.com"))
         assertEquals("a@b.c", key("a@b.c"))
+    }
+
+    /** An address costs nothing to make up, so a budget per address alone never stops one host. */
+    @Test
+    fun codeChecksAreBudgetedPerSource_signInAndDeletionTogether() = appTest(verifyPerIpPerHour = 3) { client ->
+        suspend fun confirm(email: String, from: String) = client.post("/commerce/account/delete/confirm") {
+            header("X-Forwarded-For", from)
+            contentType(ContentType.Application.Json)
+            setBody("""{"email":"$email","code":"000000"}""")
+        }
+        assertEquals(HttpStatusCode.Unauthorized, client.verify("a1@example.com", "000000", "2001:db8:1:1::1").status)
+        assertEquals(HttpStatusCode.Unauthorized, client.verify("a2@example.com", "000000", "2001:db8:1:1::2").status)
+        assertEquals(HttpStatusCode.Unauthorized, confirm("a3@example.com", "2001:db8:1:1::3").status)
+        assertEquals(HttpStatusCode.TooManyRequests, client.verify("a4@example.com", "000000", "2001:db8:1:1::4").status)
+        assertEquals(HttpStatusCode.TooManyRequests, confirm("a5@example.com", "2001:db8:1:1::5").status)
+        assertEquals(HttpStatusCode.Unauthorized, client.verify("a6@example.com", "000000", "2001:db8:1:2::1").status)
+    }
+
+    /** Past its own budget a source must not reach the per-address table, which refuses newcomers once it is full. */
+    @Test
+    fun aSourceOverItsBudget_addsNoAddressToTheTable() {
+        val perEmail = RateLimiter(limit = 5, windowMs = AccountRateLimits.HOUR_MS)
+        val unlimited = RateLimiter(limit = 0, windowMs = AccountRateLimits.HOUR_MS)
+        val limits = AccountRateLimits(
+            unlimited, unlimited, perEmail, verifyPerSource = RateLimiter(limit = 2, windowMs = AccountRateLimits.HOUR_MS),
+        )
+        repeat(50) { limits.allowVerify("203.0.113.9", "made-up-$it@example.com", clock.get()) }
+        assertEquals(2, perEmail.trackedKeys)
     }
 }

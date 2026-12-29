@@ -45,6 +45,8 @@
     "error_invalid_caller": "Cette app n’est pas autorisée à faire cela.",
     "error_unannounced_session": "Tenshu doit se reconnecter. Veuillez réessayer.",
     "error_unsupported_operation": "Cette version ne le prend pas encore en charge.",
+    "error_service_held": "Impossible de modifier ceci ici tant que Tenshu n’est pas à jour. Un autre de vos appareils l’a enregistré avec une version plus récente. Recharger la page peut aider.",
+    "error_read_needs_update": "Ceci a été enregistré avec une version plus récente de Tenshu. Recharger la page peut aider.",
     "error_fit_bad_cursor": "L’historique a perdu sa position. Rechargez-le pour repartir du début.",
     "error_fit_bad_page_size": "L’historique n’a pas pu être lu par pages de cette taille.",
     "error_fit_bad_window": "Cette période ne peut pas être affichée.",

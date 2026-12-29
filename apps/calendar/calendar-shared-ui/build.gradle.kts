@@ -16,7 +16,7 @@ kotlin {
 
     android {
         namespace = "app.tenshu.calendar.shared"
-        compileSdk = 37
+        compileSdk { version = release(37) { minorApiLevel = 2 } }
         minSdk = 24
         androidResources {
             enable = true
@@ -114,4 +114,13 @@ kotlin {
 compose.resources {
     packageOfResClass = "app.tenshu.calendar.shared.resources"
     generateResClass = always
+}
+
+// `ShellsHandOverOpenTargetsTest` reads the calendar shells' source (`control-cross-app-open.md` §5n).
+// ⚠ Declared as inputs, or an edit that drops `openTargets` leaves this test UP-TO-DATE and green.
+tasks.matching { it.name == "desktopTest" }.configureEach {
+    inputs.files(
+        file("../calendar-android/src/main/java/app/tenshu/calendar/android/MainActivity.kt"),
+        file("../calendar-desktop/src/jvmMain/kotlin/app/tenshu/calendar/Main.kt"),
+    ).withPropertyName("calendarShells")
 }

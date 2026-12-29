@@ -2,92 +2,43 @@ package app.tenshu.mail.model
 
 import org.tenshu.mail.MailFolder
 import org.tenshu.mail.MailLabel
+import org.tenshu.mail.MailThreadRow
+import org.tenshu.mail.MailThreadRules
 
 /**
  * How a folder listing turns messages into conversation rows
  * (`docs/proposals/mail-private-email-service.md` §3.6, the click-throughs, and §3.9).
  *
- * A thread has no folder of its own: every message keeps its own. So a row is built per folder:
- *
- *  - a thread appears in a folder when **at least one** of its messages is in that folder;
- *  - in **Drafts** every draft is a row of its own: a draft is opened to be written, and two
- *    drafts in one thread grouped into a row would leave one of them unreachable;
- *  - in **Sent and Trash** the row stands for the messages in that folder only;
- *  - in **every other folder** (Inbox, Archive, a folder this version does not know) it stands for
- *    the whole conversation except what is in Drafts or Trash. That is what puts the user's own
- *    sent message into the Inbox conversation its reply arrived in.
- *
- * A **label view** (a label, or Starred) is not a folder: a thread has a row there when one of its
- * messages carries the label outside Trash, and the row stands for those messages only
- * ([countedInLabel]).
+ * ⚠⚠ The rules themselves are [MailThreadRules], in `:mail-service`: Control's thread index builds
+ * its rows from the same copy (`mail-mailbox-thread-index.md` §5.2), so the two can never disagree
+ * about which conversation a folder lists. This object turns their rows into [MailConversation]s and
+ * keeps what only the screen needs: the user left out of a row's people, the sidebar and the tree.
  *
  * ⚠ Pure and total: no clock, no I/O. `MailThreadsTest` pins each rule.
  */
 object MailThreads {
 
-    /** Folders whose rows stand only for the messages actually in them. */
-    private val OWN_MESSAGES_ONLY = setOf(MailFolder.SENT, MailFolder.DRAFTS, MailFolder.TRASH)
-
-    /** Never counted into another folder's conversation. */
-    private val NEVER_BORROWED = setOf(MailFolder.DRAFTS, MailFolder.TRASH)
-
     /** The messages a row for [threadId] in [folder] stands for, oldest first. */
-    fun counted(all: List<MailMessageSummary>, threadId: String, folder: String): List<MailMessageSummary> {
-        val thread = all.filter { it.threadId == threadId }
-        val inFolder = thread.filter { it.folder == folder }
-        if (inFolder.isEmpty()) return emptyList()
-        val counted = if (folder in OWN_MESSAGES_ONLY) inFolder else thread.filter { it.folder == folder || it.folder !in NEVER_BORROWED }
-        return counted.sortedWith(compareBy<MailMessageSummary> { it.atEpochMs }.thenBy { it.messageId })
-    }
+    fun counted(all: List<MailMessageSummary>, threadId: String, folder: String): List<MailMessageSummary> =
+        MailThreadRules.counted(all, threadId, folder)
 
     /** The rows of [folder], newest conversation first. */
     fun conversations(all: List<MailMessageSummary>, folder: String): List<MailConversation> =
-        if (folder == MailFolder.DRAFTS) {
-            all.filter { it.folder == folder }.map(::draftRow).sortedWith(compareByDescending<MailConversation> { it.latest.atEpochMs }.thenBy { it.key })
-        } else {
-            threadRows(all, folder)
-        }
-
-    private fun threadRows(all: List<MailMessageSummary>, folder: String): List<MailConversation> =
-        rows(all, all.filter { it.folder == folder }.map { it.threadId }.distinct()) { threadId ->
-            counted(all, threadId, folder) to { message: MailMessageSummary -> message.folder == folder }
-        }
+        MailThreadRules.folderRows<MailPerson, MailMessageSummary>(all, folder).map { it.toConversation() }
 
     /**
      * The messages a row for [threadId] in the view of [labelId] stands for, oldest first: those
-     * of the thread that carry the label, except what is in Trash. A label is orthogonal to the
-     * folder, so a label view gathers its messages from every folder but the one being emptied.
+     * of the thread that carry the label, except what is in Spam or Trash.
      */
     fun countedInLabel(all: List<MailMessageSummary>, threadId: String, labelId: String): List<MailMessageSummary> =
-        all.filter { it.threadId == threadId && labelId in it.labels && it.folder != MailFolder.TRASH }
-            .sortedWith(compareBy<MailMessageSummary> { it.atEpochMs }.thenBy { it.messageId })
+        MailThreadRules.countedInLabel(all, threadId, labelId)
 
     /** The rows of the view of [labelId] (a label, or `MailLabel.STARRED`), newest conversation first. */
     fun labelConversations(all: List<MailMessageSummary>, labelId: String): List<MailConversation> =
-        rows(all, all.filter { labelId in it.labels && it.folder != MailFolder.TRASH }.map { it.threadId }.distinct()) { threadId ->
-            countedInLabel(all, threadId, labelId) to { _: MailMessageSummary -> true }
-        }
+        MailThreadRules.labelRows<MailPerson, MailMessageSummary>(all, labelId).map { it.toConversation() }
 
     /**
-     * One row per thread of [threadIds]. [select] gives the messages a row stands for, and which of
-     * them count towards its being unread.
-     */
-    private fun rows(
-        all: List<MailMessageSummary>,
-        threadIds: List<String>,
-        select: (String) -> Pair<List<MailMessageSummary>, (MailMessageSummary) -> Boolean>,
-    ): List<MailConversation> =
-        threadIds.asSequence()
-            .mapNotNull { threadId ->
-                val (counted, here) = select(threadId)
-                row(threadId, counted, here)
-            }
-            // The id breaks ties, so two conversations with the same newest time keep one order.
-            .sortedWith(compareByDescending<MailConversation> { it.latest.atEpochMs }.thenBy { it.threadId })
-            .toList()
-
-    /**
-     * [row] without the user among its people: a party at one of [own] (the user's own internet
+     * A row without the user among its people: a party at one of [own] (the user's own internet
      * addresses, lower-cased) is the user, never one of "the people" a row names.
      *
      * ⚠ A conversation the user is alone in (a note to self) is left with no people; the screen
@@ -97,6 +48,22 @@ object MailThreads {
     fun withoutUser(row: MailConversation, own: Set<String>): MailConversation =
         if (own.isEmpty()) row else row.copy(participants = withoutUser(row.participants, own))
 
+    /**
+     * [row] with its contacts named from [names] (fingerprint to the contact's name): a contact's
+     * name wins over the one the message gave, as `TenshuMailRepository` names a message's parties.
+     * ⚠ A listing stores only the message's names (`mail-mailbox-thread-index.md` §9.3), so a paged
+     * row is named here, never in Control: renaming a contact rewrites no listing.
+     */
+    fun named(row: MailConversation, names: Map<String, String>): MailConversation {
+        if (names.isEmpty()) return row
+        fun MailPerson.named(): MailPerson = names[fingerprint]?.takeIf { fingerprint.isNotEmpty() && it.isNotBlank() }?.let { copy(name = it) } ?: this
+        val latest = row.latest
+        return row.copy(
+            latest = latest.copy(sender = latest.sender?.named(), recipients = latest.recipients.map { it.named() }),
+            participants = row.participants.map { it.named() },
+        )
+    }
+
     /** [people] without a party at one of [own], in the same order. */
     fun withoutUser(people: List<MailPerson>, own: Set<String>): List<MailPerson> =
         if (own.isEmpty()) people else people.filter { it.address.lowercase() !in own }
@@ -105,54 +72,29 @@ object MailThreads {
      * Everyone in [counted] (oldest first), newest first, without repeats. The user's own message
      * adds whom it was written to, never its sender: the user.
      */
-    fun people(counted: List<MailMessageSummary>): List<MailPerson> =
-        counted.asReversed()
-            .flatMap { if (it.own) it.recipients else listOfNotNull(it.sender) }
-            .distinctBy { it.fingerprint.ifEmpty { it.address } }
+    fun people(counted: List<MailMessageSummary>): List<MailPerson> = MailThreadRules.people(counted)
 
     /**
      * The row [folder] lists for [threadId], or `null` if none of its messages is there. [all] may
      * be every message or only the thread's. ⚠ Not for Drafts, where a row is one draft.
      */
     fun threadRow(all: List<MailMessageSummary>, threadId: String, folder: String): MailConversation? =
-        row(threadId, counted(all, threadId, folder)) { it.folder == folder }
-
-    /**
-     * The row for [threadId] standing for [counted] (oldest first), or `null` when it is empty.
-     * [here] tells which of them count towards its being unread.
-     */
-    private fun row(
-        threadId: String,
-        counted: List<MailMessageSummary>,
-        here: (MailMessageSummary) -> Boolean,
-    ): MailConversation? {
-        val latest = counted.lastOrNull() ?: return null
-        return MailConversation(
-            key = threadId,
-            threadId = threadId,
-            latest = latest,
-            participants = people(counted),
-            count = counted.size,
-            // ⚠ Unread is about what is *in this folder*: a row must not look unread
-            // because of a message the user can only reach from another folder.
-            unread = counted.any { !it.read && here(it) },
-            hasAttachments = counted.any { it.attachmentCount > 0 },
-            labels = counted.flatMapTo(LinkedHashSet()) { it.labels },
-            folders = counted.map { it.folder }.distinct(),
-        )
-    }
+        MailThreadRules.threadRow<MailPerson, MailMessageSummary>(all, threadId, folder)?.toConversation()
 
     /** The row Drafts lists for [draft]: every draft is a row of its own. */
-    fun draftRow(draft: MailMessageSummary): MailConversation = MailConversation(
-        key = draft.messageId,
-        threadId = draft.threadId,
-        latest = draft,
-        participants = draft.recipients.distinctBy { it.fingerprint.ifEmpty { it.address } },
-        count = 1,
-        unread = !draft.read,
-        hasAttachments = draft.attachmentCount > 0,
-        labels = draft.labels,
-        folders = listOf(draft.folder),
+    fun draftRow(draft: MailMessageSummary): MailConversation =
+        MailThreadRules.draftRow<MailPerson, MailMessageSummary>(draft).toConversation()
+
+    private fun MailThreadRow<MailPerson, MailMessageSummary>.toConversation() = MailConversation(
+        key = key,
+        threadId = threadId,
+        latest = latest,
+        participants = participants,
+        count = count,
+        unread = unread,
+        hasAttachments = hasAttachments,
+        labels = labels,
+        folders = folders,
     )
 
     /**
@@ -167,6 +109,21 @@ object MailThreads {
         fun unread(folder: String) = all.count { it.folder == folder && !it.read }
         return system.map { MailboxFolder(it, unread(it)) } +
             user.map { MailboxFolder(it.labelId, unread(it.labelId), name = it.name, depth = it.depth) }
+    }
+
+    /**
+     * The sidebar from Control's per-view numbers rather than from every message
+     * (`mail-mailbox-thread-index.md` §5.4): the same list [folders] makes from the mail, rule 7
+     * included, since a folder this version does not know has totals of its own while it lists
+     * anything. ⚠ `MailPagedListingTest` holds the two to the same answer.
+     */
+    fun foldersFromTotals(totals: List<MailViewTotal>, userFolders: List<MailLabelInfo> = emptyList()): List<MailboxFolder> {
+        val user = tree(userFolders.filter { it.kind == MailLabel.Kind.FOLDER })
+        val userIds = user.map { it.labelId }.toSet()
+        val unread = totals.filter { !it.label }.associate { it.viewId to it.unread }
+        val system = SIDEBAR + unread.keys.filter { it !in SIDEBAR && it !in userIds }.sorted()
+        return system.map { MailboxFolder(it, unread[it] ?: 0) } +
+            user.map { MailboxFolder(it.labelId, unread[it.labelId] ?: 0, name = it.name, depth = it.depth) }
     }
 
     /**
@@ -198,5 +155,8 @@ object MailThreads {
     }
 
     /** The order the sidebar lists the known folders in. */
-    val SIDEBAR: List<String> = listOf(MailFolder.INBOX, MailFolder.DRAFTS, MailFolder.SENT, MailFolder.ARCHIVE, MailFolder.TRASH)
+    val SIDEBAR: List<String> = listOf(MailFolder.INBOX, MailFolder.DRAFTS, MailFolder.SENT, MailFolder.ARCHIVE, MailFolder.SPAM, MailFolder.TRASH)
+
+    /** Folders a label view leaves out: what is being emptied, and what is suspected spam. */
+    val OUTSIDE_LABEL_VIEWS: Set<String> = MailThreadRules.OUTSIDE_LABEL_VIEWS
 }

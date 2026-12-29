@@ -14,12 +14,12 @@ kotlin {
 
 android {
     namespace = "app.tenshu.contacts.android"
-    compileSdk = 37
+    compileSdk { version = release(37) { minorApiLevel = 2 } }
 
     defaultConfig {
         applicationId = "app.tenshu.contacts.android"
         minSdk = 24
-        targetSdk = 36
+        targetSdk = 37
     }
 
     buildFeatures {

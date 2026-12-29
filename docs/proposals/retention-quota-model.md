@@ -227,7 +227,10 @@ backdates the record's `iat` by 30 s (`AccountClosureMinter.IAT_BACKDATE_SEC`), 
 refuses a future `iat` with no leeway and a persistently fast commerce clock would otherwise fail every
 post; grace runs from `closed`, so the backdate brings no deletion forward. Each sweep logs its
 outcomes by HTTP status (e.g. `2 delivered (1×200 reclaimed, 1×202 within grace), 1 failed (1×401)`),
-counts only, so a run of `401`s is visible.
+counts only, so a run of `401`s is visible. ⚠ A `202` the relay holds for a reason that does not end with the
+grace is named (`1×202 contested_held`, `1×202 not_witnessed`). Many are right to stay (the person is back on a new
+account); one still there past the closure's 30 days is worth a look
+([`erasure-request-runbook.md`](../policy/erasure-request-runbook.md)).
 
 `ACCOUNT_CLOSURE_RECLAIM` defaults **`false`** and `ACCOUNT_CLOSURE_GRACE_MS` defaults to 30 days —
 ⚠ a *default*, not a policy; D4 requires it stay configurable so the operational window can match
@@ -363,6 +366,10 @@ user can now *ask* for the content deletion this section describes, and since 20
 removes the email, so the same person signing in again from the same device gets a *new* account
 bound to the *same* `ownerId`; minting for the erased one would reclaim the files the new one uses.
 So "signing in again within the grace window keeps the files" is the self-service form of reopening.
+⚠⚠ **That skip alone did not keep the promise** (fixed 2026-12-15): it lasts only while the new account stays bound
+to the realm. Once it signed in on another realm, or closed, the first closure was minted again with its grace long
+over. The relay now holds a closure older than a credential the realm's own devices have presented
+(`AccountClosureReclaimer`, threat model T-CB-15).
 
 ### 3.3a Closure erases the whole owner, not only content — F12 as built (2026-10-27)
 
@@ -387,6 +394,10 @@ meant "tier 1 is kept for ever".
    the ledger, batch by batch under the store lock. ⚠ A crash or failed object-store delete leaves
    ledger rows, and the next closure post (hourly) finishes them — where `reclaimOwner` used to leave
    bytes nothing would ever name again. `reclaimOwner` itself now runs the same two phases.
+   ⚠⚠ **The ordered log goes in this step too, in batches** (amended 2026-12-17; `OwnerLogStore`). As part of step 1 it
+   needed as much free disk as the log is large, because SQLite writes every page of a transaction to the WAL first, so
+   erasing a very large realm failed on the full disk it would have relieved. From step 1's commit on no route serves
+   the owner; a crash part way leaves the remaining rows under that owner id, and the next closure post deletes them.
 3. **Re-runnable.** A second post on an erased owner reports zeros; the 200 body gains `rowsErased`.
 
 **What survives, deliberately** — one row: `erased_realm(owner_id, erased_at)`
@@ -682,7 +693,8 @@ safe by construction rather than by luck.
   content here" (pinned content is outside it entirely);
 - **the free-disk floor** — `FileSyncPreferences.MinFreeSpaceBytes` (1 GiB) against
   `FileDatabase.availableSpaceBytes()`. A cache's correct answer to a nearly-full *device* is to
-  yield, whatever the user's own limit says.
+  yield, whatever the user's own limit says. Since 2026-12-17 the download half respects it too (it drops cache first where that makes the room): pinned
+  content is never evicted, so a device that pins more than it holds, as every hub may, filled its disk.
 
 **⚠ The ceiling ships at `0` = unlimited; only the floor is on by default.** D6 asks for a
 platform-tuned non-zero default, but a default-on ceiling with no screen to see or change it

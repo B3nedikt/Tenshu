@@ -61,11 +61,27 @@ struct ConnectToControlView: View {
         }
     }
 
+    // MARK: - Layout
+
+    /// Both screens' container: the content fills the height when it fits and scrolls when it does
+    /// not (large Dynamic Type, a small phone in landscape). On iPad the column stays readable
+    /// instead of stretching the button across the screen.
+    private func page<Content: View>(@ViewBuilder _ content: @escaping () -> Content) -> some View {
+        GeometryReader { geo in
+            ScrollView {
+                VStack(spacing: 20, content: content)
+                    .padding()
+                    .frame(maxWidth: 480, minHeight: geo.size.height)
+                    .frame(maxWidth: .infinity)
+            }
+        }
+    }
+
     // MARK: - The first-run chooser (§4.4)
 
     private func chooser(_ setUpHere: @escaping () async throws -> SetUpHereResult) -> some View {
-        VStack(spacing: 20) {
-            Spacer()
+        page {
+            Spacer(minLength: 0)
 
             Image(systemName: "lock.shield")
                 .font(.system(size: 64))
@@ -79,7 +95,6 @@ struct ConnectToControlView: View {
                 .font(.body)
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.secondary)
-                .padding(.horizontal, 32)
 
             setUpStatus
 
@@ -99,14 +114,13 @@ struct ConnectToControlView: View {
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
             .disabled(setUp == .running)
-            .padding(.horizontal, 32)
 
-            Spacer()
+            Spacer(minLength: 0)
 
             // ⚠⚠ Never removed once seen: a row that vanishes when tapped reads as a dead control
             // (guideline 2.1) or a hidden feature (5.6). With Control missing and no store link (its
             // App Store id unset) the button gives way to a line saying what it needs.
-            VStack(spacing: 8) {
+            VStack(spacing: 4) {
                 Text("Already use Tenshu on another device, or have a recovery phrase?")
                     .font(.footnote)
                     .multilineTextAlignment(.center)
@@ -120,21 +134,19 @@ struct ConnectToControlView: View {
                     Button {
                         openControl()
                     } label: {
-                        controlMissing ? Text("Get Tenshu Control") : Text("Open Tenshu Control")
+                        (controlMissing ? Text("Get Tenshu Control") : Text("Open Tenshu Control"))
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
                     }
                     .font(.footnote.weight(.semibold))
                     .disabled(setUp == .running)
                 }
             }
-            .padding(.horizontal, 32)
-            .padding(.bottom, 16)
 
             #if DEV_HARNESS
             if let devStub { devStubControls(devStub) }
             #endif
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding()
     }
 
     /// One line for a setup that did not land. Each case its own literal (see the type's note).
@@ -189,8 +201,8 @@ struct ConnectToControlView: View {
     // MARK: - Forward to Control (ADR 0022)
 
     private var forwardToControl: some View {
-        VStack(spacing: 20) {
-            Spacer()
+        page {
+            Spacer(minLength: 0)
 
             Image(systemName: "shield.lefthalf.filled")
                 .font(.system(size: 64))
@@ -203,7 +215,6 @@ struct ConnectToControlView: View {
                 .font(.body)
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.secondary)
-                .padding(.horizontal, 32)
 
             if !storeUnavailable {
                 Button {
@@ -215,7 +226,6 @@ struct ConnectToControlView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
-                .padding(.horizontal, 32)
             }
 
             if storeUnavailable {
@@ -226,24 +236,20 @@ struct ConnectToControlView: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
-                    .padding(.horizontal, 32)
             } else if controlMissing {
                 Label("Tenshu Control isn’t installed on this iPhone yet.",
                       systemImage: "arrow.down.app")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
-                    .padding(.horizontal, 32)
             }
 
-            Spacer()
+            Spacer(minLength: 0)
 
             #if DEV_HARNESS
             if let devStub { devStubControls(devStub) }
             #endif
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding()
     }
 
     /// The body sentence. Two literals, one per state, so each is its own catalogue key.
@@ -294,6 +300,5 @@ private extension View {
         self.font(.footnote)
             .foregroundStyle(.secondary)
             .multilineTextAlignment(.center)
-            .padding(.horizontal, 32)
     }
 }

@@ -29,16 +29,20 @@ import java.io.IOException
 class ParcelFileDescriptorCache : TComponent {
     private val cache: MutableMap<String, ParcelFileDescriptor> = mutableMapOf()
 
+    @Synchronized
     fun get(key: String): ParcelFileDescriptor? = cache[key]
 
+    @Synchronized
     fun put(key: String, value: ParcelFileDescriptor) {
         cache.put(key, value)?.closeSilently()
     }
 
+    @Synchronized
     fun remove(key: String) {
         cache.remove(key)?.closeSilently()
     }
 
+    @Synchronized
     fun clear() {
         cache.values.forEach { it.closeSilently() }
         cache.clear()
@@ -67,6 +71,14 @@ class ParcelFileDescriptorCache : TComponent {
     fun removeFrom(clientId: String, key: String) {
         remove(senderScopedKey(clientId, key))
     }
+
+    /**
+     * Hands the descriptor to the caller, who closes it: the slot is empty afterwards, so a second descriptor
+     * sent under the same key neither closes this one under its reader nor is closed by that reader's end.
+     */
+    @Synchronized
+    fun takeFrom(clientId: String, key: String): ParcelFileDescriptor? =
+        cache.remove(senderScopedKey(clientId, key))
 
     private fun ParcelFileDescriptor.closeSilently() {
         try {

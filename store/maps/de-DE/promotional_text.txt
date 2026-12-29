@@ -1,1 +1,1 @@
-Sieh die Orte, die Timeline aufgezeichnet hat, auf einer Karte, die auf deinem Gerät entsteht, aus Regionen, die du herunterlädst. Maps nutzt nie deinen Standort.
+Füge Orte per Markierung hinzu und sieh sie auf einer Karte, die dein Gerät zeichnet: aus einem eingebauten Gebiet und geladenen Regionen. Maps nutzt nie deinen Standort.

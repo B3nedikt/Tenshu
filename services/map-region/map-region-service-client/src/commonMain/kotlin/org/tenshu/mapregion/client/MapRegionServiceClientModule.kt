@@ -18,7 +18,9 @@ import org.tenshu.core.mapregion.RegionCatalog
 import org.tenshu.core.mapregion.RegionDownloadProgress
 import org.tenshu.core.mapregion.RegionEntry
 import org.tenshu.core.mapregion.DownloadProgress
+import org.tenshu.core.mapregion.ForwardGeocode
 import org.tenshu.core.mapregion.GeocodedPlace
+import org.tenshu.core.mapregion.PlaceCandidate
 import org.tenshu.core.mapregion.LinesServing
 import org.tenshu.core.mapregion.NearestTransitStop
 import org.tenshu.core.mapregion.ReverseGeocodePlace
@@ -31,6 +33,7 @@ import org.tenshu.mapregion.client.impl.InstalledRo
 import org.tenshu.mapregion.client.impl.MapRegionServiceRo
 import org.tenshu.mapregion.client.impl.ReadRegionRangeRo
 import org.tenshu.mapregion.client.impl.DownloadProgressRo
+import org.tenshu.mapregion.client.impl.ForwardGeocodeRo
 import org.tenshu.mapregion.client.impl.LinesServingRo
 import org.tenshu.mapregion.client.impl.NearestTransitStopRo
 import org.tenshu.mapregion.client.impl.ReverseGeocodeRo
@@ -90,6 +93,17 @@ val mapRegionServiceClientModule = tModule {
         roFactory = { chain, ctx ->
             object : CompositeRo(chain, ctx, GeocodedPlace.Schema), GeocodedPlace {
                 override val schema: CompositeSchema get() = GeocodedPlace.Schema
+            }
+        }
+    )
+
+    // Same trap as `GeocodedPlace` above: `forwardGeocode` returns a list of these.
+    type(
+        interfaceClass = PlaceCandidate::class,
+        dataSchema = PlaceCandidate.Schema,
+        roFactory = { chain, ctx ->
+            object : CompositeRo(chain, ctx, PlaceCandidate.Schema), PlaceCandidate {
+                override val schema: CompositeSchema get() = PlaceCandidate.Schema
             }
         }
     )
@@ -168,6 +182,12 @@ val mapRegionServiceClientModule = tModule {
         interfaceClass = ReverseGeocodeCandidates::class,
         protocolSchema = ReverseGeocodeCandidates.Schema,
         roFactory = ::ReverseGeocodeCandidatesRo
+    )
+
+    operation(
+        interfaceClass = ForwardGeocode::class,
+        protocolSchema = ForwardGeocode.Schema,
+        roFactory = ::ForwardGeocodeRo
     )
 
     operation(

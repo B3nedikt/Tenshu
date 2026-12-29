@@ -99,7 +99,7 @@ Read at `b14ba029f`, then rechecked at `53418f24f` after the relay guard and mem
 | `deletionPointOf` returns any stored tombstone, with no version comparison, and a recreate does not clear it | `TombstoneRegistry` | A deletion point alone does not prove the current file was deleted (§3.3) |
 | `realm_allowance` only grows, and **self-service account deletion removes its rows immediately** | `reserveRealmAllowance`, `eraseAccount` | The account→realm link is gone before any 30-day grace ends (§7.2) |
 | An operator's close calls `closeAccount`, which leaves `realm_allowance` alone | `AdminRouting`, `closeAccount` | Closure must read closed accounts too, not only erased ones (§7.2) |
-| An account witness is recorded only on the bearer-token write path. Record proofs and `GET /sync/usage` record none | `EntitlementEnforcement`, `reportableQuota` | A witness cannot show that a session-less device is still in use (§7.4) |
+| An account witness is recorded only from a bearer token. Record proofs record none (⚠ `GET /sync/usage` records one since 2026-12-15) | `EntitlementEnforcement`, `reportableQuota` | A witness cannot show that a session-less device is still in use (§7.4) |
 
 ### 1.2 Where the repeated 401s come from
 
@@ -1033,12 +1033,16 @@ closure (below).
 - **Contested**: past grace, held while `latest_credential_issued_at` is more than a minute after `closedAt` (a token
   minted in the closing second must not hold it for good), else until
   `heldUntil`, answering `202 contested_held` (`heldUntil` null while a newer credential holds it). Then the ordinary
-  brakes apply, the witness included.
+  brakes apply, the witness included. ⚠⚠ *Since 2026-12-15* the newer credential holds an **uncontested** personal
+  record the same way: the returning owner's old closure becomes one as soon as their new account is bound elsewhere
+  (threat model T-CB-15).
 - `latest_credential_issued_at` is raised by a valid credential naming the owner, presented by a device authenticated
   as that owner: a token's `iat` on a write (gated or not) and on `GET /sync/usage`, and a signed record's `validFrom`
   on a write and on usage (the session-less paired device). ⚠⚠ Never by a member device of a shared realm, a blinded
   token, a credential naming another owner, or a call with no authenticated device. Only ever raised; erased with the
-  owner. ⚠ `/sync/usage` raises it but records no account witness: a read is no evidence of whose account writes.
+  owner. ⚠⚠ *Since 2026-12-15* a token on `/sync/usage` also records its account witness, which only a write did before:
+  raising the issue time alone holds the older closures and leaves the newer account's own unwitnessed, so a realm whose
+  accounts are all closed would be kept for ever. Never from a member device, whose token would mark the share personal.
 - `standing` (`SharedRealmClosureNotices`): the **notice** carried by the newest shared-realm record whose proof the
   relay verified (itself verified, of that realm and closure time, with the notice scope) is kept **in memory** while
   it is valid, and served as `accountClosure` (with `closureErasesAt = closedAt + grace` and the realm's
@@ -1871,8 +1875,8 @@ the test JVM.
 
 An owner device whose share a closure erased on its master proof (its personal realm surviving) kept the custody rows,
 showed the share as live and retried for good: the relay serves no stop record for such a realm, only `realmErased`.
-- **Relay:** `RealmEnds.stop` and `.cancel` answer `erased` for a held stop whose realm `isErased`, and mark the record
-  erased as the sweep would. ⚠⚠ A **cancelled** record stays cancelled: marked erased, `standing` would serve its signed
+- **Relay:** `RealmEnds.stop` and `.cancel` answer `erased` for a held stop whose realm `isErased`, without storing it: the
+  record stays held, so the sweep still comes for the bytes a closure may have left. ⚠⚠ A **cancelled** record stays cancelled: marked erased, `standing` would serve its signed
   deletion and members would delete their copies on a stop the owner undid, where a closure only ever asks them (R6).
 - **Owner device:** with no stop row (or a cancelled one), `realmErased` ends the share there as a released stop does: a
   `RealmStop` saved `released` (synced, so every owner device ends its copy), then the usual cleanup. ⚠⚠⚠ **Nothing is

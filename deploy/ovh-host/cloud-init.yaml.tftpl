@@ -26,8 +26,7 @@ packages:
   - gnupg
   - rsync
   - jq
-  # ⚠ The relay's nightly backup shells out to sqlite3 (VACUUM INTO, integrity_check), and the
-  #   migration verifies row counts with it. Not preinstalled on the image.
+  # The migration verifies row counts with it and the runbooks use it. Not preinstalled on the image.
   - sqlite3
   # The backup and blob-mirror scripts upload with boto3; the migration's bucket copy uses it too.
   - python3-boto3
@@ -41,9 +40,11 @@ write_files:
   #
   # Two hooks, because Docker splits the traffic:
   #  - INPUT: sshd, and Docker's userland proxy (docker-proxy), which is what answers on [::]:80/443
-  #    when IPv6 NAT is off.
-  #  - FORWARD: a published IPv4 port is DNATed to the container and never touches INPUT, which is
-  #    why a plain `ufw` does not cover Docker. The rule drops any DNATed connection whose ORIGINAL
+  #    for a compose network WITHOUT IPv6.
+  #  - FORWARD: a published port is DNATed to the container and never touches INPUT, which is why a
+  #    plain `ufw` does not cover Docker. IPv4 always; IPv6 too on a network with `enable_ipv6`, as
+  #    the relay, commerce and mail stacks have (docs/how-to/server-logging.md "Client addresses
+  #    over IPv6"). The table is `inet`, so one rule covers both. The rule drops any DNATed connection whose ORIGINAL
   #    destination port is not 80/443, so a stray `ports: "5432:5432"` stays unreachable.
   # ⚠ No `flush ruleset` (Ubuntu's stock file has one): restarting nftables.service would then wipe
   #   Docker's own tables and cut every container off until Docker restarts. Only our table is
@@ -155,7 +156,17 @@ write_files:
         # ⚠ By UUID, not by /dev name: OVH does not promise the same name after a reboot.
         UUID="$(blkid -s UUID -o value "$${VOL_DEV}")"
         grep -q " $${DATA_MOUNT} " /etc/fstab || echo "UUID=$${UUID} $${DATA_MOUNT} ext4 defaults,nofail,discard 0 2" >> /etc/fstab
-        chmod 0777 "$${DATA_MOUNT}"
+        # ⚠⚠ The mount point is what keeps other accounts out of the data; the files inside keep the
+        # modes their writers give them. The owner is per role (variables.tf `data_owner`): whoever
+        # opens the files from outside a root container has to be in it, the nightly backup included.
+        chown "${data_owner}" "$${DATA_MOUNT}"
+        chmod 0750 "$${DATA_MOUNT}"
+        # ⚠⚠ `nofail` above keeps the box bootable without the volume, so nothing else makes Docker
+        # wait for it. Without this the stack can start on the empty directory under the mount point:
+        # an empty database that looks healthy. No volume, no Docker.
+        mkdir -p /etc/systemd/system/docker.service.d
+        printf '[Unit]\nRequiresMountsFor=%s\n' "$${DATA_MOUNT}" > /etc/systemd/system/docker.service.d/10-tenshu-data-mount.conf
+        systemctl daemon-reload
       fi
 
       mkdir -p /opt/tenshu

@@ -32,6 +32,17 @@ ssh "root@${HOST}" "set -euo pipefail
   ${COMPOSE} ps"
 
 echo "Verifying…"
-ssh "root@${HOST}" "curl -fsS http://localhost/ >/dev/null && echo" \
-  && echo "Apex is up." \
-  || echo "Apex did not answer yet — check: ssh root@${HOST} '${COMPOSE} logs --tail=100 apex'"
+# ⚠⚠ The page itself, over HTTPS and from this box whatever DNS says. Port 80 is only Caddy's redirect: it answers
+# without a certificate and without a site. APEX_DOMAIN can be a list; its first name is the site's.
+if ! ssh "root@${HOST}" "cd /opt/tenshu/repo
+  domain=\$(${COMPOSE} exec -T apex printenv APEX_DOMAIN </dev/null | cut -d, -f1 | tr -d ' ')
+  [ -n \"\$domain\" ] || exit 1
+  for _ in \$(seq 1 45); do
+    curl -fsS -m 10 -o /dev/null --resolve \"\$domain:443:127.0.0.1\" \"https://\$domain/\" 2>/dev/null && exit 0
+    sleep 2
+  done
+  exit 1"; then
+  echo "FAILED: the site is not being served — check: ssh root@${HOST} '${COMPOSE} logs --tail=100 apex'" >&2
+  exit 1
+fi
+echo "The site is being served."

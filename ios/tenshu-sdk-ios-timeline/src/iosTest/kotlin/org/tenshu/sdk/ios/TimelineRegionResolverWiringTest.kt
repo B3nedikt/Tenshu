@@ -5,6 +5,7 @@ package org.tenshu.sdk.ios
 import app.tenshu.mapregion.app.IosRegionBundleStager
 import app.tenshu.mapregion.app.RegionTerminus
 import app.tenshu.timeline.model.GeoPoint
+import app.tenshu.timeline.ui.screens.home.HomeTab
 import app.tenshu.timeline.ui.screens.trip.TripDetailUiState
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.usePinned
@@ -102,6 +103,8 @@ class TimelineRegionResolverWiringTest {
         TimelineSurface.installRegionResolver(resolver)
 
         val home = vms.own(TimelineSurface.homeViewModel())
+        // Places are read when their tab is first shown, not with Home.
+        home.tabShown(HomeTab.Places)
         advanceUntilIdle()
         val state = home.uiState.value
         val momentId = state.days.firstNotNullOf { it.moments.firstOrNull() }.id

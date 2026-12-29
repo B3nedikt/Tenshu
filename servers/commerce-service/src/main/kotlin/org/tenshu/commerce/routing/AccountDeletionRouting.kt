@@ -182,7 +182,7 @@ fun Route.configureAccountDeletionRouting(
         }
         // Before the lookup, keyed on the address, exactly as /verify: bounds guessing across
         // re-issued codes, and a 429 leaks nothing about whether the account exists.
-        if (!limits.allowVerify(target.email, nowMs)) {
+        if (!limits.allowVerify(call.clientIp(), target.email, nowMs)) {
             call.respond(HttpStatusCode.TooManyRequests, mapOf("error" to "rate_limited"))
             return@post
         }

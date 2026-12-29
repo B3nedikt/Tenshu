@@ -1,8 +1,8 @@
 // Drive's own iOS framework (`docs/proposals/ios-per-app-frameworks.md` P3): the `TenshuSdk` that
 // drive-ios links, built from Drive's surfaces and `:tenshu-sdk-ios-core` only. It contains no
 // other app's code, so Drive's binary carries no load command for the platform frameworks only
-// other apps use (HealthKit, CoreLocation, CoreBluetooth, CoreMotion). It keeps Photos: the
-// photo backup (`IosPhotoLibrary`, `IosMediaSourceProvider`, `IosPhotoUploadSource`) is Drive's.
+// other apps use (HealthKit, CoreLocation, CoreBluetooth, CoreMotion). It keeps Photos: Drive
+// drains the photo backup, whose iPhone half is `:tenshu-sdk-ios-backup`.
 // `scripts/ios-archive.sh` checks the set on every archive (D7).
 //
 // SKIE with analytics off, `baseName = "TenshuSdk"`, static, the base exports and
@@ -29,6 +29,8 @@ kotlin {
             // Drive's view-model/repository layer — what drive-ios binds to — and the non-Compose
             // paging presenter it api-exposes (`TenshuPagingPresenter`, `Flow<PagingData>`).
             export(project(":drive-shared-logic"))
+            // The photo backup's surface and bridges (`PhotoBackupSurface`, `BackgroundUploadBridge`).
+            export(project(":tenshu-sdk-ios-backup"))
             export(project(":core-paging"))
             // `ListLoadPhase` / `ListLoadState`, which `FilesRepository` rides through
             // `FakeFilesRepository`.
@@ -56,6 +58,7 @@ kotlin {
             dependencies {
                 // Paired with the exports above — an export must be an `api` dependency.
                 api(project(":drive-shared-logic"))
+                api(project(":tenshu-sdk-ios-backup"))
                 api(project(":core-paging"))
                 api(project(":app-list-state"))
                 api(project(":file-service-common"))

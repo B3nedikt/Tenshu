@@ -71,6 +71,19 @@ Then, per box, run what `terraform output verify_hint` prints. `cloud-init statu
 `/opt/tenshu-host/READY` must exist, and for relay and commerce `findmnt` must show the data volume.
 ⚠ The bootstrap waits up to 5 minutes for the data volume and fails if it never appears, rather than
 quietly writing production data to the root disk.
+⚠ Docker is also made to wait for that volume at every later boot (`10-tenshu-data-mount.conf`): a box whose volume is missing
+comes up with no containers at all, which `systemctl status docker` explains, instead of with empty databases. A volume that
+comes later than systemd waits (90 s) needs one command: `mount /mnt/relay_data && systemctl start docker`.
+⚠⚠ The template acts at first boot only, so a box built before this needs both settings by hand (the relay and commerce boxes
+have them since 2026-12-17). For the relay; commerce is `/mnt/commerce_data` with owner `0:0`:
+
+```bash
+mkdir -p /etc/systemd/system/docker.service.d
+printf '[Unit]\nRequiresMountsFor=/mnt/relay_data\n' > /etc/systemd/system/docker.service.d/10-tenshu-data-mount.conf
+systemctl daemon-reload                                        # stops and restarts nothing
+chown 0:10001 /mnt/relay_data && chmod 750 /mnt/relay_data     # relay.db inside stays 644
+systemctl start tenshu-relay-backup && tail -3 /var/log/tenshu-relay-backup.log    # must say OK
+```
 
 Check the S3 keys are really least-privilege before relying on them (the policy is what limits
 them; without it an `objectstore_operator` user reaches every bucket):
@@ -186,8 +199,11 @@ What the run found, all fixed in the scripts since:
   from cloud-init): SSH from `ssh_allowed_cidrs`, 80/443 from anywhere, and a FORWARD rule that
   drops any Docker-published port other than 80/443, which a plain `ufw` would let through. Verified
   from outside on 2026-11-12 over IPv4 with a test container publishing 80, 8081 and 5432: only 80
-  answered. ⚠ IPv6 is configured on the boxes but was **not** tested from outside (no IPv6 route
-  here); the rules are `inet`, so they cover it, and DNS publishes no AAAA.
+  answered. The rules are `inet`, so they cover IPv6 too. Relay and commerce publish AAAA records
+  since 2026-12-15, after their stacks' networks got IPv6 (otherwise every IPv6 client reaches Caddy
+  as the bridge gateway: [`server-logging.md`](server-logging.md) *Client addresses over IPv6*); an
+  outside checker then connected to both over IPv6. ⚠ Two OVH instances in the same /64 cannot reach
+  each other over IPv6 (*no route to host*), so a box is no vantage point for testing another.
   ⚠⚠ The OVH security group is **off** (`security_group = false` in the three tfvars): a new
   project refuses every security-group call while outgoing port 25 is restricted
   (`SMTPPort25Restricted`, ticket opened 2026-11-12). Without it the instance sits in the project's

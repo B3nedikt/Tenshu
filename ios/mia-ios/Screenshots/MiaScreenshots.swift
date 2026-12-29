@@ -14,8 +14,8 @@ import XCTest
 /// ⚠ One launch for everything: Mia keeps its conversation in memory (MQ-D8), so History has
 /// something to show only in the launch that asked.
 ///
-/// ⚠ Settings is walked by no one and never captured: every row there is a "Coming soon" placeholder,
-/// and a store listing must not advertise one.
+/// ⚠ Settings is not captured. ⚠⚠ The App Store listing takes only the screens App Review can
+/// reproduce on one device (`store/mia/listing.json`, `docs/how-to/ios-5-6-audit.md` M1).
 ///
 /// Attachment names are the output file names (`NN-<screen>`), listed in `store/mia/screens.json`.
 /// A new capture takes the next free number, so existing ones never shift.

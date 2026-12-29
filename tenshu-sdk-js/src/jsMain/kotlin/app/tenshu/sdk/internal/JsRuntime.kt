@@ -37,11 +37,14 @@ import org.tenshu.contact.proxy.ContactProxyComponents
 import org.tenshu.contact.proxy.PendingRedemptionStore
 import org.tenshu.contact.proxy.RestInviteRelayClient
 import org.tenshu.sync.common.ContentBlobStore
+import org.tenshu.sync.proxy.RestShareRelayClient
+import org.tenshu.sync.common.ShareRelayClient
 import org.tenshu.sync.common.RealmContext
 import org.tenshu.sync.common.SyncBlockEmitterHolder
 import org.tenshu.contact.proxy.ContactPhotosPropertyWriter
 import org.tenshu.sync.proxy.RealmRegistryHolder
 import org.tenshu.sync.proxy.attachToSyncEngine
+import org.tenshu.sync.proxy.SyncHealthHolder
 import org.tenshu.sync.proxy.SyncProcessorHolder
 import org.tenshu.sync.proxy.impl.OnDemandResolutionImpl
 import org.tenshu.sync.proxy.perRealmDeviceRelay
@@ -557,6 +560,8 @@ internal object JsRuntime : RuntimeContext {
         SyncSchedulerHolder()
     }
 
+    override val syncHealthHolder: SyncHealthHolder by lazy { SyncHealthHolder() }
+
     // Storage-service wiring (web-storage-status.md Bucket 2). The provider
     // feeds `StorageStatus`'s figures; the holder is the Tier-2 enforcement
     // latch read by `storageServiceProxyImplementationFactory` (`CheckCapacity`).
@@ -733,7 +738,7 @@ internal object JsRuntime : RuntimeContext {
     // installs no observer and starts no work.
     private val propertyWriterDelegate: ExternalPropertyWriter by lazy {
         DelegatingExternalPropertyWriter(
-            FileBytesPropertyWriter(fileDatabase = fileDatabase),
+            FileBytesPropertyWriter(fileDatabase = fileDatabase, emitterHolder = syncBlockEmitterHolder),
             WorkoutStreamsPropertyWriter(fileDatabase = fileDatabase),
             // Contacts (`contacts-app.md` §9.10): a card's relocated PHOTO lines.
             ContactPhotosPropertyWriter(fileDatabase = fileDatabase),
@@ -859,6 +864,9 @@ internal object JsRuntime : RuntimeContext {
      */
     var usageWaitSpent = false
 
+    /** Whether a `Storage.status()` already sat out the wait for the first look at the plan record. */
+    var planWaitSpent = false
+
     // The web's only possible write credential. See [RuntimeContext] for why a
     // browser can never present the bearer-token form.
     override val entitlementCredentialProvider: EntitlementRecordCredentialProvider by lazy {
@@ -914,6 +922,20 @@ internal object JsRuntime : RuntimeContext {
         )
     }
     override val contentBlobStore: ContentBlobStore get() = contentBlobStoreLazy.value
+
+    // ⚠⚠ The entitlement proof again: `POST /share` and its chunks are write-gated like the content
+    // plane, and the signed record is the only credential a browser has. A revoke is not gated.
+    override val shareRelayClient: ShareRelayClient by lazy {
+        RestShareRelayClient(
+            baseUrl = configuredRelayBaseUrl,
+            httpClient = httpClient,
+            context = tContext,
+            authTokenProvider = authTokenProvider,
+            entitlementProofProvider = {
+                entitlementCredentialProvider.proofHeader(systemClock.nowEpochMillis())
+            },
+        )
+    }
 
     // Per-dispatch lookup over the composed plugin factory chain
     // (`web-sdk-bundle-splitting.md` §6.2). The core `implementationFactory` is tried first, then each

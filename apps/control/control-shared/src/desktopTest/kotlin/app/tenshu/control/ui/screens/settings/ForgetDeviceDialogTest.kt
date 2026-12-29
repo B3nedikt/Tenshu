@@ -1,6 +1,15 @@
 package app.tenshu.control.ui.screens.settings
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isToggleable
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import androidx.compose.ui.unit.Density
+import app.tenshu.control.ui.screens.sync.phraseWords
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -47,7 +56,9 @@ class ForgetDeviceDialogTest {
         waitForIdle()
 
         // The phrase is on screen at the moment it is about to stop existing here.
-        onNodeWithText(phrase).assertIsDisplayed()
+        phraseWords(phrase).forEachIndexed { index, word ->
+            onNodeWithContentDescription("Word ${index + 1}: $word").performScrollTo().assertIsDisplayed()
+        }
 
         onNodeWithText("Forget this device").performClick()
         waitForIdle()
@@ -196,4 +207,39 @@ class ForgetDeviceDialogTest {
         assertEquals(1, confirmed)
     }
 
+
+    /**
+     * At font scale 2.0 in a landscape phone window the dialog body scrolls, so every word of
+     * a 24-word phrase and the named acknowledgement can be reached while both buttons stay on
+     * screen. Made-up words, not a recovery phrase.
+     */
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun atLargeTextInLandscape_everyWordAndTheAcknowledgementCanBeReached() =
+        runDesktopComposeUiTest(width = 640, height = 360, effectContext = NoMotion) {
+            val synthetic = (1..24).joinToString(" ") { "testword$it" }
+            setContent {
+                CompositionLocalProvider(LocalDensity provides Density(1f, fontScale = 2f)) {
+                    TenshuTheme {
+                        ForgetDeviceDialog(
+                            phrase = synthetic,
+                            acknowledged = false,
+                            onAcknowledgedChange = {},
+                            onConfirm = {},
+                            onDismiss = {},
+                        )
+                    }
+                }
+            }
+            waitForIdle()
+
+            onNodeWithText("Forget this device").assertIsDisplayed()
+            onNodeWithText("Cancel").assertIsDisplayed()
+            phraseWords(synthetic).forEachIndexed { index, word ->
+                onNodeWithContentDescription("Word ${index + 1}: $word").performScrollTo().assertIsDisplayed()
+            }
+            onNode(isToggleable() and hasText("I have saved my recovery phrase"))
+                .performScrollTo()
+                .assertIsDisplayed()
+        }
 }

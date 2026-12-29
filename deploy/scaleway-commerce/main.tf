@@ -93,6 +93,9 @@ locals {
     # base64, because the key is multi-line JSON and a deploy.env line is not.
     google_play_service_account_json_b64 = var.google_play_service_account_json == "" ? "" : base64encode(var.google_play_service_account_json)
     google_play_rtdn_token               = var.google_play_rtdn_token
+    apple_iap_private_key_b64            = var.apple_iap_private_key == "" ? "" : base64encode(var.apple_iap_private_key)
+    apple_iap_key_id                     = var.apple_iap_key_id
+    apple_iap_issuer_id                  = var.apple_iap_issuer_id
 
     review_signin_accounts = var.review_signin_accounts
     review_signin_hmac_key = var.review_signin_hmac_key

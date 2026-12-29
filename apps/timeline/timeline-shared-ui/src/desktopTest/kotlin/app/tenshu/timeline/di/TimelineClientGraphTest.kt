@@ -3,6 +3,7 @@ package app.tenshu.timeline.di
 import app.tenshu.timeline.di.timelineSchemaConfigs
 import org.tenshu.core.common.assertClientGraphRegisters
 import org.tenshu.core.file.FileService
+import org.tenshu.photo.PhotoService
 import org.tenshu.core.place.PlaceService
 import org.tenshu.core.health.HealthService
 import org.tenshu.core.mapregion.MapRegionService
@@ -33,6 +34,7 @@ class TimelineClientGraphTest {
         "health samples joined onto a movement" to HealthService.ID,
         "this device's identity and the schema fence" to SyncService.ID,
         "the realm storage banner" to StorageService.ID,
+        "Google Photos captions from a Takeout import" to PhotoService.ID,
     )
 
     @Test

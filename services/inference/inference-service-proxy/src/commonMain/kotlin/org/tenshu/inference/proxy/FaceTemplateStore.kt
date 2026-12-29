@@ -176,7 +176,9 @@ class InMemoryFaceTemplateStore : FaceTemplateStore {
 
     override suspend fun reject(rejections: List<FaceRejection>): Int = lock.withLock {
         if (stamp == null) return@withLock 0
-        rejected.add(rejections.filter { it.filePath in rows })
+        // ⚠⚠ A PT-5a cannot-link needs BOTH photographs held: its second path is in its key, and a pair
+        // whose other side is already gone would never be dropped by that side's `forget`.
+        rejected.add(rejections.filter { it.filePath in rows && it.pairedPath.let { other -> other == null || other in rows } })
     }
 
     override suspend fun renameRejections(from: String, to: String): Int = rejected.rename(from, to)

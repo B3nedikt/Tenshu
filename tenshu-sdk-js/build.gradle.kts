@@ -160,6 +160,9 @@ kotlin {
             // compares against (`ios-per-app-frameworks.md` §6.2) — compiled here too, so the web's
             // `DeclaredServiceVersionsTest` holds the browser runtime to the SAME list (F7).
             kotlin.srcDir(rootProject.file("ios/tenshu-sdk-ios-core/src/serviceVersionPin/kotlin"))
+            // The crypto known answers the JVM, Android and iOS backends are held to, run here
+            // against the @noble ones (`CryptoBackendVectorsTest`).
+            kotlin.srcDir(rootProject.file("platform/core-common/src/cryptoVectorTest/kotlin"))
             dependencies {
                 implementation(kotlin("test-js"))
                 implementation(libs.kotlinx.coroutines.test)

@@ -5,6 +5,10 @@
   (§1) on which all three skew cases fired at once on one phone. ⚠⚠ **§1.4 is code-verified but not
   measured** — an additive `:core` bump fences older *peer devices* as well as older apps; measure
   it (§10) before building on it.
+- ⚠ **Superseded in part (2026-12-20):** §4.4 and phase VC-2, decision D3, §4.3's wire floor and
+  the core part of VC-1 are replaced by the declared `version` / `apiVersion` / `apiFloor` of
+  [`core-schema-fence-relaxation.md`](core-schema-fence-relaxation.md) §3.7, whose first two
+  phases are built. VC-0 and VC-4 to VC-8 stand as written.
 - **Date:** 2026-09-15
 - **Owner:** Benedikt
 - **Extends:** [`core-schema-evolution.md`](core-schema-evolution.md) (the mechanisms — announce §6,

@@ -95,6 +95,14 @@ class IndexableDocument(
      * reads out of them. It is indexed from another device's OCR text, and publishes both kinds.
      */
     val readsPixels: Boolean = false,
+    /**
+     * Whether another device's synced OCR text, made by the reader named in [SyncedDocumentText.extractor],
+     * misses something this device's reader adds, so the bytes are read here instead while they are here.
+     * ⚠⚠ The case: a photo OCR'd before its caption was read (`photos-embedded-captions.md` §9). Its
+     * OCR blob has no caption, and indexing from it would stamp the photo current with the caption
+     * never read. Bytes not here: the blob is indexed as before.
+     */
+    val rereadsSyncedOcr: (producer: String) -> Boolean = { false },
     val text: suspend () -> DocumentText,
 )
 
@@ -118,6 +126,14 @@ sealed interface DocumentText {
         val mentionText: String = text,
         val mentionsFromPixels: Boolean = source == FileTextMatch.Sources.OCR,
         val mentionsNeedATotal: Boolean = false,
+        /**
+         * The extractor says what goes in the text-layer slot, as [layer], instead of [layerText]
+         * deriving it: an image's caption (`photos-embedded-captions.md` CAP-D4). ⚠ [layer] `null`
+         * with this set publishes NO layer, which is what keeps a library of photos with no caption
+         * from filling the realm with empty blobs.
+         */
+        val layerGiven: Boolean = false,
+        val layer: String? = null,
     ) : DocumentText
 
     /**
@@ -209,6 +225,9 @@ data class DocumentPassResult(
      */
     val completed: Boolean = false,
 ) {
+    /** The pass looked at every document its walk found. ⚠ Unlike [completed], a partial walk counts. */
+    val wentThrough: Boolean get() = !paused && !deferred && !noIndex && !indexLost && !indexUnavailable && !clearedOnWithdrawal
+
     /** A pass is invisible by construction; this line is what a log shows of it. */
     fun summaryLine(): String =
         "DocumentIndexPass -> walked=$documentsWalked indexed=$indexed truncated=$truncated " +
@@ -314,6 +333,15 @@ class DocumentIndexer(
         val ocr = synced?.takeIf { document.readsPixels || ocrMarked }?.ocrStampSuffix.orEmpty()
         val suffix = mentions?.stampSuffix.orEmpty() + synced?.stampSuffix.orEmpty() + ocr
         return if (suffix.isEmpty()) document.extractor else ExtractorStamp(document.extractor.id + suffix, document.extractor.version)
+    }
+
+    /** The document's own read. ⚠⚠ Never a throw that ends the pass: a parser that throws on a hostile file is the case. */
+    private suspend fun readDocument(document: IndexableDocument): DocumentText = try {
+        document.text()
+    } catch (cancellation: CancellationException) {
+        throw cancellation
+    } catch (failure: Throwable) {
+        DocumentText.Failed("threw: ${failure::class.simpleName}")
     }
 
     /**
@@ -622,19 +650,22 @@ class DocumentIndexer(
                 result = result.copy(awaitingText = result.awaitingText + 1)
                 continue
             }
-            var fromSync = synced is SyncedTextRead.Present
-            var outcome = if (synced is SyncedTextRead.Present) {
+            // ⚠ Another device's OCR text from a reader that misses what this one adds: read here,
+            // and only if the bytes are here, then published over it.
+            val ownRead = if (synced is SyncedTextRead.Present && syncedKind == SyncedText.KIND_OCR &&
+                document.rereadsSyncedOcr(synced.value.extractor)
+            ) {
+                readDocument(document).takeUnless { it == DocumentText.NotOnDevice }
+            } else {
+                null
+            }
+            var fromSync = synced is SyncedTextRead.Present && ownRead == null
+            var outcome = if (ownRead != null) {
+                ownRead
+            } else if (synced is SyncedTextRead.Present) {
                 synced.value.asOutcome(syncedKind)
             } else {
-                try {
-                    document.text()
-                } catch (cancellation: CancellationException) {
-                    throw cancellation
-                } catch (failure: Throwable) {
-                    // ⚠⚠ Never a throw that ends the pass: the seam is supposed to return a failure,
-                    // and a parser that throws on a hostile file instead is the case this is for.
-                    DocumentText.Failed("threw: ${failure::class.simpleName}")
-                }
+                readDocument(document)
             }
             // §24.10: the bytes of a document this device reads pixels of are elsewhere, and another
             // device published its text layer. Indexed from that, under a stamp that is never current.
@@ -1102,6 +1133,7 @@ private fun SyncedDocumentText.asOutcome(kind: String): DocumentText.Extracted =
  * found nothing on reads as its text layer (CS5-D11).
  */
 private fun DocumentText.Extracted.layerText(): String? = when {
+    layerGiven -> layer
     source == FileTextMatch.Sources.TEXT_LAYER -> text
     mentionsNeedATotal || text.isBlank() -> null
     mentionsFromPixels -> ""

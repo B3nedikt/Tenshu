@@ -28,12 +28,12 @@ if (outsidePlay) {
 
 android {
     namespace = "app.tenshu.control.android"
-    compileSdk = 37
+    compileSdk { version = release(37) { minorApiLevel = 2 } }
 
     defaultConfig {
         applicationId = "app.tenshu.control.android"
         minSdk = 24
-        targetSdk = 36
+        targetSdk = 37
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -129,6 +129,15 @@ dependencies {
     if (outsidePlay) compileOnly(libs.datatransportApi)
     debugImplementation(libs.ui.tooling)
     debugImplementation(libs.ui.test.manifest)
+}
+
+// `CheckoutReturnLinkTest` reads these two files as text. ⚠ Without them as inputs the test task is
+// UP-TO-DATE after either changes, and a renamed return link passes without the test running.
+tasks.withType<Test>().configureEach {
+    inputs.file(layout.projectDirectory.file("src/main/AndroidManifest.xml"))
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.file(rootProject.layout.projectDirectory.file("servers/commerce-service/src/main/kotlin/org/tenshu/commerce/CommerceConfig.kt"))
+        .withPathSensitivity(PathSensitivity.RELATIVE)
 }
 
 // ⚠⚠ Control uploads no Google telemetry (AndroidManifest.xml, the TransportBackendDiscovery

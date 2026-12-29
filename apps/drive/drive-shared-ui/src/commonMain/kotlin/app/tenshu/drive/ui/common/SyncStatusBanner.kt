@@ -1,22 +1,16 @@
 package app.tenshu.drive.ui.common
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
+import app.tenshu.ui.feedback.BannerContent
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.SystemUpdateAlt
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
@@ -52,6 +46,7 @@ import app.tenshu.drive.shared.resources.sync_banner_needs_app_update_both
 import app.tenshu.drive.shared.resources.sync_banner_needs_app_update_control
 import app.tenshu.drive.shared.resources.sync_banner_needs_app_update_this_app
 import app.tenshu.drive.shared.resources.sync_banner_needs_update_text
+import app.tenshu.drive.shared.resources.sync_banner_update_pending_text
 import app.tenshu.drive.shared.resources.sync_banner_offline_text
 import app.tenshu.drive.shared.resources.sync_banner_stop_backup_action
 import app.tenshu.drive.shared.resources.sync_banner_uploading_retrying_text
@@ -108,6 +103,7 @@ fun SyncStatusBanner(
         is SyncBannerState.StorageFull -> Icons.Default.Warning
         SyncBannerState.DeviceUnrecognized -> Icons.Default.Warning
         is SyncBannerState.NeedsUpdate,
+        is SyncBannerState.UpdatePending,
         is SyncBannerState.NeedsAppUpdate -> Icons.Default.SystemUpdateAlt
         is SyncBannerState.Syncing -> Icons.Default.CloudSync
     }
@@ -136,6 +132,7 @@ fun SyncStatusBanner(
         // not interpolated: they are internal `tenshu/…/service` paths with no app-name
         // mapping yet (§7.3's "name the app(s)" half waits on one).
         is SyncBannerState.NeedsUpdate -> stringResource(Res.string.sync_banner_needs_update_text)
+        is SyncBannerState.UpdatePending -> stringResource(Res.string.sync_banner_update_pending_text)
         // ⚠⚠ The app to name is frequently NOT Drive: on Android and desktop one Control-owned
         // proxy serves every app, so CONTROL is the common answer and telling the user to update
         // Drive would leave them stuck after doing exactly what the banner asked.
@@ -188,81 +185,51 @@ fun SyncStatusBanner(
         }
     }
 
+    // LocalOnly routes to storage setup; Deferred offers the one-shot "Sync now over cellular"
+    // (when a handler is wired). Offline and NeedsAttention resolve themselves and have no button.
+    val action: Pair<String, () -> Unit>? = when (state) {
+        is SyncBannerState.Locked ->
+            openControl?.let { stringResource(Res.string.sync_banner_locked_action) to it }
+        is SyncBannerState.LocalOnly ->
+            openStorage?.let { stringResource(Res.string.sync_banner_local_only_action) to it }
+        // Same destination as [LocalOnly] — Control's Services screen, which is the only
+        // surface that shows the plan alongside the real fill level. ⚠ Deliberately NOT an
+        // inline "upgrade" CTA: there is no purchase rail on iOS (IAP is unbuilt, and the
+        // commerce targets are Android + Desktop), and the user who is out of space may
+        // want to delete rather than buy. Services lets them see the position and choose.
+        is SyncBannerState.StorageFull ->
+            openStorage?.let { stringResource(Res.string.sync_banner_storage_full_action) to it }
+        // Re-pairing lives in Control, so this is the same plain launch [Locked] uses. ⚠ No
+        // button where there is no route (desktop), which is why the text above carries the
+        // whole instruction rather than relying on the button.
+        is SyncBannerState.DeviceUnrecognized ->
+            openControl?.let { stringResource(Res.string.sync_banner_device_unrecognized_action) to it }
+        is SyncBannerState.Deferred ->
+            onSyncNow?.let { stringResource(Res.string.sync_banner_deferred_action) to it }
+        is SyncBannerState.Syncing ->
+            onStopBackup?.takeIf { state.stoppableBackup }
+                ?.let { stringResource(Res.string.sync_banner_stop_backup_action) to it }
+        // ⚠ The shared posture decides, so Drive offers *Update* exactly where every other app
+        // does, linking the store or download page of the binary the verdict names
+        // (`core-schema-skew-surface.md` §8.5), and only where that page exists.
+        is SyncBannerState.NeedsAppUpdate ->
+            rememberControlBannerAction(UnreachableReason.Skew(state.update))
+                ?.takeIf { it.kind == ControlBannerAction.Kind.UPDATE }
+                ?.let { stringResource(Res.string.sync_banner_needs_app_update_action) to it.onClick }
+        else -> null
+    }
+
     Surface(
         modifier = modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.secondaryContainer,
         contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Icon(imageVector = icon, contentDescription = null)
-            Text(
-                text = text,
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.weight(1f),
-            )
-            // Action buttons: LocalOnly routes to storage setup; Deferred offers the
-            // "Sync now over cellular" one-shot override (when a handler is wired). The
-            // other states (Offline/Syncing/NeedsAttention) are transient/self-resolving.
-            when (state) {
-                is SyncBannerState.Locked -> if (openControl != null) {
-                    TextButton(onClick = openControl) {
-                        Text(stringResource(Res.string.sync_banner_locked_action))
-                    }
-                }
-                is SyncBannerState.LocalOnly -> if (openStorage != null) {
-                    TextButton(onClick = openStorage) {
-                        Text(stringResource(Res.string.sync_banner_local_only_action))
-                    }
-                }
-                // Same destination as [LocalOnly] — Control's Services screen, which is the only
-                // surface that shows the plan alongside the real fill level. ⚠ Deliberately NOT an
-                // inline "upgrade" CTA: there is no purchase rail on iOS (IAP is unbuilt, and the
-                // commerce targets are Android + Desktop), and the user who is out of space may
-                // want to delete rather than buy. Services lets them see the position and choose.
-                is SyncBannerState.StorageFull -> if (openStorage != null) {
-                    TextButton(onClick = openStorage) {
-                        Text(stringResource(Res.string.sync_banner_storage_full_action))
-                    }
-                }
-                // Re-pairing lives in Control, so this is the same plain launch [Locked] uses. ⚠ No
-                // button where there is no route (desktop), which is why the text above carries the
-                // whole instruction rather than relying on the button.
-                is SyncBannerState.DeviceUnrecognized -> if (openControl != null) {
-                    TextButton(onClick = openControl) {
-                        Text(stringResource(Res.string.sync_banner_device_unrecognized_action))
-                    }
-                }
-                is SyncBannerState.Deferred ->
-                    if (onSyncNow != null) {
-                        TextButton(onClick = onSyncNow) {
-                            Text(stringResource(Res.string.sync_banner_deferred_action))
-                        }
-                    }
-                is SyncBannerState.Syncing ->
-                    if (state.stoppableBackup && onStopBackup != null) {
-                        TextButton(onClick = onStopBackup) {
-                            Text(stringResource(Res.string.sync_banner_stop_backup_action))
-                        }
-                    }
-                // ⚠ The shared posture decides, so Drive offers *Update* exactly where every other app
-                // does, linking the store or download page of the binary the verdict names
-                // (`core-schema-skew-surface.md` §8.5), and only where that page exists.
-                is SyncBannerState.NeedsAppUpdate -> {
-                    val update = rememberControlBannerAction(UnreachableReason.Skew(state.update))
-                    if (update?.kind == ControlBannerAction.Kind.UPDATE) {
-                        TextButton(onClick = update.onClick) {
-                            Text(stringResource(Res.string.sync_banner_needs_app_update_action))
-                        }
-                    }
-                }
-                else -> {}
-            }
-        }
+        BannerContent(
+            text = text,
+            icon = icon,
+            textStyle = MaterialTheme.typography.bodySmall,
+            actionLabel = action?.first,
+            onAction = action?.second,
+        )
     }
 }

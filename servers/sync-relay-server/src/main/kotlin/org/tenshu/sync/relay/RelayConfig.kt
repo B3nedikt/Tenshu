@@ -163,7 +163,8 @@ data class RelayConfig(
     /**
      * Owners whose held closure an operator has reviewed and released (T-CB-15), for accounts that can
      * never produce an account witness, such as one closed before relays recorded them. Empty by
-     * default. ⚠⚠ Named one by one on purpose: a release permanently deletes that realm. It cannot
+     * default. ⚠⚠ Named one by one on purpose: a release permanently deletes that realm. It also passes the hold of a
+     * credential issued after the closure, unless an open account is bound to the realm. It cannot
      * free a realm that has had members. Parsed from `ACCOUNT_CLOSURE_RELEASED_OWNERS` (comma-separated).
      */
     val accountClosureReleasedOwners: Set<String> = emptySet(),
@@ -229,6 +230,12 @@ data class RelayConfig(
      */
     val recoveryChallengeRateLimitPerMinute: Int = DEFAULT_RECOVERY_CHALLENGE_RATE_LIMIT_PER_MINUTE,
     /**
+     * Per-IP cap on the two anonymous share reads, `GET /share/{id}` and its chunks, together, per
+     * **minute** (an IPv6 client is keyed by its /64); `<= 0` disables. Parsed from
+     * `SHARE_READ_RATE_LIMIT_PER_MINUTE`. Threat model T-S-02.
+     */
+    val shareReadRateLimitPerMinute: Int = DEFAULT_SHARE_READ_RATE_LIMIT_PER_MINUTE,
+    /**
      * Per-IP hourly budget for **failed** authentications; `<= 0` disables. Past it the relay
      * answers the same `401` without doing the Ed25519 verification — see [AuthFailureLimiter],
      * which explains at length why the status must stay `401` and not become `429`.
@@ -258,6 +265,11 @@ data class RelayConfig(
     val storageCeilingBytes: Long? = null,
     /** How often the ceiling re-measures the stores; between measurements it adds accepted writes. */
     val storageCeilingRefreshMs: Long = org.tenshu.sync.relay.storage.StorageCeiling.DEFAULT_REFRESH_MS,
+    /**
+     * Free bytes to keep on the volume holding `relay.db`; under it pushes get `507` and `/health` fails. `0` = no floor.
+     * No effect without a database. Parsed from `MIN_FREE_DISK_MIB`. See [org.tenshu.sync.relay.storage.DiskFloor].
+     */
+    val minFreeDiskBytes: Long = DEFAULT_MIN_FREE_DISK_BYTES,
 ) {
 
     /**
@@ -332,10 +344,12 @@ data class RelayConfig(
          * | `GENESIS_RATE_LIMIT_PER_HOUR` | `20` | Per-IP cap on the unauth `POST /sync/realm` bootstrap; `<= 0` disables. See [genesisRateLimitPerHour]. |
          * | `PAIRING_REQUEST_RATE_LIMIT_PER_HOUR` | `120` | Per-IP cap on the unauth `POST /sync/pairing/request` and `/hub-offer` (one budget); `<= 0` disables. See [pairingRequestRateLimitPerHour]. |
          * | `RECOVERY_CHALLENGE_RATE_LIMIT_PER_MINUTE` | `6` | Per-IP (IPv6: per /64) cap on `GET /sync/recovery-challenge`; `<= 0` disables. See [recoveryChallengeRateLimitPerMinute]. |
+         * | `SHARE_READ_RATE_LIMIT_PER_MINUTE` | `1200` | Per-IP (IPv6: per /64) cap on the anonymous `GET /share/{id}` and its chunks (one budget); `<= 0` disables. See [shareReadRateLimitPerMinute]. |
          * | `CONTENT_SWEEP_MODE` | `off` | ⚠⚠ CR-2 B5: `off` / `dry_run` / `armed`. `armed` **frees** content unreferenced for T and stops charging held bytes. ⚠ Since CR-2 B6 it is the only freeing path (no client frees), and `servers/sync-relay-server/docker-compose.yml` deploys `armed`; this default stays `off` so a relay started without it leaks, never frees. Unknown = refuse to start. |
          * | `CONTENT_GRACE_MS` | 15 min | T: how long content stays unreferenced before the sweep may free it. |
          * | `CONTENT_SWEEP_INTERVAL_MS` | 5 min | Sweep cadence; content is freed between T and T + this. |
          * | `STORAGE_CEILING_GIB` | _(unset)_ | Relay-wide stored-bytes ceiling in GiB (cost brake); past it new uploads/shares get `507`. Unset = none; not a positive integer = refuse to start. See [storageCeilingBytes]. |
+         * | `MIN_FREE_DISK_MIB` | `512` | Free MiB to keep on the volume holding `relay.db`; under it pushes get `507` and `/health` fails. `0` = no floor. See [minFreeDiskBytes]. |
          * | `AUTH_FAILURE_LIMIT_PER_HOUR` | `600` | Per-IP budget for FAILED authentications; past it a `401` is answered without verifying. `<= 0` disables. See [authFailureLimitPerHour]. |
          *
          * [getenv] is injectable so the parsing is unit-testable.
@@ -379,6 +393,8 @@ data class RelayConfig(
                 ?: DEFAULT_PAIRING_REQUEST_RATE_LIMIT_PER_HOUR,
             recoveryChallengeRateLimitPerMinute = getenv("RECOVERY_CHALLENGE_RATE_LIMIT_PER_MINUTE")?.toIntOrNull()
                 ?: DEFAULT_RECOVERY_CHALLENGE_RATE_LIMIT_PER_MINUTE,
+            shareReadRateLimitPerMinute = getenv("SHARE_READ_RATE_LIMIT_PER_MINUTE")?.toIntOrNull()
+                ?: DEFAULT_SHARE_READ_RATE_LIMIT_PER_MINUTE,
             contentSweepMode = getenv("CONTENT_SWEEP_MODE")?.takeIf { it.isNotBlank() }?.let { raw ->
                 // ⚠ Refuse, never default: a typo for `armed` silently running `off` would hide that the
                 // deploy did not do what the operator decided, and a typo for `off` must not arm.
@@ -391,6 +407,7 @@ data class RelayConfig(
             contentSweepIntervalMs = positiveMs(getenv("CONTENT_SWEEP_INTERVAL_MS"), "CONTENT_SWEEP_INTERVAL_MS")
                 ?: DEFAULT_CONTENT_SWEEP_INTERVAL_MS,
             storageCeilingBytes = storageCeilingBytes(getenv("STORAGE_CEILING_GIB")),
+            minFreeDiskBytes = minFreeDiskBytes(getenv("MIN_FREE_DISK_MIB")),
         )
 
         /**
@@ -404,6 +421,16 @@ data class RelayConfig(
                 throw InvalidRelayConfigException("STORAGE_CEILING_GIB must be a positive whole number of GiB; got '$raw'")
             }
             return gib * org.tenshu.sync.relay.storage.StorageCeiling.BYTES_PER_GIB
+        }
+
+        /** ⚠ Refuse, never ignore, like the ceiling. `0` is the deliberate way to have no floor. */
+        private fun minFreeDiskBytes(raw: String?): Long {
+            if (raw.isNullOrBlank()) return DEFAULT_MIN_FREE_DISK_BYTES
+            val mib = raw.trim().toLongOrNull()
+            if (mib == null || mib < 0 || mib > Long.MAX_VALUE / BYTES_PER_MIB) {
+                throw InvalidRelayConfigException("MIN_FREE_DISK_MIB must be a whole number of MiB, 0 for none; got '$raw'")
+            }
+            return mib * BYTES_PER_MIB
         }
 
         private fun positiveMs(raw: String?, name: String): Long? {
@@ -520,6 +547,18 @@ data class RelayConfig(
          * holds at most ~36 of the 10 000 slots per 5-minute TTL, so filling it takes ~280 sources.
          */
         const val DEFAULT_RECOVERY_CHALLENGE_RATE_LIMIT_PER_MINUTE: Int = 6
+
+        /**
+         * Default [shareReadRateLimitPerMinute]. ⚠ Generous on purpose: both readers (the web viewer and
+         * the app) fetch a file's 2 MiB chunks one after another and give up on a `429`, so a cap a real
+         * download can reach breaks it half-way. 1,200 a minute is a burst of 2.4 GB, then 40 MiB/s.
+         */
+        const val DEFAULT_SHARE_READ_RATE_LIMIT_PER_MINUTE: Int = 1_200
+
+        private const val BYTES_PER_MIB: Long = 1024L * 1024L
+
+        /** Default [minFreeDiskBytes]: 512 MiB, several of the largest pushes a route accepts. */
+        const val DEFAULT_MIN_FREE_DISK_BYTES: Long = 512L * BYTES_PER_MIB
 
         /** Default [maxOpenInvitesPerOwner] (`contact-invitation-handshake.md` §6). */
         const val DEFAULT_MAX_OPEN_INVITES_PER_OWNER: Int = 32

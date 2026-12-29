@@ -8,10 +8,12 @@ import io.ktor.server.routing.Route
 import io.ktor.server.routing.RoutingContext
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import org.tenshu.sync.relay.mailbox.SHARE_ID_SHAPE
 import org.tenshu.sync.relay.mailbox.ShareRegistry
 import org.tenshu.sync.relay.mailbox.TakedownReason
+import org.tenshu.sync.relay.storage.BlobIo
 import org.tenshu.sync.relay.storage.ContentReclaimJob
 import org.tenshu.sync.relay.storage.ContentSweepJob
 import java.net.InetAddress
@@ -87,7 +89,7 @@ fun Route.configureOperatorRouting(
             if (note != null && (note.length > MAX_NOTE_CHARS || note.any { it.isISOControl() })) {
                 return@post call.respond(HttpStatusCode.BadRequest, OpError("note: one line, at most $MAX_NOTE_CHARS characters"))
             }
-            val result = shares.takeDown(shareId, reason, note, now())
+            val result = withContext(BlobIo.trusted) { shares.takeDown(shareId, reason, note, now()) }
             call.respond(
                 TakedownResponse(
                     auditId = result.record.id,
@@ -143,7 +145,7 @@ fun Route.configureOperatorRouting(
         if (!authorised()) return@post
         val owner = owner() ?: return@post call.respond(HttpStatusCode.BadRequest, OpError("owner required"))
         val batches = call.request.queryParameters["maxBatches"]?.toIntOrNull() ?: DEFAULT_MAX_BATCHES
-        call.respond(job.drain(owner, maxBatches = batches))
+        call.respond(withContext(BlobIo.trusted) { job.drain(owner, maxBatches = batches) })
     }
 }
 

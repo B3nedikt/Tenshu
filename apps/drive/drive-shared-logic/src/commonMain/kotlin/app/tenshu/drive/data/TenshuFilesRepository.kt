@@ -1,5 +1,7 @@
 package app.tenshu.drive.data
 
+import org.tenshu.sync.StreamingContentHandle
+
 import org.tenshu.sync.client.anyCatchUpHeartbeat
 import app.tenshu.error.ErrorCopyKey
 import app.tenshu.error.errorCopyKey
@@ -10,6 +12,8 @@ import app.tenshu.liststate.ListLoadState
 import org.tenshu.core.common.util.bestEffort
 import org.tenshu.sync.client.BackgroundTaskHandle
 import org.tenshu.sync.client.withBulkWriteTask
+import app.tenshu.ingest.backup.BackupUploadSource
+import app.tenshu.ingest.backup.RealmBackupDataPlane
 import org.tenshu.core.userInitiatedWork
 import androidx.paging.PagingConfig
 import androidx.paging.PagingData
@@ -19,6 +23,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
@@ -57,6 +62,7 @@ import org.tenshu.core.entity.get
 import org.tenshu.core.file.Category
 import org.tenshu.core.file.ContentModifiedAt
 import org.tenshu.core.file.CreatedAt
+import org.tenshu.core.file.contentModifiedAtOrCreated
 import org.tenshu.core.file.Data
 import org.tenshu.core.file.Device
 import org.tenshu.core.file.File
@@ -103,6 +109,8 @@ import org.tenshu.core.file.system.moveFile
 import org.tenshu.core.file.system.mountSharedRealm
 import org.tenshu.core.file.system.shareFolderIntoRealm
 import org.tenshu.file.client.FolderShareAttempts
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import org.tenshu.core.fold
 import org.tenshu.core.get
 import org.tenshu.core.resolve
@@ -129,12 +137,14 @@ import org.tenshu.sync.client.syncService
 import org.tenshu.sync.getEndedSharedRealms
 import org.tenshu.sync.placeSharedRealm
 import org.tenshu.sync.PlaceSharedRealm
+import org.tenshu.sync.ReadNeedsUpdateError
 import org.tenshu.sync.closeContentStream
 import org.tenshu.sync.createSharedRealm
 import org.tenshu.sync.ContentFetchProgressValue
 import org.tenshu.sync.contentFetchProgress
 import org.tenshu.sync.openContentStream
 import org.tenshu.sync.readContentRange
+import org.tenshu.sync.streamingHandle
 import org.tenshu.sync.syncNow
 import org.tenshu.storage.InsufficientStorageError
 import org.tenshu.storage.checkCapacity
@@ -147,6 +157,24 @@ class TenshuFilesRepository(
     private val logUnexpectedError: LogUnexpectedErrorUseCase,
     private val delegate: FilesRepositoryPlatformDelegate
 ) : FilesRepository {
+
+    /**
+     * The backup's upload path, shared with every app that drains
+     * (`photos-ios-standalone-library.md` §6.3). ⚠ [withBulkUploadTask] stays here: the folder
+     * upload heartbeats the same task handle.
+     */
+    private val backupPlane = RealmBackupDataPlane(
+        client,
+        object : BackupUploadSource {
+            override suspend fun contentHashOf(uriString: String): String? = delegate.contentHashOf(uriString)
+            override suspend fun upload(
+                client: TenshuClient,
+                parentPath: String,
+                fileName: String,
+                uriString: String,
+            ) = delegate.uploadPlatformFile(client, parentPath, fileName, uriString)
+        },
+    )
 
     private val folderShareAttempts = FolderShareAttempts()
 
@@ -336,6 +364,45 @@ class TenshuFilesRepository(
             }
         }
         return rows
+    }
+
+    override suspend fun listFilesRecursivelyOrNull(folderPath: String): List<String>? {
+        val result = client.fileService.defaultFileSystem.root
+            .files
+            .navigateTo(folderPath)
+            .select { fields(File.Field.PATH) }
+            .flow()
+            .firstOrNull() ?: return null
+        val listed: List<FileModel>? = result.fold(
+            onSuccess = { files -> files.toList().map { fileMapper.map(it) } },
+            onFailure = { null },
+        )
+        val rows = listed ?: return null
+        val paths = mutableListOf<String>()
+        for (row in rows) {
+            when (row) {
+                is FileModel.Folder -> paths += listFilesRecursivelyOrNull(row.path) ?: return null
+                is FileModel.File -> paths += row.path
+            }
+        }
+        return paths
+    }
+
+    override suspend fun exportStamp(path: String): ExportStamp? {
+        val result = client.fileService.defaultFileSystem.root
+            .files
+            .navigateTo(path.substringBeforeLast('/'))
+            .search<File> { this.path equalTo path }
+            .select {
+                fields(File.Field.PATH)
+                relations(File.CreatedAt, File.ContentModifiedAt, File.Size)
+            }
+            .resolve()
+        val row = (result as? TResult.Success)?.value ?: return null
+        return ExportStamp(
+            modifiedAtMs = contentModifiedAtOrCreated(row.get(File.ContentModifiedAt)?.get(), row.get(File.CreatedAt)?.get()),
+            sizeBytes = row.get(File.Size)?.get(),
+        )
     }
 
     override fun fileDetails(path: String): Flow<FileDetailsModel?> {
@@ -584,8 +651,8 @@ class TenshuFilesRepository(
         ensureFolder(base)
 
         for (entry in listing.entries) {
-            // Cancel between files; cancel *during* a file is wired
-            // cross-process by [awaitOrWireCancel].
+            // Cancel between files; cancel *during* a file reaches Control because the
+            // upload is a call inside this task.
             currentCoroutineContext().ensureActive()
             if (entry.isDirectory) {
                 ensureFolder(joinPaths(base, entry.relativePath))
@@ -643,26 +710,18 @@ class TenshuFilesRepository(
 
     // Auto-backup destination folders are created lazily, top-down, the first
     // time a bucket uploads — ensure the whole /Backup/<device>/<bucket> chain.
-    override suspend fun ensureBackupDestination(parentPath: String) {
-        ensureFolderChain(parentPath)
-    }
+    override suspend fun ensureBackupDestination(parentPath: String) =
+        backupPlane.ensureBackupDestination(parentPath)
 
     override suspend fun contentHashOf(uriString: String): String? =
-        delegate.contentHashOf(uriString)
+        backupPlane.contentHashOf(uriString)
 
+    // §3.5 backstop: a file already at its destination is a silent Skip, not a conflict dialog.
     override suspend fun uploadForBackup(
         parentPath: String,
         fileName: String,
         uriString: String,
-    ): BackupUploadOutcome {
-        return when (val attempt = attemptUpload(parentPath, fileName, uriString)) {
-            UploadAttempt.Success -> BackupUploadOutcome.Uploaded
-            // §3.5 backstop: a file already at its destination is a silent Skip
-            // (no user present), not a conflict dialog.
-            UploadAttempt.AlreadyExists -> BackupUploadOutcome.Skipped
-            is UploadAttempt.OtherFailure -> BackupUploadOutcome.Failed(attempt.reason)
-        }
-    }
+    ): BackupUploadOutcome = backupPlane.uploadForBackup(parentPath, fileName, uriString)
 
     /** Ensure every ancestor folder of [path] exists (idempotent on AlreadyExists). */
     private suspend fun ensureFolderChain(path: String) {
@@ -715,8 +774,8 @@ class TenshuFilesRepository(
      * so every caller keeps the one failure vocabulary it already handles. The delegates stay
      * free to throw; nothing above this class has to know they do.
      *
-     * ⚠⚠ [CancellationException] is rethrown, never mapped. Upload STOP and
-     * [awaitOrWireCancel] cancel the upload coroutine, and swallowing it here would report a
+     * ⚠⚠ [CancellationException] is rethrown, never mapped. Upload STOP cancels the
+     * upload coroutine, and swallowing it here would report a
      * user-initiated stop as a failure *and* break structured concurrency. Same rule as the
      * per-file guard in [uploadFolder] — see the comment there.
      */
@@ -736,12 +795,12 @@ class TenshuFilesRepository(
         fileName: String,
         leafUriString: String,
     ): UploadAttempt = guardingSourceRead(onUnreadable = { UploadAttempt.OtherFailure(it.describe()) }) {
-        delegate.uploadPlatformFileCancellable(
+        delegate.uploadPlatformFile(
             client = client,
             parentPath = parentPath,
             fileName = fileName,
             uriString = leafUriString,
-        ).awaitOrWireCancel().fold(
+        ).fold(
             onSuccess = { UploadAttempt.Success },
             onFailure = { error ->
                 if (error is AlreadyExistsError) UploadAttempt.AlreadyExists
@@ -772,12 +831,12 @@ class TenshuFilesRepository(
         fileName: String,
         leafUriString: String,
     ): FileOutcome = guardingSourceRead(onUnreadable = { FileOutcome.Failed }) {
-        delegate.replacePlatformFileCancellable(
+        delegate.replacePlatformFile(
             client = client,
             parentPath = parentPath,
             fileName = fileName,
             uriString = leafUriString,
-        ).awaitOrWireCancel().fold(
+        ).fold(
             onSuccess = { FileOutcome.Uploaded },
             onFailure = { FileOutcome.Failed }
         )
@@ -843,7 +902,9 @@ class TenshuFilesRepository(
     override suspend fun downloadFile(path: String): RepositoryResult<Unit> {
         // Reuse the OnDemand-materialising read: a successful fetch has already
         // persisted the bytes on the proxy's disk, which is all "download" means.
-        return when (val result = getRemoteFile(path)) {
+        // ⚠ Without the reason for absent bytes: a folder kept offline calls this once per file,
+        // and asking costs a second trip to the relay for each one that is not here yet.
+        return when (val result = readRemoteFile(path, explainAbsence = false)) {
             is RepositoryResult.Success -> RepositoryResult.Success(Unit)
             is RepositoryResult.Error -> result
         }
@@ -922,7 +983,10 @@ class TenshuFilesRepository(
         )
     }
 
-    override suspend fun getRemoteFile(path: String): RepositoryResult<ByteArray> {
+    override suspend fun getRemoteFile(path: String): RepositoryResult<ByteArray> =
+        readRemoteFile(path, explainAbsence = true)
+
+    private suspend fun readRemoteFile(path: String, explainAbsence: Boolean): RepositoryResult<ByteArray> {
         // `relations(File.Data)` so the OnDemand materialiser resolves
         // bytes on the proxy before the entity crosses Binder; navigate to
         // the parent first so nested-folder files are reachable (same shape
@@ -934,26 +998,48 @@ class TenshuFilesRepository(
             .select { relations(File.Data) }
             .resolve()
 
-        return result.fold(
-            onSuccess = { entity ->
-                // `TByteArray.getOrNull()` is graceful on a SharedMemory
-                // cache miss — see its KDoc for why we don't use `get()` here.
-                val bytes = entity
-                    ?.get(File.Data)
-                    ?.getOrNull()
-                if (bytes != null) RepositoryResult.Success(bytes)
-                else RepositoryResult.Error(
-                    // ⚠⚠ Not `UNEXPECTED`. Absent bytes are the ordinary state of `OnDemand`
-                    // content that has not arrived — a reclaimed content, an upload still in
-                    // flight, a peer that has not pushed, a transient relay failure — and the
-                    // generic "something went wrong" sentence tells the user their app is broken
-                    // when their file is merely late. The preview screens render this key via
-                    // `error.driveLabel()`.
-                    RepositoryError.Unknown(ErrorCopyKey.CONTENT_UNAVAILABLE)
-                )
-            },
-            onFailure = { RepositoryResult.Error(RepositoryError.Unknown(it.errorCopyKey())) }
+        // `TByteArray.getOrNull()` is graceful on a SharedMemory cache miss — see its KDoc for
+        // why we don't use `get()` here.
+        if (result is TResult.Failure) {
+            return RepositoryResult.Error(RepositoryError.Unknown(result.error.errorCopyKey()))
+        }
+        val bytes = (result as? TResult.Success)?.value?.get(File.Data)?.getOrNull()
+        if (bytes != null) return RepositoryResult.Success(bytes)
+        // ⚠⚠ Not `UNEXPECTED`. Absent bytes are the ordinary state of `OnDemand` content that has
+        // not arrived — a reclaimed content, an upload still in flight, a peer that has not
+        // pushed, a transient relay failure — and the generic "something went wrong" sentence
+        // tells the user their app is broken when their file is merely late. The preview screens
+        // render this key via `error.driveLabel()`.
+        // ⚠ Unless the content was written by a newer build: that never arrives by waiting, so
+        // [absentContentKey] asks which of the two it is.
+        val key = if (explainAbsence) absentContentKey(path) else ErrorCopyKey.CONTENT_UNAVAILABLE
+        return RepositoryResult.Error(RepositoryError.Unknown(key))
+    }
+
+    /**
+     * Why [path]'s bytes did not come with the read: [ErrorCopyKey.CONTENT_UNAVAILABLE], or the
+     * update error's key when a newer build wrote the content
+     * (`core-schema-fence-relaxation.md` §8.3).
+     *
+     * The read above cannot say, because a property that fails to resolve is left out of an
+     * otherwise successful answer. Opening a content stream is the op that returns the refusal
+     * itself, so it is asked here, on the failed path only, and closed again if it opens.
+     *
+     * ⚠ Not cancellable between the open and the close: a caller that goes away in between
+     * would leave the proxy holding a stream nobody closes.
+     */
+    private suspend fun absentContentKey(path: String): ErrorCopyKey = withContext(NonCancellable) {
+        val opening = client.syncService.openContentStream(
+            entityType = File.ID,
+            entityKey = path,
+            propertyId = File.Data.id,
         )
+        if (opening is TResult.Failure) {
+            return@withContext (opening.error as? ReadNeedsUpdateError)?.errorCopyKey()
+                ?: ErrorCopyKey.CONTENT_UNAVAILABLE
+        }
+        (opening as? TResult.Success)?.value?.let { client.syncService.closeContentStream(it.handle.get()) }
+        ErrorCopyKey.CONTENT_UNAVAILABLE
     }
 
     override fun remoteFileFetchProgress(path: String): Flow<RemoteFetchProgress> =
@@ -983,21 +1069,7 @@ class TenshuFilesRepository(
             entityKey = entityKey,
             propertyId = propertyId,
         ).fold(
-            onSuccess = { opening ->
-                RepositoryResult.Success(
-                    StreamingContentHandle(
-                        handle = opening.handle.get(),
-                        totalSize = opening.totalSize.get(),
-                        readRangeFn = { h, offset, length ->
-                            client.syncService.readContentRange(h, offset, length).fold(
-                                onSuccess = { it.getOrNull() },
-                                onFailure = { null },
-                            )
-                        },
-                        closeFn = { h -> client.syncService.closeContentStream(h) },
-                    )
-                )
-            },
+            onSuccess = { opening -> RepositoryResult.Success(client.syncService.streamingHandle(opening)) },
             onFailure = { RepositoryResult.Error(RepositoryError.Unknown(it.errorCopyKey())) },
         )
     }
@@ -1158,22 +1230,7 @@ class TenshuFilesRepository(
      * would publish no storage status at all — blanking the figures, the banner and the backup
      * gate on exactly the cold starts where they matter most.
      */
-    override fun storageStatus(): Flow<StorageStatusModel?> =
-        combine(
-            client.storageService.status(),
-            client.syncService.syncHealth().onStart { emit(null) },
-        ) { status, health ->
-            status?.let {
-                StorageStatusModel(
-                    hasStorage = it.hasStorage.get(),
-                    usedBytes = it.usedBytes.get(),
-                    limitBytes = it.limitBytes.get(),
-                    relayRejected = health?.connectivity?.get() ==
-                        SyncHealthStatus.CONNECTIVITY_STORAGE_FULL,
-                )
-            }
-        }
-            .flowOn(Dispatchers.Default)
+    override fun storageStatus(): Flow<StorageStatusModel?> = backupPlane.storageStatus()
 
     // Through Control's heartbeat (`suite-sync-status.md` SS-D8): a killed Control's stale flag is
     // discounted instead of holding "Syncing…" on screen.

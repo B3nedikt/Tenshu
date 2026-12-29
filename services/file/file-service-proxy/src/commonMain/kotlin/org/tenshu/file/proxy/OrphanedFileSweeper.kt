@@ -96,6 +96,7 @@ class OrphanedFileSweeper(
      */
     private var loggedFirstCall = false
     private var loggedRefusal = false
+    private var loggedEmptied = false
 
     fun sweepOnce(): Pass? {
         if (!loggedFirstCall) {
@@ -132,6 +133,8 @@ class OrphanedFileSweeper(
         // before the folder it sits in; judged then, it would be tombstoned **realm-wide**. Checked
         // before the scan and before the cursor moves, so nothing is skipped either.
         if (!mayJudgeAbsence(store)) return waitForHistory()
+        // An emptied store, or one whose root is not seeded yet. Every folder reads as missing there.
+        if (!rowExists(ROOT_PATH)) return refuse("the root folder is missing")
         cursor = from
 
         val page = store.scanRowsOfType(
@@ -153,9 +156,20 @@ class OrphanedFileSweeper(
         }
 
         var deleted = 0
+        var emptied = false
         page.rows.forEach { entry ->
+            if (emptied) return@forEach
             val path = pathOf(entry) ?: return@forEach
             if (!isOrphaned(path)) return@forEach
+            // ⚠⚠ Asked again for every row, after its folder was found missing: the page was listed
+            // earlier, and a store wiped since then has lost every folder at once, the root included,
+            // which no delete ever takes.
+            if (!rowExists(ROOT_PATH) || !mayJudgeAbsence(store)) {
+                emptied = true
+                return@forEach
+            }
+            // Gone since the page was listed: reaped with its folder earlier in this pass.
+            if (!rowExists(path)) return@forEach
             val dataId = DataId.StringDataId.create(
                 context = sessionContext.context,
                 type = File.ID,
@@ -177,6 +191,15 @@ class OrphanedFileSweeper(
             // [DeletedFolderSubtreeReaper] takes its children and its FILES array with it.
             sessionContext.deleteData(dataId)
             deleted++
+        }
+        if (emptied) {
+            // Nothing this pass saw can be trusted, its end included: walk again from the start.
+            if (!loggedEmptied) println("OrphanedFileSweeper: the store has no root or its history is no longer pulled; nothing more deleted")
+            loggedEmptied = true
+            finished = false
+            cursor = null
+            store.clearOrphanedFileSweepCursor()
+            return Pass(scanned = page.rows.size, deleted = deleted, done = false)
         }
         return Pass(scanned = page.rows.size, deleted = deleted, done = page.exhausted)
     }

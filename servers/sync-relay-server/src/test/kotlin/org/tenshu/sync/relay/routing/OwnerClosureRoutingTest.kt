@@ -45,8 +45,10 @@ import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /**
  * SL-7 through the routes (`shared-realm-lifecycle.md` §7.2, §7.4): which presented credentials raise
@@ -67,7 +69,10 @@ class OwnerClosureRoutingTest {
     private val membership = MembershipStore()
     private val realms = RealmStore().apply { createIfAbsent(RealmStore.RealmRecord(realmId, masterPub, 0)) }
     private val witnesses = AccountWitnessStore()
-    private val devices = KnownDevicesStore().apply { register("alice", "alice-phone", ByteArray(32)) }
+    private val devices = KnownDevicesStore().apply {
+        register("alice", "alice-phone", ByteArray(32))
+        register("alice", "tablet", ByteArray(32))
+    }
     private val content = ContentBlobStore().apply {
         put("alice", "blob-0", ByteArray(10), nowMs = 0)
         put(realmId, "blob-0", ByteArray(10), nowMs = 0)
@@ -81,7 +86,9 @@ class OwnerClosureRoutingTest {
         accountClosureGraceMs = 30 * day,
     )
 
-    private fun ApplicationTestBuilder.relay() = application {
+    private fun ApplicationTestBuilder.relay(
+        membership: org.tenshu.sync.relay.mailbox.MembershipRegistry = this@OwnerClosureRoutingTest.membership,
+    ) = application {
         testModule(
             config(), knownDevices = devices, realmStore = realms, contentBlobStore = content,
             membershipStore = membership, accountWitnessStore = witnesses, credentialIssuanceStore = issuance, ed25519 = ed,
@@ -161,6 +168,59 @@ class OwnerClosureRoutingTest {
         val issuedAt = nowSec - 3
         assertEquals(HttpStatusCode.OK, usage("alice", "alice-phone", ENTITLEMENT_HEADER to token("alice", issuedAt)).status)
         assertEquals(issuedAt * 1_000, issuance.latest("alice"))
+    }
+
+    /**
+     * ⚠⚠ The issue time alone would hold every older closure and leave the newer account's own unwitnessed: a realm whose
+     * accounts are all closed would be kept for ever.
+     */
+    @Test
+    fun aTokenOnUsage_namesItsAccountToo() = testApplication {
+        relay()
+        usage("alice", "alice-phone", ENTITLEMENT_HEADER to token("alice", witness = "alices-second-account"))
+        assertEquals(setOf("alice-phone"), witnesses.devices("alice", "alices-second-account"))
+    }
+
+    /**
+     * ⚠⚠ A member may read, and can bind its own account to the share on its word. That must not mark the share as
+     * someone's personal realm, which its owner could then never stop.
+     */
+    @Test
+    fun aMembersTokenOnUsage_neverMarksTheSharePersonal() = testApplication {
+        relay()
+        membership.recordAdmission(realmId, memberAuthority, "member-phone")
+        devices.register(realmId, "member-phone", ByteArray(32))
+        val response = usage(realmId, "member-phone", ENTITLEMENT_HEADER to token(realmId, witness = "the-members-account"))
+        assertEquals(HttpStatusCode.OK, response.status)
+        assertFalse(witnesses.hasAnyWitness(realmId))
+    }
+
+    /**
+     * ⚠⚠ `/revoke` removes the registration, then the admission row. A request that passed authentication before either
+     * asks "is this a member?" after both, and the answer is no.
+     */
+    @Test
+    fun aMemberRemovedWhileItsRequestRuns_neverMarksTheSharePersonal() = testApplication {
+        membership.recordAdmission(realmId, memberAuthority, "member-phone")
+        devices.register(realmId, "member-phone", ByteArray(32))
+        var revocations = 0
+        relay(
+            object : org.tenshu.sync.relay.mailbox.MembershipRegistry by membership {
+                override fun isMemberDevice(realmId: String, deviceId: String): Boolean {
+                    revocations++
+                    devices.revoke(realmId, deviceId)
+                    membership.clearAdmissions(realmId, memberAuthority)
+                    return membership.isMemberDevice(realmId, deviceId)
+                }
+            },
+        )
+
+        val response = usage(realmId, "member-phone", ENTITLEMENT_HEADER to token(realmId, witness = "the-members-account"))
+
+        assertEquals(HttpStatusCode.OK, response.status)
+        assertTrue(revocations > 0, "the revocation ran inside the request")
+        assertFalse(witnesses.hasAnyWitness(realmId))
+        assertNull(issuance.latest(realmId))
     }
 
     @Test

@@ -47,6 +47,16 @@ class SafetyGateTest {
         assertTrue(verdict.retryAfterMs > 0)
     }
 
+    /** A hub gets its time after a boot, and the one it started with can have been hours ahead. */
+    @Test
+    fun a_clock_that_steps_back_opens_a_new_window() {
+        val gate = DefaultSafetyGate()
+        val ahead = 10 * DefaultSafetyGate.WINDOW_MS
+        repeat(DefaultSafetyGate.MAX_FIRINGS_PER_WINDOW + 1) { gate.admit(firing(id = "f$it"), nowEpochMs = ahead + it) }
+
+        assertIs<Admission.Admit>(gate.admit(firing(id = "next"), nowEpochMs = 1_000L))
+    }
+
     @Test
     fun the_bucket_refills_in_the_next_window() {
         val gate = DefaultSafetyGate()

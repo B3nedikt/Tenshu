@@ -1,5 +1,8 @@
 package app.tenshu.mia.ui.screens.settings
 
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -139,7 +142,12 @@ private fun PrivacyPolicyEntry() {
 private fun GrantsEntry() {
     val viewModel: GrantsViewModel = koinViewModel()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    GrantsCard(state, viewModel::setGranted)
+}
 
+/** One switch row per source, each the whole row and named by its source. */
+@Composable
+internal fun GrantsCard(state: GrantsUiState, onSetGranted: (MiaSource, Boolean) -> Unit) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
             Text(
@@ -155,8 +163,18 @@ private fun GrantsEntry() {
             )
             Spacer(Modifier.height(8.dp))
             MiaSource.entries.forEach { source ->
+                val granted = source in state.granted
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .toggleable(
+                            value = granted,
+                            enabled = state.editable,
+                            role = Role.Switch,
+                            onValueChange = { onSetGranted(source, it) },
+                        )
+                        .heightIn(min = 48.dp)
+                        .padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
@@ -164,11 +182,7 @@ private fun GrantsEntry() {
                         style = MaterialTheme.typography.bodyLarge,
                         modifier = Modifier.weight(1f),
                     )
-                    Switch(
-                        checked = source in state.granted,
-                        enabled = state.editable,
-                        onCheckedChange = { viewModel.setGranted(source, it) },
-                    )
+                    Switch(checked = granted, enabled = state.editable, onCheckedChange = null)
                 }
             }
         }

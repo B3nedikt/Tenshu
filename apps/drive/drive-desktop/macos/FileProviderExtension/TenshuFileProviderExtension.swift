@@ -12,7 +12,8 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-final class TenshuFileProviderExtension: NSObject, NSFileProviderReplicatedExtension, NSFileProviderThumbnailing {
+final class TenshuFileProviderExtension: NSObject, NSFileProviderReplicatedExtension, NSFileProviderThumbnailing,
+    NSFileProviderCustomAction {
 
     private let domain: NSFileProviderDomain
     private let bridge: BridgeClient
@@ -196,6 +197,42 @@ final class TenshuFileProviderExtension: NSObject, NSFileProviderReplicatedExten
         return progress
     }
 
+    // MARK: - Keep Downloaded (§5c)
+    //
+    // Finder's own "Keep Downloaded" entry is iCloud Drive's alone, so these are two actions of
+    // ours, declared in Info.plist. The daemon records the choice; what it changes — the item,
+    // and for a folder everything under it — comes back through the working set, where each
+    // item's `contentPolicy` tells the system to download it and keep it.
+
+    func performAction(
+        identifier actionIdentifier: NSFileProviderExtensionActionIdentifier,
+        onItemsWithIdentifiers itemIdentifiers: [NSFileProviderItemIdentifier],
+        completionHandler: @escaping (Error?) -> Void
+    ) -> Progress {
+        let progress = Progress(totalUnitCount: Int64(itemIdentifiers.count))
+        guard let keep = KeepDownloaded.keeps(actionIdentifier) else {
+            completionHandler(NSError(domain: NSCocoaErrorDomain, code: NSFeatureUnsupportedError))
+            return progress
+        }
+        DispatchQueue.global(qos: .userInitiated).async {
+            var failure: Error? = nil
+            for identifier in itemIdentifiers {
+                do {
+                    _ = try self.bridge.setKept(TenshuId.bridgeId(for: identifier), kept: keep)
+                } catch let error as BridgeError where error.code == "not_permitted" || error.code == "not_found" {
+                    // Part of a mixed selection the action does not apply to; the rest still counts.
+                } catch {
+                    failure = failure ?? error
+                }
+                progress.completedUnitCount += 1
+            }
+            // Also after a failure: the items before it did change.
+            self.manager?.signalEnumerator(for: .workingSet) { _ in }
+            completionHandler(failure.map(KeepDownloaded.error))
+        }
+        return progress
+    }
+
     // MARK: - Enumeration
 
     func enumerator(
@@ -221,7 +258,21 @@ final class TenshuFileProviderExtension: NSObject, NSFileProviderReplicatedExten
         let progress = Progress(totalUnitCount: 1)
         let parentId = TenshuId.bridgeId(for: itemTemplate.parentItemIdentifier)
         let name = itemTemplate.filename
-        let isFolder = itemTemplate.contentType == .folder
+        let type = itemTemplate.contentType ?? nil
+        // The realm has no links. Uploaded as a file a link would arrive on every device as an
+        // empty one; left alone it stays on this disk, marked as not synced.
+        if type == .symbolicLink {
+            completionHandler(nil, [], false, NSError(
+                domain: NSFileProviderErrorDomain, code: NSFileProviderError.excludedFromSync.rawValue,
+                userInfo: [NSLocalizedDescriptionKey: "Tenshu Drive does not sync symbolic links."]))
+            progress.completedUnitCount = 1
+            return progress
+        }
+        // ⚠⚠ Not `== .folder`: a package (`.rtfd`, `.app`, an Xcode project) is a directory with
+        // no contents URL of its own, and read as a file it uploaded as zero bytes — after
+        // which everything inside it failed for want of a folder to go into.
+        let isFolder = TenshuFileProviderItem.isDirectoryLike(type)
+        let mayExist = options.contains(.mayAlreadyExist)
         // `contentModificationDate` is `Date??` on the protocol: optional requirement, optional
         // value. Only when the system says the template carries one.
         let modified: Date? = fields.contains(.contentModificationDate)
@@ -229,6 +280,27 @@ final class TenshuFileProviderExtension: NSObject, NSFileProviderReplicatedExten
             : nil
         DispatchQueue.global(qos: .userInitiated).async {
             do {
+                // A re-import (the system lost its state and found the item on disk): what is
+                // already in the realm under this name is the same item, not a collision —
+                // answered as one, the system would rename the local copy and upload it again.
+                // ⚠⚠ Only a folder or a file with no contents here is matched by name. A file with
+                // contents goes to the create below, where Control matches it on its bytes: by
+                // name and size, a different file of the same length was recorded as synced.
+                if mayExist {
+                    let existing = try self.bridge.listFolder(parentId)
+                        .first { $0.name == name && $0.isFolder == isFolder }
+                    if let existing = existing, isFolder || url == nil {
+                        completionHandler(TenshuFileProviderItem(existing), [], false, nil)
+                        progress.completedUnitCount = 1
+                        return
+                    }
+                    // Found on disk with no contents and nothing to match it to: nothing to create.
+                    if !isFolder && url == nil {
+                        completionHandler(nil, [], false, nil)
+                        progress.completedUnitCount = 1
+                        return
+                    }
+                }
                 let created: BridgeFile
                 if isFolder {
                     created = try self.bridge.createFolder(parentId: parentId, name: name)
@@ -244,11 +316,24 @@ final class TenshuFileProviderExtension: NSObject, NSFileProviderReplicatedExten
                 }
                 completionHandler(TenshuFileProviderItem(created), [], false, nil)
             } catch {
-                completionHandler(nil, [], false, FileProviderError.from(error))
+                completionHandler(nil, [], false, self.collision(error, in: parentId, name: name))
             }
             progress.completedUnitCount = 1
         }
         return progress
+    }
+
+    /// A refused create, rename or move, as the system needs it. A name collision has to carry
+    /// the item already holding the name: the system renames the local one out of its way and
+    /// asks again. Without it the system has nothing to resolve against and repeats the same
+    /// request, with the same name, for as long as the item exists.
+    private func collision(_ error: Error, in parentId: String, name: String) -> NSError {
+        guard (error as? BridgeError)?.code == "already_exists",
+              let siblings = try? bridge.listFolder(parentId),
+              let holder = siblings.first(where: { $0.name == name })
+                ?? siblings.first(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame })
+        else { return FileProviderError.from(error) }
+        return NSError.fileProviderErrorForCollision(with: TenshuFileProviderItem(holder)) as NSError
     }
 
     func modifyItem(
@@ -267,10 +352,20 @@ final class TenshuFileProviderExtension: NSObject, NSFileProviderReplicatedExten
         DispatchQueue.global(qos: .userInitiated).async {
             do {
                 var result: BridgeFile? = nil
+                // ⚠⚠ Set after a conflict: the answer is then the other device's version, which is
+                // not what is on this disk. Unsaid, the system records the local bytes under that
+                // version, never downloads it, and the next save goes over the other device's edit.
+                var fetchContent = false
                 if changedFields.contains(.contents), let url = newContents {
                     let staged = try TenshuStaging.stage(url)
                     defer { TenshuStaging.discard(staged) }
-                    result = try self.bridge.modifyContents(id, staged: staged)
+                    let saved = try self.bridge.modifyContents(
+                        id, staged: staged, base: TenshuFileProviderItem.baseContent(of: version)
+                    )
+                    result = saved.file
+                    fetchContent = saved.conflict
+                    // After a conflict the edit is a new file beside this one; the feed is how it shows up.
+                    self.manager?.signalEnumerator(for: .workingSet) { _ in }
                 }
                 // A rename and a move are one call, and the item keeps its identifier through
                 // both — which is why this no longer needs to know where the item used to be.
@@ -278,9 +373,9 @@ final class TenshuFileProviderExtension: NSObject, NSFileProviderReplicatedExten
                     result = try self.bridge.moveItem(id, parentId: parentId, name: name)
                 }
                 let final = try result ?? self.bridge.itemMetadata(id)
-                completionHandler(TenshuFileProviderItem(final), [], false, nil)
+                completionHandler(TenshuFileProviderItem(final), [], fetchContent, nil)
             } catch {
-                completionHandler(nil, [], false, FileProviderError.from(error))
+                completionHandler(nil, [], false, self.collision(error, in: parentId, name: name))
             }
             progress.completedUnitCount = 1
         }
@@ -298,9 +393,25 @@ final class TenshuFileProviderExtension: NSObject, NSFileProviderReplicatedExten
         let id = TenshuId.bridgeId(for: identifier)
         DispatchQueue.global(qos: .userInitiated).async {
             do {
-                try self.bridge.deleteItem(id)
+                try self.bridge.deleteItem(
+                    id,
+                    base: TenshuFileProviderItem.baseContent(of: version),
+                    recursive: options.contains(.recursive)
+                )
                 completionHandler(nil)
+                OverQuota.roomMayHaveAppeared(self.manager)
             } catch {
+                // Refused because the realm holds something Finder had not been shown: the
+                // system puts the item back from the current state, which the feed delivers.
+                if let refusal = (error as? BridgeError)?.code, refusal == "stale" || refusal == "not_empty" {
+                    let current = try? self.bridge.itemMetadata(id)
+                    completionHandler(FileProviderError.rejectedDeletion(
+                        of: current.map(TenshuFileProviderItem.init), notEmpty: refusal == "not_empty"
+                    ))
+                    self.manager?.signalEnumerator(for: .workingSet) { _ in }
+                    progress.completedUnitCount = 1
+                    return
+                }
                 // Already gone is what was asked for.
                 let mapped = FileProviderError.from(error)
                 completionHandler(mapped.code == NSFileProviderError.noSuchItem.rawValue ? nil : mapped)
@@ -308,6 +419,36 @@ final class TenshuFileProviderExtension: NSObject, NSFileProviderReplicatedExten
             progress.completedUnitCount = 1
         }
         return progress
+    }
+}
+
+enum KeepDownloaded {
+    /// The key of `NSFileProviderItem.userInfo` the actions' activation rules read (Info.plist).
+    static let userInfoKey = "tenshuKept"
+
+    /// `true` for the action that keeps, `false` for its undo, `nil` for one this build does not know.
+    static func keeps(_ action: NSFileProviderExtensionActionIdentifier) -> Bool? {
+        switch action.rawValue {
+        case "app.tenshu.drive.keep-downloaded": return true
+        case "app.tenshu.drive.stop-keeping-downloaded": return false
+        default: return nil
+        }
+    }
+
+    /// A failed action as an alert, never as `FileProviderError.from`'s "server unreachable":
+    /// that answer parks the whole domain, and a menu item that did not work is not an outage.
+    static func error(_ error: Error) -> NSError {
+        let code = (error as? BridgeError)?.code
+        // Control and Drive install apart; a Control from before this method answers `unknown_method`.
+        let message: String
+        switch code {
+        case "unknown_method": message = "Update Tenshu Control to keep files downloaded."
+        // No code: the call never got an answer. With one, Control answered and refused.
+        case nil: message = "Tenshu Control could not be reached. Try again in a moment."
+        default: message = "Tenshu Control could not change this. Try again in a moment."
+        }
+        return NSError(domain: NSCocoaErrorDomain, code: NSFileWriteUnknownError,
+                       userInfo: [NSLocalizedDescriptionKey: message])
     }
 }
 
@@ -333,6 +474,16 @@ enum Thumbnail {
 
 /// Maps bridge failures to `NSFileProviderError`s the system understands.
 enum FileProviderError {
+    /// A delete Control refused. Either code makes the system re-create the item on disk from
+    /// the provider's current metadata.
+    static func rejectedDeletion(of item: NSFileProviderItem?, notEmpty: Bool) -> NSError {
+        if notEmpty {
+            return NSError(domain: NSFileProviderErrorDomain, code: NSFileProviderError.directoryNotEmpty.rawValue)
+        }
+        if let item = item { return NSError.fileProviderErrorForRejectedDeletion(of: item) as NSError }
+        return NSError(domain: NSFileProviderErrorDomain, code: NSFileProviderError.deletionRejected.rawValue)
+    }
+
     static func from(_ error: Error) -> NSError {
         if let already = error as NSError?, already.domain == NSFileProviderErrorDomain { return already }
         let bridgeError = error as? BridgeError
@@ -343,6 +494,18 @@ enum FileProviderError {
         switch bridgeError?.code {
         case "not_found": code = .noSuchItem
         case "already_exists": code = .filenameCollision
+        // The realm is full. The system holds the item until told there is room again
+        // (`OverQuota`); as "unreachable" it would be re-staged and refused on every poll.
+        case "over_quota":
+            code = .insufficientQuota
+            OverQuota.mark()
+        // ⚠⚠ Control answered, so it is not unreachable — and saying so parks the WHOLE
+        // domain over one item, then un-parks it on the next poll to fail the same way.
+        // This is the shape the system asks for when no code fits: transient, per item.
+        // `timeout`: Control is there (the connection was made) and this one call got no answer.
+        case "internal", "timeout":
+            return NSError(domain: NSCocoaErrorDomain, code: NSXPCConnectionReplyInvalid,
+                           userInfo: [NSLocalizedDescriptionKey: message])
         // Retrying cannot help a file the engine cannot hold; say so instead of looping.
         case "too_large": code = .cannotSynchronize
         // A folder shared with this account is read-only, and some places refuse it (PL3): a refusal, never a retry.
@@ -358,6 +521,37 @@ enum FileProviderError {
         }
         return NSError(domain: NSFileProviderErrorDomain, code: code.rawValue,
                        userInfo: [NSLocalizedDescriptionKey: message])
+    }
+}
+
+/// Whether an item is being held back because the realm was full.
+///
+/// The system does not retry such an item on its own; it waits to be told. Room appears when
+/// something is deleted, so a delete that went through sends the signal, and so does Drive
+/// starting (`tenshu-domain add`). ⚠ Space freed on another device is noticed only by the
+/// second.
+enum OverQuota {
+    private static let lock = NSLock()
+    private static var outstanding = false
+
+    static func mark() {
+        lock.lock(); defer { lock.unlock() }
+        outstanding = true
+    }
+
+    /// Tells the system to try the held items again, if any are held.
+    static func roomMayHaveAppeared(_ manager: NSFileProviderManager?) {
+        guard let manager = manager else { return }
+        // Taken before the signal, put back if the system did not accept it: an item refused
+        // while the signal is in flight is then still on record.
+        lock.lock()
+        let held = outstanding
+        outstanding = false
+        lock.unlock()
+        guard held else { return }
+        manager.signalErrorResolved(NSFileProviderError(.insufficientQuota)) { error in
+            if error != nil { mark() }
+        }
     }
 }
 

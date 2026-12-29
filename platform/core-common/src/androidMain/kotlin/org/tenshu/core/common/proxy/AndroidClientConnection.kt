@@ -244,8 +244,8 @@ class AndroidClientConnection internal constructor(
             Outcome.NoService, Outcome.Dead ->
                 if (element is StreamElement.End) {
                     // ⚠ Never queued: the queue drains into the NEXT app process, which has no such
-                    // subscription — and may have a new one under the same id (ids are callstack
-                    // hashes) that this end would kill. That process re-subscribes on its own (R1).
+                    // subscription — and may have a new one under the same id (a client built before
+                    // `mintStreamId` derives ids from callstack hashes) that this end would kill. That process re-subscribes on its own (R1).
                     warn("Dropped the end of stream ${element.streamId.get()} for $clientPackageName: the binder is gone")
                 } else if (tokens == 0) {
                     synchronized(messageQueue) { messageQueue.add(bytes) }

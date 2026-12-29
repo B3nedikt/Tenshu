@@ -51,7 +51,17 @@ interface InferenceService : Service {
             // v8 = `DocumentFacts` rows and their relation, a document's date (§4.6); empty step.
             // v9 = `ExtractedTextMark` rows and their relation, synced text's marks
             //      (`drive-content-search.md` §24); empty step.
-            version = 9,
+            // v10 = Pets PT-5a, *"Are these the same pet?"*: `petGroupingCandidates` and `rejectPetGrouping`
+            //      (`photos-pets.md` §11.5); empty step — no stored row reshaped.
+            // v11 = OB-1, model downloads that outlive their call: `downloadModel`'s mobile-data choice,
+            //      `cancelModelDownload`, `modelDownloads` and its row (`photos-feature-onboarding.md` OB-1); empty step.
+            // v12 = OB-2, a feature set up by the proxy: `setUpFeatures`, `featureSetups` and their row
+            //      `FeatureSetupState` (`photos-feature-onboarding.md` §5); empty step.
+            version = 12,
+            // API floor 11: v11 added a required parameter to `downloadModel`, which an older client's
+            // call fails to parse (v7 had added a field to `FileTextMatch`, returned in lists). v12 only added
+            // (`core-schema-fence-relaxation.md` §3.10).
+            apiFloor = 11,
             relations = listOf(
                 serviceDataRelation(
                     id = Relations.LABELS,

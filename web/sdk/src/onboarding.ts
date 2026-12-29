@@ -247,7 +247,7 @@ export interface PairingApi {
   }): Promise<TResult<PairingSession, PairingSubmitError>>
 
   // Phase B host-side pairing (per `web-control-plane.md` §4.3 — the
-  // Devices section's "Pair new device" CTA). Defaults to the host
+  // add-a-device wizard). Defaults to the host
   // role: this device shows a pairing code, the user scans it from
   // their other device. Wraps `:sync-service`'s
   // `StartPairing` + `GetPendingPairingRequests` + `ApprovePairingRequest`
@@ -320,7 +320,11 @@ export type HostPairingStatus =
   // User cancelled the host session. The proxy's
   // `activePairingContext` is cleared.
   | { readonly kind: 'cancelled' }
-  | { readonly kind: 'error'; readonly message: string }
+  | { readonly kind: 'error'; readonly message: string; readonly cause?: HostPairingDropCause }
+
+// Why the poll for requests ended. `unrecognized`: the relay answered and does not know this
+// browser, so it cannot add devices until it is connected to the realm again.
+export type HostPairingDropCause = 'network' | 'unrecognized' | 'other'
 
 export type PairingShowError =
   | { readonly kind: 'network' }

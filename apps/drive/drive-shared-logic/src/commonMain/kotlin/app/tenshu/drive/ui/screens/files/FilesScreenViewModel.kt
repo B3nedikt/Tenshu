@@ -22,7 +22,7 @@ import app.tenshu.drive.domain.BackupProgress
 import app.tenshu.drive.domain.BackupWaiting
 import app.tenshu.drive.domain.SyncBanner
 import app.tenshu.drive.data.ContentTransferModel
-import app.tenshu.drive.data.SchemaFenceModel
+import app.tenshu.drive.data.SchemaBehind
 import app.tenshu.ingest.backup.StorageStatusModel
 import app.tenshu.drive.data.SyncHealthStatusModel
 import app.tenshu.drive.domain.SyncBannerState
@@ -103,6 +103,12 @@ class FilesScreenViewModel(
      * [SyncBannerState.BackupWaiting]. Trailing + defaulted like [backupProgress].
      */
     backupWaiting: Flow<BackupWaiting?> = flowOf(null),
+    /**
+     * The services Drive uses that are held ([SyncBannerState.UpdatePending]), from
+     * `MutableSchemaSkewSource.hold`. Trailing + defaulted like [schemaSkew], and silent when
+     * not wired, for the same reason.
+     */
+    schemaHold: Flow<List<String>> = flowOf(emptyList()),
 ) : ViewModel() {
 
     val uiState: StateFlow<FilesScreenUiState> get() = _uiState
@@ -128,7 +134,7 @@ class FilesScreenViewModel(
     private data class BannerInputs(
         val storage: StorageStatusModel?,
         val health: SyncHealthStatusModel?,
-        val fence: SchemaFenceModel?,
+        val behind: SchemaBehind,
         val content: ContentTransferModel?,
         val folderUploadActive: Boolean,
     )
@@ -144,11 +150,12 @@ class FilesScreenViewModel(
             combine(
                 filesRepository.storageStatus(),
                 filesRepository.syncHealth(),
-                filesRepository.schemaFence(),
+                filesRepository.schemaFence().combine(schemaHold, ::SchemaBehind),
                 filesRepository.contentTransfer(),
                 folderUploadActive,
-                ::BannerInputs,
-            ),
+            ) { storage, health, behind, content, uploading ->
+                BannerInputs(storage, health, behind, content, uploading)
+            },
             // Folded in separately only because the typed `combine` overloads stop at five.
             filesRepository.proxyConnected(),
             backupProgress,
@@ -158,13 +165,14 @@ class FilesScreenViewModel(
             SyncBanner.evaluate(
                 inputs.storage,
                 inputs.health,
-                inputs.fence,
+                inputs.behind.fence,
                 inputs.content,
                 inputs.folderUploadActive,
                 connected,
                 backup,
                 skew,
                 waiting,
+                held = inputs.behind.held,
             )
         }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)

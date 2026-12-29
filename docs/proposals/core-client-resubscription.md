@@ -4,7 +4,7 @@
   `DefaultInteractorProvider.resubscribeAll()` with retained start tasks; desktop reconnect loop;
   **R1b** = `changes()` *and* `flow()` retry a *failed* subscribe, §4.1; **R3** = the replay buffer,
   §4.2; **R4** = the staleness signal, §4.3; **R5** = convergence onto that signal, §4.4; **R6** =
-  R3's residual bound, §4.5; **R9** = a too-large Binder transaction is not a dead connection, and an oversize stream message travels in `SharedMemory`, §4.8; **R10** = concurrent subscribes no longer lose a stream's registration, §4.9; **R11** = a Control alive and bound but not answering is reported, §4.10). **Phase map R1–R6 COMPLETE** —
+  R3's residual bound, §4.5; **R9** = a too-large Binder transaction is not a dead connection, and an oversize stream message travels in `SharedMemory`, §4.8; **R10** = concurrent subscribes no longer lose a stream's registration, §4.9; **R11** = a Control alive and bound but not answering is reported, §4.10; **R12** = stream ids are minted per subscription, so identical observers no longer share and silence one another, §4.11). **Phase map R1–R6 COMPLETE** —
   see the §4 phase table, which is canonical. The §5 `am force-stop` reproduction **was run
   2026-08-03 and R1 passed it** — which is what proved the remaining symptom was R1b's separate
   path, not a broken R1. Found on-device 2026-07-22.
@@ -119,17 +119,17 @@ in **R1** or the resubscribe hook will simply never fire in that case.
 
 ### 2.2 The property that makes the fix cheap
 
-`streamId` is **deterministic**:
+The retained start callstack **carries its `streamId`** (the start op's `STREAM_ID` param), so
+re-sending it to the *new* proxy registers the stream under the *same* id, which means the client's
+existing `StreamInteractorImpl` — already registered under that id, still holding all its callbacks
+— receives the new elements with **no change to any consumer**. Flows stay alive; ViewModels never
+learn a reconnect happened.
 
-```kotlin
-// LocalRequestChain
-override fun createStreamId(): RequestChain = copy(streamId = getCallstack().hashCode().toLong())
-```
-
-Same request chain → same id. So re-sending a retained start callstack to the *new* proxy produces
-the *same* `streamId`, which means the client's existing `StreamInteractorImpl` — already
-registered under that id, still holding all its callbacks — receives the new elements with **no
-change to any consumer**. Flows stay alive; ViewModels never learn a reconnect happened.
+⚠⚠ **The id is minted per subscription, not derived from the chain** (`mintStreamId` in
+`ExecutableRequestChain.kt`, since 2026-12-24, §4.11). This section used to say the id was
+*deterministic* — `getCallstack().hashCode()` — and credit that for the replay; the replay never
+needed it, only the retained start does. Determinism is what made every observer of one chain in a
+session share one interactor and one proxy registration, and §4.11 is what that cost.
 
 That is the whole reason this is a contained fix rather than a rewrite.
 
@@ -232,6 +232,7 @@ streams it risks duplicates. **Q2**.
 | ~~**R6**~~ **SHIPPED** | R3's residual (§4.5): the replay buffer was bounded by rows *ever seen* because a removal could not be dropped. It can be, when the row it cancels is in no replayed payload. | ✅ |
 | ~~**R9**~~ **SHIPPED** | §4.8: a Binder transaction that failed with the binding alive (too large) was read as a dead connection, and every later send and file token went with it; and a stream message over one transaction now travels in `SharedMemory`. | ✅ |
 | ~~**R11**~~ **SHIPPED** | §4.10: a Control **alive and bound but not answering** (frozen, wedged) was reported nowhere — its channel stays up and a reachable engine never probes. A call unanswered past a bound is now evidence that wakes a deadline-bounded probe. | ✅ |
+| ~~**R12**~~ **SHIPPED** | §4.11: identical observers in one session shared a stream id, so one interactor; an observer that registered after the last registered one left was handed a closed stream and went silent. Ids are minted per subscription now. | ✅ |
 | ~~**R10**~~ **SHIPPED** | §4.9: concurrent subscribes on one session raced `StreamRegistry`'s unguarded maps — a stream that lost its registration token sent no snapshot (a read that never emits), one that lost its callback or ref set never heard a change. Not a restart path at all; found as an iOS "subscribe-window race". | ✅ |
 
 R1 is the whole user-visible fix on the platform where it actually bites.
@@ -285,8 +286,9 @@ Two behaviours are specific to the state stream:
   resurrect deleted ones — the same hazard `reset()` exists for, and the same reason nothing is
   emitted for the clear itself (a spurious "no rows" frame would flash on every recovery).
 
-**Two collectors of the same callstack cannot poison each other**, which is worth stating because
-`streamId` is deterministic and they therefore share one interactor.
+**Two collectors of the same callstack cannot poison each other**: since §4.11 they do not even
+share an interactor, each subscription minting its own id. While `streamId` was deterministic they
+did, and the argument was this (it still holds for one request object subscribed twice):
 `allocateOrReuseStreamInteractor` reuses an existing entry only while it is **not closed**, and a
 failed subscribe delivers the terminal to *every* registered callback, so all of them unwind and
 the entry is dropped once the last one calls `endStream`. If one collector retries before another
@@ -296,9 +298,11 @@ attempt, not correctness, because the backoff keeps trying and the entry cannot 
 ### 4.2 R3 — the replay buffer was missing every removal
 
 `StreamInteractorImpl` buffers dispatched elements and replays them to any callback that registers
-**after** the subscribe. That path is not exotic: `streamId` is deterministic (§2.2), so two
-collectors of the same relation share one interactor, and the second one cannot be sent a snapshot
-of its own — the buffer is the only thing that can catch it up.
+**after** the subscribe. That path was not exotic: while `streamId` was deterministic, two
+collectors of the same relation shared one interactor, and the second one could not be sent a
+snapshot of its own — the buffer was the only thing that could catch it up. (Since §4.11 a second
+collector has its own stream; the buffer still catches up a first subscriber whose elements arrived
+before it registered, and the joiner of a request object subscribed twice.)
 
 ⚠⚠ **The buffer recorded `Value` and `End`, and silently dropped every `Removed`.** So the history
 it replayed was one in which nothing had ever been deleted, and a late subscriber rendered rows the
@@ -612,7 +616,7 @@ Drive's `MainActivity.onDestroy` calls `client.destroy()` (the only app that doe
 recreation — a dark-mode switch, a rotation — unbinds and the new Activity's `client.init()` binds
 again. Control's `ProxyService.onUnbind` unregisters every client it served once the last binding
 goes, **streams and all**. The client's interactors stay open, a new subscription to the same chain
-reuses one (stream id from the callstack), and `BinderTaskTransport.unbind()` set no debt, so the
+reused one (stream id from the callstack, until §4.11), and `BinderTaskTransport.unbind()` set no debt, so the
 rebind announced nothing:
 
 - the Files root listing kept its retained view model and never refreshed again (a folder upload left
@@ -668,7 +672,8 @@ cause. On a genuine reconnect the queue drain re-sent the oversize message and f
    next message and by a timer (1 s backing off to 30 s, eight times, ~2 min — after that it waits
    for the next send), single-flight, with the stream's later elements dropped meanwhile; lost, it
    would leave the subscription hanging with no signal, or missing a `Removed` and showing a ghost
-   row. ⚠⚠ Stream ids are callstack hashes, so the same query subscribed again **reuses the id**: a
+   row. ⚠⚠ An id is **registered again** by a replay, and by every re-subscribe from an app built
+   before §4.11 (whose ids are callstack hashes; Control serves old and new apps alike): a
    hold is dropped whenever Control registers or unregisters that id (`ClientConnection.forgetStream`
    from `StreamRegistry`) and on a fresh connection, or it would end the new subscription with the
    old error or hold back its snapshot. For the same reason an end for a binder that is gone is
@@ -991,6 +996,57 @@ outcome read afterwards: a `CancellationException` thrown by the probe itself, r
 `await`, ended the outage loop quietly — unreachable, and nobody probing again
 (`UnansweredControlTest.aProbeThatThrowsItsOwnCancellationIsAFailedProbeNotTheEndOfTheLoop`).
 
+### 4.11 R12 — identical observers shared one stream, and the last to leave closed it on a joiner (2026-12-24)
+
+Not a restart path: a subscription that went silent with every channel up. Found on Windows in
+Photos: the places map's *Load it online* switch was written, read back true from Control's store,
+and never reached the running app's `observe()`.
+
+**Mechanism (`IdenticalObserversStreamIdTest`, red on master in all three cases).** A stream's id
+was its callstack's hash, so every observer of one chain in a session had one id, and
+`DefaultInteractorProvider` handed them one `StreamInteractorImpl`. Its reference count counts
+**registered callbacks**, and a caller registers only after `getInteractor` returns. So an observer
+that was handed the shared interactor while another was live, and registered after the last
+registered one had left, found it closed: `registerCallback` on a closed, un-ended interactor does
+nothing — no start, no element, no end, and `TList.flow` waits for ever. The same window opens the
+other way when a joiner arrives during the first subscriber's start round trip and leaves before
+the first one registers.
+
+⚠⚠ **Photos sits in that window on every sync.** Every per-device preference read is
+`deviceSettings.flow()` — one chain for all of them — and `DeviceIdentity.observe` re-subscribes
+each through `flatMapLatest` whenever its sync-health cue ticks, so all of a screen's switches
+cancel and re-subscribe the one chain at the same moment, on different threads. With four observers
+re-subscribed together forty times, two of four never heard the next write
+(`observersResubscribingTogetherAllHearTheNextWrite`; the preference-level twin is
+`DeviceSettingObserversTest`).
+
+**The rule now:** an id is minted per subscription (`mintStreamId`: a process-wide counter from a
+random base below 2^48, so it stays a safe JavaScript number), never derived from the chain. Two
+observers of one chain are two streams — two proxy registrations, two evaluations per write — and
+neither can end the other. Nothing needed the id to be derivable: the proxy reads it off the start
+op, and the replay re-sends the retained start, id included (§2.2).
+
+- ⚠ **The wire is unchanged** and both mixes work: a new app over an old Control only sends
+  different numbers, and Control keeps every guard for an id registered again (`forgetStream`,
+  the registration token, `HeldEnds`), because a replay re-registers its id and an app built before
+  this still hashes the callstack.
+- ⚠ **The joiner path still exists** for one request object subscribed twice, and keeps the hole
+  above — no first-party caller does that (every stream flow builds its request object inside its
+  `flow { }`). The receipt filter and the predecessor-end wait still guard it and the replay;
+  `StreamResubscribeOverlapTest`'s IPC cases reuse one id on purpose, while its in-process case,
+  `StreamResubscribeStaleBacklogTest` and `StreamLateSubscriberTest` now pin outcomes only.
+- The cost is one registration per observer instead of per distinct chain: a handful of switches on
+  a screen, or the paging source of each generation while the next one subscribes. Push streams
+  (`downloadProgress`, `indexProgress`) likewise run one proxy collector per observer, bounded by the
+  download or pass.
+- ⚠ **A lost `EndStream` no longer heals itself.** The end is best-effort (a failure is swallowed in
+  `TList.flow`'s `finally`); with hashed ids the next subscription of the chain overwrote the orphaned
+  registration, now nothing does, so it lives until the session ends — re-evaluating on every write
+  and holding `activeStreamCount` above zero (`SyncScheduler`'s fast tick). Android bounds it at
+  unbind; whether a desktop reconnect keeps the session is not checked. Open in `tech-debt.md`.
+- The replay buffer is pinned directly by `StreamInteractorReplayBufferTest`; the flow-level
+  `StreamLateSubscriberTest` no longer reaches it.
+
 ## 5. Testing
 
 The bug is invisible to every existing test because they all use an in-process proxy that never
@@ -1007,7 +1063,8 @@ dies. That gap is itself worth closing.
   passed** — the listing survived and instrumentation showed `live=9 replayed=9 skipped=0` with the
   reset tick delivered.
 - **R3 (`StreamLateSubscriberTest`)**: two collectors of the same relation (same callstack ⇒ same
-  interactor). One asserts the late one does not see a row that was already deleted; the other
+  interactor, until §4.11 gave each its own stream: the tests now pin the outcome, not the joiner
+  path). One asserts the late one does not see a row that was already deleted; the other
   measures the buffer's size indirectly — a signal-only subscriber emits one tick per replayed
   element, so N edits of one row collapsing to one entry is observable without reaching inside.
   Both fail against the pre-fix file. ⚠ The write burst must be **spaced**: the store's write

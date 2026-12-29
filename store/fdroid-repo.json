@@ -4,15 +4,15 @@
   "address": "https://releases.tenshu.app/fdroid/repo",
   "fingerprint": "a87027a663e21a6459b4896e5fa585ab419bf829d6d3892fbc4ac3a10820d00b",
   "versionCodes": {
-    "calendar": 16,
-    "contacts": 16,
-    "control": 16,
-    "drive": 16,
-    "fit": 16,
-    "home": 16,
-    "maps": 16,
-    "mia": 16,
-    "photos": 16,
-    "timeline": 16
+    "calendar": 17,
+    "contacts": 17,
+    "control": 18,
+    "drive": 17,
+    "fit": 17,
+    "home": 17,
+    "maps": 17,
+    "mia": 17,
+    "photos": 17,
+    "timeline": 17
   }
 }

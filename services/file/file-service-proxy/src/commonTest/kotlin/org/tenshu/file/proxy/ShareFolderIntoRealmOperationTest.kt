@@ -348,4 +348,39 @@ class ShareFolderIntoRealmOperationTest {
         assertTrue(contentIds.all { it.isNotEmpty() }, "every re-share carries a contentId")
         assertEquals(2, contentIds.toSet().size, "the two distinct files have distinct contentIds")
     }
+
+    /**
+     * `file-large-file-segments.md` §11.10: a row naming content stored as segments carries the size its index
+     * states, whatever the personal row said. Its segment edges follow from the size, and the relay frees a
+     * segment no row names.
+     */
+    @Test
+    fun aSegmentedFilesRow_carriesTheIndexsSize() = runTest {
+        val indexSize = 99_000_000_000L
+        val emitter = object : FileContentSyncEmitter by RecordingContentEmitter() {
+            override suspend fun copyContentOrSegmentsToRealm(
+                contentId: String,
+                targetRealmOwnerId: String,
+                targetPropertyId: String,
+            ) = org.tenshu.sync.common.RealmContentCopy(
+                refs = listOf("index"), described = false, freed = false, contentId = contentId, segmentedSize = indexSize,
+            )
+        }
+        val holder = SyncBlockEmitterHolder().apply { fileContentEmitter = emitter }
+        val proxy = createFileProxy(backgroundScope, deviceId = "device-A", syncBlockEmitterHolder = holder)
+        val fs = env(proxy).defaultFileSystem
+        assertTrue(fs.createFolder("/shared") is TResult.Success)
+        assertTrue(fs.uploadFile("/shared", "a.bin", byteArrayOf(1, 2)) is TResult.Success)
+
+        assertTrue(fs.shareFolderIntoRealm("/shared", realm) is TResult.Success)
+
+        val root = children(proxy, SharedFile.ROOT_PARENT).single()
+        val fileId = children(proxy, root.field(SharedFile.Field.FILE_ID)).single().field(SharedFile.Field.FILE_ID)
+        // The listing above is of bare composites; the slots are on the stored entity.
+        val row = proxy.sessionContext.database.getData(
+            DataId.StringDataId.create(proxy.tContext, SharedFile.ID, SharedFile.compositeKey(realm, fileId)),
+            asEntity = true,
+        )!!
+        assertEquals(indexSize, org.tenshu.core.file.shared.SharedFileMetadata.ofRow(row).size)
+    }
 }

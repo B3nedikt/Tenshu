@@ -1,6 +1,7 @@
 package org.tenshu.sync.relay
 
 import org.tenshu.sync.relay.mailbox.OwnerBytesStore
+import org.tenshu.sync.relay.mailbox.OwnerLogStore
 import org.tenshu.sync.relay.mailbox.OwnerScopedStore
 import org.tenshu.sync.relay.mailbox.requireErasableOwner
 
@@ -20,7 +21,7 @@ import org.tenshu.sync.relay.mailbox.requireErasableOwner
  * | `realm` | delete | The account is gone. ⚠ Genesis is master-self-signed and `reassertGenesis` self-heals, so the owner *could* re-create it — `erased_realm` below is what refuses that. |
  * | `device` | delete | No device of a closed realm may authenticate. |
  * | `hlc_tip` | delete | Per-device sync metadata. |
- * | `sync_block`, `delete_block` | delete | The ordered log (tier 1) — envelopes and their ciphertext. |
+ * | `sync_block`, `delete_block` | delete (after the row transaction, in batches) | The ordered log (tier 1) — envelopes and their ciphertext. Too large for one transaction, see [OwnerLogStore]. |
  * | `content_blob` + bytes | delete (two-phase) | Tier 2. Index rows move to `content_free_queue` in the row transaction; bytes and queue rows go after the commit. |
  * | `content_free_queue` | delete (after bytes) | It is the byte-deletion ledger — see [OwnerBytesStore]. |
  * | `content_ref`, `content_edge`, `holder_watermark`, `content_freed`, `content_unreferenced` | delete | CR-2 refcount metadata: which opaque holder references which content. |
@@ -54,10 +55,11 @@ import org.tenshu.sync.relay.mailbox.requireErasableOwner
  *
  * ## Order and crash safety
  * 1. Every store's [OwnerScopedStore.eraseOwner] runs inside **one** [transaction] (SQLite: the one
- *    `RelayDatabase`), so the rows commit or roll back together.
- * 2. Then each [OwnerBytesStore] deletes its bytes from the ledger phase 1 left, and the ledger.
+ *    `RelayDatabase`), so the rows commit or roll back together. From the commit on no route serves the owner.
+ * 2. Then each [OwnerLogStore] deletes the log, and each [OwnerBytesStore] its bytes from the ledger phase 1 left, and
+ *    the ledger.
  *
- * A crash or throw in 1 rolls everything back; in 2 it leaves ledger rows, and the next closure post
+ * A crash or throw in 1 rolls everything back; in 2 it leaves log or ledger rows, and the next closure post
  * (commerce re-posts every sweep) finishes them. Re-running on an erased owner is a no-op that
  * reports zeros. ⚠ Bytes a crash orphaned *before* this ever ran (a PUT that died between its byte
  * write and its index row) have no ledger entry and are not reached — `BlobStore` cannot enumerate
@@ -76,17 +78,53 @@ class AccountErasure(
         }
     }
 
+    /**
+     * Both phases. ⚠ A store whose bytes cannot be deleted right now does not stop the others; the first failure is
+     * thrown once all were tried, so the caller comes back.
+     */
     fun eraseOwner(ownerId: String): Report {
+        val rows = eraseOwnerRows(ownerId)
+        return eraseOwnerLogAndBytes(ownerId).let { it.copy(rowsErased = it.rowsErased + rows) }
+    }
+
+    /**
+     * Phase 1: from its commit on the owner is gone. Database only. [stillDue] is asked inside the transaction; on `false`
+     * nothing is erased. ⚠⚠ What speaks against an erasure can arrive while it is being decided, and only an answer read
+     * under the lock that erases is still true when it does.
+     */
+    fun eraseOwnerRows(ownerId: String, stillDue: () -> Boolean = { true }): Int {
         requireErasableOwner(ownerId)
         var rows = 0
-        transaction { rows = stores.sumOf { it.eraseOwner(ownerId) } }
+        transaction { if (stillDue()) rows = stores.sumOf { it.eraseOwner(ownerId) } }
+        return rows
+    }
+
+    /**
+     * Phase 2, after phase 1: the log and the bytes. ⚠⚠ As slow as the blob store: call it holding no lock a request
+     * needs.
+     */
+    fun eraseOwnerLogAndBytes(ownerId: String): Report {
+        requireErasableOwner(ownerId)
+        var rows = 0
         var blobs = 0
         var bytes = 0L
-        for (store in stores.filterIsInstance<OwnerBytesStore>()) {
-            val freed = store.eraseOwnerBytes(ownerId)
-            blobs += freed.blobsDropped
-            bytes += freed.bytesFreed
+        var failure: Exception? = null
+        fun step(erase: () -> Unit) {
+            try {
+                erase()
+            } catch (e: Exception) {
+                failure?.addSuppressed(e) ?: run { failure = e }
+            }
         }
+        stores.filterIsInstance<OwnerLogStore>().forEach { store -> step { rows += store.eraseOwnerLog(ownerId) } }
+        stores.filterIsInstance<OwnerBytesStore>().forEach { store ->
+            step {
+                val freed = store.eraseOwnerBytes(ownerId)
+                blobs += freed.blobsDropped
+                bytes += freed.bytesFreed
+            }
+        }
+        failure?.let { throw it }
         return Report(rowsErased = rows, blobsDropped = blobs, bytesFreed = bytes)
     }
 

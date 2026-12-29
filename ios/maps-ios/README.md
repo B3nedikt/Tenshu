@@ -9,12 +9,14 @@ Native SwiftUI over the shared, Compose-free `:maps-shared-logic` view models, c
 ([`ios-proxy-architecture.md`](../../docs/proposals/ios-proxy-architecture.md) §9.3: *share the view
 models + repositories, write the UI native*). The twin of `timeline-ios` / `fit-ios` / `drive-ios`.
 
-Three screens, mirroring the Compose IA rather than re-deriving it:
+Four screens. Three mirror the Compose IA; *Add a place* exists on iOS only so far
+(`docs/proposals/maps-app.md` §7.2):
 
 | screen | Compose twin |
 |---|---|
-| `PlacesView` — the four tabs (Yours / Saved / For you / Contribute) | `PlacesScreen` |
-| `MapsPlaceDetailView` — point map hero, identity, actions, history | `PlaceDetailScreen` + `PlaceDetailContent` |
+| `PlacesView` — your places, one list, and *Add a place* (⚠ not the Compose screen's four tabs: Saved / For you / Contribute have nothing behind them and are not shipped) | `PlacesScreen` |
+| `AddPlaceView` — a name and a pin on the on-device map | none yet |
+| `MapsPlaceDetailView` — point map hero, identity, rename, history when there is any | `PlaceDetailScreen` + `PlaceDetailContent` |
 | `RegionPickerView` — the offline-region catalog | `RegionPickerScreen` |
 
 ## Route 1, from the start
@@ -50,16 +52,17 @@ pre-built signed extracts, so there is nothing to drag a selection box over. Not
 
 ## Known gaps
 
-- **A downloaded region does not survive a relaunch** — the proxy's region store writes through
-  `FileDatabase` and iOS binds `InMemoryFileDatabase` (parity doc B-2, shared with Drive's plaintext
-  cache). Both the picker and the detail's offline row say so rather than silently forgetting.
+- **A place cannot be deleted, and a pin cannot be moved** — `:place-service` has no delete op, and
+  *Add a place* is the only writer of a coordinate.
+- **A pin goes only where the phone holds the map** — the bundled extract or a downloaded region;
+  iOS never streams tiles (B-4).
 - **`regionStream` is not threaded** (B-4): `RegionStreamSource.readRange` is a suspend function
   type, which Swift cannot conform to, so every hero passes `regionBundlePath` only and falls through
   to the bundled demo archive — a **Firenze** extract, so a place elsewhere frames onto empty tiles.
-- **Saved / For you are empty against the real store**, and detail loses photos + visit history:
+- **No Saved, For you or Contribute, and no photos or visit history on the detail**:
   `:place-service` carries only `{placeId, latE7, lngE7, capturedAt, label}` (the thin-screens
-  tradeoff `MapsPlaceProjection` records). The screens say so; they do not invent rows.
-- On-device: simulator only so far.
+  tradeoff `MapsPlaceProjection` records). They are left out of the shell until they work.
+- On-device: simulator only so far (`docs/how-to/ios-5-6-audit.md`, Maps, has what was run).
 
 ## Build (simulator)
 
@@ -91,6 +94,7 @@ launch argument that mounts one shipping screen over its shipping view model —
 xcrun simctl launch --terminate-running-process <udid> app.tenshu.maps.ios -mapsScreen places
 xcrun simctl launch --terminate-running-process <udid> app.tenshu.maps.ios -mapsScreen detail home
 xcrun simctl launch --terminate-running-process <udid> app.tenshu.maps.ios -mapsScreen regions
+xcrun simctl launch --terminate-running-process <udid> app.tenshu.maps.ios -mapsScreen add
 ```
 
 They run over `MapsSurface.installMock()`, installed in `App.init()` — **not** in a `.task`: each

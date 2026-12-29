@@ -2,6 +2,7 @@
   "footer": {
     "copyright": "© {year} Benedikt Löbbecke",
     "link": {
+      "howItWorks": "So funktioniert es",
       "whitepaper": "Whitepaper",
       "threatModel": "Bedrohungsmodell",
       "github": "GitHub",
@@ -207,7 +208,7 @@
   },
   "open": {
     "heading": "Offen und erweiterbar.",
-    "lede": "Tenshu wird so gebaut, dass jeder Entwickler private Apps bauen und zu den Menschen bringen kann, ohne einen einzigen Torwächter.",
+    "lede": "Tenshu wird so gebaut, dass jeder Entwickler private Apps bauen und zu den Menschen bringen kann, ohne einen einzigen Gatekeeper.",
     "visionLink": "Mehr dazu in unserer Vision",
     "points": {
       "build": {
@@ -319,7 +320,7 @@
       "rei": {
         "name": "Tenshu Rei",
         "tagline": "Die offene Vertrauensschicht",
-        "body": "Vertrauen sollte nicht von einem einzigen Torwächter abhängen. Rei verteilt es auf viele unabhängige Parteien, in offenen Einträgen, die niemand allein kontrolliert."
+        "body": "Vertrauen sollte nicht von einem einzigen Gatekeeper abhängen. Rei verteilt es auf viele unabhängige Parteien, in offenen Einträgen, die niemand allein kontrolliert."
       }
     },
     "closing": {

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The dark window theme, so the window behind the first Compose frame is dark in dark mode
+         instead of flashing white. The in-app look comes from TenshuTheme. -->
+    <style name="Theme.Drive" parent="android:Theme.Material.NoActionBar" />
+</resources>

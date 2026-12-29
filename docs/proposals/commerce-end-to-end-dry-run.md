@@ -371,9 +371,9 @@ on 2026-10-24 by maintainer decision, ahead of ⚖️ counsel's review (`retenti
   holds a long-window ledger row and that row is exactly what kept it minting.
 - ⚠ **The redeem path needs no change**: `/commerce/entitlement/redeem` is identity-light — a code
   plus an `ownerId`, no account at all — so account closure has nothing to bite on there.
-- ⚠ **A closed account's session stays valid.** Closure blocks *credentials*, not authentication:
-  a future reopen flow has to be able to identify the user, so burning the session would paint us
-  into a corner. Only `/mint` and `/token` refuse.
+- ⚠ **Closing ends the account's sessions, and reopening ends those opened in between** (2026-12-16, threat model
+  T-CB-20; as first built the sessions stayed). Signing in to a closed account still works, so the user can be
+  identified and told, but it moves no realm binding and `/mint` and `/token` refuse.
 - ⚠⚠ **A Stripe event for a closed account grants nothing — deliberately a refusal, not an
   automatic reopen.** Reopen-on-payment is tempting (it avoids "paid but got nothing"), but closing
   does *not* cancel the customer's Stripe subscription, so recurring `invoice.paid` events keep

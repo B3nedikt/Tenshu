@@ -88,6 +88,17 @@
         }
       }
     },
+    "Add this place" : {
+      "comment" : "Timeline empty states: button that adds a visit for where the device is now",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diesen Ort hinzufügen"
+          }
+        }
+      }
+    },
     "App" : {
       "comment" : "Label: tab in dev harness; 'App' row in Control's About section",
       "localizations" : {
@@ -117,6 +128,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Apple sieht, welche Orte du öffnest und wann. Gilt in dieser App; du kannst es in den Einstellungen ausschalten."
+          }
+        }
+      }
+    },
+    "At this place" : {
+      "comment" : "Timeline moment detail: eyebrow over the place card",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "An diesem Ort"
           }
         }
       }
@@ -216,6 +238,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Daten und Schriften"
+          }
+        }
+      }
+    },
+    "Dismiss" : {
+      "comment" : "Sync strip: closes the 'Saved on this iPhone only' notice (accessibility label)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schließen"
           }
         }
       }
@@ -660,13 +693,13 @@
         }
       }
     },
-    "Places appear as your timeline fills in." : {
-      "comment" : "Timeline Places tab: empty state",
+    "Places appear here once Timeline records them. Turn on “Record places and trips” in Settings." : {
+      "comment" : "Timeline Places tab: empty state when recording is off",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Orte erscheinen, sobald sich deine Timeline füllt."
+            "value" : "Orte erscheinen hier, sobald Timeline sie aufzeichnet. Schalte in den Einstellungen „Orte und Strecken aufzeichnen“ ein."
           }
         }
       }
@@ -722,6 +755,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Orte und Strecken aufzeichnen"
+          }
+        }
+      }
+    },
+    "Recording is on. Places and trips appear here as you go about your day. You can also add the place you are at right now." : {
+      "comment" : "Timeline Home: empty feed body when recording is on",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Aufzeichnung ist eingeschaltet. Orte und Strecken erscheinen hier im Laufe deines Tages. Du kannst auch den Ort hinzufügen, an dem du gerade bist."
           }
         }
       }
@@ -913,6 +957,17 @@
         }
       }
     },
+    "The places you visit appear here. You can add the place you are at right now." : {
+      "comment" : "Timeline Places tab: empty state when recording is on",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hier erscheinen die Orte, die du besuchst. Du kannst den Ort hinzufügen, an dem du gerade bist."
+          }
+        }
+      }
+    },
     "Theme" : {
       "comment" : "Timeline settings: theme row label",
       "localizations" : {
@@ -968,6 +1023,17 @@
         }
       }
     },
+    "Timeline could not find where this device is. Check that Location Services are on for Timeline, then try again." : {
+      "comment" : "Timeline empty states: shown under Add this place when no location was available",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Timeline konnte nicht feststellen, wo dieses Gerät ist. Prüfe, ob die Ortungsdienste für Timeline eingeschaltet sind, und versuche es dann erneut."
+          }
+        }
+      }
+    },
     "Turn on “Record places and trips” in Settings, and the places you visit and the trips between them will appear here." : {
       "comment" : "Timeline Home: empty feed body while recording is off; names the Settings toggle",
       "localizations" : {
@@ -979,6 +1045,17 @@
         }
       }
     },
+    "Turning this on adds the place you are at now as your first visit." : {
+      "comment" : "Timeline settings: second line under the Record places and trips toggle",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beim Einschalten wird der Ort, an dem du gerade bist, als dein erster Aufenthalt hinzugefügt."
+          }
+        }
+      }
+    },
     "Undo merge" : {
       "comment" : "Timeline place detail: undo merge button",
       "localizations" : {
@@ -986,6 +1063,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zusammenführung rückgängig machen"
+          }
+        }
+      }
+    },
+    "Unnamed place" : {
+      "comment" : "Timeline: a place that has no name yet",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unbenannter Ort"
           }
         }
       }
@@ -1012,13 +1100,13 @@
         }
       }
     },
-    "Walks, runs and rides appear here once your timeline has some." : {
-      "comment" : "Timeline Activities tab: empty state",
+    "Workouts you record in Tenshu Fit appear here: walks, runs, rides and more. Timeline itself records places and trips, which you find under Home and Places." : {
+      "comment" : "Timeline Activities tab: empty state; names the app the rows come from",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Spaziergänge, Läufe und Radfahrten erscheinen hier, sobald deine Timeline welche enthält."
+            "value" : "Hier erscheinen die Workouts, die du in Tenshu Fit aufzeichnest: Spaziergänge, Läufe, Radfahrten und mehr. Timeline selbst zeichnet Orte und Strecken auf; du findest sie unter „Home“ und „Orte“."
           }
         }
       }
@@ -1041,17 +1129,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ja"
-          }
-        }
-      }
-    },
-    "Your day will appear here once Timeline has recorded a visit. This can take a little while after you start moving." : {
-      "comment" : "Timeline Home: empty feed body while recording is on (iOS delivers visits with a delay)",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dein Tag erscheint hier, sobald Timeline einen Besuch aufgezeichnet hat. Das kann eine Weile dauern, nachdem du losgegangen bist."
           }
         }
       }
@@ -1391,6 +1468,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nur auf diesem iPhone gespeichert. Wenn du die Tenshu-Apps löschst, sind die Daten weg. Mit Tenshu Control kannst du sie synchronisieren und sichern."
+          }
+        }
+      }
+    },
+    "Update this app to get everything. Some new changes from your other devices will appear after the update, and that data can't be changed on this device until then. Everything already here is safe." : {
+      "comment" : "Sync strip (ios-storage RealmStorageBanner)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktualisiere diese App, um alles zu erhalten. Einige neue Änderungen von deinen anderen Geräten erscheinen nach dem Update, und bis dahin lassen sich diese Daten auf diesem Gerät nicht ändern. Alles, was bereits hier ist, ist sicher."
+          }
+        }
+      }
+    },
+    "Update this app to keep syncing. Your other devices use a newer version of Tenshu, so their latest changes aren't arriving on this device. Everything already here is safe." : {
+      "comment" : "Sync strip (ios-storage RealmStorageBanner)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktualisiere diese App, um weiter zu synchronisieren. Deine anderen Geräte nutzen eine neuere Version von Tenshu, daher kommen ihre neuesten Änderungen auf diesem Gerät nicht an. Alles, was bereits hier ist, ist sicher."
           }
         }
       }

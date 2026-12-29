@@ -1,5 +1,8 @@
 package app.tenshu.drive.ui.contacts
 
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -49,8 +52,13 @@ fun SasConfirmPanel(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(checked = confirmed, onCheckedChange = onConfirmedChange)
+        Row(
+            Modifier.toggleable(value = confirmed, role = Role.Checkbox, onValueChange = onConfirmedChange)
+                .heightIn(min = 48.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Checkbox(checked = confirmed, onCheckedChange = null)
             Text(
                 text = stringResource(Res.string.contact_sas_match),
                 style = MaterialTheme.typography.bodyMedium,

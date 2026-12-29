@@ -10,6 +10,7 @@ import org.tenshu.commerce.store.InMemoryCommerceStore
 import org.tenshu.commerce.store.Rail
 import org.tenshu.core.common.entitlement.RealmMasterProof
 import org.tenshu.core.common.security.AccountClosureScope
+import org.tenshu.core.common.security.MailAccountKey
 import org.tenshu.core.common.security.BouncyCastleEd25519Backend
 import org.tenshu.core.common.security.decodeAccountClosureToken
 import org.tenshu.identity.EntitlementSignature
@@ -120,5 +121,38 @@ class AccountClosureWiringTest {
 
         assertEquals(listOf("owner-p"), minted.map { it.ownerId }.filter { it == "owner-p" })
         assertTrue(minted.none { it.sharedRealm })
+    }
+
+    /**
+     * The mail server's sweep (`mail-private-email-service.md` §3.10 *M1b-3 as built*): one record per closed account,
+     * naming the account as the registry knows it, ⚠⚠ contested closures included (another account
+     * bound to the same owner must not keep a closed account's address alive), each scoped to the mail server so the
+     * relay erases nothing on it. Never a shared realm's record, and never a release.
+     */
+    @Test
+    fun theMailServerGetsEveryClosedAccount_mailScoped_andReleasesNothing() = runTest {
+        val store = dueShare()
+        val closed = store.createAccount("mail@example.com", Rail.Free, createdAt = 0).id
+        store.bindOwner(closed, "owner-m", boundAt = 0)
+        store.closeAccount(closed, closedAt = 1_000)
+        // Contested: closed, while another, open account is bound to the same owner.
+        val contested = store.createAccount("first@example.com", Rail.Free, createdAt = 0).id
+        store.bindOwner(contested, "owner-c", boundAt = 0)
+        store.closeAccount(contested, closedAt = 1_000)
+        store.bindOwner(store.createAccount("second@example.com", Rail.Free, createdAt = 2_000).id, "owner-c", boundAt = 2_000)
+        assertTrue(!config.accountClosureContestedMint, "whatever the relay's flag says")
+        val posted = mutableListOf<String>()
+
+        AccountClosureDelivery.toMailServer(minter(store)) { token -> posted += token; reclaimed }.deliverOnce(nowMs = 40 * day)
+
+        val claims = posted.map { token ->
+            decodeAccountClosureToken(token, 40 * day / 1000) { _, message, signature ->
+                ed.verify(EntitlementSignature.COMMERCE_PUBLIC_KEY, message, signature)
+            }
+        }
+        assertTrue(claims.all { it.scope == AccountClosureScope.MAIL_ADDRESS }, "mail-scoped, never a relay or shared realm's record")
+        assertEquals(MailAccountKey.of(closed), claims.single { it.ownerId == "owner-m" }.accountWitness)
+        assertEquals(MailAccountKey.of(contested), claims.single { it.ownerId == "owner-c" }.accountWitness)
+        assertTrue(!store.isRealmReleased("realm-1"), "and nothing released, whatever the mail server answers")
     }
 }

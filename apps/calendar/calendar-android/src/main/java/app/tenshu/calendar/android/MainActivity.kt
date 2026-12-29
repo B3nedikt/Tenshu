@@ -1,21 +1,31 @@
 package app.tenshu.calendar.android
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
+import androidx.core.content.edit
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import app.tenshu.calendar.android.reminders.ReminderHandoff
 import app.tenshu.calendar.android.widget.CalendarWidget
 import app.tenshu.calendar.ui.App
 import app.tenshu.calendar.ui.interop.IcsOpenRelay
 import app.tenshu.calendar.ui.interop.icsUri
 import app.tenshu.calendar.ui.interop.readOpenedIcs
 import app.tenshu.notify.AlertIntents
+import app.tenshu.notify.AndroidHeldAlertPresenter
 import org.koin.android.ext.android.getKoin
+import org.koin.android.ext.android.inject
 import org.tenshu.core.common.app.OpenTargetInbox
 import org.tenshu.core.common.app.OpenTargetIntents
 import kotlinx.coroutines.launch
@@ -79,7 +89,9 @@ class MainActivity : ComponentActivity() {
                 App(
                     tapPayload = tapPayload,
                     openedIcsFiles = icsOpens.files,
-                    openTargets = this@MainActivity.openTargets.targets,
+                    // ⚠⚠ `unhandledTargets`: the back stack outlives a rotation (`CalendarNavState`),
+                    // and `targets` would replay the last open into it, reopening that editor.
+                    openTargets = this@MainActivity.openTargets.unhandledTargets,
                 )
             }
         }
@@ -97,6 +109,56 @@ class MainActivity : ComponentActivity() {
         val uri = intent.icsUri() ?: return
         lifecycleScope.launch { icsOpens.deliver(contentResolver.readOpenedIcs(uri)) }
     }
+
+    /**
+     * Coming to the foreground refreshes the held reminders, then asks for the notification
+     * permission if there is a reminder to show and the user has never been asked.
+     *
+     * ⚠ The refresh comes first because it is what tells whether any reminder exists. An
+     * existing user, or one whose reminders sync in from another device, never passes through
+     * "the first reminder saved", so the ask cannot hang off that.
+     * ⚠ It also runs every time for a second reason: a user who has just allowed notifications
+     * in system settings comes back through here, and only a refresh confirms the handoff.
+     */
+    override fun onStart() {
+        super.onStart()
+        lifecycleScope.launch {
+            reminderHandoff.refresh()
+            // ⚠ The refresh can take seconds against a cold Control. Asking after the user has
+            // left would spend the one ask on a dialog nobody saw.
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) maybeAskForNotifications()
+        }
+    }
+
+    private val reminderHandoff: ReminderHandoff by inject()
+    private val heldAlerts: AndroidHeldAlertPresenter by inject()
+
+
+    /**
+     * Asks, **once**, on Android 13 and up, and only while this app holds a reminder.
+     *
+     * Until it is granted this app confirms nothing and Control posts the reminders, so a
+     * refusal loses none. ⚠ The grant is followed by a refresh: nothing else would confirm
+     * until the next signal.
+     */
+    private fun maybeAskForNotifications() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        if (heldAlerts.heldCount() == 0) return
+        val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+        if (prefs.getBoolean(KEY_ASKED_NOTIFICATIONS, false)) return
+        prefs.edit { putBoolean(KEY_ASKED_NOTIFICATIONS, true) }
+        runCatching { requestNotifications.launch(Manifest.permission.POST_NOTIFICATIONS) }
+    }
+
+    private val requestNotifications =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) lifecycleScope.launch { reminderHandoff.refresh() }
+        }
 
     /**
      * ⚠⚠ **The widget's other refresh trigger, and the reason it exists.** The OS
@@ -138,5 +200,10 @@ class MainActivity : ComponentActivity() {
         // `onCreate`, so reading only there would make the intent filter work exactly
         // once per app launch.
         readIcs(intent)
+    }
+
+    private companion object {
+        const val PREFS = "calendar_shell"
+        const val KEY_ASKED_NOTIFICATIONS = "asked_notifications"
     }
 }

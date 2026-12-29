@@ -177,6 +177,8 @@
     "error_invalid_caller": "Cette application n’est pas autorisée à faire cela.",
     "error_unannounced_session": "Tenshu doit se reconnecter. Veuillez réessayer.",
     "error_unsupported_operation": "Cette version ne le permet pas encore.",
+    "error_service_held": "Impossible de modifier ceci ici tant que Tenshu n’est pas à jour. Un autre de vos appareils l’a enregistré avec une version plus récente. Recharger la page peut aider.",
+    "error_read_needs_update": "Ceci a été enregistré avec une version plus récente de Tenshu. Recharger la page peut aider.",
     "error_timeline_invalid_zone": "Le fuseau horaire de votre navigateur n’est pas reconnu : les jours ne peuvent pas être regroupés.",
     "error_timeline_place_not_found": "Ce lieu n’est plus disponible.",
     "error_timeline_blank_name": "Saisissez un nom.",

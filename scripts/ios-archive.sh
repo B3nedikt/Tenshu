@@ -42,6 +42,10 @@ done
 # <dir> <scheme> <bundle id>. An app belongs here once its project.yml applies the `ReleaseApp` and
 # `AppFramework` templates (ios/ios-release/release.yml) — i.e. it links its own `:tenshu-sdk-ios-<app>`
 # framework, one spec — and ships a PrivacyInfo.xcprivacy. All ten are.
+# ⚠⚠ Mail is deliberately NOT here although `mail-ios` applies both templates: it is in no release
+# until every released client carries the mail schema (`mail-private-email-service.md` §3.6/§3.9),
+# because a released build without the mail service drops mail rows for good. Dev builds only:
+# `scripts/ios-smoke.sh --build mail`.
 spec_for() {
   case "$1" in
     control) echo "ios/control-ios ControlIos app.tenshu.control.ios" ;;
@@ -73,14 +77,14 @@ allowed_sensitive_for() {
     # bound in Control's graph alone (§3.3).
     control) echo "AVFoundation LocalAuthentication" ;;
     # Measured on the P3 archive. AVFoundation: the QR scanner's camera, video posters and the
-    # streaming player. Photos: the photo backup (PhotoKit in `:tenshu-sdk-ios-drive`, and Drive's
+    # streaming player. Photos: the photo backup (PhotoKit in `:tenshu-sdk-ios-backup`, and Drive's
     # Swift). PhotosUI is not listed: `otool -L` showed none (the upload picker is SwiftUI's
     # `PhotosPicker`).
     drive) echo "AVFoundation Photos" ;;
     # The other eight, measured on their archives. AVFoundation in every one:
     # `file-service-proxy`'s video posters (AVAssetImageGenerator), which every in-process graph
     # binds; it reads assets and captures nothing, so it owes no camera string.
-    photos)   echo "AVFoundation" ;;   # + CoreML, ImageIO (on-device inference), not sensitive
+    photos)   echo "AVFoundation Photos" ;;   # + CoreML, ImageIO (on-device inference), not sensitive
     # EventKit: "Copy from this iPhone" and "Keep in sync" read the device calendars (CX-2a/2b),
     # behind NSCalendars*UsageDescription in ios/calendar-ios/project.yml.
     calendar) echo "AVFoundation EventKit" ;;

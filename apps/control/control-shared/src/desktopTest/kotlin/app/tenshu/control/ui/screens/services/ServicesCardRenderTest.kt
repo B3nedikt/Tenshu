@@ -40,7 +40,6 @@ class ServicesCardRenderTest {
                 onSignUp = {},
                 onSignIn = {},
                 onGetMoreStorage = {},
-                onChangeIdentityMethod = {},
                 onDisconnect = {},
                 onManageSubscription = if (manage) ({}) else null,
             )

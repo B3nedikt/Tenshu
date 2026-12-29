@@ -124,6 +124,15 @@ describe('streamToDisk', () => {
     expect(await streamToDisk('/x', 'x')).toEqual({ kind: 'cancelled' })
   })
 
+  // Any Chromium inside the apex: the app is a cross-origin iframe, where the picker exists and
+  // throws. ⚠ Reported as a failure, this left Download dead in the hosted flow.
+  it('reports a picker that refuses this context as unsupported, so the in-memory path runs', async () => {
+    installPicker(async () => { throw new DOMException('cross-origin frame', 'SecurityError') })
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    expect(await streamToDisk('/x', 'x')).toEqual({ kind: 'unsupported' })
+    expect(openContentStream).not.toHaveBeenCalled()
+  })
+
   // Firefox/Safari. The caller keeps the in-memory path for these.
   it('reports unsupported where the browser has no picker', async () => {
     installPicker(undefined)

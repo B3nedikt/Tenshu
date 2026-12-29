@@ -139,9 +139,11 @@ downloads, and what it costs in battery:
 | Speech-to-text | opt-in, gated on the voice track | |
 
 - ⚠⚠ **Face clustering is not pushed during onboarding.** Many users do not want it at all,
-  and an onboarding flow that asks is an onboarding flow that pressures. It lives in
-  Settings, off, described plainly. A feature that is *fine when chosen* becomes a
-  different thing when it is the default.
+  and a feature that is *fine when chosen* becomes a different thing when it is the default.
+  ⚠ **Amended by `photos-feature-onboarding.md` OB-D4 (2026-12-18):** Photos' first-run sheet now
+  *offers* it, **unticked**, beside the other features, with where face data lives and that
+  turning it off deletes it. Asking is not defaulting: both switches still default to no, and
+  nothing is turned on unless the user ticks the row. Settings keeps it too.
 - Consent rides `PreferenceService`, split deliberately across both setting kinds:
   **`RealmSetting`** answers "may this realm be indexed for X at all" (a user decision that
   should follow them to a new device), **`DeviceSetting`** answers "may *this* device do
@@ -1014,8 +1016,8 @@ turn its callbacks into `VoiceInput`, so `ChatViewModel` is untouched.
 
 - ⚠⚠ **On-device or absent, twice.** `OnDeviceSpeechEngine.make()` returns nil unless the user's
   language's `SFSpeechRecognizer` reports `supportsOnDeviceRecognition`, and every request sets
-  `requiresOnDeviceRecognition`. Nil means `MiaSurface.installSpeech(nil)`: no mic, and Settings'
-  *Speaking to Mia* line (now live on iOS) says why.
+  `requiresOnDeviceRecognition`. Nil means `MiaSurface.installSpeech(nil)`: the mic is drawn switched off, and a tap on it
+  and Settings' *Speaking to Mia* line say why.
 - ⚠⚠ **Apple's permission prompt says "Speech data from this app will be sent to Apple"**, for any
   `SFSpeechRecognizer` app, on-device or not. It is fixed system text. Our purpose string sits under
   it, so it names the recogniser rather than flatly contradicting it: *"Mia only uses the speech
@@ -1099,6 +1101,9 @@ two-device case.
 rather than a convention a future screen might forget. IN-D3's argument is that an onboarding flow
 that asks is an onboarding flow that pressures; encoding it in the enum is what makes that survive
 the screen being rewritten.
+⚠ **Since OB-3 (2026-12-18) faces are offerable**: `photos-feature-onboarding.md` OB-D4 offers them
+unticked, so the flag is now `true` for faces and still `false` for pets until OB-4. The flag stays the
+gate the proxy's `setUpFeatures` checks (T-C-26).
 
 ### 9.3 The backend seam, and the fake that makes it provable
 

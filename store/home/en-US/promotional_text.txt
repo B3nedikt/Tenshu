@@ -1,0 +1,1 @@
+For a Tenshu Hub, the home server you run yourself: see the devices it reports and set up the automations that switch them. End-to-end encrypted.

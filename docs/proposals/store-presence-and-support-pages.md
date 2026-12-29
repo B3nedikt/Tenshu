@@ -20,7 +20,7 @@ first help a user finds.
 | D3 | How support pages are built | Static HTML generated at build time from content files, served by apex's Caddy. Not routes in the apex SPA (§4.2). |
 | D4 | Where screenshots come from | UI tests driving each app over fixture data, on simulators and emulators (§3.1). One run feeds the store and the support pages. |
 | D5 | Languages at launch | ✅ **Decided:** English. German translations of every app are prepared in a separate PR; the maintainer reviews them and they ship with the first release if good enough, else the next. The store and support pages follow the apps' languages. |
-| D6 | The privacy comparison | Name no competitor. Compare against *how cloud services usually work*, and link every claim to the document that makes it true (§4.4). ⚖️ Counsel reads it before it is public. |
+| D6 | The privacy comparison | Name no competitor on support pages, store listings, app pages or the landing page. Compare against *how cloud services usually work*, and link every claim to the document that makes it true (§4.4). ✅ **Amended 2026-12-15 by the maintainer:** one comparison page may name competitors, under the conditions of §4.10. ⚖️ Counsel reads it before it is public. |
 | D7 | Tooling | ✅ **Decided 2026-10-15:** fastlane's `deliver` (App Store) and `supply` (Play) for metadata and screenshots, reading our folder layout. It is the only maintained tool that covers both stores; our own scripts stay for the binary (§2.2). Device frames are **not** fastlane's `frameit`: Apple's own product bezels, composited by our renderer (§3.2), the bezel files kept out of the repo (§3.3). |
 
 ## 1. What a listing needs — the full list
@@ -119,8 +119,9 @@ catches up, and each one a reason to re-read the policy when it changes:
 - **The weekly blob mirror never prunes**, so the policy states indefinite retention for that copy
   and that we are working on a period. Pruning on `tenshu-relay-blobs-mirror` closes it; then amend
   the policy's retention list.
-- **Server logs** (the server-logging fix): web-server access and error logs with the IP
-  truncated (IPv4 /24, IPv6 /48), no User-Agent or query string, kept at most about a week; application
+- **Server logs** (the server-logging fix): web-server access and error logs with no IP address
+  (until 2026-12-15 truncated to IPv4 /24, IPv6 /48; now none, save the 48-hour incident switch in
+  `server-logging.md`), no User-Agent or query string, kept at most about a week; application
   logs without IPs, e-mail at most as its domain, within 50m × 5 per service. The policy states this
   "with our standard configuration" — it is true only on boxes **redeployed with that fix**, so the
   apex, relay and commerce redeploys are owed before the text matches production.
@@ -589,7 +590,7 @@ The section the user asked for, and the one that most needs care, because it mak
 - **No named competitors** (D6). *"Most cloud drives can read your files"* is a claim about the
   market, and it is defensible. *"Service X reads your files"* is a claim about a company. EU
   comparative advertising has to be objective and verifiable, and ⚖️ counsel reads the section
-  before it is public.
+  before it is public. The one page that does name them is §4.10's, and it lives elsewhere.
 - ⚠ **A claim on this page is a commitment the threat model has to keep.** Add the support pages
   to the list of things a threat-model amendment has to re-read (House Rule 2): a change that
   weakens a published claim is a change to a public promise.
@@ -831,6 +832,37 @@ page: `web/apex/support-pages/appPages.ts` holds the copy (en source, de/fr unre
 - **No price** (§4.8 links it), **no competitor named** (D6), **no "open source"**, **no em dash**:
   `generate.test.ts` checks the last three.
 - The hero shows the `phonelanding` captures (the landing page's photos), falling back to English.
+
+### 4.10 The comparison page — the one place that names a competitor
+
+Decided by the maintainer, 2026-12-15, amending D6. `/how-it-works/compare/<lang>`, built with the
+How it works pages (`web/apex/support-pages/howItWorks.ts`).
+
+**Why naming is allowed here.** EU law permits comparative advertising (Directive 2006/114/EC
+Art. 4; in Germany §6 UWG) when it is not misleading, compares services that meet the same need,
+compares relevant, **verifiable** and representative features objectively, does not disparage, and
+does not trade on the other brand. Verifiability was never the obstacle: a statement backed by the
+competitor's own public page can be checked by anyone. D6's blanket ban stays where a claim is short
+and read without context (store listings, support pages, app pages, the landing page).
+
+**The conditions — each is a reason the page stays lawful, not a style rule:**
+
+- ⚠⚠ **Every statement about another service cites that service's own public page,** on its own
+  domain, beside the statement. Never our reading of their source code, a third party's review, or
+  memory: an inference is an opinion, a quote is a fact. If their page does not say it, the page
+  does not either (it may say their page does not describe it).
+- ⚠⚠ **A date, and a re-check before it goes stale.** The page carries `checked:` in its front
+  matter and shows it. `howItWorks.test.ts` fails once it is more than 183 days old: a comparison
+  that was true when written becomes misleading when the competitor changes, and that, not
+  verifiability, is the real legal risk (in Germany, a warning letter with costs). Re-check every
+  statement, then move the date. Re-check sooner when a competitor's cited page changes.
+- **Representative, not cherry-picked.** Include the rows where a competitor is ahead: published
+  audits, broader recovery options. A table of only our wins misleads as a whole even when every
+  cell is true.
+- **Facts, not verdicts.** No "better", "insecure", "weak"; no logos; product names only as names.
+- **A way to report a correction** (support@tenshu.app) on the page, and a correction is made fast.
+- Owed: an archived snapshot of each cited page per check, so a dispute can show what the page
+  said on the date (not built; the check date and the live link stand in until then).
 
 ## 5. Phases — and where to start
 

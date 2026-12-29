@@ -7,6 +7,8 @@ import org.tenshu.sync.relay.EnvelopeOnlySyncBlock
 import org.tenshu.sync.relay.MailboxStore
 import org.tenshu.sync.relay.RelayConfig
 import org.tenshu.sync.relay.SyncMailbox
+import org.tenshu.sync.relay.mailbox.OwnerLogStore
+import org.tenshu.sync.relay.mailbox.requireErasableOwner
 import org.tenshu.core.common.SYNC_CHANGES_PAGE_LIMIT
 import java.util.concurrent.ConcurrentHashMap
 
@@ -32,7 +34,7 @@ import java.util.concurrent.ConcurrentHashMap
 class SqliteSyncMailbox(
     private val db: RelayDatabase,
     private val codec: RelayBinaryCodec,
-) : MailboxStore {
+) : MailboxStore, OwnerLogStore {
 
     init {
         scrubLegacyDroppedBodies()
@@ -478,13 +480,48 @@ class SqliteSyncMailbox(
         pairingResponses.isConsumed(pairingSecretHash)
 
     /**
-     * Account closure (F12): the ordered log (blocks + tombstones) and the in-memory per-owner state.
-     * Includes the owner's queued pairing responses (attributed by their registration) — see [MailboxStore].
+     * Account closure (F12): the in-memory per-owner state, with the owner's queued pairing responses (attributed by
+     * their registration) — see [MailboxStore]. ⚠ The log itself goes in [eraseOwnerLog].
      */
     override fun eraseOwner(ownerId: String): Int {
-        val rows = db.deleteOwnerRows(ownerId, "sync_block" to "owner_id", "delete_block" to "owner_id")
+        requireErasableOwner(ownerId)
         retentionWindowOverridesMs.remove(ownerId)
-        return rows + pairingRequests.eraseOwner(ownerId) + pairingResponses.eraseOwner(ownerId)
+        return pairingRequests.eraseOwner(ownerId) + pairingResponses.eraseOwner(ownerId)
+    }
+
+    override fun eraseOwnerLog(ownerId: String): Int {
+        requireErasableOwner(ownerId)
+        return eraseInBatches("sync_block", ownerId) + eraseInBatches("delete_block", ownerId)
+    }
+
+    /** ⚠ [table] is a constant at both call sites. The lock is free between batches, so requests are answered meanwhile. */
+    private fun eraseInBatches(table: String, ownerId: String): Int {
+        var erased = 0
+        while (true) {
+            val rows = db.inTransaction { conn ->
+                val through = conn.prepareStatement(
+                    "SELECT seq, length(envelope) FROM $table WHERE owner_id = ? ORDER BY seq LIMIT $ERASE_LOG_BATCH_ROWS",
+                ).use { ps ->
+                    ps.setString(1, ownerId)
+                    ps.executeQuery().use { rs ->
+                        var last: Long? = null
+                        var bytes = 0L
+                        while (bytes < ERASE_LOG_BATCH_BYTES && rs.next()) {
+                            last = rs.getLong(1)
+                            bytes += rs.getLong(2)
+                        }
+                        last
+                    }
+                } ?: return@inTransaction 0
+                conn.prepareStatement("DELETE FROM $table WHERE owner_id = ? AND seq <= ?").use { ps ->
+                    ps.setString(1, ownerId)
+                    ps.setLong(2, through)
+                    ps.executeUpdate()
+                }
+            }
+            if (rows == 0) return erased
+            erased += rows
+        }
     }
 }
 
@@ -501,6 +538,10 @@ internal const val SYNC_LOG_PAGE_BYTES: Long = 32L * 1024 * 1024
  * pushable blocks (64 MiB each, `RequestBodyLimits`) — an entity past it is refused, never cut.
  */
 internal const val ENTITY_FETCH_BYTES: Long = 128L * 1024 * 1024
+
+/** The stored-envelope bytes, and the rows, one transaction of an owner's log erasure takes; the WAL grows by about as much. */
+internal const val ERASE_LOG_BATCH_BYTES: Long = 8L * 1024 * 1024
+private const val ERASE_LOG_BATCH_ROWS: Int = 1_000
 
 /** An entity's stored history is larger than [ENTITY_FETCH_BYTES]; answered as an error, never truncated. */
 class EntityHistoryTooLargeException : RuntimeException("entity history exceeds the relay's fetch ceiling")

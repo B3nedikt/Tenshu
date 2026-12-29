@@ -548,4 +548,112 @@ class PairingResponseMasterDelegationTest {
             contentType(ContentType.Application.Json)
             setBody("""{"pairingSecretHash":"$pairingSecretHash"}""")
         }
+
+    @Test
+    fun aRealmFullOfDevices_approvesNoNewOne() = testApplication {
+        val realmStore = RealmStore().apply { seedRealm(this) }
+        val knownDevices = KnownDevicesStore()
+        application {
+            testModule(
+                config = RelayConfig(devMode = true, bindHost = "127.0.0.1", port = 8080),
+                knownDevices = knownDevices,
+                realmStore = realmStore,
+            )
+        }
+        repeat(MAX_OWNER_DEVICES_PER_REALM) { knownDevices.register(ownerId, "flood-$it", ByteArray(32)) }
+        client.post("/sync/pairing/request") {
+            contentType(ContentType.Application.Json)
+            setBody(pairingRequestBody())
+        }.bodyAsBytes()
+        val response = client.post("/sync/pairing/response") {
+            contentType(ContentType.Application.Json)
+            header("X-Dev-Owner", ownerId)
+            setBody(responseBody())
+        }
+        assertEquals(HttpStatusCode.TooManyRequests, response.status)
+        assertEquals(HttpStatusCode.NotFound, peek().status, "and nothing is left to fetch")
+    }
+
+    /** ⚠ Both are stored as sent, for a hash the poster makes up. */
+    @Test
+    fun anOversizedSealedKeyOrChain_isRefused() = testApplication {
+        application { testModule(realmStore = RealmStore().apply { seedRealm(this) }) }
+        suspend fun post(body: String) = client.post("/sync/pairing/response") {
+            contentType(ContentType.Application.Json)
+            header("X-Dev-Owner", ownerId)
+            setBody(body)
+        }.status
+        val most = b64(ByteArray(MAX_PAIRING_BLOB_BYTES))
+        val tooMuch = b64(ByteArray(MAX_PAIRING_BLOB_BYTES + 3))
+        val small = "\"encryptedMasterKey\": \"${b64(byteArrayOf(5, 6, 7))}\""
+        assertEquals(HttpStatusCode.OK, post(responseBody().replace(small, "\"encryptedMasterKey\": \"$most\"")))
+        assertEquals(HttpStatusCode.PayloadTooLarge, post(responseBody().replace(small, "\"encryptedMasterKey\": \"$tooMuch\"")))
+        assertEquals(HttpStatusCode.PayloadTooLarge, post(responseBody().replace(small, "$small, \"admissionCertChain\": \"$tooMuch\"")))
+    }
+
+    @Test
+    fun underTheDiskFloor_noNewDeviceIsApproved() = testApplication {
+        val realmStore = RealmStore().apply { seedRealm(this) }
+        application {
+            testModule(
+                config = RelayConfig(devMode = true, bindHost = "127.0.0.1", port = 8080),
+                realmStore = realmStore,
+                diskFloor = org.tenshu.sync.relay.storage.DiskFloor(1, volumeBytes = { 0 }),
+            )
+        }
+        client.post("/sync/pairing/request") {
+            contentType(ContentType.Application.Json)
+            setBody(pairingRequestBody())
+        }.bodyAsBytes()
+        val response = client.post("/sync/pairing/response") {
+            contentType(ContentType.Application.Json)
+            header("X-Dev-Owner", ownerId)
+            setBody(responseBody())
+        }
+        assertEquals(HttpStatusCode.InsufficientStorage, response.status)
+        assertEquals(HttpStatusCode.NotFound, peek().status, "and nothing is left to fetch")
+    }
+
+    /**
+     * ⚠⚠ The approver writes the admission's stamp and can leave it out, as this one does. The device is about to
+     * register, so its removal must reach the ledger although that is full of made-up ones, or it registers all the same.
+     */
+    @Test
+    fun aRemovalOfAQueuedDeviceWithoutAStamp_isRecordedPastTheCap() = testApplication {
+        val realmStore = RealmStore().apply { seedRealm(this) }
+        val knownDevices = KnownDevicesStore()
+        application {
+            testModule(
+                config = RelayConfig(devMode = true, bindHost = "127.0.0.1", port = 8080),
+                knownDevices = knownDevices,
+                realmStore = realmStore,
+            )
+        }
+        repeat(org.tenshu.sync.relay.auth.DeviceRegistry.MAX_REMOVALS_OF_UNKNOWN_DEVICES) { knownDevices.recordRemoval(ownerId, "made-up-$it") }
+        client.post("/sync/pairing/request") {
+            contentType(ContentType.Application.Json)
+            setBody(pairingRequestBody())
+        }.bodyAsBytes()
+        val approved = client.post("/sync/pairing/response") {
+            contentType(ContentType.Application.Json)
+            header("X-Dev-Owner", ownerId)
+            setBody(responseBody())
+        }
+        assertEquals(HttpStatusCode.OK, approved.status)
+
+        val authoredAt = org.tenshu.core.common.util.HlcStamp(1_000, 0, "owner-phone")
+        val master = org.tenshu.sync.common.DeviceAccessRevocation.Authority.MASTER
+        val message = org.tenshu.sync.common.DeviceAccessRevocation.message(master, ownerId, deviceBId, authoredAt)
+        val removed = client.post("/sync/device-access/revoke") {
+            contentType(ContentType.Application.Json)
+            setBody(
+                """{"ownerId":"$ownerId","deviceId":"$deviceBId","authoredAt":"${authoredAt.encode()}",""" +
+                    """"authority":"${master.wire}","signature":"${b64(stubEd25519Signature(masterKey, message))}"}""",
+            )
+        }
+        assertEquals(HttpStatusCode.OK, removed.status)
+        assertTrue(knownDevices.wasRemoved(ownerId, deviceBId))
+        assertEquals(HttpStatusCode.Forbidden, peek().status)
+        assertNull(knownDevices.getPublicKey(ownerId, deviceBId))
+    }
 }

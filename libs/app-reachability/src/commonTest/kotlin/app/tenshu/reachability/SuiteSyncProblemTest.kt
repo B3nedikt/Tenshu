@@ -61,6 +61,17 @@ class SuiteSyncProblemTest {
         )
         // The fence over storage.
         assertEquals(SuiteSyncProblem.Control(fenced), evaluateSuiteSyncProblem(fenced, null, full))
+        // A held service ranks where the fence does: under locked and unrecognised, over storage.
+        val held = UnreachableReason.Held(update = null, serviceIds = listOf("s"))
+        assertEquals(
+            SuiteSyncProblem.Locked,
+            evaluateSuiteSyncProblem(held, SyncHealthStatus.CONNECTIVITY_LOCKED, full),
+        )
+        assertEquals(
+            SuiteSyncProblem.DeviceUnrecognized,
+            evaluateSuiteSyncProblem(held, SyncHealthStatus.CONNECTIVITY_DEVICE_UNRECOGNIZED, full),
+        )
+        assertEquals(SuiteSyncProblem.Control(held), evaluateSuiteSyncProblem(held, null, full))
         // No plan over full, full over needs-attention, needs-attention over offline.
         assertEquals(SuiteSyncProblem.NoPlan, evaluateSuiteSyncProblem(null, null, RealmStorageState.NoPlan))
         assertEquals(

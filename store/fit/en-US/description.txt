@@ -4,12 +4,12 @@ WORKS ON ITS OWN
 Open Fit and start using it. Fit sets up your encryption keys on this iPhone in a few seconds, and everything stays end-to-end encrypted here.
 
 WHAT YOU CAN DO
-- Record a run, walk, ride or strength workout. See time, distance, pace and steps as you go, with the route from GPS.
+- Record a run, walk, ride or strength workout. See time, distance and pace as you go, with the route from GPS.
 - Connect a Bluetooth heart rate strap to see your heart rate while you record.
 - Add the workouts you record to Apple Health.
-- Import the last 30 days from Apple Health, if you allow it: workouts, steps, distance, active energy, sleep, weight and height, resting heart rate, blood oxygen, respiratory rate, food energy, water and cycle data. Fit imports again when you open it.
+- Import the last 30 days from Apple Health, if you allow it: workouts, steps, distance, active energy, sleep, weight and height, resting heart rate, blood oxygen, respiratory rate, food energy and cycle data. Fit imports again when you open it.
 - Import workouts from a Google Takeout .zip, or from .gpx and .tcx files.
-- Look back over your workouts, each with its route, laps and heart rate, and see simple trends over time.
+- Look back over your workouts, each with its route and heart rate, and see simple trends over time.
 - Set a daily goal for active minutes.
 - Use Apple Maps for workout maps, if you prefer. It is off until you turn it on.
 

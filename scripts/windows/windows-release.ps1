@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-  Builds, signs and checks the Windows direct-download packages (Control, Drive and Photos) and leaves them in
+  Builds, signs and checks the Windows direct-download packages (Control, Drive, Photos and Calendar) and leaves them in
   build\windows-release\ for scripts/windows-direct-publish.sh (docs/how-to/windows-release.md §2).
 
 .DESCRIPTION
@@ -47,6 +47,7 @@ $apps = [ordered]@{
     control = @{ module = ':control-desktop'; exe = 'TenshuControl'; identity = '62647B3nedikt.TenshuControl' }
     drive   = @{ module = ':drive-desktop';   exe = 'TenshuDrive';   identity = '62647B3nedikt.TenshuDrive' }
     photos  = @{ module = ':photos-desktop';  exe = 'TenshuPhotos';  identity = '62647B3nedikt.TenshuPhotos' }
+    calendar = @{ module = ':calendar-desktop'; exe = 'TenshuCalendar'; identity = '62647B3nedikt.TenshuCalendar' }
 }
 
 # ── The publisher id: the half of the package family name after '_', what the peer gates pin ──

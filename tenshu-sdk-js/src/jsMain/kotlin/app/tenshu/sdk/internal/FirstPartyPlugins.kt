@@ -10,6 +10,7 @@ import org.tenshu.core.file.GetPreview
 import org.tenshu.file.client.fileServiceClientModule
 import org.tenshu.file.common.fileServiceCommonModule
 import org.tenshu.file.proxy.FolderMerger
+import org.tenshu.file.proxy.ReplacedCopiesWiring
 import org.tenshu.file.proxy.fileServiceProxyImplementationFactory
 import org.tenshu.file.proxy.initFileService
 import org.tenshu.identity.EntitlementSignature
@@ -38,7 +39,9 @@ import org.tenshu.storage.proxy.initStorageService
 import org.tenshu.storage.proxy.storageServiceProxyImplementationFactory
 import org.tenshu.sync.client.syncServiceClientModule
 import org.tenshu.sync.common.syncServiceCommonModule
+import org.tenshu.sync.proxy.confirmWritableForFencing
 import org.tenshu.sync.proxy.initSyncService
+import org.tenshu.sync.proxy.relayUnreachableForFencing
 import org.tenshu.sync.proxy.syncProxyImplementationFactory
 import org.tenshu.timeline.client.timelineServiceClientModule
 import org.tenshu.timeline.common.timelineServiceCommonModule
@@ -81,17 +84,35 @@ internal object FilesPlugin : JsRuntimePlugin {
                 else -> fileServiceProxyImplementationFactory(
                     id,
                     ctx.fileDatabase,
+                    // ⚠⚠ Without it a delete, move or rename succeeds here and tells no other
+                    // device: each keeps the old row for ever. Pinned by `FileDeletesOnWebTest`.
+                    tombstoneEmitter = ctx.tombstoneEmitterHolder.emitter,
                     // MB-4: `shareFolderIntoRealm` reads `fileContentEmitter` off this
                     // holder to fan a shared folder's bytes into the realm content
                     // plane (populated by SyncPlugin.initialize). Null ⇒ metadata-only.
                     syncBlockEmitterHolder = ctx.syncBlockEmitterHolder,
+                    // ⚠⚠ Without these two a share link is made and revoked in this browser only: a
+                    // new one never opens, and a revoked one still does. Pinned by `ShareLinksOnWebTest`.
+                    shareRelayClient = ctx.shareRelayClient,
+                    cryptoManager = ctx.syncCryptoManager,
                     storageCapacityHolder = ctx.storageCapacityHolder,
+                    // The offline-move refusal, as on every native platform (`MoveFenceWiringTest`):
+                    // a browser rarely holds the bytes it moves, so it can repair nothing.
+                    isOffline = { ctx.syncHealthHolder.current().relayUnreachableForFencing() },
+                    confirmWritable = { ctx.syncRelay.confirmWritableForFencing(ctx.syncHealthHolder.current()) },
                 )
             }
         }
 
     override fun initialize(sessionContext: SessionContext, runtime: RuntimeContext) {
-        sessionContext.initFileService(fileDatabase = runtime.fileDatabase)
+        // The emitter orders a pulled folder delete (a file written after it is kept, as on every
+        // other device) and retires the history rows trimmed here. ⚠ No `objectStore`: that would
+        // build the orphaned-file sweep, which deletes for the whole realm and is not a tab's work.
+        sessionContext.initFileService(
+            tombstoneEmitterHolder = runtime.tombstoneEmitterHolder,
+            fileDatabase = runtime.fileDatabase,
+            replacedCopies = ReplacedCopiesWiring(runtime.syncBlockEmitterHolder, hasKeeper = false),
+        )
     }
 }
 
@@ -429,6 +450,8 @@ internal object SyncPlugin : JsRuntimePlugin {
             // TC-2: publish the *store's* HLC position rather than this tab's, so two tabs of one
             // origin stop overwriting the relay's single per-device tip slot with unrelated values.
             hlcWatermarkStore = runtime.hlcWatermarkStore,
+            versionCaps = WebVersionCaps,
+            syncHealthHolder = runtime.syncHealthHolder,
             platformScheduler = NoOpPlatformScheduler,
             // The browser's device-local pause switch (`web-apex-home.md` §4.7): closed, no tick
             // runs and no content uploads until the user resumes.

@@ -36,16 +36,24 @@ import kotlin.test.assertTrue
  * `DataFactory`. Null, so `NullPointerException` out of `executeAsync`, uncaught in the SKIE
  * wrapper's coroutine: the app aborted on the first launch of every migrating upgrade.
  *
- * [ClosableContext] stands in for `coreCommonModule`'s Koin-backed `TContext`: a live lookup that
- * answers null for everything once its graph is closed, exactly what a closed Koin's `getOrNull`
- * does.
+ * [ClosableContext] stands in for `coreCommonModule`'s Koin-backed `TContext`: a live lookup that,
+ * once its graph is closed, throws [ProxyGraphClosedException] for everything, as that context does.
  */
 class ClosedGraphResultTest {
 
     private class ClosableContext(private val live: TContext) : TContext {
         var closed = false
         override val components: Map<String, TComponent>
-            get() = if (closed) emptyMap() else live.components
+            get() = if (closed) ClosedComponents else live.components
+    }
+
+    /**
+     * ⚠ What `coreCommonModule`'s context does on a closed graph: a lookup that finds nothing
+     * throws [ProxyGraphClosedException] (`ClosedGraphLookupTest`). An empty map here would test a
+     * context production no longer has.
+     */
+    private object ClosedComponents : Map<String, TComponent> by emptyMap() {
+        override fun get(key: String): TComponent? = throw ProxyGraphClosedException(null)
     }
 
     private val opSchema = operation(id = "closed-graph-op", traits = listOf(TerminalOperation.Schema))

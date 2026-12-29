@@ -173,4 +173,22 @@ class SqliteInviteStoreTest {
         assertEquals(1, pending.size)
         assertTrue(pending[0].sealedResponse.contentEquals(byteArrayOf(4, 2)))
     }
+
+    /** ⚠⚠ A revoked invite frees its place but keeps its row for days: without a total, register-and-revoke has no end. */
+    @Test
+    fun revokedInvites_countTowardsWhatAnOwnerMayStore_untilTheyExpire() {
+        for ((name, store) in backends()) {
+            val now = 1_000L
+            val expiry = now + 1_000L
+            repeat(2 * InviteRegistry.STORED_PER_OPEN) { i ->
+                assertEquals(InviteRegistry.RegisterResult.REGISTERED, store.register("i$i", "alice", expiry, now, 2), "$name $i")
+                assertTrue(store.revoke("i$i", "alice"))
+            }
+            assertEquals(InviteRegistry.RegisterResult.CAP_EXCEEDED, store.register("more", "alice", expiry, now, 2), name)
+            assertEquals(InviteRegistry.RegisterResult.REGISTERED, store.register("bobs", "bob", expiry, now, 2), name)
+
+            store.gcSweep(expiry)
+            assertEquals(InviteRegistry.RegisterResult.REGISTERED, store.register("more", "alice", expiry * 9, expiry, 2), name)
+        }
+    }
 }

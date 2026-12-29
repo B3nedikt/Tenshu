@@ -3,6 +3,10 @@ package org.tenshu.photo.proxy
 import org.tenshu.core.common.proxy.executor.OperationImplementation
 import org.tenshu.photo.AddToAlbum
 import org.tenshu.photo.ClearPhotoEdit
+import org.tenshu.photo.proxy.impl.ClearPhotoCaptionImplementation
+import org.tenshu.photo.proxy.impl.SetPhotoCaptionImplementation
+import org.tenshu.photo.ClearPhotoCaption
+import org.tenshu.photo.SetPhotoCaption
 import org.tenshu.photo.ClearTrashedPhoto
 import org.tenshu.photo.SetPhotoEdit
 import org.tenshu.photo.RecordTrashedPhoto
@@ -46,5 +50,7 @@ fun photoServiceProxyImplementationFactory(
     ClearTrashedPhoto.ID -> ClearTrashedPhotoImplementation(tombstoneEmitter)
     SetPhotoEdit.ID -> SetPhotoEditImplementation(nowEpochMs)
     ClearPhotoEdit.ID -> ClearPhotoEditImplementation(tombstoneEmitter)
+    SetPhotoCaption.ID -> SetPhotoCaptionImplementation(nowEpochMs)
+    ClearPhotoCaption.ID -> ClearPhotoCaptionImplementation(tombstoneEmitter)
     else -> null
 }

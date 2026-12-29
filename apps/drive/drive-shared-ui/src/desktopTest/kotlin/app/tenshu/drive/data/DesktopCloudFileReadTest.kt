@@ -65,4 +65,40 @@ class DesktopCloudFileReadTest {
         // A larger file scales proportionally larger still.
         assertTrue(cloudReadTimeoutMs(500L * 1024 * 1024) > cloudReadTimeoutMs(tenMiB))
     }
+
+    /** ⚠⚠ A copy does not stop when it is abandoned: it finishes, and nobody holds its name. */
+    @Test
+    fun aCopyAbandonedAtTheBudget_isRemovedWhenItFinishes() = runBlocking {
+        val release = java.util.concurrent.CountDownLatch(1)
+        val discarded = java.util.concurrent.LinkedBlockingQueue<String>()
+
+        assertFailsWith<CloudFileReadTimeout> {
+            stageWithBudget(
+                "slow.mov", timeoutMs = 100,
+                stage = {
+                    // Not interruptible, as a file copy is not.
+                    while (true) {
+                        try {
+                            release.await()
+                            break
+                        } catch (_: InterruptedException) {
+                        }
+                    }
+                    "late-copy"
+                },
+                discard = { discarded.add(it) },
+            )
+        }
+        release.countDown()
+
+        assertEquals("late-copy", discarded.poll(10, java.util.concurrent.TimeUnit.SECONDS))
+    }
+
+    @Test
+    fun aCopyThatFinishesInTime_isKept() = runBlocking {
+        val discarded = mutableListOf<String>()
+
+        assertEquals("copy", stageWithBudget("fast.mov", timeoutMs = 30_000, stage = { "copy" }, discard = { discarded += it }))
+        assertEquals(emptyList(), discarded)
+    }
 }

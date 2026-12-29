@@ -7,16 +7,13 @@ import app.tenshu.control.data.RecoveryAffordancePreferences
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.collectAsState
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Visibility
@@ -38,7 +35,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import app.tenshu.control.data.ReauthPromptCopy
 import app.tenshu.control.data.Reauthenticator
@@ -59,6 +55,8 @@ import app.tenshu.control.shared.resources.reauth_title
 import app.tenshu.control.shared.resources.recovery_phrase_title
 import app.tenshu.control.shared.resources.recovery_phrase_warning
 import app.tenshu.ui.chrome.AppTopAppBar
+import app.tenshu.ui.layout.AppScrollingPage
+import androidx.compose.foundation.layout.PaddingValues
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
@@ -119,162 +117,151 @@ fun RecoveryPhraseScreen(
             AppTopAppBar(title = stringResource(Res.string.recovery_phrase_title), onBack = onBack)
         }
     ) { padding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding),
-            contentAlignment = Alignment.Center
+        AppScrollingPage(
+            innerPadding = padding,
+            maxWidth = 600.dp,
+            contentPadding = PaddingValues(16.dp),
         ) {
-            Column(
-                modifier = Modifier
-                    .widthIn(max = 600.dp)
-                    .fillMaxSize()
-                    .padding(16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
+            Text(
+                text = stringResource(Res.string.recovery_phrase_warning),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error
+            )
+
+            Spacer(modifier = Modifier.height(32.dp))
+
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                shape = MaterialTheme.shapes.medium
             ) {
-                Text(
-                    text = stringResource(Res.string.recovery_phrase_warning),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error
-                )
-
-                Spacer(modifier = Modifier.height(32.dp))
-
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    shape = MaterialTheme.shapes.medium
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        // ⚠⚠ THREE states, not two. This block used to read
-                        // `if (isVisible && phrase != null) … else placeholder`, which collapsed
-                        // "hidden" and "there is no phrase on this device" into the same render —
-                        // so on a device without one the reveal button did nothing at all, forever,
-                        // with no way to tell a missing phrase from a broken button. A device added
-                        // by pairing never receives the phrase, so that is not a rare state; and
-                        // this is the screen whose whole job is saving the one thing that survives
-                        // losing every device.
-                        when {
-                            phrase == null -> {
-                                Text(
-                                    text = stringResource(Res.string.recovery_phrase_absent_title),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier.padding(top = 8.dp),
-                                )
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(
-                                    text = stringResource(Res.string.recovery_phrase_absent_body),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier.padding(bottom = 8.dp),
-                                )
-                            }
-
-                            isVisible -> Text(
-                                text = phrase!!,
-                                style = MaterialTheme.typography.headlineSmall.copy(fontFamily = FontFamily.Monospace),
-                                modifier = Modifier.padding(16.dp)
+                    // ⚠⚠ THREE states, not two. This block used to read
+                    // `if (isVisible && phrase != null) … else placeholder`, which collapsed
+                    // "hidden" and "there is no phrase on this device" into the same render —
+                    // so on a device without one the reveal button did nothing at all, forever,
+                    // with no way to tell a missing phrase from a broken button. A device added
+                    // by pairing never receives the phrase, so that is not a rare state; and
+                    // this is the screen whose whole job is saving the one thing that survives
+                    // losing every device.
+                    when {
+                        phrase == null -> {
+                            Text(
+                                text = stringResource(Res.string.recovery_phrase_absent_title),
+                                style = MaterialTheme.typography.titleMedium,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(top = 8.dp),
                             )
-
-                            else -> Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(100.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(stringResource(Res.string.recovery_phrase_hidden_placeholder))
-                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = stringResource(Res.string.recovery_phrase_absent_body),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(bottom = 8.dp),
+                            )
                         }
 
-                        // ⚠ Both controls are hidden rather than disabled when there is nothing to
-                        // act on: a greyed-out eye still invites the tap that taught the user the
-                        // screen was broken.
-                        if (phrase != null) {
-                            Row {
-                                IconButton(
-                                    onClick = {
-                                        if (isVisible) {
-                                            isVisible = false // concealing needs no proof
-                                        } else {
-                                            scope.launch {
-                                                if (reauthenticator.confirm(promptHost, reauthCopy)) {
-                                                    isVisible = true
-                                                }
+                        isVisible -> NumberedPhrase(
+                            phrase = phrase!!,
+                            modifier = Modifier.padding(8.dp),
+                        )
+
+                        else -> Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(100.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(stringResource(Res.string.recovery_phrase_hidden_placeholder))
+                        }
+                    }
+
+                    // ⚠ Both controls are hidden rather than disabled when there is nothing to
+                    // act on: a greyed-out eye still invites the tap that taught the user the
+                    // screen was broken.
+                    if (phrase != null) {
+                        Row {
+                            IconButton(
+                                onClick = {
+                                    if (isVisible) {
+                                        isVisible = false // concealing needs no proof
+                                    } else {
+                                        scope.launch {
+                                            if (reauthenticator.confirm(promptHost, reauthCopy)) {
+                                                isVisible = true
                                             }
                                         }
-                                    },
-                                ) {
-                                    Icon(
-                                        if (isVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                        contentDescription = stringResource(
-                                            if (isVisible) Res.string.recovery_phrase_hide
-                                            else Res.string.recovery_phrase_show
-                                        ),
-                                    )
-                                }
-                                // ⚠ Was `/* TODO: Copy to clipboard */` — a second silent no-op on
-                                // the same screen. Copying is how a phrase reaches a password
-                                // manager, which is the realistic way anyone keeps it.
-                                IconButton(
-                                    onClick = {
-                                        // Already on screen ⇒ already disclosed: re-prompting to
-                                        // copy what the user is looking at is friction with no
-                                        // security to show for it.
-                                        if (isVisible) {
-                                            clipboard.setText(AnnotatedString(phrase!!))
-                                            copied = true
-                                        } else {
-                                            scope.launch {
-                                                if (reauthenticator.confirm(promptHost, reauthCopy)) {
-                                                    clipboard.setText(AnnotatedString(phrase!!))
-                                                    copied = true
-                                                }
-                                            }
-                                        }
-                                    },
-                                ) {
-                                    Icon(
-                                        Icons.Default.ContentCopy,
-                                        contentDescription = stringResource(Res.string.recovery_phrase_copy),
-                                    )
-                                }
+                                    }
+                                },
+                            ) {
+                                Icon(
+                                    if (isVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                    contentDescription = stringResource(
+                                        if (isVisible) Res.string.recovery_phrase_hide
+                                        else Res.string.recovery_phrase_show
+                                    ),
+                                )
                             }
-                            if (copied) {
+                            // ⚠ Was `/* TODO: Copy to clipboard */` — a second silent no-op on
+                            // the same screen. Copying is how a phrase reaches a password
+                            // manager, which is the realistic way anyone keeps it.
+                            IconButton(
+                                onClick = {
+                                    // Already on screen ⇒ already disclosed: re-prompting to
+                                    // copy what the user is looking at is friction with no
+                                    // security to show for it.
+                                    if (isVisible) {
+                                        clipboard.setText(AnnotatedString(phrase!!))
+                                        copied = true
+                                    } else {
+                                        scope.launch {
+                                            if (reauthenticator.confirm(promptHost, reauthCopy)) {
+                                                clipboard.setText(AnnotatedString(phrase!!))
+                                                copied = true
+                                            }
+                                        }
+                                    }
+                                },
+                            ) {
+                                Icon(
+                                    Icons.Default.ContentCopy,
+                                    contentDescription = stringResource(Res.string.recovery_phrase_copy),
+                                )
+                            }
+                        }
+                        if (copied) {
+                            Text(
+                                text = stringResource(Res.string.recovery_phrase_copied),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+
+                        // ⚠⚠ Gated on `isVisible`, not merely on holding a phrase. An
+                        // acknowledgement offered before the reveal would let a user silence
+                        // the warning without ever seeing what they are supposed to save —
+                        // which is exactly the state that cost a realm its master identity
+                        // (§5b.11). Seeing it is the point; the button only records that it
+                        // happened.
+                        if (isVisible) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            if (phraseSaved) {
                                 Text(
-                                    text = stringResource(Res.string.recovery_phrase_copied),
+                                    text = stringResource(Res.string.recovery_phrase_marked_saved),
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.primary,
                                 )
-                            }
-
-                            // ⚠⚠ Gated on `isVisible`, not merely on holding a phrase. An
-                            // acknowledgement offered before the reveal would let a user silence
-                            // the warning without ever seeing what they are supposed to save —
-                            // which is exactly the state that cost a realm its master identity
-                            // (§5b.11). Seeing it is the point; the button only records that it
-                            // happened.
-                            if (isVisible) {
-                                Spacer(modifier = Modifier.height(8.dp))
-                                if (phraseSaved) {
-                                    Text(
-                                        text = stringResource(Res.string.recovery_phrase_marked_saved),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.primary,
-                                    )
-                                } else {
-                                    TextButton(
-                                        onClick = {
-                                            scope.launch { recoveryPreferences.setPhraseSaved(true) }
-                                        },
-                                    ) {
-                                        Text(stringResource(Res.string.recovery_phrase_mark_saved))
-                                    }
+                            } else {
+                                TextButton(
+                                    onClick = {
+                                        scope.launch { recoveryPreferences.setPhraseSaved(true) }
+                                    },
+                                ) {
+                                    Text(stringResource(Res.string.recovery_phrase_mark_saved))
                                 }
                             }
                         }

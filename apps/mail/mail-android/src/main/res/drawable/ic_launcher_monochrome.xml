@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Android 13+ themed icons honour ONLY the alpha channel. The envelope is strokes on empty
+  ground, so it reads the same after tinting. Same group and paths as the foreground.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="432"
+    android:viewportHeight="432">
+    <group
+        android:translateX="84"
+        android:translateY="84"
+        android:scaleX="4.125"
+        android:scaleY="4.125">
+        <!-- Envelope (rect 10,16 44x32 rx=4) -->
+        <path
+            android:pathData="M 14 16 L 50 16 A 4 4 0 0 1 54 20 L 54 44 A 4 4 0 0 1 50 48 L 14 48 A 4 4 0 0 1 10 44 L 10 20 A 4 4 0 0 1 14 16 Z"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="3.5"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <!-- Flap -->
+        <path
+            android:pathData="M 12 19 L 32 34 L 52 19"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="3.5"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+    </group>
+</vector>

@@ -109,19 +109,11 @@ class BundledAppTablesTest {
             val declared = Regex("""bundleID = "([^"]+)"""").findAll(gradle.readText()).map { it.groupValues[1] }.toList()
             assertEquals(listOf(identifier), declared, "bundleID in $gradle for $appId")
             assertEquals("app.tenshu.$name.ios", identifier, "$appId: macOS bundle id")
-            // ⚠ Mail is desktop only: it follows the naming rule above with no iOS project to
-            // agree with yet. Remove it from this set the day `mail-ios` exists.
-            if (name in DESKTOP_ONLY) {
-                assertTrue(!File(root, "ios/$name-ios").exists(), "$name has an iOS project now: drop it from DESKTOP_ONLY")
-                return@forEach
-            }
             val iosIds = Regex("""PRODUCT_BUNDLE_IDENTIFIER(?:\[[^\]]*])?: *(\S+)""")
                 .findAll(File(root, "ios/$name-ios/project.yml").readText()).map { it.groupValues[1] }.toSet()
             assertTrue(identifier in iosIds, "$appId: macOS id $identifier is not an iOS bundle id of $name-ios ($iosIds)")
         }
     }
-
-    private val DESKTOP_ONLY = setOf("mail")
 
     private fun repoRoot(): File {
         var dir: File? = File(System.getProperty("user.dir")).absoluteFile
@@ -255,6 +247,8 @@ class BundledAppTablesTest {
                 // Mint on view — the one Photos op that can download a whole original.
                 "tenshu/file/system/ensureThumbnailClass",
                 "tenshu/inference/photosLike",
+                // Search by a photo's caption and the words in it (`photos-embedded-captions.md` CAP-D4).
+                "tenshu/inference/filesContaining",
                 // People (IN-6): grouping, naming, and the name-suggestion "No" (F6c-s)
                 "tenshu/inference/faceGroups",
                 "tenshu/inference/nameFaceGroup",
@@ -264,8 +258,15 @@ class BundledAppTablesTest {
                 // Pets (PT-3d): grouping and naming — the suggestion pair arrives with PT-5, which calls it
                 "tenshu/inference/petGroups",
                 "tenshu/inference/namePetGroup",
+                // Pets PT-5a: *"Are these the same pet?"* — the cards and the device-local "Not the same"
+                "tenshu/inference/petGroupingCandidates",
+                "tenshu/inference/rejectPetGrouping",
                 // People & pets' revision stream (`photos-pets.md` §10.19)
                 "tenshu/inference/service/peopleIndexChanges",
+                "tenshu/inference/service/availableModels",
+                "tenshu/inference/service/installedModels",
+                "tenshu/inference/service/setUpFeatures",
+                "tenshu/inference/service/featureSetups",
                 // albums and favourites
                 "tenshu/photo/service/saveAlbum",
                 "tenshu/photo/service/deleteAlbum",
@@ -284,12 +285,20 @@ class BundledAppTablesTest {
                 // the non-destructive edit (ED-3)
                 "tenshu/photo/service/setPhotoEdit",
                 "tenshu/photo/service/clearPhotoEdit",
+                "tenshu/photo/service/setPhotoCaption",
+                "tenshu/photo/service/clearPhotoCaption",
+                // Find places by name online (OB-6): the place words of a submitted search
+                "tenshu/mapRegion/service/forwardGeocode",
+                // the viewer's video player (`photos-video-support.md` §18)
+                "tenshu/sync/service/openContentStream",
+                "tenshu/sync/service/readContentRange",
+                "tenshu/sync/service/closeContentStream",
             ),
             photos.permissions.map { it.operationId }.toSet(),
         )
         assertEquals(
             setOf("tenshu/file/service", "tenshu/file/system", "tenshu/photo/service",
-                  "tenshu/inference/service"),
+                  "tenshu/inference/service", "tenshu/mapRegion/service", "tenshu/sync/service"),
             photos.permissions.map { it.serviceId }.toSet(),
             "the Apps screen derives \"Services used\" from these, so a dropped serviceId hides a " +
                 "whole capability",

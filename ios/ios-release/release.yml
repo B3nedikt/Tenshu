@@ -22,7 +22,7 @@
 settings:
   base:
     # One version line for every first-party app, the same as Android's `versionName`.
-    MARKETING_VERSION: "1.0.1"
+    MARKETING_VERSION: "1.0.8"
     # ⚠ The build number of a DEVELOPMENT build is the constant below.
     # `scripts/ios-archive.sh` passes a distinct one for every archive, because App Store
     # Connect refuses a build number it has already seen for a version.

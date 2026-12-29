@@ -231,6 +231,21 @@ anywhere: [`move-the-relay-to-another-provider.md`](move-the-relay-to-another-pr
 fully checkpointed file with **no WAL beside it** — which is what makes the restore a single file
 drop. Needs SQLite ≥ 3.27; the box has 3.37.2.
 
+⚠⚠ **The script runs as root, but SQLite never does, and never as the `sqlite3` command.** The relay's container writes
+that directory, so whoever takes it over decides what is in `relay.db` and beside it. Both were reproduced on 3.37.2
+(2026-12-15): a crafted journal makes whoever opens the file for writing delete any path it names, and a view or a CHECK in
+the schema makes the `sqlite3` command run a shell command, through its `edit()`. So the script reads through Python's
+`sqlite3` module, which has no `edit()`, as uid 10001, read-only and with an empty environment.
+- **`relay.db` must be readable by everyone, inside a directory that is not.** SQLite creates the file `0644`; the mount point
+  `/mnt/relay_data` is `root:10001`, mode `0750` (`data_owner`, `deploy/ovh-relay/main.tf`), so only root and this reader get
+  in. ⚠⚠ After any change to either mode, run the backup once by hand: too tight and every night fails. A box built before
+  `data_owner` existed has it only if it was set there by hand ([`move-to-ovh.md`](move-to-ovh.md) §1 has the commands).
+- ⚠⚠ **By hand, on this file or a copy of it: always `sqlite3 -safe`**, which refuses `edit()`, and `-readonly` as well
+  unless the step writes. Every command in these guides does.
+- ⚠ It needs the `-wal` and `-shm` beside `relay.db`, and the reader may not create them in this directory. The relay leaves both
+  there when it stops, so the script does not notice a stopped relay. Without them (a snapshot just put in place, or a
+  checkpoint by hand with the relay stopped) the run fails after three attempts, until the relay has started once.
+
 The script refuses to upload a suspect snapshot: it retries `VACUUM INTO` on a transient lock, then
 checks that the file passes `integrity_check`, that its `schema_version` matches the live database's,
 that its `realm` table reads, and that it is not suspiciously small (below). After uploading, it
@@ -268,32 +283,94 @@ no standalone lifecycle resource in the provider (2.82.0) to route around it.
 only runs when the backup runs stops pruning at exactly the moment backups stop working — which is
 when the bucket is growing fastest and nobody is looking.
 
-⚠ The temp snapshot is written to the **data** volume, never `/`. Root is 20 GB and holds every docker
-image layer; a backup job that fills it takes the relay down with it.
+⚠⚠ The temp snapshot is written to `/var/lib/tenshu-relay-backup` on the **root** disk, never to the data
+volume: the relay's container writes there, and the script runs as root, so a symlink planted by whoever took over
+the container would have it write or delete anywhere on the box. The root disk is small and holds every docker
+image layer, so the script first checks for twice the database plus 1 GiB (`MIN_FREE_MIB`) and fails without
+touching anything if it is not there. Once the database is too large for that disk, set `WORK` to a directory on
+another one that no container mounts.
 
 ## Restore
 
-The snapshot is a whole database, so (⚠⚠ read *Re-applying erasures after a restore* below first: it
-adds a step before 3 and one straight after 4):
+The snapshot is a whole database, so (⚠⚠ read *Re-applying erasures after a restore* and
+*Re-applying removals after a restore* below first: they add steps before 3, before 4 and after it; and ⚠⚠ never skip step 1b, see *Why the sweep stays off*):
 
 ```bash
 # 1. fetch and unpack (pick the snapshot you want; keys are relay-db/<year>/relay-<stamp>.db.gz)
 #    ⚠ list with the BACKUP_S3_* credentials, not the content-plane ones — different bucket.
 gunzip relay-20260914T031700Z.db.gz
 
-# 2. stop the relay
-cd /opt/tenshu/repo && docker compose -f servers/sync-relay-server/docker-compose.yml \
-  --env-file /opt/tenshu/deploy.env stop relay
+# 1b. ⚠⚠ the relay must know that it was restored: it then frees no content. The backup marks every snapshot,
+#     but one taken before December 2026 has no mark, and a copy made any other way has none or the one of an
+#     earlier restore, which the relay has dealt with. This adds a missing one; expect one timestamp.
+#     ⚠ Here, before the file is in place: whoever writes the data directory could have root delete any file.
+sqlite3 -safe relay-20260914T031700Z.db "CREATE TABLE IF NOT EXISTS snapshot_mark (taken_at_ms INTEGER NOT NULL);"
+sqlite3 -safe relay-20260914T031700Z.db "ALTER TABLE snapshot_mark ADD COLUMN sequence_moved_at_ms INTEGER;" 2>/dev/null   # fails if it is there
+sqlite3 -safe relay-20260914T031700Z.db "
+  INSERT INTO snapshot_mark(taken_at_ms) SELECT $(date -u +%s)000 WHERE NOT EXISTS (SELECT 1 FROM snapshot_mark WHERE sequence_moved_at_ms IS NULL);
+  SELECT datetime(MAX(taken_at_ms) / 1000, 'unixepoch') FROM snapshot_mark;"
 
-# 3. put it in place — ⚠⚠ and delete any stale WAL beside it, or SQLite replays the OLD database's
-#    tail over your restored file
-mv relay-20260914T031700Z.db /mnt/relay_data/relay.db
-rm -f /mnt/relay_data/relay.db-wal /mnt/relay_data/relay.db-shm
+# 2. stop the relay. ⚠⚠ Expect "stopped". A database replaced under a running relay is lost again: the relay goes on
+#    writing to the old file. ⚠ The compose file is read off the container, because its path differs between the boxes.
+export COMPOSE_PATH_SEPARATOR=, COMPOSE_FILE="$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project.config_files"}}' sync-relay-server-relay-1)"
+DC='docker compose -p sync-relay-server --env-file /opt/tenshu/deploy.env'
+$DC config --services | grep -qx relay && $DC stop relay
+[ "$(docker inspect -f '{{.State.Running}}' sync-relay-server-relay-1)" = false ] && echo stopped || echo 'STOP: the relay still runs' >&2
+
+# 3. set the old database aside, with the WAL that belongs to it, and put the snapshot in place.
+#    ⚠⚠ Keep the old one: only it knows what was removed since (below). ⚠⚠ And none of its WAL may stay beside the new
+#    file, or SQLite replays the OLD database's tail over it. The journal is deleted: a crafted one is applied the same
+#    way, and has whoever opens the file delete any path it names
+#    (644: the nightly backup reads it as another user)
+#    ⚠ One command, so that nothing is replaced unless the relay is stopped.
+#    ⚠ "not replaced" although the relay is stopped: a copy from an earlier restore is still there. Look at it first.
+OLD=/mnt/relay_data/relay.db.before-restore
+[ "$(docker inspect -f '{{.State.Running}}' sync-relay-server-relay-1)" = false ] &&
+  [ -f relay-20260914T031700Z.db ] && [ ! -e $OLD ] && [ ! -e $OLD-wal ] && [ ! -e $OLD-shm ] &&
+  rm -f /mnt/relay_data/relay.db-journal $OLD-journal &&
+  { [ ! -e /mnt/relay_data/relay.db-wal ] || mv -T /mnt/relay_data/relay.db-wal $OLD-wal; } &&
+  { [ ! -e /mnt/relay_data/relay.db-shm ] || mv -T /mnt/relay_data/relay.db-shm $OLD-shm; } &&
+  { [ ! -e /mnt/relay_data/relay.db ] || mv -T /mnt/relay_data/relay.db $OLD; } &&
+  chmod 644 relay-20260914T031700Z.db &&
+  mv -T relay-20260914T031700Z.db /mnt/relay_data/relay.db &&
+  echo 'in place' || echo 'STOP: not replaced, do not go on' >&2
+
+# 3b. the content sweep is off from now on. The mark (step 1b) already sees to that, but a relay image from
+#     before December 2026 does not read it, and there only this setting does. Expect exactly one line, `off`.
+#     (The first line ends an unterminated last line, or the setting would be glued onto it.)
+[ -z "$(tail -c1 /opt/tenshu/deploy.env)" ] || echo >> /opt/tenshu/deploy.env
+sed -i '/^CONTENT_SWEEP_MODE=/d' /opt/tenshu/deploy.env && echo 'CONTENT_SWEEP_MODE=off' >> /opt/tenshu/deploy.env
+grep -n '^CONTENT_SWEEP_MODE=' /opt/tenshu/deploy.env
 
 # 4. start, and verify counts before believing it
-docker compose -f servers/sync-relay-server/docker-compose.yml --env-file /opt/tenshu/deploy.env up -d relay
-sqlite3 -readonly /mnt/relay_data/relay.db "SELECT COUNT(*) FROM sync_block; SELECT COUNT(*) FROM device;"
+$DC up -d relay
+sqlite3 -safe -readonly /mnt/relay_data/relay.db "SELECT COUNT(*) FROM sync_block; SELECT COUNT(*) FROM device;"
 ```
+
+### Why the sweep stays off after a restore
+
+⚠⚠ **A restored database has forgotten every reference made after the snapshot, and nothing brings them
+back.** The relay frees content no row refers to (`content_edge`), 15 minutes after the last reference
+goes. A client sends a reference once, with the push that made it, and never again for a row it has already
+pushed. So on a restored relay an `armed` sweep deletes content that is in use:
+
+- **at once**, for content that was unreferenced at the snapshot and was referenced since. Its clock
+  (`content_unreferenced`) kept the old time, so its 15 minutes are long over;
+- **at any later time**, for content whose reference known to the relay is deleted while a second one, made
+  after the snapshot, is missing (a copy of a file, the original of which is then deleted).
+
+⚠⚠ The second case does not expire, so **do not re-arm after a waiting period**. `off` leaks: deleted files
+stay stored and count towards quota. That is the intended trade, since a leak can be cleaned up later and a
+freed file cannot come back. Re-arming needs the references rebuilt, and no tool does that
+([`tech-debt.md`](../tech-debt.md) *The content sweep cannot be re-armed after a relay restore*).
+
+⚠⚠ **The relay holds to this by itself.** The backup writes a table, `snapshot_mark`, into the copy it uploads and
+never into the live database. A relay that finds it at start runs `off` whatever `CONTENT_SWEEP_MODE` says, and
+the operator routes `/ops/content-reclaim/enqueue` and `drain` ([`relay-content-reclaim.md`](relay-content-reclaim.md))
+refuse, except for what an erased owner left. The mark is part of the database: it outlives a redeploy, a move to another
+box and the next backup. **Never drop the table** to get the sweep back; only rebuilt references make that safe.
+
+Check it took, after step 4: the relay's log says *"This database was restored from a snapshot"* at start.
 
 ### Re-applying erasures after a restore
 
@@ -314,19 +391,143 @@ a restore does not suspend the promise.
 2. **The live `relay.db` you are replacing**, if it is still readable. Its `erased_realm` holds every
    erasure up to the failure. Save it **before step 3**:
    ```bash
-   sqlite3 -readonly /mnt/relay_data/relay.db "SELECT owner_id, erased_at FROM erased_realm" > /root/erased-before-restore.txt
+   sqlite3 -safe -readonly /mnt/relay_data/relay.db "SELECT owner_id, erased_at FROM erased_realm" > /root/erased-before-restore.txt
    ```
+   ⚠⚠ The same file holds what keeps a realm its owner **came back to**. Commerce posts the closure of a person's
+   first account for ever, and the relay refuses it only because the realm's devices have since presented a newer
+   credential (`owner_credential_issued`). A snapshot from before they came back has no such row, and the boot sweep
+   would erase the realm they use now. Save the rows **before step 3**, and put them back **after step 3, before
+   step 4** (they only ever raise a value, so this is safe to repeat):
+   ```bash
+   sqlite3 -safe -readonly /mnt/relay_data/relay.db "SELECT owner_id, latest_issued_at FROM owner_credential_issued" > /root/credentials-before-restore.txt
+   # after step 3:
+   while IFS='|' read -r O T; do [ -n "$O" ] && printf "INSERT INTO owner_credential_issued VALUES('%s',%s) ON CONFLICT(owner_id) DO UPDATE SET latest_issued_at = MAX(latest_issued_at, excluded.latest_issued_at);\n" "$O" "$T"; done \
+     < /root/credentials-before-restore.txt | sqlite3 -safe /mnt/relay_data/relay.db
+   ```
+   When the old file cannot be read, take the rows from commerce instead: for every closed account whose realm another
+   account was bound to at any time afterwards (often since before the closure: they signed in with a new address, then
+   deleted the old account), the last moment it was. Save the output as `/root/credentials-before-restore.txt`
+   on the relay box and run the same loop.
+   ```bash
+   ssh root@<commerce-box> "docker exec commerce-service-db-1 psql -U commerce -d commerce -At -F'|' -c \"
+     SELECT o.owner_id, MAX(COALESCE(o2.superseded_at, a2.closed_at, (extract(epoch from now()) * 1000)::bigint))
+     FROM account a
+     JOIN account_owner o ON o.account_id = a.id
+     JOIN account_owner o2 ON o2.owner_id = o.owner_id AND o2.account_id <> a.id
+     JOIN account a2 ON a2.id = o2.account_id
+     WHERE a.closed_at IS NOT NULL
+       AND COALESCE(o2.superseded_at, a2.closed_at, (extract(epoch from now()) * 1000)::bigint) > a.closed_at
+     GROUP BY o.owner_id\""
+   ```
+   ⚠⚠ `no such table: owner_credential_issued` from the loop means the snapshot is older than that table. Do **not**
+   create it by hand (the relay would then refuse to start) and do not go on to step 4 as it is: start the relay once with
+   `ACCOUNT_CLOSURE_RECLAIM=false`, which adds the table and erases nothing, **stop it**, run the loop, remove the setting
+   and recreate.
+   ⚠ This errs towards keeping: an account a stranger bound to the realm counts too, so a realm that was due may be
+   held. The erasure runbook says how to review and release one. ⚠⚠ If neither source is available, start the relay
+   with `ACCOUNT_CLOSURE_RECLAIM=false` and leave it off until the due list below has been reviewed by hand.
 3. **The erasure request log** ([`policy/erasure-request-runbook.md`](../policy/erasure-request-runbook.md)
    §1), kept outside both databases. It lists only requests that came by email; self-service
    deletions are not in it.
+
+**The stopped shares.** An owner who pressed *Stop sharing* can undo it for seven days. A stop the snapshot still
+holds may have been undone since, and its owner's devices do not say so twice. So a marked relay (step 1b) erases no
+stop made before the snapshot, for as long as nobody confirms it; writes to such a share are refused meanwhile. The
+owner confirms it by stopping the share again. The old database knows the rest. **After step 2 and before step 3** (with
+the old relay stopped, or an undo can slip in between), this takes every record from it and starts anew the holds that
+still stand, which is what confirms them. A share erased after the snapshot comes back with it, so that one is held and
+erased again too:
+
+```bash
+sqlite3 -safe -readonly /mnt/relay_data/relay.db "SELECT 'INSERT OR REPLACE INTO realm_end_record(realm_id, master_public_key, deleted_at, signature, erases_at, state, cancelled_through, erased_at) VALUES('
+  || quote(realm_id) || ',' || quote(master_public_key) || ',' || quote(deleted_at) || ',' || quote(signature) || ','
+  || CASE state WHEN 'cancelled' THEN erases_at ELSE (strftime('%s','now') + 604800) * 1000 END || ','
+  || CASE state WHEN 'cancelled' THEN quote(state) ELSE quote('holding') END || ','
+  || quote(cancelled_through) || ',NULL);' FROM realm_end_record" > /root/stops-before-restore.sql
+# after step 3, before step 4:
+sqlite3 -safe /mnt/relay_data/relay.db < /root/stops-before-restore.sql
+```
+
+⚠⚠ If the old database was itself restored once (`snapshot_mark` is among its `.tables`), the stops that still waited
+there are confirmed by nobody. List them first, and take their lines out of the file unless their owner has answered:
+
+```bash
+sqlite3 -safe -readonly /mnt/relay_data/relay.db "SELECT realm_id FROM realm_end_record WHERE state = 'holding'
+  AND erases_at - 604800000 <= (SELECT MAX(taken_at_ms) FROM snapshot_mark)"
+```
+
+When the old file cannot be read, the relay's log says at start how many stops wait. Leave each waiting until its owner
+has been asked: a share kept too long can still be erased, the reverse cannot be undone. Commerce's database shows which
+ones very likely stand (`SELECT realm_id FROM realm_release`). ⚠⚠ It is no proof: commerce drops a row up to an hour
+after an undo, and one undone just before the failure keeps its row for good. ⚠⚠ The owner's app ignores a stop it has
+undone, so it will not undo it a second time during the new hold. With the owner's answer, confirm it:
+
+```bash
+sqlite3 -safe /mnt/relay_data/relay.db "UPDATE realm_end_record SET erases_at = (strftime('%s','now') + 604800) * 1000 WHERE state = 'holding' AND realm_id = '<realm id>'"
+```
+
+Until somebody decides, the share stays stored and takes no writes. An undone one is put right with `SET state = 'cancelled', cancelled_through = deleted_at` in the same statement.
+
+### Re-applying removals after a restore
+
+⚠⚠ **A snapshot older than a removal lets the removed device back in.** Its key is registered again, and the record that
+it may never return is gone; the same holds for a person removed from a shared folder, and for a removed device's power
+to admit others. A share link that was revoked, or opened as often as it allows, opens again. The apps say it once and do
+not repeat it, so only the old database knows. **After step 3 and before step 4**, from the copy that step 3 kept:
+
+```bash
+timeout 120 sqlite3 -safe -readonly /mnt/relay_data/relay.db.before-restore "
+  SELECT 'BEGIN;';
+  SELECT 'INSERT OR IGNORE INTO removed_device(owner_id, device_id, removed_at) VALUES(' || quote(owner_id) || ',' || quote(device_id) || ',' || quote(removed_at) || ');'
+      || ' DELETE FROM device WHERE owner_id = ' || quote(owner_id) || ' AND device_id = ' || quote(device_id) || ';'
+      || ' DELETE FROM hlc_tip WHERE owner_id = ' || quote(owner_id) || ' AND device_id = ' || quote(device_id) || ';'
+    FROM removed_device r WHERE NOT EXISTS (SELECT 1 FROM device d WHERE d.owner_id = r.owner_id AND d.device_id = r.device_id);
+  SELECT ' DELETE FROM device WHERE owner_id = ' || quote(realm_id) || ' AND device_id IN (SELECT device_id FROM member_admission WHERE realm_id = ' || quote(realm_id) || ' AND member_authority_pub = ' || quote(member_authority_pub) || ');'
+      || ' DELETE FROM hlc_tip WHERE owner_id = ' || quote(realm_id) || ' AND device_id IN (SELECT device_id FROM member_admission WHERE realm_id = ' || quote(realm_id) || ' AND member_authority_pub = ' || quote(member_authority_pub) || ');'
+      || ' DELETE FROM member_admission WHERE realm_id = ' || quote(realm_id) || ' AND member_authority_pub = ' || quote(member_authority_pub) || ';'
+    FROM member_revocation r WHERE NOT EXISTS (SELECT 1 FROM member_admission a WHERE a.realm_id = r.realm_id AND a.member_authority_pub = r.member_authority_pub);
+  SELECT 'DELETE FROM member_revocation WHERE realm_id = ' || quote(realm_id) || ' AND member_authority_pub = ' || quote(member_authority_pub) || ';'
+      || ' INSERT INTO member_revocation(realm_id, member_authority_pub, epoch, revoked_at, signature) VALUES(' || quote(realm_id) || ',' || quote(member_authority_pub) || ',' || quote(epoch) || ',' || quote(revoked_at) || ',' || quote(signature) || ');'
+    FROM member_revocation;
+  SELECT 'DELETE FROM admission_revocation WHERE owner_id = ' || quote(owner_id) || ' AND device_id = ' || quote(device_id) || ' AND device_a33_public_key = ' || quote(device_a33_public_key) || ';'
+      || ' INSERT INTO admission_revocation(owner_id, device_id, epoch, revoked_at, signature, device_a33_public_key) VALUES(' || quote(owner_id) || ',' || quote(device_id) || ',' || quote(epoch) || ',' || quote(revoked_at) || ',' || quote(signature) || ',' || quote(device_a33_public_key) || ');'
+    FROM admission_revocation;
+  SELECT 'UPDATE share_record SET revoked_at = COALESCE(revoked_at, ' || quote(revoked_at) || '), opens_so_far = MAX(opens_so_far, ' || quote(opens_so_far) || ') WHERE share_id = ' || quote(share_id) || ';'
+    FROM share_record WHERE revoked_at IS NOT NULL OR opens_so_far > 0;
+  SELECT 'INSERT OR IGNORE INTO share_takedown(id, share_id, owner_id, taken_down_at, reason_code, operator_note, outcome) VALUES(' || quote(id) || ',' || quote(share_id) || ',' || quote(owner_id) || ',' || quote(taken_down_at) || ',' || quote(reason_code) || ',' || quote(operator_note) || ',' || quote(outcome) || ');'
+    FROM share_takedown;
+  SELECT 'COMMIT;';" | head -c 200000000 > /root/removals-before-restore.sql
+grep -oE '^ ?(INSERT OR IGNORE INTO|DELETE FROM|UPDATE) [a-z_]+' /root/removals-before-restore.sql | sort | uniq -c   # how many of each
+
+# ⚠⚠ expect "applied". A file that broke off in the middle, or an empty one, is refused.
+[ "$(tail -n1 /root/removals-before-restore.sql)" = 'COMMIT;' ] &&
+  sqlite3 -safe -bail /mnt/relay_data/relay.db < /root/removals-before-restore.sql && echo applied ||
+  echo 'STOP: the removals are NOT applied, removed devices would be let in' >&2
+```
+
+⚠⚠ **After a suspected break-in, read that file before applying it.** Whoever wrote to the old database can have put
+anybody's device into it as removed. A device or person it removes wrongly cannot simply come back.
+
+When the restored relay is known to be good, delete `/mnt/relay_data/relay.db.before-restore*` and the file in `/root`:
+they hold what erasures have deleted since.
+
+⚠ A person removed from a shared folder and invited again since keeps the access the old database gave them.
+
+⚠⚠ **When the old file cannot be read, nothing can tell which devices were removed since the snapshot.** The owner's
+apps no longer show such a device, so it cannot be removed a second time either. Tell everyone who uses the relay the
+snapshot's date, that a device removed after it can sync again, and that a link revoked after it opens again. Links that **we** took down
+after it are open again as well: take each down again ([`take-down-a-share-link.md`](take-down-a-share-link.md)), from
+the notices that asked for it, and note the original date
+([`tech-debt.md`](../tech-debt.md) *A relay restore without the old file forgets removals*).
+
+### After the start: erase again
 
 **The step, straight after 4.** Restart commerce so its boot sweep runs now rather than within the
 hour, then confirm it reclaimed:
 
 ```bash
 # on the commerce box
-ssh root@<commerce-box> "cd /opt/tenshu/repo && docker compose -f servers/commerce-service/docker-compose.yml \
-  -f /opt/tenshu/commerce.override.yml --env-file /opt/tenshu/deploy.env restart commerce"
+ssh root@<commerce-box> 'docker restart commerce-service-commerce-1'
 ssh root@<commerce-box> 'docker logs --since 5m commerce-service-commerce-1 2>&1 | grep "Account-closure sweep"'
 # expect "… ×200 reclaimed" for the owners past grace; ⚠ a run of 401s means nothing was erased
 
@@ -344,10 +545,16 @@ ssh root@<commerce-box> "docker exec commerce-service-db-1 psql -U commerce -d c
 cut -d'|' -f1 /root/erased-before-restore.txt | cat - /tmp/owners-due.txt | sort -u | while read -r O; do
   [ -n "$O" ] || continue
   printf '%s realm=%s erased=%s\n' "$O" \
-    "$(sqlite3 -readonly /mnt/relay_data/relay.db "SELECT COUNT(*) FROM realm WHERE owner_id='$O'")" \
-    "$(sqlite3 -readonly /mnt/relay_data/relay.db "SELECT COUNT(*) FROM erased_realm WHERE owner_id='$O'")"
-done   # every line must read realm=0 erased=1
+    "$(sqlite3 -safe -readonly /mnt/relay_data/relay.db "SELECT COUNT(*) FROM realm WHERE owner_id='$O'")" \
+    "$(sqlite3 -safe -readonly /mnt/relay_data/relay.db "SELECT COUNT(*) FROM erased_realm WHERE owner_id='$O'")"
+done   # every line must read realm=0 erased=1, except an owner the relay holds (below)
 ```
+
+⚠ An owner the relay **holds** reads `realm=1 erased=0`: the person came
+back, or nothing ties the closed account to the realm. The relay log names it (`held: its devices used a credential
+issued after it`, `not acted on`). It is no restore gap. Handle it as the erasure runbook says, unless it is listed in
+`erased-before-restore.txt`: that one was erased once and must be erased again. If an operator had released it, the release is gone
+from `deploy.env` (the runbook clears it), so list it in `ACCOUNT_CLOSURE_RELEASED_OWNERS` once more.
 
 (Copy `/tmp/owners-due.txt` to the relay box, or run the loop where both files are.)
 
@@ -374,10 +581,19 @@ done   # every line must read realm=0 erased=1
   [`back-up-the-commerce-database.md`](back-up-the-commerce-database.md). An older commerce dump
   forgets closures and erasures made after it, so source 1 is short by exactly those.
 
-⚠⚠ **A restore rolls the sync log back to the snapshot's instant.** Clients hold blocks the restored
-relay has never seen, and block sequence numbers are relay-assigned — so the relay will re-issue `seq`
-values that clients already used for different blocks. Treat a restore as a recovery of last resort,
-not routine maintenance, and expect to verify each device afterwards rather than assuming it converged.
+⚠⚠ **A restore rolls the sync log back to the snapshot's instant.** What was pushed after it is gone from the relay, and
+the device that pushed it does not push it again: a device that had not pulled it yet never gets it. Treat a restore as
+a recovery of last resort, not routine maintenance, and expect to verify each device afterwards rather than assuming it
+converged.
+
+New changes do reach every device. A client asks only for what is numbered above the last change it saw, so a relay that
+finds the mark (step 1b) moves its counter past every number the lost database can have given out, once per restore
+(`RelayDatabase.moveSequencePastARestore`). ⚠⚠ A relay image from before 2026-12-17 does not, and its devices would miss
+every new change without a sign of it. With such an image, between steps 3 and 4:
+
+```bash
+sqlite3 -safe /mnt/relay_data/relay.db "UPDATE relay_seq SET value = MAX(value, $(date -u +%s)000)"
+```
 
 ⚠ Restoring the database does **not** restore content blobs. If the loss that prompted the restore
 also lost bucket objects, the rows will reference blobs that are not there — a client holding the file
@@ -402,7 +618,8 @@ s3.download_file("tenshu-relay-db-backups-ams", key, os.path.basename(key)); pri
 PY
 ```
 
-Then continue at step 1 above (`gunzip`, stop, drop in, delete `-wal`/`-shm`, start, count).
+Then continue at step 1 above and follow **every** step: `gunzip`, stop, drop in, delete `-wal`/`-shm`,
+⚠⚠ 1b (the mark), the removals from the old database, 3b (the content sweep off), start, count, and the erasures after it.
 
 - ⚠ The bucket is **versioned**. A listing shows the current version of each key; an object that was
   overwritten (by a compromised box, say) still has its earlier versions — `list_object_versions` shows
@@ -426,7 +643,6 @@ throwaway box (or a copy of the data volume) and check `sync_block` / `device` c
 production. Reading the log line is not the same check.
 
 ```bash
-command -v sqlite3 || echo 'MISSING — every run will fail'   # the dependency with no other tell
 systemctl list-timers 'tenshu-*'                  # three on the relay box: backup, mirror, mirror-dr
 systemctl --failed 'tenshu-*'                     # any unit whose last run exited non-zero
 tail -20 /var/log/tenshu-relay-backup.log         # every run appends; failures say FAILED
@@ -458,11 +674,9 @@ on healthchecks.io: [`box-health.md`](box-health.md), installed with
 ## Installing it on a box
 
 ```bash
-# ⚠ BOTH. sqlite3 is not on the base image and is not installed by cloud-init on boxes
-# provisioned before 2026-09-14 — the script shells out to it for `VACUUM INTO`, and without
-# it every run exits command-not-found having uploaded nothing.
-# ⚠ ON THE BOX — the rest of this block runs from a checkout, and a bare apt-get would too
-ssh root@<box> 'apt-get install -y sqlite3 python3-boto3'   # boto3 uploads; the box's curl is too old for SigV4
+# ⚠ ON THE BOX: the rest of this block runs from a checkout, and a bare apt-get would too.
+# boto3 uploads (the box's curl is too old for SigV4); the sqlite3 command is for the checks in the runbooks only.
+ssh root@<box> 'apt-get install -y sqlite3 python3-boto3'
 scp deploy/scaleway-relay/backup-relay-db.sh root@<box>:/opt/tenshu/
 scp deploy/scaleway-relay/tenshu-relay-backup.{service,timer} root@<box>:/etc/systemd/system/
 ssh root@<box> 'chmod +x /opt/tenshu/backup-relay-db.sh &&
@@ -766,7 +980,8 @@ moment (the rotation recreates the relay container, a few seconds of 502s).
       grep -v -E "^S3_(ACCESS|SECRET)_KEY=" $f > $t; cat >> $t
       [ "$(grep -c -E "^S3_(ACCESS|SECRET)_KEY=." $t)" = 2 ] && grep -q "^S3_BUCKET=." $t || { echo "STOP: not rotated" >&2; exit 1; }
       cat $t > $f && echo rotated
-      cd /opt/tenshu/repo && docker compose -f servers/sync-relay-server/docker-compose.yml --env-file $f up -d --force-recreate relay'
+      cd "$(dirname "$(docker inspect -f "{{index .Config.Labels \"com.docker.compose.project.config_files\"}}" sync-relay-server-relay-1)")"
+      docker compose -p sync-relay-server --env-file $f up -d --force-recreate relay'
 curl -fsS https://relay.tenshu.app/health
 ```
 

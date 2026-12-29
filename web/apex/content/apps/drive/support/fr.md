@@ -123,19 +123,19 @@ restaurer.
 ::: web
 1. **Ouvrez [tenshu.app/start](/start)** dans votre navigateur. Dans le navigateur, Tenshu Control
    fait partie du site web : il n’y a rien à installer.
-   ![La page « Welcome to Tenshu » (Bienvenue sur Tenshu), avec « Sign up free », « I have Tenshu already » et « Just try it locally »](shot:control/01-welcome)
-2. **Configurez Tenshu.** Choisissez **Sign up free** (Inscription gratuite). Conservez votre
-   phrase de récupération : notez les 24 mots sur papier ou gardez-les dans un gestionnaire de mots
-   de passe. Ne faites pas de capture d’écran.
-   ![La page « Save your recovery phrase » (Conservez votre phrase de récupération) avec 24 mots numérotés](shot:control/03-recovery-phrase)
+   ![La page « Welcome to Tenshu » (Bienvenue sur Tenshu), avec « Create an account », « I already use Tenshu » et « Use without an account »](shot:control/01-welcome)
+2. **Configurez Tenshu.** Choisissez **Create an account** (Créer un compte), configurez une clé
+   d’accès et choisissez une offre. Free suffit pour commencer. Tenshu vous propose ensuite
+   d’ajouter votre téléphone ou votre ordinateur. Vous pouvez aussi le faire plus tard.
+   ![La page d’inscription](shot:control/11-sign-up)
 3. **Ouvrez Drive.** Allez sur [tenshu.app/drive](/drive).
    ![Tenshu Drive dans le navigateur, avec une liste de fichiers vide et un bouton « Upload »](shot:07-empty)
 4. **Importez un fichier.** Cliquez sur **Upload** (Importer) et choisissez un fichier.
    ![Tenshu Drive dans le navigateur pendant l’import d’un fichier](shot:08-uploading)
 5. **Retrouvez-le sur un autre appareil.** Configurez Tenshu Control sur votre téléphone ou votre
    ordinateur et choisissez **I have Tenshu on another device** (J’ai Tenshu sur un autre
-   appareil). Dans le navigateur, ouvrez **Devices** (Appareils) → **Pair a new device** (Associer
-   un nouvel appareil). Vérifiez que les deux affichent le même code. Ouvrez Drive sur l’autre
+   appareil). Dans le navigateur, ouvrez **Devices** (Appareils) → **Add a device** (Ajouter
+   un appareil). Vérifiez que les deux affichent le même code. Ouvrez Drive sur l’autre
    appareil. Votre fichier apparaît en quelques minutes.
    ![La page « Devices » dans le navigateur, pendant l’ajout d’un nouvel appareil](shot:control/09-add-device)
 :::
@@ -279,7 +279,7 @@ Windows, activez-y Tenshu Control sous **Paramètres** → **Applications** → 
 
 Tenshu conserve les clés de ce navigateur dans les données du site. Si vous les effacez, ce
 navigateur ne fait plus partie de votre realm. Les fichiers que vous avez synchronisés sont
-toujours sur vos autres appareils. Choisissez **I have Tenshu already** (J’ai déjà Tenshu) sur
+toujours sur vos autres appareils. Choisissez **I already use Tenshu** (J’utilise déjà Tenshu) sur
 [tenshu.app/start](/start) pour ajouter de nouveau ce navigateur.
 :::
 

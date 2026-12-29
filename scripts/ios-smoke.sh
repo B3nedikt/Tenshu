@@ -17,12 +17,12 @@
 # still needs a person holding the phone.
 #
 # Usage:   scripts/ios-smoke.sh [--build|--build-only] [app ...]
-#            app ∈ control drive fit timeline maps contacts home mia calendar photos
+#            app ∈ control drive fit timeline maps contacts home mia calendar photos mail
 #                                              (default: control drive fit)
 #            --build       rebuild + reinstall each app before launching
 #            --build-only  compile each app and stop — no device, no install,
 #                          no launch (see below for why this exists)
-#          ⚠ Free personal team: at most 3 of the 10 apps fit on the device at
+#          ⚠ Free personal team: at most 3 of the 11 apps fit on the device at
 #            once — pick your trio (or swap with `devicectl device uninstall`).
 #
 # ⚠⚠ **Add a new iOS app here the day its Xcode project exists.** The list below
@@ -72,7 +72,9 @@ spec_for() {
     mia)      echo "ios/mia-ios MiaIos app.tenshu.mia.ios" ;;
     calendar) echo "ios/calendar-ios CalendarIos app.tenshu.calendar.ios" ;;
     photos) echo "ios/photos-ios PhotosIos app.tenshu.photos.ios" ;;
-    *) echo "unknown app '$1' (expected control|drive|fit|timeline|maps|contacts|home|mia|calendar|photos)" >&2; exit 2 ;;
+    # Mail: dev builds only, in no release (`mail-private-email-service.md` §3.9 *The iOS app*).
+    mail)     echo "ios/mail-ios MailIos app.tenshu.mail.ios" ;;
+    *) echo "unknown app '$1' (expected control|drive|fit|timeline|maps|contacts|home|mia|calendar|photos|mail)" >&2; exit 2 ;;
   esac
 }
 
@@ -91,7 +93,7 @@ done
 # an app left out of a compile gate is exactly how contacts-ios went dark.
 if [ ${#APPS[@]} -eq 0 ]; then
   if [ "$BUILD_ONLY" = 1 ]; then
-    APPS=(control drive fit timeline maps contacts home mia calendar photos)
+    APPS=(control drive fit timeline maps contacts home mia calendar photos mail)
   else
     APPS=(control drive fit)
   fi

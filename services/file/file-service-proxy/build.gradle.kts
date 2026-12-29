@@ -10,7 +10,7 @@ kotlin {
 
     android {
         namespace = "org.tenshu.file.proxy"
-        compileSdk = 37
+        compileSdk { version = release(37) { minorApiLevel = 2 } }
         minSdk = 24
 
         withHostTest {
@@ -130,11 +130,16 @@ kotlin {
     }
 }
 
-// `JvmWicFallbackTest` reaches `:windows-helpers`' WIC decoder, which is FFM — final only from JDK 22, so
-// on this module's own test JVM it could only skip. It runs in `jvmFfmTest`, on a JDK 25 resolved
-// tolerantly, which every `jvmTest` run finalises (gradle/ffm-tests.gradle.kts).
+// `JvmWicFallbackTest` and `JvmMfVideoPosterTest` reach `:windows-helpers`' WIC decoder and Media
+// Foundation extractor, which are FFM — final only from JDK 22, so on this module's own test JVM they
+// could only skip. They run in `jvmFfmTest`, on a JDK 25 resolved tolerantly, which every `jvmTest`
+// run finalises (gradle/ffm-tests.gradle.kts).
 extra["tenshu.ffmTest.base"] = "jvmTest"
-extra["tenshu.ffmTest.classes"] = listOf("org.tenshu.file.proxy.jvm.JvmWicFallbackTest")
+extra["tenshu.ffmTest.classes"] = listOf(
+    "org.tenshu.file.proxy.jvm.JvmWicFallbackTest",
+    "org.tenshu.file.proxy.jvm.JvmMfVideoPosterTest",
+    "org.tenshu.file.proxy.jvm.JvmMfMotionThumbnailTest",
+)
 apply(from = rootProject.file("gradle/ffm-tests.gradle.kts"))
 
 tasks.withType<Test> {

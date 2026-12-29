@@ -167,6 +167,8 @@
     "error_invalid_caller": "Cette application n’est pas autorisée à faire cela.",
     "error_unannounced_session": "Tenshu doit se reconnecter. Veuillez réessayer.",
     "error_unsupported_operation": "Cette version ne le permet pas encore.",
+    "error_service_held": "Impossible de modifier ceci ici tant que Tenshu n’est pas à jour. Un autre de vos appareils l’a enregistré avec une version plus récente. Recharger la page peut aider.",
+    "error_read_needs_update": "Ceci a été enregistré avec une version plus récente de Tenshu. Recharger la page peut aider.",
     "bridge": "Impossible de joindre Tenshu. Vérifiez qu’il est ouvert et déverrouillé, puis réessayez.",
     "bridge_timeout": "Tenshu a mis trop de temps à répondre. Réessayez.",
     "bridge_not_permitted": "Calendrier n’est pas autorisé à faire cela.",
@@ -182,7 +184,10 @@
     "offline": "Vous êtes hors ligne. Les modifications restent sur cet appareil et seront synchronisées à la reconnexion.",
     "needsAttention": "Tenshu ne peut pas synchroniser pour le moment — votre stockage demande votre attention. Les modifications restent sur cet appareil.",
     "locked": "Tenshu est verrouillé sur cet appareil : rien ne peut être synchronisé. Déverrouillez-le pour continuer.",
-    "deviceUnrecognized": "Ce navigateur n’est plus reconnu comme l’un de vos appareils et ne peut donc pas synchroniser."
+    "deviceUnrecognized": "Ce navigateur n’est plus reconnu comme l’un de vos appareils et ne peut donc pas synchroniser.",
+    "heldTitle": "Rechargez cet onglet pour tout afficher et enregistrer",
+    "heldBody": "Un autre de vos appareils a enregistré des données de calendrier avec une version plus récente de Tenshu. Tant que cet onglet n’est pas rechargé, les modifications ne peuvent pas être enregistrées ici et certains éléments peuvent être obsolètes.",
+    "reload": "Recharger"
   },
   "stream": {
     "stopped": "Les mises à jour en direct se sont arrêtées. Ce que vous voyez n’est peut-être plus à jour.",

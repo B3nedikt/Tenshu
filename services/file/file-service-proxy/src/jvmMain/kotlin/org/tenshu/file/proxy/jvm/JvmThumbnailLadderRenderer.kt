@@ -2,6 +2,7 @@ package org.tenshu.file.proxy.jvm
 
 import org.tenshu.core.file.FileCategory
 import org.tenshu.core.file.fileCategoryForName
+import org.tenshu.core.file.isCameraRawName
 import org.tenshu.core.file.isPdf
 import org.tenshu.file.proxy.ThumbnailLadderRenderer
 import org.tenshu.file.proxy.ThumbnailLadderRenderer.Outcome
@@ -33,21 +34,47 @@ import java.awt.image.BufferedImage
  * qualities, the same cap — and upright like it, because [JvmImageDecoder] turns what it decodes
  * (`ExifUpright`).
  *
- * ⚠ Plain images only. A PDF (first-page raster), a video (no JVM frame decoder) and anything else
- * answer `null`, and the minter renders those rung by rung.
+ * ⚠ Images, and a video's poster frame where this platform takes one from an array
+ * ([JvmVideoPosterExtractor]: Windows) — one extraction per upload, cascaded like an image. A PDF (first-page raster), a video
+ * elsewhere and anything else answer `null`, and the minter renders those rung by rung.
  */
 internal class JvmThumbnailLadderRenderer(
     private val decoder: JvmImageDecoder = JvmImageDecoder.Default,
+    private val videoPoster: JvmVideoPosterExtractor = JvmVideoPosterExtractor.Default,
 ) : ThumbnailLadderRenderer {
 
     override fun render(fileName: String, bytes: ByteArray, rungs: List<ThumbnailLadderRenderer.Rung>): List<Outcome>? {
-        if (isPdf(fileName) || fileCategoryForName(fileName) != FileCategory.Image) return null
+        if (isPdf(fileName)) return null
+        val isVideo = when (fileCategoryForName(fileName)) {
+            FileCategory.Image -> false
+            // ⚠ A platform that reads a video by its stored path (a Mac) is not handed these bytes:
+            // its poster comes rung by rung through `GetPreview`, which knows the path.
+            FileCategory.Video -> if (videoPoster.isAvailable && !videoPoster.readsStoredFiles) true else return null
+            else -> return null
+        }
         if (rungs.isEmpty()) return emptyList()
+        // A camera raw on a machine with no codec for it: declined unread, as the decode would decline it.
+        if (!isVideo && isCameraRawName(fileName) && !decoder.decodesCameraRaw()) return rungs.map { Outcome.Declined }
 
         // ⚠ Undecodable is a decline at every rung, as the per-rung path's `return null` is — never
         // `null` here, which would send the same bytes through four more failing decodes.
         val decoded = try {
-            decoder.decode(bytes)
+            if (isVideo) {
+                when (val poster = videoPoster.extract(fileName, bytes)) {
+                    is JvmVideoPosterExtractor.Poster.Frame -> poster.image
+                    JvmVideoPosterExtractor.Poster.Unreadable -> null
+                    // ⚠ Thrown out of the ladder, so the minter records every rung as a failure to retry,
+                    // never as a decline (`ThumbnailClassMinter.renderLadder`).
+                    JvmVideoPosterExtractor.Poster.NotNow -> throw VideoPosterNotNowException()
+                }
+            } else {
+                decoder.decode(bytes, fileName)
+            }
+        } catch (e: VideoPosterNotNowException) {
+            throw e
+        } catch (e: InterruptedException) {
+            // A cancellation, not an undecodable file: every rung declined would be kept for good.
+            throw e
         } catch (e: Exception) {
             null
         } ?: return rungs.map { Outcome.Declined }

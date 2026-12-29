@@ -64,6 +64,9 @@ fun main(args: Array<String>) {
     // The HEIC preview gate (`isImagePreviewSupported`) blocks on WIC's first probe; start it now, off this thread,
     // so the first HEIC opened finds the answer cached.
     warmImageCodecProbe()
+    // The same for the video player's probe (Media Foundation's DLLs on Windows); the preview also asks it on its IO
+    // context, so this only makes the first video open sooner.
+    app.tenshu.ui.video.warmVideoPlaybackProbe()
     // A local reset's way in (scripts/reset-local-device-state.sh): the domain can only be
     // removed by a process this bundle is responsible for, so the script cannot do it itself.
     if (REMOVE_FINDER_DOMAIN_FLAG in args) {

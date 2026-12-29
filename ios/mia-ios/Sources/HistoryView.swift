@@ -17,7 +17,7 @@ struct HistoryView: View {
                 }
             }
             if (model.state?.conversations ?? []).isEmpty, model.state?.loaded == true {
-                Text("No conversations yet.").foregroundStyle(.secondary)
+                Text("No conversations yet. Ask a question in Chat and it is listed here until you close Mia.").foregroundStyle(.secondary)
             }
         }
         .navigationTitle("History")

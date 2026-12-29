@@ -45,13 +45,13 @@ round-trip is gated on Apple signing and tracked alongside the rest of the iOS d
 sliced plan and per-slice status live in
 [`proposals/ios-control-handover.md`](proposals/ios-control-handover.md) (C6 = device-pairing).
 
-⚖️ **Launch blocker — set `TENSHU_CONTROL_APP_STORE_ID` when Control reaches the App Store.**
+**`TENSHU_CONTROL_APP_STORE_ID` is set (2026-12-29): Control is on the App Store, in Germany only for now.**
 Every other first-party iOS app forwards an unprovisioned device to Control through one shared
 screen ([ADR 0022](adr/0022-ios-forward-to-control-surface.md)), which hands off to Control's
-App Store page when no Control build is installed. That id is a build setting that is
-deliberately **empty** today: unset, the screen says *"Tenshu Control isn't on the App Store
-yet"* rather than opening a broken page. Correct now, wrong the day Control ships — and nothing
-fails to build when it is missed, so it is listed here rather than left to a code comment.
+App Store page when no Control build is installed. That id is a build setting
+(`ios/ios-onboarding/onboarding.yml`); empty, the screen says *"Tenshu Control isn't on the App Store
+yet"* rather than opening a broken page. ⚠ Outside the countries Control is available in, the link
+opens a "not available" page: widen Control's availability before the other apps reach users there.
 
 ---
 

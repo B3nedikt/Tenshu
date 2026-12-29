@@ -131,6 +131,15 @@ final class BridgeClient {
     /// A few seconds of patience here is cheaper than that backoff.
     static let connectRetryDelays: [TimeInterval] = [0.2, 0.4, 0.8, 1.6, 2.0, 2.0]
 
+    /// How long a call waits for its reply before giving up.
+    ///
+    /// ⚠⚠ Long on purpose. A reply comes only when the work is done, and Control does one write
+    /// at a time: a listing asked for during a 2 GiB upload waits for that upload. A short
+    /// limit would fail every such call, and a failed call is retried. This is for the call
+    /// that would otherwise never return — and with it its completion handler, which the
+    /// system waits on.
+    static let replyTimeoutSeconds = 30 * 60
+
     private func connect(retrying: Bool) throws -> Int32 {
         var failure: Int32 = 0
         for delay in [0] + (retrying ? Self.connectRetryDelays : []) {
@@ -159,6 +168,12 @@ final class BridgeClient {
     private func connectOnce() -> Result<Int32, ConnectFailure> {
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
         guard fd >= 0 else { return .failure(ConnectFailure(code: errno)) }
+        // A write to a socket Control has closed (it quit, or its gate refused this peer) must
+        // fail with EPIPE, not end this process with SIGPIPE.
+        var on: Int32 = 1
+        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
+        var patience = timeval(tv_sec: Self.replyTimeoutSeconds, tv_usec: 0)
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &patience, socklen_t(MemoryLayout<timeval>.size))
 
         var addr = sockaddr_un()
         addr.sun_family = sa_family_t(AF_UNIX)
@@ -212,6 +227,12 @@ final class BridgeClient {
         try buf.withUnsafeMutableBytes { raw in
             while off < count {
                 let r = read(fd, raw.baseAddress!.advanced(by: off), count - off)
+                if r < 0 && errno == EINTR { continue }
+                if r < 0 && (errno == EAGAIN || errno == EWOULDBLOCK) {
+                    throw BridgeError(
+                        message: "Tenshu Control did not answer within \(Self.replyTimeoutSeconds / 60) minutes",
+                        code: "timeout")
+                }
                 if r <= 0 { throw BridgeError(message: "socket closed mid-frame") }
                 off += r
             }

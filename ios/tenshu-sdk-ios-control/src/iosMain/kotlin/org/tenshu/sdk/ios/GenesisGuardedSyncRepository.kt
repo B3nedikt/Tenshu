@@ -1,6 +1,7 @@
 package org.tenshu.sdk.ios
 
 import app.tenshu.control.data.SyncRepository
+import kotlinx.coroutines.flow.Flow
 import org.tenshu.core.Data
 import org.tenshu.core.TResult
 import org.tenshu.core.common.impl.GenericErrorDto
@@ -31,7 +32,20 @@ internal class GenesisGuardedSyncRepository(
     private val inner: SyncRepository,
     private val foreignIdentity: () -> Boolean,
     private val claim: () -> (() -> Unit)?,
+    /**
+     * This runtime's own fence and hold verdicts, read in-process. ⚠⚠ Never the store's
+     * `SchemaFenceStatus` / `SchemaHoldStatus` rows on route 1: every app's runtime writes those
+     * into the shared replica, each judged against its own versions, so Control would show a
+     * sibling's (`core-schema-fence-relaxation.md` §4.16). `null` keeps [inner]'s read, for a
+     * graph with no health holder.
+     */
+    private val ownSchemaFence: Flow<List<String>?>? = null,
+    private val ownSchemaHold: Flow<List<String>?>? = null,
 ) : SyncRepository by inner {
+
+    override fun schemaFence(): Flow<List<String>?> = ownSchemaFence ?: inner.schemaFence()
+
+    override fun schemaHold(): Flow<List<String>?> = ownSchemaHold ?: inner.schemaHold()
 
     override suspend fun createRealm(recoveryPhrase: String, deviceName: String): TResult<Data?> =
         claimed("a new realm") { inner.createRealm(recoveryPhrase, deviceName) }

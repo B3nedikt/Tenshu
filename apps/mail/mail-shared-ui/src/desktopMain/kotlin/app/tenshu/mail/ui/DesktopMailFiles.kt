@@ -46,6 +46,10 @@ class DesktopMailFiles : MailFiles {
 
     /** [file], read in chunks off the event thread: an export may be many gigabytes. */
     private class FileImportSource(private val file: File) : MailImportSource {
+        /** Thunderbird keeps its IMAP accounts' offline stores under the profile's `ImapMail`. */
+        override val isServerCopy: Boolean =
+            generateSequence(file.absoluteFile.parentFile) { it.parentFile }.any { it.name == "ImapMail" }
+
         /** Thunderbird keeps a folder's index beside its file, named as the file with `.msf` added. */
         override suspend fun readIndex(): ByteArray? = withContext(Dispatchers.IO) {
             val index = File(file.path + ".msf")

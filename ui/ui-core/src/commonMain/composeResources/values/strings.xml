@@ -75,6 +75,10 @@
     <string name="error_insufficient">There is not enough storage left.</string>
     <string name="error_no_storage">This realm has no storage yet.</string>
     <string name="error_metered_network_refused">Not downloaded: you are on a metered connection.</string>
+    <!-- core-schema-fence-relaxation.md §8.3: the service is held on this device, or the item
+         was written by a newer build. The banner names which app to update; these do not. -->
+    <string name="error_service_held">This can't be changed on this device until Tenshu is updated. Another of your devices saved it with a newer version.</string>
+    <string name="error_read_needs_update">This was saved with a newer version of Tenshu. Update to open it.</string>
     <!-- AppControlCheckingGate (ADR 0025 §8.6): shared by every app root, so it lives here once. -->
     <string name="control_checking_title">Checking Tenshu Control…</string>
     <!-- UnreachableReason.Blocked: the phone refused to start Control (MIUI/HyperOS autostart, or Control disabled). -->
@@ -153,5 +157,6 @@
     <!-- A picture this PC holds but cannot decode, and the Store extension that would (ImageCodecAdvice; desktop-windows-port.md §3.10). -->
     <string name="image_codec_heif_missing">This format can't be opened on this PC. Install the free HEIF Image Extension from the Microsoft Store.</string>
     <string name="image_codec_hevc_missing">This format can't be opened on this PC. Install the HEVC Video Extensions from the Microsoft Store.</string>
+    <string name="image_codec_raw_missing">This format can't be opened on this PC. Install the free Raw Image Extension from the Microsoft Store.</string>
     <string name="image_codec_open_store">Open Microsoft Store</string>
 </resources>

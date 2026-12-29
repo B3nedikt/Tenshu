@@ -120,4 +120,33 @@ class RevocationLedgerErasureContractTest {
         const val OPEN = "owner-open"
         const val NOW = 1_000_000L
     }
+
+    /**
+     * ⚠⚠ A signed revocation can be posted again by anyone who has seen it, and the list is read and verified on every
+     * admission. One record per key is kept, the newest.
+     */
+    @Test
+    fun aRevocationPostedAgain_isStoredOnce_andTheNewestIsKept() {
+        for (twin in listOf(sqlite(), inMemory())) {
+            fun member(at: Long, authority: Byte = 6) =
+                MembershipRegistry.RevocationRecord("alice", byteArrayOf(authority), 1, at, byteArrayOf(at.toByte()))
+            fun admission(at: Long, device: String = "phone", key: Byte = 5) =
+                AdmissionRevocationRegistry.RevocationRecord("alice", device, 1, at, byteArrayOf(at.toByte()), ByteArray(32) { key })
+            for (at in listOf(3L, 5L, 5L, 4L)) {
+                twin.membership.appendRevocation(member(at))
+                twin.admissions.appendRevocation(admission(at))
+            }
+            twin.membership.appendRevocation(member(1L, authority = 7))
+            twin.admissions.appendRevocation(admission(1L, device = "tablet"))
+            twin.admissions.appendRevocation(admission(1L, key = 9))
+
+            assertEquals(listOf(1L, 5L), twin.membership.revocations("alice").map { it.revokedAt }.sorted(), twin.name)
+            assertEquals(listOf(1L, 1L, 5L), twin.admissions.revocations("alice").map { it.revokedAt }.sorted(), twin.name)
+            val kept = twin.membership.revocationOf("alice", byteArrayOf(6))!!
+            assertEquals(5L, kept.revokedAt, twin.name)
+            assertEquals(5, kept.signature.single(), "${twin.name}: the signature of the record kept")
+            assertEquals(null, twin.membership.revocationOf("alice", byteArrayOf(8)), twin.name)
+            assertEquals(null, twin.membership.revocationOf("bob", byteArrayOf(6)), twin.name)
+        }
+    }
 }

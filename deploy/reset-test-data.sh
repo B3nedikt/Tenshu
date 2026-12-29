@@ -795,6 +795,7 @@ IFS= read -r -d '' REMOTE_VERIFY_RELAY <<'REMOTE_EOF' || true
     if ! command -v sqlite3 >/dev/null 2>&1; then
       echo "   ⚠ sqlite3 not on the host — cannot verify the relay wipe"; exit 0
     fi
+    # ⚠ -safe: the container writes this file, and a view in it could have the command run a shell as root.
     db=/mnt/relay_data/relay.db
     bad=""
     # ⚠⚠ An ABSENT database passes this check vacuously, and that is the dangerous reading.
@@ -804,10 +805,10 @@ IFS= read -r -d '' REMOTE_VERIFY_RELAY <<'REMOTE_EOF' || true
     # above is `|| echo`, a note rather than a gate, so nothing else catches it. Require the schema
     # to exist, and give the migrations a moment the way the commerce half already does.
     for _ in 1 2 3 4 5 6 7 8 9 10; do
-      [ -s "$db" ] && [ -n "$(sqlite3 "$db" ".tables" 2>/dev/null)" ] && break
+      [ -s "$db" ] && [ -n "$(sqlite3 -safe -readonly "$db" ".tables" 2>/dev/null)" ] && break
       sleep 3
     done
-    if [ ! -s "$db" ] || [ -z "$(sqlite3 "$db" ".tables" 2>/dev/null)" ]; then
+    if [ ! -s "$db" ] || [ -z "$(sqlite3 -safe -readonly "$db" ".tables" 2>/dev/null)" ]; then
       echo "   ⚠⚠ RELAY DID NOT COME BACK: no schema at $db after the restart."
       echo "      The wipe happened; the relay is not serving. Check:"
       # ⚠⚠ The apostrophes in the hint below are plain apostrophes, and they are safe ONLY because
@@ -819,12 +820,12 @@ IFS= read -r -d '' REMOTE_VERIFY_RELAY <<'REMOTE_EOF' || true
       echo "      ssh root@<host> 'cd /opt/tenshu/repo && docker compose … logs --tail=100 relay'"
       exit 1
     fi
-    for t in $(sqlite3 "$db" ".tables"); do
+    for t in $(sqlite3 -safe -readonly "$db" ".tables"); do
       # Bookkeeping, non-empty on a FRESH database: the ledger, the sequence row, and the
       # `schema_baseline` marker (one row, `cut = '2026-11-reset'`). Skipping the marker is not
       # optional — a fresh relay has it, and the wipe would read as "NOT EMPTY" and exit after the rm. (Commerce's check names its tables explicitly, so its marker needs nothing.)
       case "$t" in schema_version|relay_seq|schema_baseline) continue ;; esac
-      n=$(sqlite3 "$db" "select count(*) from $t;")
+      n=$(sqlite3 -safe -readonly "$db" "select count(*) from $t;")
       [ "$n" = "0" ] || bad="$bad $t=$n"
     done
     blobs=$(find /mnt/relay_data/relay-blobs -type f 2>/dev/null | wc -l | tr -d " ")

@@ -51,6 +51,19 @@ class DeviceControlViewModelTest {
             levelCalls += Triple(deviceId, percent, commandId)
             return succeeds
         }
+
+        val colorTempCalls = mutableListOf<Pair<String, Int>>()
+        val colorCalls = mutableListOf<Triple<String, Int, Int>>()
+
+        override suspend fun setColorTemp(deviceId: String, mireds: Int, commandId: String): Boolean {
+            colorTempCalls += deviceId to mireds
+            return succeeds
+        }
+
+        override suspend fun setColor(deviceId: String, hue: Int, saturation: Int, commandId: String): Boolean {
+            colorCalls += Triple(deviceId, hue, saturation)
+            return succeeds
+        }
     }
 
     private fun lamp(
@@ -305,6 +318,120 @@ class DeviceControlViewModelTest {
         assertTrue(control.levelCalls.isEmpty())
         assertNull(model.uiState.value.controls["mock-device-1"])
         assertFalse(model.uiState.value.controls.getValue(LAMP_ID).canSetLevel)
+    }
+
+    private val colourCapabilities =
+        listOf(HomeDevice.CAP_POWER, HomeDevice.CAP_LEVEL, HomeDevice.CAP_COLOR_TEMP, HomeDevice.CAP_COLOR)
+
+    /** A colour bulb showing a warm white, holding a red for later; it shows whites from 153 to 370 mireds. */
+    private fun colourLamp(lastCommandId: String = "", lastCommandOutcome: String = "") =
+        lamp(
+            capabilities = colourCapabilities,
+            powerOn = true,
+            lastCommandId = lastCommandId,
+            lastCommandOutcome = lastCommandOutcome,
+        ).copy(
+            colorTempMireds = 370,
+            colorTempRangeMireds = 153..370,
+            colorHue = 0,
+            colorSaturation = 100,
+            colorMode = DeviceState.COLOR_MODE_TEMP,
+        )
+
+    @Test
+    fun aColourBulbOffersBothAndSaysWhichItShows() = vmTest { vms ->
+        val source = FakeDeviceSource()
+        val model = vm(vms, source, FakeControlSource())
+        source.flow.value = listOf(colourLamp())
+
+        val controls = model.uiState.value.controls.getValue(LAMP_ID)
+        assertTrue(controls.canSetColorTemp)
+        assertTrue(controls.canSetColor)
+        assertFalse(controls.showsColor, "it shows its white")
+        assertEquals(370, controls.colorTempMireds)
+        assertEquals(153..370, controls.colorTempRangeMireds)
+        assertEquals(0 to 100, controls.colorHue to controls.colorSaturation)
+
+        // A bulb the hub learned no range for gets the usual one.
+        source.flow.value = listOf(colourLamp().copy(colorTempRangeMireds = null))
+        assertEquals(
+            DeviceControls.DEFAULT_COLOR_TEMP_RANGE_MIREDS,
+            model.uiState.value.controls.getValue(LAMP_ID).colorTempRangeMireds,
+        )
+    }
+
+    @Test
+    fun choosingAColourRendersItAtOnceAndTheRowThenDecides() = vmTest { vms ->
+        val source = FakeDeviceSource()
+        val control = FakeControlSource()
+        val model = vm(vms, source, control)
+        source.flow.value = listOf(colourLamp())
+
+        model.setDeviceColor(LAMP_ID, hue = 210, saturation = 80)
+
+        assertEquals(Triple(LAMP_ID, 210, 80), control.colorCalls.single())
+        val pending = model.uiState.value.controls.getValue(LAMP_ID)
+        assertTrue(pending.busy)
+        assertTrue(pending.showsColor, "rendered before the hub answers")
+        assertEquals(210 to 80, pending.colorHue to pending.colorSaturation)
+        assertEquals(370, pending.colorTempMireds, "the white it holds is left alone")
+        assertEquals(true, pending.on, "and so is the power")
+
+        // The outcome lands with what the light reported: one degree off, and still showing its white.
+        source.flow.value = listOf(
+            colourLamp(lastCommandId = "cmd-0", lastCommandOutcome = DeviceState.OUTCOME_OK)
+                .copy(colorHue = 211, colorSaturation = 80),
+        )
+        val settled = model.uiState.value.controls.getValue(LAMP_ID)
+        assertFalse(settled.busy)
+        assertEquals(211, settled.colorHue)
+        assertFalse(settled.showsColor, "the row is the truth once the outcome is in")
+    }
+
+    @Test
+    fun aWhiteToneIsKeptToWhatTheLightCanShow() = vmTest { vms ->
+        val source = FakeDeviceSource()
+        val control = FakeControlSource()
+        val model = vm(vms, source, control)
+        source.flow.value = listOf(colourLamp().copy(colorMode = DeviceState.COLOR_MODE_COLOR))
+        assertTrue(model.uiState.value.controls.getValue(LAMP_ID).showsColor)
+
+        model.setDeviceColorTemp(LAMP_ID, 500)
+
+        assertEquals(LAMP_ID to 370, control.colorTempCalls.single(), "500 is warmer than this bulb goes")
+        val pending = model.uiState.value.controls.getValue(LAMP_ID)
+        assertEquals(370, pending.colorTempMireds)
+        assertFalse(pending.showsColor, "a white tone takes the light out of its colour")
+    }
+
+    @Test
+    fun aLightWithoutColourIsNeverAskedForOne() = vmTest { vms ->
+        val source = FakeDeviceSource()
+        val control = FakeControlSource()
+        val model = vm(vms, source, control)
+        source.flow.value = listOf(lamp(powerOn = true))
+
+        model.setDeviceColor(LAMP_ID, 120, 50)
+        model.setDeviceColorTemp(LAMP_ID, 250)
+
+        assertTrue(control.colorCalls.isEmpty())
+        assertTrue(control.colorTempCalls.isEmpty())
+        val controls = model.uiState.value.controls.getValue(LAMP_ID)
+        assertFalse(controls.canSetColor)
+        assertFalse(controls.canSetColorTemp)
+        assertFalse(controls.showsColor)
+    }
+
+    @Test
+    fun aLightWithColourAndNoWhiteToneAlwaysShowsItsColour() = vmTest { vms ->
+        val source = FakeDeviceSource()
+        val model = vm(vms, source, FakeControlSource())
+        source.flow.value = listOf(
+            lamp(capabilities = listOf(HomeDevice.CAP_POWER, HomeDevice.CAP_COLOR), powerOn = true)
+                .copy(colorHue = 300, colorSaturation = 60),
+        )
+
+        assertTrue(model.uiState.value.controls.getValue(LAMP_ID).showsColor)
     }
 
     private companion object {

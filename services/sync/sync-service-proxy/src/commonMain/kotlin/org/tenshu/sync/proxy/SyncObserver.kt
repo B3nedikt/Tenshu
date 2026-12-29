@@ -1,5 +1,7 @@
 package org.tenshu.sync.proxy
 
+import org.tenshu.core.common.content.contentSegmentBytes
+import org.tenshu.core.common.content.largestUploadBytes
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
@@ -20,6 +22,8 @@ import org.tenshu.core.common.proxy.DataObserver
 import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.LaneAwareDataObserver
 import org.tenshu.core.common.proxy.Session
+import org.tenshu.sync.common.RecordedVersionCap
+import org.tenshu.sync.common.spellingFreeKey
 import org.tenshu.sync.common.PerSessionSyncBlockEmitter
 import kotlinx.atomicfu.locks.reentrantLock
 import kotlinx.atomicfu.locks.withLock
@@ -50,12 +54,21 @@ import org.tenshu.sync.DataBlockPayload
 import org.tenshu.sync.DeleteBlock
 import org.tenshu.sync.DeltaBatchPayload
 import org.tenshu.sync.FileChunkRef
+import org.tenshu.core.common.content.ContentSegmentBytes
+import org.tenshu.core.common.content.segmentContentId
+import org.tenshu.core.common.content.ContentSegment
+import org.tenshu.core.common.content.contentSegmentCount
+import org.tenshu.core.common.content.contentSegmentsOf
+import org.tenshu.sync.FileSegmentRef
+import org.tenshu.core.common.content.segmentOfPropertyId
 import org.tenshu.sync.FileContentManifestPayload
+import org.tenshu.sync.FileSegmentIndexPayload
 import org.tenshu.sync.SyncBlock
 import org.tenshu.sync.SyncDelta
 import org.tenshu.sync.SyncService
 import org.tenshu.sync.common.ProvisionalRows
 import org.tenshu.sync.common.BlockPayloadEnvelope
+import org.tenshu.sync.common.BlockStampScope
 import org.tenshu.sync.common.ContentBlobStore
 import org.tenshu.core.common.content.ContentDeclarations
 import org.tenshu.core.common.content.ContentDeclarationsCache
@@ -156,6 +169,19 @@ class SyncObserver(
      */
     private val contentGate: SyncGate = SyncGate.AlwaysAllow,
     /**
+     * What holds back even [ensureSmallContentOnRelay], which [contentGate] does not: the user's pause switch.
+     * ⚠ Never the network rule, which is the one thing that call is there to pass.
+     */
+    private val smallContentGate: SyncGate = SyncGate.AlwaysAllow,
+    /**
+     * Whether the **personal** realm may push (ADR 0019): the scheduler's `storageGate`, shut until a
+     * plan is bound or the device joined a funded realm. Shut ⇒ no personal content is `PUT`,
+     * or described from here, on any path: an emit or an ensure leaves its intent journalled and
+     * [drainDeferredContent] sends it once the gate opens. ⚠ Personal only ([routesToPersonalRealm]):
+     * a shared realm is funded by its owner and uploads whatever this says.
+     */
+    private val personalPushGate: SyncGate = SyncGate.AlwaysAllow,
+    /**
      * Where each tombstone's cascade is journalled before the block is queued, for `PushTombstone` to
      * read back at push time (`content-plane-cr2-b3-wire-spec.md`). Store-backed, so the default is the production shape.
      */
@@ -182,8 +208,15 @@ class SyncObserver(
      * 3,000-`PUT`s-a-minute retry storm against a failing content plane.
      */
     private val contentEmitBackoff: ContentEmitBackoff = ContentEmitBackoff(nowMs = monotonicMs()),
+    /** The clock [ensureSmallContentOnRelay] spaces its tries by while the relay refuses content for space. */
+    private val smallContentClockMs: () -> Long = monotonicMs(),
     /** Per-realm hold after an entitlement refusal of a content `PUT`. On by default, as above. */
-    private val contentEntitlementHold: ContentEntitlementHold = ContentEntitlementHold(nowMs = monotonicMs()),
+    private val contentEntitlementHold: ContentEntitlementHold =
+        ContentEntitlementHold(nowMs = monotonicMs(), credentialOf = { ownerId -> storedCredential(sessionContext, ownerId) }),
+    /** Services recorded in the realm epoch below this device's declared version. */
+    val versionCaps: List<RecordedVersionCap> = emptyList(),
+    /** Where content is cut into segments. The fixed cut in production; a test lowers it. */
+    private val contentSegmentBytes: Long = sessionContext.context.contentSegmentBytes(),
 
 ) : LaneAwareDataObserver, TombstoneEmitter, PerSessionSyncBlockEmitter, FileContentSyncEmitter {
 
@@ -206,7 +239,7 @@ class SyncObserver(
             val data: Data,
             val laneId: String? = null,
             /** `content-plane-cr2-b4-spec.md` §2.3: the content ids this save cleared, read before the write ([prepareSave]). */
-            val cleared: Set<String> = emptySet(),
+            val cleared: ClearedBySave = ClearedBySave.None,
         ) : EmitEvent
 
         /** Join point: completes once every prior [Saved] has been processed. */
@@ -232,15 +265,10 @@ class SyncObserver(
     }
 
     /**
-     * This runtime's serialized frozen `VersionVector` — the full block stamp
-     * (`core-schema-evolution.md` §4.1.2): payloads can embed foreign-service
-     * types, so one version can't describe a block. Assembled once from the
-     * registered module graph (the schema set is fixed for the process) and
-     * written into every sealed envelope.
+     * Stamps each sealed envelope with the versions of the services its payload holds
+     * (`core-schema-fence-relaxation.md` §4.2). Consumer-thread and emit-path only.
      */
-    private val blockStamp: ByteArray by lazy {
-        BlockPayloadEnvelope.stampOf(sessionContext.schemaProvider, sessionContext.context)
-    }
+    private val stampScope = BlockStampScope(sessionContext.schemaProvider, sessionContext.context, versionCaps)
 
     /**
      * Realm epoch bump (`core-schema-evolution.md` §7.2). Consulted after
@@ -250,7 +278,7 @@ class SyncObserver(
      * behind — see [RealmSchemaEpochWriter].
      */
     private val epochWriter: RealmSchemaEpochWriter by lazy {
-        RealmSchemaEpochWriter(sessionContext, realmRegistry)
+        RealmSchemaEpochWriter(sessionContext, realmRegistry, versionCaps)
     }
 
     // Locked-window hold (re-emit on enable). A Syncable save or file-content emit that lands
@@ -262,7 +290,7 @@ class SyncObserver(
     // A held save is its session's ([SessionEmitter.pendingSaves]); held content is the engine's.
 
     /** A save held while the realm is locked. */
-    private class HeldSave(val data: Data, val cleared: Set<String>)
+    private class HeldSave(val data: Data, val cleared: ClearedBySave)
     /**
      * A content emit held while the realm was locked. [bound] is the whole target when its content id
      * did not come from the row (a bound producer's committed id, or a journal entry's): replaying
@@ -504,7 +532,7 @@ class SyncObserver(
                             // never a constant. Its unopened-lane fallback is the ordinary path,
                             // which finds no realm when a sibling locked it.
                             val handoff = if (laneId != null) {
-                                stageIntoLane(laneId, event.data)
+                                stageIntoLane(laneId, event.data, event.cleared)
                             } else {
                                 processSavedData(event.data, event.cleared)
                             }
@@ -602,7 +630,7 @@ class SyncObserver(
          * `false`, taking nothing, once this part has handed its saves over: the caller gives it to the
          * part that took them.
          */
-        internal fun take(data: Data, syncLaneId: String?, cleared: Set<String>): Boolean = handOverLock.withLock {
+        internal fun take(data: Data, syncLaneId: String?, cleared: ClearedBySave): Boolean = handOverLock.withLock {
             if (handedOver) return false
             // Locked/initialising (no keys): hold for re-emit on enable rather than dropping — a save
             // dropped here never re-emits and the entity is stranded local forever. The lane tag is
@@ -623,7 +651,7 @@ class SyncObserver(
          * order (SC-Q3). Held, whatever the realm: no consumer will run here again. `false` once this
          * part has handed its saves over.
          */
-        internal fun takeAfterEnd(data: Data, cleared: Set<String>): Boolean = handOverLock.withLock {
+        internal fun takeAfterEnd(data: Data, cleared: ClearedBySave): Boolean = handOverLock.withLock {
             if (handedOver) return false
             pendingSaves.trySend(HeldSave(data, cleared))
             true
@@ -738,6 +766,27 @@ class SyncObserver(
             return handed
         }
 
+        /**
+         * Drops every save this part holds for the unlock edge, and returns how many. Once its
+         * consumer has finished, also the saves it was given and will never seal itself (its
+         * channel's undelivered and still queued ones), which the next edge would otherwise hand to
+         * the engine's part ([handOverSavesTo]).
+         */
+        internal fun dropHeldSaves(): Int = handOverLock.withLock {
+            var dropped = 0
+            while (pendingSaves.tryReceive().getOrNull() != null) dropped++
+            if (consumerFinished) {
+                while (undeliveredSaves.tryReceive().getOrNull() != null) dropped++
+                while (true) {
+                    when (val event = emitChannel.tryReceive().getOrNull() ?: break) {
+                        is EmitEvent.Saved -> dropped++
+                        else -> event.completeAck()
+                    }
+                }
+            }
+            dropped
+        }
+
         /** Whether this part has lane deltas journalled since their last checkpoint, or a lane that spilled. */
         internal val leftLaneDeltas: Boolean get() = lanes.values.any { it.spilled || it.journaled.isNotEmpty() }
 
@@ -784,7 +833,7 @@ class SyncObserver(
          * part's held saves; the save would then wait for the next lock and unlock. So the hold is
          * followed by a second look, which hands it on if the realm is enabled by then.
          */
-        private fun adoptSave(data: Data, cleared: Set<String>) {
+        private fun adoptSave(data: Data, cleared: ClearedBySave) {
             if (syncManager.isEnabled()) {
                 emitChannel.trySend(EmitEvent.Saved(data, cleared = cleared))
                 return
@@ -794,17 +843,17 @@ class SyncObserver(
         }
 
         /** Consumer-thread only. Mirrors [processSavedData]'s fan-out, staging instead of emitting. */
-        private fun stageIntoLane(laneId: String, data: Data): EmitHandoff {
+        private fun stageIntoLane(laneId: String, data: Data, cleared: ClearedBySave): EmitHandoff {
             // The explicit-open gate: a save tagged with an UNOPENED lane id
             // keeps the ordinary per-save path. Load-bearing: ProxyGateway threads
             // EVERY cancellable call's taskId as requestSyncLaneId, so an ordinary
-            // L2 background op (AwaitPairing, folder-upload Bg variants) reaches
+            // L2 background op (AwaitPairing, AwaitInviteAck) reaches
             // here with an id no one registered — without the gate its saves would
             // stage into a never-closing lane and strand until journal replay.
             // ⚠⚠ The lane is this part's: a lane another session opened is unopened here, so its
             // id staged by this session's save takes the ordinary path.
             // ⚠⚠ The fallback's answer is this save's answer, false included.
-            val lane = lanes[laneId] ?: return processSavedData(data)
+            val lane = lanes[laneId] ?: return processSavedData(data, cleared)
             var handoff: EmitHandoff = EmitHandoff.Queued
             val type = if (data is Entity<*>) data.type.get() else data.id
             val schema = sessionContext.schemaProvider.getSchema(type) ?: data.schema
@@ -1066,7 +1115,7 @@ class SyncObserver(
      * stopping, the save is kept on the part, behind its leftovers; once the consumer has stopped,
      * the leftovers are handed over first and the save follows them.
      */
-    private fun takeSave(source: Session?, data: Data, syncLaneId: String?, cleared: Set<String>) {
+    private fun takeSave(source: Session?, data: Data, syncLaneId: String?, cleared: ClearedBySave) {
         val part = partOf(source)
         if (part != null) {
             if (part.answering) {
@@ -1131,6 +1180,23 @@ class SyncObserver(
 
     /** The realm locked: the edge the kept barriers belong to is over, and the next one places its own. */
     fun discardHeldSeals() = partsLock.withLock { heldSeals.clear() }
+
+    /**
+     * Drops every save and file-content emit held while the realm was locked, of every part, and
+     * returns how many. For a store that was just wiped (`ForgetThisDevice`): what was held is the
+     * wiped store's, addressed to the realm being left, and the next unlock edge would replay it into
+     * whichever realm is paired next.
+     *
+     * ⚠ Only what is held in memory. The durable queues (blocks, tombstones, lane deltas, content
+     * emits) are the outbound-queue purge's. ⚠ The caller keeps sync cycles out
+     * (`SyncScheduler.whileQuiet`), so no unlock edge is taking these as they go.
+     */
+    fun discardHeldWork(): Int {
+        var dropped = (listOf(enginePart) + sessionParts()).sumOf { it.dropHeldSaves() }
+        while (pendingContent.tryReceive().getOrNull() != null) dropped++
+        discardHeldSeals()
+        return dropped
+    }
 
     /**
      * Hands the saves each answering part held while the realm was locked to that part's emit
@@ -1293,14 +1359,14 @@ class SyncObserver(
     }
 
     override fun onDataSaved(data: Data, origin: WriteOrigin, syncLaneId: String?, prepared: Any?, source: Session?) {
-        val cleared = (prepared as? ClearedContents)?.ids.orEmpty()
+        val cleared = (prepared as? ClearedBySave) ?: ClearedBySave.None
         onSaved(data, origin, syncLaneId, cleared, source)
     }
 
     override fun onDataSaved(data: Data, origin: WriteOrigin, syncLaneId: String?) =
-        onSaved(data, origin, syncLaneId, emptySet(), source = null)
+        onSaved(data, origin, syncLaneId, ClearedBySave.None, source = null)
 
-    private fun onSaved(data: Data, origin: WriteOrigin, syncLaneId: String?, cleared: Set<String>, source: Session?) {
+    private fun onSaved(data: Data, origin: WriteOrigin, syncLaneId: String?, cleared: ClearedBySave, source: Session?) {
         // Skip block generation when the save came from ingesting a peer's
         // SyncBlock — without this guard the observer would echo every received
         // block back out, producing an infinite round-trip at network speed.
@@ -1383,7 +1449,7 @@ class SyncObserver(
      * [SchemaRegistry], i.e. a wiring that cannot name content-bearing types at all).
      */
     private val contentDeclarations =
-        (sessionContext.schemaProvider as? SchemaRegistry)?.let(::ContentDeclarationsCache)
+        (sessionContext.schemaProvider as? SchemaRegistry)?.let { ContentDeclarationsCache(it, contentSegmentBytes) }
 
     /**
      * ⭐ `content-plane-cr2-quorumless.md` §10.12 Q7: a save that **names content**, or that **replaces a stored row that
@@ -1451,6 +1517,16 @@ class SyncObserver(
     }
 
     private fun prepareCleared(data: Data): Any? {
+        // A shared file's edges are not the schema's ([SharedFileContentEdges]): only its dropped segments are read here.
+        SharedFileContentEdges.of(sessionContext, data)?.let { edges ->
+            // ⚠⚠ A row that pushes no edge pushes no `none` either: a lone one would clear segments
+            // under a data edge left standing.
+            if (edges.isEmpty()) return null
+            val dataId = sessionContext.getDataId(data) ?: return null
+            val stored = runCatching { sessionContext.database.getData(dataId, asEntity = true) }.getOrNull() ?: return null
+            val dropped = droppedSegmentsOf(SharedFileContentEdges.of(sessionContext, stored) ?: return null, edges)
+            return dropped.takeIf { it.isNotEmpty() }?.let { ClearedBySave(droppedSegments = it) }
+        }
         val declarations = contentDeclarations?.get() ?: return null
         val edges = declarations.edgesOf(data) ?: return null
         if (edges.isEmpty()) return null
@@ -1459,14 +1535,40 @@ class SyncObserver(
             ?: return null
         // ⚠ Non-regenerable only: a regenerable rung is never `content_freed` (the relay un-frees it on
         // the push that names it, B4 §1.3), so nothing has to wait for it.
-        val storedIds = declarations.edgesOf(stored)?.filter { !it.regenerable }?.mapNotNull { it.contentId }?.toSet()
-            ?: return null
+        val storedEdges = declarations.edgesOf(stored) ?: return null
+        val storedIds = storedEdges.filter { !it.regenerable }.mapNotNull { it.contentId }.toSet()
         val cleared = storedIds - edges.mapNotNull { it.contentId }.toSet()
-        return cleared.takeIf { it.isNotEmpty() }?.let(::ClearedContents)
+        // ⚠⚠ The segments the replaced row had and this one does not (`file-large-file-segments.md` §3.3):
+        // a row names a segment only while its content reaches it, and an edge left out of a push keeps
+        // its register, so the relay would keep the surplus for ever. Named here, pushed as `none`.
+        val droppedSegments = droppedSegmentsOf(storedEdges, edges)
+        if (cleared.isEmpty() && droppedSegments.isEmpty()) return null
+        return ClearedBySave(cleared, droppedSegments)
     }
 
-    /** [prepareSave]'s token. */
-    private class ClearedContents(val ids: Set<String>)
+    /**
+     * The segment edges [stored] names and [saved] does not.
+     * ⚠⚠ Never for a property whose content the save keeps: the same content has the same segments,
+     * so a row naming fewer only lacks its size, and clearing them would free bytes it still names.
+     */
+    private fun droppedSegmentsOf(stored: List<ContentEdge>, saved: List<ContentEdge>): List<String> {
+        val named = saved.associate { it.propertyId to it.contentId }
+        val storedContent = stored.associate { it.propertyId to it.contentId }
+        return stored.map { it.propertyId }.filter { id ->
+            val own = segmentOfPropertyId(id)?.first ?: return@filter false
+            id !in named && named[own] != storedContent[own]
+        }
+    }
+
+    /**
+     * [prepareSave]'s token: the content ids the save cleared, and the segment edges the replaced row
+     * named that the saved one does not.
+     */
+    internal class ClearedBySave(val ids: Set<String> = emptySet(), val droppedSegments: List<String> = emptyList()) {
+        companion object {
+            val None = ClearedBySave()
+        }
+    }
 
     /**
      * Emits every content held while locked, then seals the lane journal held over from a locked
@@ -1533,6 +1635,10 @@ class SyncObserver(
      * observers, mirroring `DataIdMigrator.beginMarker`.
      */
     private fun journalDeferredContent(target: ContentTarget) {
+        // ⚠ No intent for content this device never publishes ([emitSegmented]): it would wait in the journal for
+        // good and count as queued. Such a file came from another device, and this one does not repair it.
+        val held = fileDatabase?.fileSize(target.filePath)
+        if (target.contentId != null && held != null && held > sessionContext.context.largestUploadBytes()) return
         val emitKey = target.emitKey
         // ⚠⚠ Carry any parked resume state forward. This write runs at the TOP of every
         // `emitFileContent`, so building a fresh entry here silently erases what the previous
@@ -1664,6 +1770,26 @@ class SyncObserver(
         if (realmRegistry?.isUnroutable(holder) == true) null
         else realmRegistry?.ownerIdForDataId(holder) ?: syncManager.currentOwnerId
 
+    /** Whether [holder]'s content goes to the personal realm's store, the one [personalPushGate] speaks for. */
+    private fun routesToPersonalRealm(holder: DataId): Boolean {
+        val registry = realmRegistry ?: return true
+        if (registry.isUnroutable(holder)) return false
+        val owner = registry.ownerIdForDataId(holder) ?: return true
+        return registry.runtimeFor(owner) == null
+    }
+
+    /** True while [holder]'s content may not be written to the relay because its realm is the unfunded personal one. */
+    private suspend fun personalPushHeld(holder: DataId): Boolean =
+        routesToPersonalRealm(holder) && !personalPushGate.shouldSync()
+
+    /**
+     * True while the relay may not even be asked about [holder]'s content. ⚠ Narrower than
+     * [personalPushHeld], as the scheduler's pull is: a realm registered at the relay keeps reading
+     * while its pushes are held, and a read is how a peer's content is told from lost content there.
+     */
+    private suspend fun personalReadHeld(holder: DataId): Boolean =
+        !syncManager.realmRelayRegistered && personalPushHeld(holder)
+
     /** Whether the last pass reported entries waiting; the log line says only its changes. */
     private var waitingReported = false
 
@@ -1725,7 +1851,13 @@ class SyncObserver(
         var rejectedThisPass = false
         // Realms refused for entitlement this pass. ⚠ What stops a `force` pass, which skips the holds.
         val entitlementRefused = mutableSetOf<String>()
+        // ⚠ [force] does not pass this: it is the user's answer to the network rule, not to a missing plan.
+        val personalHeld = !personalPushGate.shouldSync()
         pending.forEach { entry ->
+            if (personalHeld && routesToPersonalRealm(entry.targetEntityId)) {
+                remaining++
+                return@forEach
+            }
             // Reset per entry: the flag below answers "did THIS emit meet a 507", which is the only
             // thing that should stop the rest of the queue.
             storageRefusalSeenThisEntry = false
@@ -1744,6 +1876,8 @@ class SyncObserver(
             if (contentOwner != null &&
                 (contentOwner in entitlementRefused || (!force && contentEntitlementHold.isHolding(contentOwner)))
             ) {
+                // Asked once per realm and pass: a live hold reads the realm's stored record.
+                entitlementRefused += contentOwner
                 remaining++
                 return@forEach
             }
@@ -1933,7 +2067,13 @@ class SyncObserver(
         val verdict = when {
             // ⚠ A writer that exposes no path (`resolveExternalPath` defaults to null) cannot say
             // the bytes moved, so a holder that still names the content is trusted as it always was.
-            holderNamesIt && bytesHere && (holderPath == null || holderPath == filePath) -> DrainVerdict.PUBLISH
+            // ⚠⚠ Its bytes are not: an overwrite that was cut off left the next version's there, and published as this
+            // content they are refused by every reader, for good.
+            holderNamesIt && bytesHere && (holderPath == null || holderPath == filePath) -> when {
+                expectedHash == null -> DrainVerdict.PUBLISH
+                wholeFileHashAt(filePath) == expectedHash -> DrainVerdict.PUBLISH_VERIFIED
+                else -> DrainVerdict.KEEP
+            }
             !bytesHere -> if (holderNamesIt) DrainVerdict.KEEP else DrainVerdict.RETIRE
             expectedHash != null -> when (wholeFileHashAt(filePath)) {
                 expectedHash -> DrainVerdict.PUBLISH_VERIFIED
@@ -2052,6 +2192,25 @@ class SyncObserver(
     private fun wholeFileHashAt(filePath: String): String? {
         val db = fileDatabase ?: return null
         val size = db.fileSize(filePath) ?: return null
+        // ⚠ Without a time, changed bytes of the same size cannot be told from those that were read.
+        val modifiedAtMs = db.lastModifiedMs(filePath) ?: return readWholeFileHash(db, filePath, size)
+        hashesRead[filePath]?.let { if (it.size == size && it.modifiedAtMs == modifiedAtMs) return it.hash }
+        val hash = readWholeFileHash(db, filePath, size) ?: return null
+        if (hashesRead.size >= MAX_HASHES_REMEMBERED) hashesRead = emptyMap()
+        hashesRead = hashesRead + (filePath to HashRead(size, modifiedAtMs, hash))
+        return hash
+    }
+
+    private class HashRead(val size: Long, val modifiedAtMs: Long, val hash: String)
+
+    /**
+     * ⚠ An entry whose path holds other bytes waits without an end, and the drain asks about it every few seconds: a large
+     * video would be read whole each time. ⚠ A map that is replaced, never changed: several emits read it at once.
+     */
+    @kotlin.concurrent.Volatile
+    private var hashesRead: Map<String, HashRead> = emptyMap()
+
+    private fun readWholeFileHash(db: FileDatabase, filePath: String, size: Long): String? {
         val hasher = IncrementalSha256()
         if (size == 0L) {
             hasher.update(ByteArray(0))
@@ -2146,6 +2305,27 @@ class SyncObserver(
             sessionContext.database.removeFromArray(pendingContentEmitsRef, entryId)
             sessionContext.database.addToArray(pendingContentEmitsRef, entry)
         }
+    }
+
+    /**
+     * Drops [segment]'s landed chunks parked on [target]'s entry, keeping the entry: the segment is whole on the
+     * relay, and a later send of it must not count chunks the relay may since have lost.
+     */
+    private fun forgetEmitProgress(target: ContentTarget, segment: ContentSegment, volumeKey: ByteArray) {
+        val parked = readDeferredContent(target.emitKey)?.takeIf { it.wrappedCek.get().isNotBlank() } ?: return
+        // ⚠⚠ Only this segment's: another's is what its own resume needs.
+        runCatching {
+            cryptoManager.decryptWithAad(parked.wrappedCek.get().hexToByteArraySafe(), volumeKey, cekWrapAad(segment.contentId))
+        }.getOrNull() ?: return
+        recordEmitProgress(
+            target = target,
+            targetEntityId = parked.targetEntityId,
+            propertyId = parked.propertyId.get(),
+            filePath = parked.filePath.get(),
+            contentHash = parked.contentHash.get(),
+            wrappedCekHex = "",
+            landedChunkHashes = "",
+        )
     }
 
     /**
@@ -2285,6 +2465,11 @@ class SyncObserver(
 
     /** Checkpoint when a lane holds this many coalesced deltas (§10.5 D5). */
     internal companion object LaneCaps {
+        /** How far apart [ensureSmallContentOnRelay] tries a relay that refuses content for space. */
+        const val SMALL_CONTENT_STORAGE_PROBE_MS = 10 * 60_000L
+
+        private const val MAX_HASHES_REMEMBERED = 200
+
         /**
          * How long the unlock edge may hold the tick lock for consumers to seal their held saves
          * ([sealHeldSaves]). The strand pass asks the same question under the same lock with the same
@@ -2327,8 +2512,40 @@ class SyncObserver(
 
 
 
-    /** Consumer-thread only: encrypt + enqueue one `DeltaBatchPayload` block (personal realm, D2 null hash). */
+    /**
+     * Consumer-thread only: seal [deltas] so that no block mixes service groups
+     * (`core-schema-fence-relaxation.md` §4.2). Each **run** of consecutive deltas whose values hold
+     * the same services becomes one block.
+     *
+     * ⚠⚠ Runs, never one block per group: blocks are applied in the order sealed, and a property
+     * delta is dropped by a receiver that has not yet applied its entity. Collecting a group's deltas
+     * from across the batch would seal a property ahead of the entity staged before it.
+     * ⚠ So a task that interleaves groups pays a block per switch. A property counts as its owner's
+     * service, which keeps an entity and its own properties in one run.
+     *
+     * ⚠ Every run is attempted even after one was not queued, as the journal replay does per chunk:
+     * the caller keeps the journal on any [EmitHandoff.NotQueued], and a run sealed twice is skipped
+     * by receivers on its deltas' HLCs.
+     */
     private fun sealBatch(deltas: List<SyncDelta>): EmitHandoff {
+        var handoff: EmitHandoff = EmitHandoff.Queued
+        var run = mutableListOf<SyncDelta>()
+        var runVersions: Map<String, Int> = emptyMap()
+        for (delta in deltas) {
+            val versions = stampScope.versionsOf(delta)
+            if (run.isNotEmpty() && versions != runVersions) {
+                handoff = handoff and sealGroup(run, runVersions)
+                run = mutableListOf()
+            }
+            runVersions = versions
+            run += delta
+        }
+        if (run.isNotEmpty()) handoff = handoff and sealGroup(run, runVersions)
+        return handoff
+    }
+
+    /** Consumer-thread only: encrypt + enqueue one `DeltaBatchPayload` block (personal realm, D2 null hash). */
+    private fun sealGroup(deltas: List<SyncDelta>, versions: Map<String, Int>): EmitHandoff {
         // Keys gone: the caller keeps the journal for replay.
         val realm = syncManager.currentRealmContext() ?: return EmitHandoff.NotQueued("no realm to seal the lane batch in")
         val payload = DeltaBatchPayload.create(sessionContext.context, deltas)
@@ -2340,7 +2557,8 @@ class SyncObserver(
             ownerId = realm.ownerId,
             hlc = syncManager.hlcManager.tick(),
             targetEntityIdHash = null, // §10.2 D2: containers carry no wire routing hash
-            plaintext = BlockPayloadEnvelope.seal(BinarySerializer().serialize(payload), blockStamp),
+            // A batch holds what its deltas hold: the wrapper is a sync type, as each delta is.
+            plaintext = BlockPayloadEnvelope.seal(BinarySerializer().serialize(payload), stampScope.stampOf(versions)),
             identityKey = realm.derivedKeys.sharedIdentityKey,
         )
         val pendingBlocksRef = ArrayDatabaseReference(
@@ -2358,7 +2576,7 @@ class SyncObserver(
     }
 
     /** ⚠ [EmitHandoff.Queued] only when every block this save owes is queued (or it owes none). */
-    private fun processSavedData(data: Data, cleared: Set<String> = emptySet()): EmitHandoff {
+    private fun processSavedData(data: Data, cleared: ClearedBySave = ClearedBySave.None): EmitHandoff {
         var queued: EmitHandoff = EmitHandoff.Queued
         val type = if (data is Entity<*>) data.type.get() else data.id
         val schema = sessionContext.schemaProvider.getSchema(type) ?: data.schema
@@ -2419,11 +2637,27 @@ class SyncObserver(
         // produce one tombstone per child).
     }
 
+    /**
+     * The write gate, asked by every emit a caller makes directly
+     * (`core-schema-fence-relaxation.md` §4.16). A caller that tombstones first and deletes
+     * second would otherwise push the tombstone to every peer and only then be refused. Throws
+     * `ServiceHeldError` for a type of a held service; nothing is queued.
+     *
+     * ⚠ The one refusal these emitters make by throwing. A caller that deleted first was refused
+     * at its delete, so only a caller that emits with no write of its own meets it:
+     * `DataIdMigrator`'s owed tombstones, which keep the marker and try again after the update.
+     */
+    private fun refuseIfHeld(vararg typeIds: String) {
+        val gate = sessionContext.proxy.localWriteGate ?: return
+        typeIds.forEach(gate)
+    }
+
     override fun emitPropertyBlock(
         targetEntityId: DataId,
         propertyId: String,
         value: Data
     ) {
+        refuseIfHeld(targetEntityId.type.get(), propertyId)
         if (!syncManager.isEnabled()) return
         // ⚠ This interface is best-effort by contract (`SyncBlockEmitter`: no realm
         // is a silent no-op, and no save record rides on it), so the answer is logged, not returned.
@@ -2448,6 +2682,7 @@ class SyncObserver(
         targetEntityType: String,
         revokedDeviceId: String?
     ): String? {
+        refuseIfHeld(targetEntityType)
         // ⚠⚠ `ofOrNull`, not `of`, and the reason is a race rather than a preference. This overload
         // must keep the hash form's contract — emitting without a realm is a silent no-op, not an
         // error — and `of` throws. Guarding with an `isEnabled()`/realm check first is not enough:
@@ -2481,6 +2716,7 @@ class SyncObserver(
         revokedDeviceId: String?,
         authoredAt: HybridLogicalClock,
     ): String? {
+        refuseIfHeld(targetEntityType)
         val resolved = wireIds.resolve(targetEntityId) ?: return null
         return enqueueTombstone(
             realm = resolved.realm,
@@ -2497,6 +2733,7 @@ class SyncObserver(
         targetEntityType: String,
         revokedDeviceId: String?
     ): String? {
+        refuseIfHeld(targetEntityType)
         // ⚠ The hash form holds no `DataId`, so it can only use the session's realm — its caller
         // resolved the name elsewhere and owns that mismatch risk. Every id-form path above passes
         // the realm it named under.
@@ -2592,6 +2829,7 @@ class SyncObserver(
         targetEntityType: String,
         cascadedEntityIds: List<DataId>,
     ): String? {
+        refuseIfHeld(targetEntityType, *cascadedEntityIds.map { it.type.get() }.toTypedArray())
         val resolved = wireIds.resolve(targetEntityId)
         // A key naming a shared realm with no runtime here (finding 8) owes no personal tombstone: nothing to name it in.
         if (resolved == null && realmRegistry?.isUnroutable(targetEntityId) == true) return null
@@ -2624,6 +2862,8 @@ class SyncObserver(
      */
     override fun emitAll(targets: List<TombstoneEmitter.Target>): List<String>? {
         if (targets.isEmpty()) return emptyList()
+        // Before the first is queued: a batch is refused whole.
+        refuseIfHeld(*targets.map { it.entityType }.toTypedArray())
         // ⚠⚠ "Not enabled" is two different states, and only one of them is safe to delete on.
         // `residentOwnerId` is the durable membership marker: non-null means this device belongs to
         // a realm whose peers hold these rows, and it is merely **locked** (or still inside the cold
@@ -2710,7 +2950,7 @@ class SyncObserver(
         data: Data,
         targetEntityId: DataId?,
         propertyId: String?,
-        cleared: Set<String> = emptySet(),
+        cleared: ClearedBySave = ClearedBySave.None,
     ): EmitHandoff {
         // Route this block to *its entity's* realm — resolved from the
         // entity's DataId namespace prefix (a registered shared realm, else the
@@ -2733,7 +2973,7 @@ class SyncObserver(
         )
 
         val serializer = BinarySerializer()
-        val serializedData = BlockPayloadEnvelope.seal(serializer.serialize(wrapped), blockStamp)
+        val serializedData = BlockPayloadEnvelope.seal(serializer.serialize(wrapped), stampScope.stampFor(wrapped))
 
         // ⚠⚠ The block's HLC is what an ingest compares against, its own echo included
         // ([TombstoneRegistry.recordEmittedWrite]): record it as this row's last local write.
@@ -2757,7 +2997,12 @@ class SyncObserver(
         // ⭐ `content-plane-cr2-b3-wire-spec.md` §5: a whole-row block names its row's COMPLETE edge set, computed here
         // from the payload in hand. ⚠ Only a standalone entity block: a property block's payload is one
         // slot, not the row, and a block with no target cannot carry edges (the relay 400s it).
-        val edges = if (propertyId == null && targetEntityId != null) edgesOfRow(data) else emptyList()
+        val edges = if (propertyId == null && targetEntityId != null) {
+            // With the segments this save dropped, as `none`.
+            edgesOfRow(data) + cleared.droppedSegments.map { ContentEdge(propertyId = it, contentId = null, regenerable = false) }
+        } else {
+            emptyList()
+        }
 
         // Add to the realm's pending-blocks queue. The personal realm uses the
         // base relation; a shared realm uses a per-realm-suffixed relation so
@@ -2784,7 +3029,7 @@ class SyncObserver(
         PendingBlockEdgeStore(sessionContext).save(
             block.blockId.get(),
             edges,
-            cleared = if (propertyId == null && targetEntityId != null) cleared else emptySet(),
+            cleared = if (propertyId == null && targetEntityId != null) cleared.ids else emptySet(),
         )
         sessionContext.database.addToArray(pendingBlocksRef, block)
         // Reached only on user-originated saves (onDataSaved early-returns on
@@ -2972,8 +3217,24 @@ class SyncObserver(
      */
     suspend fun repairFileContent(targetEntityId: DataId, propertyId: String, filePath: String): Boolean {
         val target = resolveContentTarget(targetEntityId, propertyId, filePath)
-        return withEmitKey(target.emitKey) { emitFileContentOwned(target, force = true) }
+        return withEmitKey(target.emitKey) { emitRepairOwned(target) }
     }
+
+    /**
+     * ⚠⚠ A repair says nothing about whose bytes are here: the row may name a peer's newer content while this device still
+     * holds the version before. Checked before the intent is journalled, because the drain trusts a row that names the
+     * content, and because a journalled path is one whose bytes nothing may drop.
+     */
+    private suspend fun emitRepairOwned(target: ContentTarget, onMobileDataToo: Boolean = false): Boolean {
+        if (holdsOtherContent(target)) {
+            println("SyncObserver -> not repairing ${target.contentId}: ${target.filePath} holds other content here")
+            return false
+        }
+        return emitFileContentOwned(target, force = true, onMobileDataToo = onMobileDataToo)
+    }
+
+    private fun holdsOtherContent(target: ContentTarget): Boolean =
+        target.contentHash != null && wholeFileHashAt(target.filePath).let { it != null && it != target.contentHash }
 
     /**
      * ⭐ `content-plane-cr2-b4-spec.md` §2.2: re-upload [contentId] — FREED at the relay — from this device's plaintext, for a
@@ -2991,15 +3252,28 @@ class SyncObserver(
      * the queued block is the intent, and its revive sidecar the progress.
      */
     suspend fun reuploadForRevive(holder: DataId, propertyId: String, contentId: String): ReviveUpload {
+        // A segment's edge names it under the property's id and its number (`file-large-file-segments.md` §3.3).
+        val segmentOf = segmentOfPropertyId(propertyId)
+        val ownProperty = segmentOf?.first ?: propertyId
         val path = runCatching {
-            sessionContext.context.externalPropertyWriter()?.resolveExternalPath(sessionContext, holder, propertyId)
+            sessionContext.context.externalPropertyWriter()?.resolveExternalPath(sessionContext, holder, ownProperty)
         }.getOrNull()?.takeIf { it.isNotBlank() }
         val db = fileDatabase ?: return ReviveUpload.NoLocalBytes
-        if (path == null || db.fileSize(path) == null) return ReviveUpload.NoLocalBytes
+        val size = path?.let(db::fileSize) ?: return ReviveUpload.NoLocalBytes
         if (!syncManager.isEnabled() || !contentGate.shouldSync() || contentStorageRejected) return ReviveUpload.NotNow
-        val target = resolveContentTarget(holder, propertyId, path)
+        if (personalPushHeld(holder)) return ReviveUpload.NotNow
+        val target = resolveContentTarget(holder, ownProperty, path)
+        val segments = target.contentId?.let { contentSegmentsOf(it, size, contentSegmentBytes) }.orEmpty()
+        if (segments.isNotEmpty() || segmentOf != null) {
+            // ⚠ The row names other content than the caller read a moment ago, or bytes of another length.
+            val segment = segmentOf?.let { segments.getOrNull(it.second) ?: return ReviveUpload.NotNow }
+            if ((segment?.contentId ?: target.contentId) != contentId) return ReviveUpload.NotNow
+            return reviveSegmented(target, db, size, segments, segment)
+        }
         // ⚠ The row names other content than the caller read a moment ago: not this content's bytes.
         if (target.contentId != contentId) return ReviveUpload.NotNow
+        // ⚠ Not `NoLocalBytes`, which retires the row: the copy is on its way out, and then the question is asked again.
+        if (holdsOtherContent(target)) return ReviveUpload.NotNow
         var refs: List<String>? = null
         val emitted = withEmitKey(target.emitKey) {
             // The relay lost this content, so "already published here" does not hold.
@@ -3019,15 +3293,21 @@ class SyncObserver(
 
         override suspend fun currentSequence(): Long = emitKeyLocks.currentSequence()
 
-        override suspend fun currentContentOf(holder: DataId, propertyId: String): String? =
-            sessionContext.context.externalPropertyWriter()?.resolveContentId(sessionContext, holder, propertyId)
+        override suspend fun currentContentOf(holder: DataId, propertyId: String): String? {
+            // ⚠ A segment's id is no property of the port's: asked of the row's own edges, at this runtime's cut.
+            if (segmentOfPropertyId(propertyId) != null && sessionContext.schemaProvider.getSchema(propertyId) == null) {
+                val row = runCatching { sessionContext.database.getData(holder, asEntity = true) }.getOrNull() ?: return null
+                return contentDeclarations?.get()?.edgesOf(row)?.firstOrNull { it.propertyId == propertyId }?.contentId
+            }
+            return sessionContext.context.externalPropertyWriter()?.resolveContentId(sessionContext, holder, propertyId)
+        }
     }
 
     /** The published-marker key, or null for a legacy holder-keyed emit (no contentId) — never skipped. */
     private fun publishedKey(target: ContentTarget): String? =
         target.contentId?.let { "${target.holder.getDataIdHash()}|${target.emitKey}" }
 
-    private suspend fun emitFileContentOwned(target: ContentTarget, force: Boolean): Boolean {
+    private suspend fun emitFileContentOwned(target: ContentTarget, force: Boolean, onMobileDataToo: Boolean = false): Boolean {
         // ⚠⚠ The same content for the same holder, already published by this runtime ⇒ nothing
         // to do. Checked UNDER the emit key, so a caller that waited while another emitted it lands here
         // and stops — the serialized duplicate. ⚠ Before journalling, and touching no journal entry: the
@@ -3059,8 +3339,15 @@ class SyncObserver(
         // Metered content gate (`sync-metered-plane-split.md` §3/§4): the ONE place the user's
         // Wi-Fi-only policy is enforced. Closed ⇒ leave the intent journalled and stop; the
         // scheduler's content drain replays it once the gate opens (or the user's one-shot "over
-        // cellular" override fires).
-        if (!contentGate.shouldSync()) return false
+        // cellular" override fires). ⚠ [onMobileDataToo] is [ensureSmallContentOnRelay]'s: it passes this rule and no
+        // other. A pause held it before it came here ([smallContentGate]), and everything below holds it too.
+        if (!onMobileDataToo && !contentGate.shouldSync()) return false
+
+        // ⚠⚠ The personal realm may not push ([personalPushGate]): the relay refuses an unfunded realm's
+        // content, so the attempt is the file's ciphertext sent to be discarded. The intent stays
+        // journalled and the drain sends it once a plan is bound. ⚠ A repair ([force]) and a small
+        // piece ([onMobileDataToo]) wait too: neither is an answer to a missing plan.
+        if (personalPushHeld(target.holder)) return false
 
         // ⚠⚠ The relay is currently refusing this owner's content for space, so an inline attempt
         // is a full chunk uploaded to be discarded. Leave it journalled and let the drain's backoff
@@ -3074,16 +3361,25 @@ class SyncObserver(
         // ⚠ This does not make the upload fail: the intent is already journalled above, so the file
         // syncs as soon as there is room. `UploadFile` itself refuses *earlier* and more loudly via
         // `StorageCapacityHolder.relayRejected`, which is what puts a dialog in front of the user.
-        if (contentStorageRejected) return false
+        //
+        // ⚠⚠ Except one small piece every [SMALL_CONTENT_STORAGE_PROBE_MS]. The flag falls only when a write is
+        // accepted, and on a phone that never sees Wi-Fi the small pieces are the only writes there are: without a
+        // try now and then, mail stayed unconfirmed after the user made room, until the app was restarted.
+        val probesStorage = contentStorageRejected && onMobileDataToo
+        if (contentStorageRejected && !probesStorage) return false
 
         // ⚠⚠ The content plane refused several writes in a row and is waiting it out (§5.7). Leave
         // the intent journalled: every inline attempt meanwhile would be a full chunk sent to be refused,
         // one per photo of a running backup. A repair ([force]) still goes: it was asked for.
-        if (!force && contentEmitBackoff.planeWaiting()) return false
+        // ⚠ Not one that is asked for again with every run of its caller ([onMobileDataToo]): that would be the storm.
+        if ((!force || onMobileDataToo) && contentEmitBackoff.planeWaiting()) return false
 
         // ⚠ Likewise while this realm's credential is being refused: the intent stays journalled, and
         // the drain probes when the window ends.
-        if (!force && contentRealmOwner(target.holder)?.let(contentEntitlementHold::isHolding) == true) return false
+        if ((!force || onMobileDataToo) && contentRealmOwner(target.holder)?.let(contentEntitlementHold::isHolding) == true) return false
+        // ⚠ Last of the checks: a try that one of them held back is not the try of these ten minutes.
+        if (probesStorage && !smallContentMayProbeStorage()) return false
+        val refusalSeen = storageRefusalSeen
 
         // Gate open ⇒ upload inline. ⚠ Latency and ordering are deliberate: `UploadFile` returns with the bytes already on the content plane, so
         // the entity-before-bytes invariant and every caller that reads content straight after an
@@ -3091,6 +3387,9 @@ class SyncObserver(
         // queue in front of it.
         var declared = false
         val emitted = emitFileContentNow(target) { declared = it }
+        // ⚠ A refused try says nothing the level did not: left raised, it is read as a fresh refusal after the next
+        // one was accepted, and backs the drain off against a realm that has room.
+        if (probesStorage) storageRefusalSeen = refusalSeen
         // A failed emit deliberately leaves the intent in the journal for the drain to retry —
         // that is the whole point of writing it first.
         if (emitted) {
@@ -3161,11 +3460,32 @@ class SyncObserver(
         }
     }
 
-    private suspend fun ensureTargetOnRelay(target: ContentTarget, contentId: String): Boolean =
-        withEmitKey(target.emitKey) { ensureTargetHeld(target, contentId) }
+    private suspend fun ensureTargetOnRelay(target: ContentTarget, contentId: String, onMobileDataToo: Boolean = false): Boolean =
+        withEmitKey(target.emitKey) { ensureTargetHeld(target, contentId, onMobileDataToo) }
+
+    override suspend fun ensureSmallContentOnRelay(
+        targetEntityId: DataId,
+        propertyId: String,
+        filePath: String,
+        contentId: String,
+    ): Boolean {
+        // ⚠ Before the relay is asked anything: a paused device sends nothing, and asks nothing with every run.
+        if (!smallContentGate.shouldSync()) return false
+        return ensureTargetOnRelay(resolveContentTarget(targetEntityId, propertyId, filePath), contentId, onMobileDataToo = true)
+    }
+
+    private var smallContentStorageProbedAtMs: Long? = null
+
+    private fun smallContentMayProbeStorage(): Boolean {
+        val now = smallContentClockMs()
+        val last = smallContentStorageProbedAtMs
+        if (last != null && now - last < SMALL_CONTENT_STORAGE_PROBE_MS) return false
+        smallContentStorageProbedAtMs = now
+        return true
+    }
 
     /** The body of an ensure. ⚠ The caller holds [target]'s emit key. */
-    private suspend fun ensureTargetHeld(target: ContentTarget, contentId: String): Boolean {
+    private suspend fun ensureTargetHeld(target: ContentTarget, contentId: String, onMobileDataToo: Boolean = false): Boolean {
         val targetEntityId = target.holder
         val propertyId = target.propertyId
         val settled = resolveAndDeclareSettled(targetEntityId, propertyId, contentId)
@@ -3184,12 +3504,16 @@ class SyncObserver(
             // device, now declared for this holder, is "published" here too — or a later ordinary
             // emit of the same pair uploads a duplicate chunk set.
             publishedKey(target)?.let { emitKeyLocks.recordPublish(it, declared) }
+            // ⚠⚠ An upload whose answer was lost left its intent journalled, and only the drain retires that: behind
+            // the Wi-Fi rule, so never on the phone this call is for, whose caller reads "still queued" as "not there".
+            if (onMobileDataToo && declared) clearDeferredContent(target.emitKey)
             true
         } else {
             // Forced: the relay just said it does not have this content, so "this runtime published
             // it already" is exactly the case that must re-emit.
-            emitFileContentOwned(target, force = true)
-            false
+            // ⚠ Only the caller that asked for it is told whether the upload went through: every other one reads
+            // `true` as "nothing was sent".
+            emitRepairOwned(target, onMobileDataToo) && onMobileDataToo
         }
     }
 
@@ -3216,9 +3540,9 @@ class SyncObserver(
                 delay(SETTLE_BUSY_WAIT_MS)
                 return@repeat
             }
-            val (resolvability, chunkRefs) = resolveContent(holder, contentId)
+            val (resolvability, chunkRefs, segmented) = resolveContent(holder, contentId)
             if (resolvability != ContentResolvability.RESOLVABLE) return Settled(resolvability, declared = false)
-            if (!declareResolvedHolder(holder, propertyId, contentId, chunkRefs)) {
+            if (!declareResolvedHolder(holder, propertyId, contentId, chunkRefs, segmented = segmented)) {
                 return Settled(resolvability, declared = false)
             }
             if (emitKeyLocks.stampOf(contentId, ownHolds) == before) return Settled(resolvability, declared = true)
@@ -3241,12 +3565,16 @@ class SyncObserver(
         propertyId: String,
         contentId: String,
         chunkRefs: List<String>,
+        /** Content stored as segments: its index is its only blob, so no chunk refs is the whole set. */
+        segmented: Boolean = false,
     ): Boolean {
-        if (chunkRefs.isEmpty()) return false
+        if (chunkRefs.isEmpty() && !segmented) return false
         val port = sessionContext.context.externalPropertyWriter() ?: return false
         val named = runCatching { port.resolveContentId(sessionContext, holder, propertyId) }.getOrNull()
         if (named != contentId) return false
         val realm = routedRealm(holder) ?: return false
+        // ⚠ A describe is a write. Undeclared, the content is not marked published here, so a later emit declares it.
+        if (personalPushHeld(holder)) return false
         val store = if (realmRegistry == null || realmRegistry.isPersonal(realm)) {
             contentBlobStore
         } else {
@@ -3286,8 +3614,15 @@ class SyncObserver(
      * *deletes* on absence must not act on a network blip. A manifest naming other content also reads
      * as UNKNOWN here; only `ensureContentOnRelay` needs to tell it apart, to withhold the upload.
      */
-    override suspend fun contentResolvability(targetEntityId: DataId, contentId: String): ContentResolvability =
-        resolveContent(targetEntityId, contentId).first ?: ContentResolvability.UNKNOWN
+    override suspend fun contentResolvability(targetEntityId: DataId, contentId: String): ContentResolvability {
+        val asked = askRelayFor(targetEntityId, contentId)
+        // ⚠⚠ Never absent while the index is there: a caller that deletes on "absent" must not act on one lost segment.
+        if (asked.index != null) {
+            return segmentsResolvability(contentId, asked)
+                ?.takeIf { it == ContentResolvability.RESOLVABLE } ?: ContentResolvability.UNKNOWN
+        }
+        return asked.resolvability ?: ContentResolvability.UNKNOWN
+    }
 
     /**
      * [contentResolvability], also returning the chunk refs the relay's manifest names when the content
@@ -3301,53 +3636,112 @@ class SyncObserver(
     private suspend fun resolveContent(
         targetEntityId: DataId,
         contentId: String,
-    ): Pair<ContentResolvability?, List<String>> {
-        if (!syncManager.isEnabled()) return ContentResolvability.UNKNOWN to emptyList()
+    ): Triple<ContentResolvability?, List<String>, Boolean> {
+        val asked = askRelayFor(targetEntityId, contentId)
+        // ⚠ Segmented content has no chunks of its own to declare: its one blob is the index.
+        if (asked.index != null) return Triple(segmentsResolvability(contentId, asked), emptyList(), true)
+        return Triple(asked.resolvability, asked.chunkRefs, false)
+    }
+
+    /**
+     * What the relay holds at [contentId]. [index] is set, with no [resolvability], for content
+     * stored as segments (`file-large-file-segments.md`): its own blob is there, and its segments
+     * were not asked about.
+     */
+    private class RelayAnswer(
+        val resolvability: ContentResolvability?,
+        val chunkRefs: List<String> = emptyList(),
+        val manifest: FileContentManifestPayload? = null,
+        val index: FileSegmentIndexPayload? = null,
+        val realm: RealmContext? = null,
+        val store: ContentBlobStore? = null,
+    )
+
+    private suspend fun askRelayFor(targetEntityId: DataId, contentId: String): RelayAnswer {
+        if (!syncManager.isEnabled()) return RelayAnswer(ContentResolvability.UNKNOWN)
+        // ⚠ Never ABSENT: the relay was not asked.
+        if (personalReadHeld(targetEntityId)) return RelayAnswer(ContentResolvability.UNKNOWN)
         // ⚠ The same routing as [emitFileContentNow]'s (a shared realm's own store, else the personal
         // one); a check against a different store than the upload used answers about the wrong realm.
         val realm = routedRealm(targetEntityId)
-            ?: return ContentResolvability.UNKNOWN to emptyList()
+            ?: return RelayAnswer(ContentResolvability.UNKNOWN)
         val store = if (realmRegistry == null || realmRegistry.isPersonal(realm)) {
             contentBlobStore
         } else {
             realmRegistry.runtimeFor(realm.ownerId)?.contentBlobStore
-        } ?: return ContentResolvability.UNKNOWN to emptyList()
+        } ?: return RelayAnswer(ContentResolvability.UNKNOWN)
+        return askRelay(realm, store, contentId)
+    }
 
+    private suspend fun askRelay(realm: RealmContext, store: ContentBlobStore, contentId: String): RelayAnswer {
         val manifestRef = manifestContentRef(contentId)
         val cipher = (store.getChunk(manifestRef) as? TResult.Success)?.value?.get()
             // ⚠ `getChunk` reports a missing blob and a failed request as the same `Failure`, so the
             // one question it cannot answer is asked separately — and only on this path, so a healthy
             // read still costs one round trip.
-            ?: return when (store.hasChunk(manifestRef)) {
-                false -> ContentResolvability.ABSENT
-                else -> ContentResolvability.UNKNOWN
-            } to emptyList()
+            ?: return RelayAnswer(
+                when (store.hasChunk(manifestRef)) {
+                    false -> ContentResolvability.ABSENT
+                    else -> ContentResolvability.UNKNOWN
+                }
+            )
         val parser = BinaryParser(sessionContext.context.schemaProvider(), sessionContext.context.dataFactory())
         val identityKeys = listOf(realm.derivedKeys.sharedIdentityKey) +
             realm.historicalDerivedKeys.map { it.sharedIdentityKey }
         val opened = identityKeys.firstNotNullOfOrNull { key ->
             runCatching {
                 val opened = BlockPayloadEnvelope.open(cryptoManager.decrypt(cipher, key)) ?: return@runCatching null
-                parser.parse<Data>(opened.payloadBytes) as? FileContentManifestPayload
-            }.getOrNull()
-        } ?: return ContentResolvability.UNKNOWN to emptyList()
+                parser.parse<Data>(opened.payloadBytes)
+            }.getOrNull()?.takeIf { it is FileContentManifestPayload || it is FileSegmentIndexPayload }
+        } ?: return RelayAnswer(ContentResolvability.UNKNOWN)
+        // ⚠⚠ The index of segmented content says nothing here about its segments. Not "unknown",
+        // which a caller holding the bytes answers by uploading them again as one content object,
+        // over the index.
+        if (opened is FileSegmentIndexPayload) return RelayAnswer(null, index = opened, realm = realm, store = store)
         // A manifest that decrypts but names other content is not this content's: nothing here can
         // serve it, and nothing was learned about whether the relay holds it.
-        val manifest = opened.ifManifestOf(contentId) ?: return null to emptyList()
+        val manifest = (opened as FileContentManifestPayload).ifManifestOf(contentId) ?: return RelayAnswer(null)
 
         val chunks = manifest.chunks.toList()
-        if (chunks.isEmpty()) return ContentResolvability.UNKNOWN to emptyList()
+        if (chunks.isEmpty()) return RelayAnswer(ContentResolvability.UNKNOWN)
         val present = mapChunksBounded(
             concurrency = chunkTransferConcurrency,
             produceNext = { index -> chunks.getOrNull(index) },
-        ) { _, chunkRef -> store.hasChunk(chunkRef.ref.get()) }
+        ) { _, chunkRef ->
+            // Asked once more: one lost request among thousands would otherwise make the whole answer unknown.
+            store.hasChunk(chunkRef.ref.get()) ?: store.hasChunk(chunkRef.ref.get())
+        }
         return when {
-            present.all { it == true } -> ContentResolvability.RESOLVABLE to chunks.map { it.ref.get() }
+            present.all { it == true } ->
+                RelayAnswer(ContentResolvability.RESOLVABLE, chunks.map { it.ref.get() }, manifest)
             // ⚠ One definite "not here" is enough: the content cannot be assembled either way, and
             // the relay answered. An unknown among them keeps the whole answer unknown.
-            present.any { it == false } -> ContentResolvability.ABSENT to emptyList()
-            else -> ContentResolvability.UNKNOWN to emptyList()
+            present.any { it == false } -> RelayAnswer(ContentResolvability.ABSENT)
+            else -> RelayAnswer(ContentResolvability.UNKNOWN)
         }
+    }
+
+    /**
+     * Whether every segment [index] names is on the relay whole, each held to the index like a
+     * fetch holds it ([ifSegment]).
+     *
+     * ⚠ Absent when the relay says a segment is not there: the upload path then publishes again,
+     * which sends only the segments that are missing ([emitSegmented]). [contentResolvability] does
+     * not pass that on. `null` when the relay served something that is not what was asked for.
+     * ⚠ One presence request per chunk, a segment at a time: about 4,000 for each 8 GiB.
+     */
+    private suspend fun segmentsResolvability(contentId: String, asked: RelayAnswer): ContentResolvability? {
+        val realm = asked.realm ?: return ContentResolvability.UNKNOWN
+        val store = asked.store ?: return ContentResolvability.UNKNOWN
+        // ⚠ `null` like a manifest naming other content: what the relay serves must not start an upload.
+        val index = asked.index?.ifIndexOf(contentId, contentSegmentBytes) ?: return null
+        for (k in index.segments.toList().indices) {
+            val segment = askRelay(realm, store, segmentContentId(contentId, k))
+            if (segment.resolvability != ContentResolvability.RESOLVABLE) return segment.resolvability
+            // Whole, but not the segment the index states: only a publish from the bytes puts that right.
+            segment.manifest?.let { index.ifSegment(k, it) } ?: return ContentResolvability.ABSENT
+        }
+        return ContentResolvability.RESOLVABLE
     }
 
     /**
@@ -3410,13 +3804,28 @@ class SyncObserver(
      * `OrphanedBytesSweep` collects — and they are the only copy of content the relay has never seen.
      * A scan, because no key addresses an intent by where its bytes are; the sweep asks about a
      * handful of candidates, so the journal is read a handful of times.
+     *
+     * ⚠⚠ By file, not by name: an upload of "/Report.pdf" on a Mac writes into the "/report.pdf" that is there already.
      */
     override suspend fun hasQueuedContentAt(filePath: String): Boolean =
         sessionContext.database.getArrayData(pendingContentEmitsRef)
             ?.filterIsInstance<PendingContentEmit>()
             ?.toList()
-            ?.any { it.filePath.get() == filePath }
+            ?.any { pending ->
+                val queued = pending.filePath.get()
+                queued == filePath || mayBeOneFile(queued, filePath) && fileDatabase?.isSameFile(queued, filePath) == true
+            }
             ?: false
+
+    /** ⚠ As the journal spells them: a caller with many paths asks once, and gives up the by-file match. */
+    override suspend fun queuedContentPaths(): Set<String> =
+        sessionContext.database.getArrayData(pendingContentEmitsRef)
+            ?.filterIsInstance<PendingContentEmit>()
+            ?.mapTo(HashSet()) { it.filePath.get() }
+            .orEmpty()
+
+    /** Whether a disk could take the two for one name: what case and Unicode spelling leave alone is the same. Cheap, as it is asked often. */
+    private fun mayBeOneFile(path: String, other: String): Boolean = spellingFreeKey(path) == spellingFreeKey(other)
 
     /**
      * [emitFileContent] minus the metered gate — the body that actually chunks, encrypts and
@@ -3437,7 +3846,7 @@ class SyncObserver(
     ): Boolean {
         val contentOwner = contentRealmOwner(target.holder)
         val refusalsAtStart = contentOwner?.let(contentEntitlementHold::refusals)
-        val landed = emitFileContentNowUncounted(target, describe, freshKey, onRefs, onDeclared)
+        val landed = emitFileContentNowUncounted(target, describe, freshKey, onRefs, onDeclared, window = null)
         if (landed) {
             countEmitLanded()
             if (contentOwner != null && refusalsAtStart != null) {
@@ -3453,6 +3862,8 @@ class SyncObserver(
         freshKey: Boolean,
         onRefs: (List<String>) -> Unit,
         onDeclared: (Boolean) -> Unit,
+        /** Publish only this segment of the file, as its own content object ([emitSegmented]). */
+        window: SegmentWindow?,
     ): Boolean {
         val targetEntityId = target.holder
         val propertyId = target.propertyId
@@ -3482,9 +3893,17 @@ class SyncObserver(
         } else {
             realmRegistry.runtimeFor(realm.ownerId)?.contentBlobStore
         } ?: return false
+        // ⚠ Every caller asks before it comes here; this is what keeps a new one from sending.
+        if (personalPushHeld(targetEntityId)) return false
         val db = fileDatabase ?: return false
 
-        val totalSize = db.fileSize(filePath) ?: return false
+        val fileSize = db.fileSize(filePath) ?: return false
+        // Content over the cut is published as segments (`file-large-file-segments.md`).
+        if (window == null && target.contentId != null && contentSegmentCount(fileSize, contentSegmentBytes) > 0) {
+            return emitSegmented(target, realm, store, db, fileSize, describe, onDeclared)
+        }
+        val totalSize = window?.segment?.size ?: fileSize
+        val windowStart = window?.segment?.offset ?: 0L
         // chunkCount ≥ 1 even for a 0-byte file (a single empty chunk),
         // so an empty file still round-trips through manifest+content.
         val chunkCount = if (totalSize == 0L) {
@@ -3505,13 +3924,13 @@ class SyncObserver(
         // have been retired by a peer's move. Re-reading answers null for exactly that row, and a
         // null here is the legacy branch: a manifest under a dead entity's name, no edge, no
         // handle, and `true` returned to a caller that then clears the intent as done.
-        val contentId = target.contentId
+        val contentId = window?.segment?.contentId ?: target.contentId
         val fileId = contentId ?: wireIds.of(targetEntityId)
         // One-hash-pass (§8.4): for a content-addressed file the whole-file hash was
         // already computed at upload and stamped as File.contentHash — carried on the target
         // rather than re-hashed from the file we are already streaming to chunk. The legacy
         // path has no stored hash, so it folds one incrementally.
-        val precomputedHash = if (contentId != null) target.contentHash else null
+        val precomputedHash = if (window != null) window.hash else if (contentId != null) target.contentHash else null
         // Content-plane chunks use the shared *volume* key (bulk user
         // data), distinct from the shared *identity* key the metadata
         // plane / manifest block uses.
@@ -3533,24 +3952,31 @@ class SyncObserver(
         // drain re-reads *today's* bytes, so a file edited while parked must re-chunk from scratch.
         // Resuming across an edit would splice two files' chunks under one manifest.
         val emitKey = target.emitKey
+        // ⚠⚠ A segment's progress shares the file's entry (`file-large-file-segments.md` §11.15). The entry's hash
+        // stays the file's, which the drain reads as the authority on the bytes; what says WHICH segment the landed
+        // chunks are of is the wrapped key, bound to the segment's id by its AAD: another segment's does not unwrap.
+        val journalHash = if (window != null) target.contentHash else precomputedHash
+        // ⚠ A segment sent for a revive parks nothing: its intent is the queued block, and an entry here would have
+        // the drain publish content the relay freed.
+        val parksProgress = window == null || !freshKey
         val parked = readDeferredContent(emitKey)
         val resumable = parked
             ?.takeIf { !freshKey }
-            ?.takeIf { precomputedHash != null && it.contentHash.get() == precomputedHash }
+            ?.takeIf { journalHash != null && it.contentHash.get() == journalHash }
             ?.takeIf { it.wrappedCek.get().isNotBlank() }
-        val landedHashes: List<String> = resumable
-            ?.landedChunkHashes?.get()?.split(",").orEmpty()
-        val cek = resumable
-            ?.let {
-                runCatching {
-                    cryptoManager.decryptWithAad(
-                        it.wrappedCek.get().hexToByteArraySafe(),
-                        volumeKey,
-                        cekWrapAad(fileId),
-                    )
-                }.getOrNull()
-            }
-            ?: cryptoManager.generateSharedRealmMasterKey()
+        val resumedCek = resumable?.let {
+            runCatching {
+                cryptoManager.decryptWithAad(
+                    it.wrappedCek.get().hexToByteArraySafe(),
+                    volumeKey,
+                    cekWrapAad(fileId),
+                )
+            }.getOrNull()
+        }
+        // ⚠⚠ Landed chunks count only with the key they were encrypted under.
+        val landedHashes: List<String> =
+            if (resumedCek != null) resumable.landedChunkHashes.get().split(",") else emptyList()
+        val cek = resumedCek ?: cryptoManager.generateSharedRealmMasterKey()
         // What this attempt has on the relay, by chunk index — seeded with what a previous one left.
         val landedByIndex = mutableMapOf<Int, String>()
         landedHashes.forEachIndexed { i, h -> if (h.isNotBlank()) landedByIndex[i] = h }
@@ -3558,7 +3984,9 @@ class SyncObserver(
         val wholeFileHasher = if (precomputedHash == null) IncrementalSha256() else null
         // ⚠ See [ContentTarget.verifyWhileStreaming]. Folded at the producer's read boundary, which
         // is the emit's chunk stride — the same boundary `File.ContentHash` was folded at.
-        val streamVerifier = if (target.verifyWhileStreaming && precomputedHash != null) IncrementalSha256() else null
+        // ⚠ A segment always: its hash was folded in a pass before this one, and nothing holds the file still between them.
+        val streamVerifier =
+            if ((target.verifyWhileStreaming || window != null) && precomputedHash != null) IncrementalSha256() else null
 
         // Chunk transfers OVERLAP (bounded by [chunkTransferConcurrency]) while chunk
         // *production* stays strictly sequential. Each PUT is a full round trip to a
@@ -3586,8 +4014,11 @@ class SyncObserver(
                         // impl is a positional read (a fresh handle per call, so concurrent
                         // readers would be safe too); on InMemory it's a fresh copyOfRange.
                         // Either way the emit path never materialises the whole file.
-                        val plainChunk = db.readBytesRange(filePath, readOffset, chunkSizeBytes)
-                            ?: ByteArray(0)
+                        val plainChunk = db.readBytesRange(
+                            filePath,
+                            windowStart + readOffset,
+                            if (window == null) chunkSizeBytes else minOf(chunkSizeBytes.toLong(), totalSize - readOffset).toInt(),
+                        ) ?: ByteArray(0)
                         wholeFileHasher?.update(plainChunk)
                         streamVerifier?.update(plainChunk)
                         readOffset += plainChunk.size
@@ -3697,14 +4128,14 @@ class SyncObserver(
             // ⚠⚠ Only when the hash is known: without it the next attempt cannot tell whether the
             // bytes still match what landed, and resuming on a changed file splices two files'
             // chunks under one manifest.
-            if (precomputedHash != null && landedByIndex.isNotEmpty()) {
+            if (parksProgress && journalHash != null && landedByIndex.isNotEmpty()) {
                 val wrapped = cryptoManager.encryptWithAad(cek, volumeKey, cekWrapAad(fileId))
                 recordEmitProgress(
                     target = target,
                     targetEntityId = targetEntityId,
                     propertyId = propertyId,
                     filePath = filePath,
-                    contentHash = precomputedHash,
+                    contentHash = journalHash,
                     wrappedCekHex = wrapped.toHexLower(),
                     landedChunkHashes = (0 until chunkCount)
                         .joinToString(",") { landedByIndex[it].orEmpty() },
@@ -3764,7 +4195,7 @@ class SyncObserver(
 
         // Encrypt the manifest with the shared identity key (same as DataBlockPayload).
         val serializer = BinarySerializer()
-        val manifestPlaintext = BlockPayloadEnvelope.seal(serializer.serialize(manifest), blockStamp)
+        val manifestPlaintext = BlockPayloadEnvelope.seal(serializer.serialize(manifest), stampScope.stampFor(manifest))
 
         if (contentId != null) {
             // ⚠ A content-plane blob, not a SyncBlock: no envelope to bind, so it stays a plain AEAD
@@ -3788,13 +4219,13 @@ class SyncObserver(
                 // ⭐ Park the chunks here too, and this is the case where it is worth the most:
                 // EVERY chunk landed and only the manifest did not, so without this the retry
                 // re-encrypts and re-sends the entire file to redo one small `PUT`.
-                if (precomputedHash != null && landedByIndex.isNotEmpty()) {
+                if (parksProgress && journalHash != null && landedByIndex.isNotEmpty()) {
                     recordEmitProgress(
                         target = target,
                         targetEntityId = targetEntityId,
                         propertyId = propertyId,
                         filePath = filePath,
-                        contentHash = precomputedHash,
+                        contentHash = journalHash,
                         wrappedCekHex = cryptoManager
                             .encryptWithAad(cek, volumeKey, cekWrapAad(fileId)).toHexLower(),
                         landedChunkHashes = (0 until chunkCount)
@@ -3909,6 +4340,233 @@ class SyncObserver(
         return true
     }
 
+    /** One segment of a file being published: where it lies, and the hash its bytes were found to have. */
+    private class SegmentWindow(val segment: ContentSegment, val hash: String)
+
+    /**
+     * Publishes content over the cut as segments (`file-large-file-segments.md` §3, §5): each segment
+     * as its own content object, then the index at the file's content id, last.
+     *
+     * - ⚠⚠ **The file is hashed here first, whole**, and nothing is sent unless it is the content the
+     *   target names. That pass gives every segment's hash, so each segment is then verified as it
+     *   streams and a segment's manifest is never written over bytes that changed since.
+     * - ⭐ A segment the relay already holds whole, with these bytes, is not sent again: an
+     *   interrupted upload resumes at the first segment that is missing, and inside it at the
+     *   chunks its last attempt parked on the file's journal entry.
+     * - The index is what makes the content readable, so a reader never sees part of a file.
+     * - ⚠ Never a revive ([describe] false): that re-uploads one freed piece ([reviveSegmented]).
+     */
+    private suspend fun emitSegmented(
+        target: ContentTarget,
+        realm: RealmContext,
+        store: ContentBlobStore,
+        db: FileDatabase,
+        totalSize: Long,
+        describe: Boolean,
+        onDeclared: (Boolean) -> Unit,
+    ): Boolean {
+        val contentId = target.contentId ?: return false
+        if (!describe) {
+            return false
+        }
+        // ⚠⚠ Only where this platform's upload sends segments: elsewhere a file fetched from another device would
+        // be staged whole (the iPhone's background upload, `file-large-file-segments.md` §11.9).
+        if (totalSize > sessionContext.context.largestUploadBytes()) return false
+        val segments = contentSegmentsOf(contentId, totalSize, contentSegmentBytes)
+        // ⚠ Each of these read the whole file: never again on the next tick.
+        val hashed = segmentHashesAt(db, target.filePath, segments)
+        if (hashed == null) {
+            contentEmitBackoff.failedHere(target.emitKey)
+            return false
+        }
+        val (wholeFileHash, segmentHashes) = hashed
+        if (target.contentHash != null && wholeFileHash != target.contentHash) {
+            contentEmitBackoff.failedHere(target.emitKey)
+            println("SyncObserver -> ${target.filePath} does not hold content $contentId; no segment sent")
+            return false
+        }
+        // ⚠ Published is not declared: one segment the relay holds no description of is bytes it never frees.
+        var segmentsDeclared = true
+        for (segment in segments) {
+            // ⚠ Stamped as an emit of the segment's own content: the declaration backfill reads a
+            // content's stamp to learn that a manifest it fetched was replaced under it.
+            val segmentKey = PendingContentEmit.contentIdKeyOf(segment.contentId, target.propertyId)
+            emitKeyLocks.beginHold(segmentKey)
+            try {
+                val hash = segmentHashes[segment.index]
+                val onRelay = askRelay(realm, store, segment.contentId)
+                val held = onRelay.manifest?.takeIf {
+                    onRelay.resolvability == ContentResolvability.RESOLVABLE &&
+                        it.propertyId.get() == target.propertyId &&
+                        it.totalSize.get() == segment.size &&
+                        it.wholeFileHash.get() == hash
+                }
+                if (held != null) {
+                    // Described again, which costs nothing: the earlier attempt may have stopped before its describe.
+                    val described = store.describe(
+                        listOf(ContentDescription(segment.contentId, onRelay.chunkRefs + manifestContentRef(segment.contentId)))
+                    )
+                    // ⚠⚠ Freed: the relay is deleting these chunks. No index over them; only a revive brings the segment back.
+                    if (described is DescribeOutcome.Refused) {
+                        contentEmitBackoff.failedHere(target.emitKey)
+                        println("SyncObserver -> segment ${segment.index} of $contentId was freed on the relay; no index written")
+                        return false
+                    }
+                    if (described != DescribeOutcome.Described) segmentsDeclared = false
+                    forgetEmitProgress(target, segment, realm.derivedKeys.sharedVolumeKey)
+                    continue
+                }
+                // ⚠⚠ "Could not ask" is never "absent": sending a segment the relay holds, under a new key,
+                // leaves the first copy on the relay with no description, up to a segment of quota for good.
+                if (onRelay.resolvability == ContentResolvability.UNKNOWN) {
+                    contentEmitBackoff.failed(target.emitKey, "segment ${segment.index} of $contentId could not be asked for")
+                    return false
+                }
+                val sent = emitFileContentNowUncounted(
+                    target = target,
+                    describe = true,
+                    // Resumes from the journal when the landed chunks are this segment's.
+                    freshKey = false,
+                    onRefs = {},
+                    onDeclared = { if (!it) segmentsDeclared = false },
+                    window = SegmentWindow(segment, hash),
+                )
+                if (!sent) return false
+                forgetEmitProgress(target, segment, realm.derivedKeys.sharedVolumeKey)
+            } finally {
+                withContext(NonCancellable) { emitKeyLocks.endHold(segmentKey) }
+            }
+        }
+
+        val indexRef = putSegmentIndex(target, realm, store, totalSize, wholeFileHash, segments, segmentHashes) ?: return false
+        // The index is this content's one blob of its own; each segment was described as its own content.
+        val described = store.describe(listOf(ContentDescription(contentId = contentId, refs = listOf(indexRef))))
+        // ⚠ Undeclared, the publish is not marked done here, so the next one describes every segment again.
+        onDeclared(described == DescribeOutcome.Described && segmentsDeclared)
+        if (described != DescribeOutcome.Described || !segmentsDeclared) {
+            println("SyncObserver -> content $contentId is on the relay with a segment or its index NOT described")
+        }
+        wakeSignal?.wake()
+        return true
+    }
+
+    /** Writes the index of [target]'s segmented content; its ref, or `null` when the relay refused it. */
+    private suspend fun putSegmentIndex(
+        target: ContentTarget,
+        realm: RealmContext,
+        store: ContentBlobStore,
+        totalSize: Long,
+        wholeFileHash: String,
+        segments: List<ContentSegment>,
+        segmentHashes: List<String>,
+    ): String? {
+        val contentId = target.contentId ?: return null
+        val index = FileSegmentIndexPayload.create(
+            context = sessionContext.context,
+            fileId = contentId,
+            propertyId = target.propertyId,
+            totalSize = totalSize,
+            wholeFileHash = wholeFileHash,
+            segments = segments.map { FileSegmentRef.create(sessionContext.context, it.size, segmentHashes[it.index]) },
+        )
+        val plain = BlockPayloadEnvelope.seal(BinarySerializer().serialize(index), stampScope.stampFor(index))
+        val indexRef = manifestContentRef(contentId)
+        val put = store.putChunk(indexRef, cryptoManager.encrypt(plain, realm.derivedKeys.sharedIdentityKey))
+        if (put is org.tenshu.core.TResult.Failure) {
+            val reason = put.error.messageOrNull()
+            contentEmitBackoff.failed(target.emitKey, reason)
+            if (reason?.contains(ENTITLEMENT_REJECTION_MARKER) == true) contentEntitlementHold.refused(realm.ownerId)
+            if (reason?.contains(STORAGE_REJECTION_MARKER) == true) {
+                contentStorageRejected = true
+                storageRefusalSeen = true
+                storageRefusalSeenThisEntry = true
+            }
+            println("SyncObserver -> segment index PUT failed (contentId=$contentId); every segment stays for the retry")
+            return null
+        }
+        return indexRef
+    }
+
+    /** Whether there is a file on this device for [holder]'s [propertyId]. Reads none of it. */
+    fun holdsBytesFor(holder: DataId, propertyId: String): Boolean {
+        val path = runCatching {
+            sessionContext.context.externalPropertyWriter()?.resolveExternalPath(sessionContext, holder, propertyId)
+        }.getOrNull()?.takeIf { it.isNotBlank() } ?: return false
+        return fileDatabase?.fileSize(path) != null
+    }
+
+    /**
+     * A revive's re-upload of one piece of segmented content the relay freed: [segment], or the index
+     * when it is `null`. Each is a content object of its own, freed and revived by its own id.
+     * ⚠ The file is hashed whole first, as for any publish of segments ([emitSegmented]).
+     */
+    private suspend fun reviveSegmented(
+        target: ContentTarget,
+        db: FileDatabase,
+        size: Long,
+        segments: List<ContentSegment>,
+        segment: ContentSegment?,
+    ): ReviveUpload {
+        val realm = routedRealm(target.holder) ?: return ReviveUpload.NotNow
+        val store = (
+            if (realmRegistry == null || realmRegistry.isPersonal(realm)) contentBlobStore
+            else realmRegistry.runtimeFor(realm.ownerId)?.contentBlobStore
+            ) ?: return ReviveUpload.NotNow
+        return withEmitKey(target.emitKey) {
+            val (wholeFileHash, hashes) = segmentHashesAt(db, target.filePath, segments) ?: return@withEmitKey ReviveUpload.NotNow
+            // ⚠ Not `NoLocalBytes`, which retires the row: these are other bytes, on their way out.
+            // ⚠⚠ And never without a hash to hold them to: the length on disk alone would decide the cut.
+            if (wholeFileHash != target.contentHash) return@withEmitKey ReviveUpload.NotNow
+            publishedKey(target)?.let { emitKeyLocks.unmarkPublished(it) }
+            if (segment == null) {
+                val indexRef = putSegmentIndex(target, realm, store, size, wholeFileHash, segments, hashes)
+                    ?: return@withEmitKey ReviveUpload.NotNow
+                countEmitLanded()
+                return@withEmitKey ReviveUpload.Uploaded(listOf(indexRef))
+            }
+            var refs: List<String>? = null
+            val segmentKey = PendingContentEmit.contentIdKeyOf(segment.contentId, target.propertyId)
+            emitKeyLocks.beginHold(segmentKey)
+            val sent = try {
+                emitFileContentNowUncounted(
+                    target = target,
+                    describe = false,
+                    freshKey = true,
+                    onRefs = { refs = it },
+                    onDeclared = {},
+                    window = SegmentWindow(segment, hashes[segment.index]),
+                )
+            } finally {
+                withContext(NonCancellable) { emitKeyLocks.endHold(segmentKey) }
+            }
+            if (sent) countEmitLanded()
+            refs?.takeIf { sent }?.let { ReviveUpload.Uploaded(it) } ?: ReviveUpload.NotNow
+        }
+    }
+
+    /**
+     * The whole-file hash of the bytes at [filePath] and the hash of each of [segments], folded at the
+     * chunk stride in one read of the file. `null` when the file is not all there.
+     */
+    private fun segmentHashesAt(db: FileDatabase, filePath: String, segments: List<ContentSegment>): Pair<String, List<String>>? {
+        val whole = IncrementalSha256()
+        val hashes = ArrayList<String>(segments.size)
+        for (segment in segments) {
+            val own = IncrementalSha256()
+            var at = 0L
+            while (at < segment.size) {
+                val length = minOf(chunkSizeBytes.toLong(), segment.size - at).toInt()
+                val bytes = db.readBytesRange(filePath, segment.offset + at, length) ?: return null
+                if (bytes.size != length) return null
+                own.update(bytes)
+                whole.update(bytes)
+                at += length
+            }
+            hashes += own.digest().toHexLower()
+        }
+        return whole.digest().toHexLower() to hashes
+    }
+
     override suspend fun shareContentToRealm(
         contentId: String,
         targetRealmOwnerId: String,
@@ -3926,17 +4584,39 @@ class SyncObserver(
         contentId: String,
         targetRealmOwnerId: String,
         targetPropertyId: String,
+    ): RealmContentCopy? = copyToRealm(contentId, targetRealmOwnerId, targetPropertyId, acceptsSegments = false)
+
+    override suspend fun copyContentOrSegmentsToRealm(
+        contentId: String,
+        targetRealmOwnerId: String,
+        targetPropertyId: String,
+    ): RealmContentCopy? = copyToRealm(contentId, targetRealmOwnerId, targetPropertyId, acceptsSegments = true)
+
+    private suspend fun copyToRealm(
+        contentId: String,
+        targetRealmOwnerId: String,
+        targetPropertyId: String,
+        acceptsSegments: Boolean,
     ): RealmContentCopy? {
         if (!syncManager.isEnabled()) return null
         val targetRuntime = realmRegistry?.runtimeFor(targetRealmOwnerId) ?: return null
         val targetStore = targetRuntime.contentBlobStore ?: return null
-        val refs = (placeInRealm(contentId, targetRuntime, targetStore, targetPropertyId, rewriteChunks = false)
-            as? Placed.Refs)?.refs ?: return null
+        // ⚠⚠ Segmented content only to a caller that writes the row with the index's size.
+        val placed = placeInRealm(contentId, targetRuntime, targetStore, targetPropertyId, rewriteChunks = false, acceptsSegments)
+            as? Placed.Refs ?: return null
+        val refs = placed.refs
         // ⚠⚠ Never described here. A share's copies are described together in [admitRealmRows] once every one of them
         // landed, right before their rows push edges: a share that aborts on a later copy then leaves no description
         // with no edge, which nothing would ever sweep, and an `OFF` realm holds none for a relay's first armed sweep to
         // seed onto the clock (`ContentFreeing.seedClockOnce`).
-        return RealmContentCopy(refs = refs, described = false, freed = false, contentId = contentId)
+        return RealmContentCopy(
+            refs = refs,
+            described = false,
+            freed = false,
+            contentId = contentId,
+            segments = placed.segments.map { (id, own) -> RealmContentCopy(refs = own, described = false, freed = false, contentId = id) },
+            segmentedSize = placed.segmentedSize,
+        )
     }
 
     /**
@@ -3951,7 +4631,8 @@ class SyncObserver(
         val reclaims = RealmReclaims(sessionContext)
         val runtime = realmRegistry?.runtimeFor(realmId) ?: return true
         val store = runtime.contentBlobStore
-        val contents = copies.filter { it.contentId.isNotEmpty() }.associate { it.contentId to it.refs }
+        // Segmented content is described as its index and each segment, every one content of its own.
+        val contents = copies.flatMap { listOf(it) + it.segments }.filter { it.contentId.isNotEmpty() }.associate { it.contentId to it.refs }
         // ⚠⚠ A realm whose rows push edges needs every copy described before a row names it (R3). All in one request,
         // which the relay writes in one transaction, so a failure leaves no description and fails the share.
         if (RealmReclaim.State.emitsEdges(reclaims.stateOf(realmId))) {
@@ -4004,12 +4685,26 @@ class SyncObserver(
         if (!syncManager.isEnabled()) return RealmContentDescribe.Failed
         val runtime = realmRegistry?.runtimeFor(realmId) ?: return RealmContentDescribe.Failed
         val targetStore = runtime.contentBlobStore ?: return RealmContentDescribe.Failed
-        return when (val placed = placeInRealm(contentId, runtime, targetStore, propertyId, rewriteChunks)) {
-            is Placed.Refs -> RealmContentDescribe.Described(placed.refs)
+        return when (val placed = placeInRealm(contentId, runtime, targetStore, propertyId, rewriteChunks, acceptsSegments = true)) {
+            is Placed.Refs -> RealmContentDescribe.Described(placed.refs, placed.segments, placed.segmentedSize)
             Placed.Unsourced -> RealmContentDescribe.Unsourced
             Placed.Failed -> RealmContentDescribe.Failed
         }
     }
+
+    /**
+     * [placeRealmContent] for the reconciler, which asks again for every unplaced file on every pass: while the relay
+     * refuses the realm for entitlement it answers [RealmContentDescribe.Failed] before any read, or each ask would
+     * download the file's chunks. ⚠⚠ Never for the backfill, which takes a failed thumbnail off its row.
+     */
+    internal suspend fun reconcileRealmContent(
+        contentId: String,
+        realmId: String,
+        propertyId: String = SharedFile.DATA_PROPERTY_ID,
+        rewriteChunks: Boolean = false,
+    ): RealmContentDescribe =
+        if (contentEntitlementHold.isHolding(realmId)) RealmContentDescribe.Failed
+        else placeRealmContent(contentId, realmId, propertyId, rewriteChunks)
 
     /** The version of a shared row this device holds: its latest write's HLC, the same on every device that has it. */
     internal fun rowVersion(dataId: DataId): HybridLogicalClock? = tombstoneRegistry?.versionOf(dataId)
@@ -4082,20 +4777,30 @@ class SyncObserver(
         val runtime = realmRegistry?.runtimeFor(realmId) ?: return RealmContentDescribe.Failed
         val targetStore = runtime.contentBlobStore ?: return RealmContentDescribe.Failed
         // ⚠ The sweep deleted the chunks, so they are put back even where a manifest survived and names them.
-        val refs = when (val placed = placeInRealm(contentId, runtime, targetStore, SharedFile.DATA_PROPERTY_ID, rewriteChunks = true)) {
+        // ⚠ Of segmented content only the index is put back: a freed segment is content the relay names by itself.
+        val placed = placeInRealm(contentId, runtime, targetStore, SharedFile.DATA_PROPERTY_ID, rewriteChunks = true, acceptsSegments = true)
+        val refs = when (placed) {
             is Placed.Refs -> placed.refs
             Placed.Unsourced -> return RealmContentDescribe.Unsourced
             Placed.Failed -> return RealmContentDescribe.Failed
         }
         // The push's revive is itself a describe, so a failed or refused describe here changes nothing.
         describeInRealm(targetStore, contentId, refs)
-        return RealmContentDescribe.Freed(refs)
+        return RealmContentDescribe.Freed(refs, placed.segments, placed.segmentedSize)
     }
 
     /** What [placeInRealm] came to. */
     private sealed interface Placed {
-        /** The content is in the realm as [refs]: every chunk and every manifest blob of it there. */
-        data class Refs(val refs: List<String>) : Placed
+        /**
+         * The content is in the realm as [refs]: every chunk and every manifest blob of it there. For
+         * segmented content [refs] are the index's alone, [segments] each segment's by its content id,
+         * and [segmentedSize] the size the index states.
+         */
+        data class Refs(
+            val refs: List<String>,
+            val segments: Map<String, List<String>> = emptyMap(),
+            val segmentedSize: Long? = null,
+        ) : Placed
 
         /** The personal relay answered that the manifest or a chunk is gone. */
         data object Unsourced : Placed
@@ -4129,16 +4834,22 @@ class SyncObserver(
         targetStore: ContentBlobStore,
         targetPropertyId: String,
         rewriteChunks: Boolean,
+        /**
+         * ⚠⚠ False for a caller whose answer carries one content's refs: segmented content is N + 1, and nothing of it
+         * is copied for a caller that could not describe it.
+         */
+        acceptsSegments: Boolean = false,
     ): Placed {
         val personal = when (val opened = openPersonalContentOutcome(contentId)) {
             is PersonalContent -> opened
+            is PersonalSegmented -> return if (!acceptsSegments) Placed.Failed else placeSegmentedInRealm(contentId, opened.index, runtime, targetStore, targetPropertyId, rewriteChunks)
             PersonalContentMissing -> return Placed.Unsourced
             null -> return Placed.Failed
         }
         val personalChunks = personal.manifest.chunks.toList().map { it.ref.get() }
         val current = runtime.context.derivedKeys
         val retired = runtime.context.historicalDerivedKeys
-        val manifests = KeyScopedManifests(sessionContext, cryptoManager)
+        val manifests = KeyScopedManifests(sessionContext, cryptoManager, versionCaps)
         val original = manifestContentRef(contentId)
         val currentScoped = keyScopedManifestRefOf(contentId, manifestKeyTag(current.sharedIdentityKey))
         var missing = false
@@ -4164,7 +4875,10 @@ class SyncObserver(
                             return Placed.Failed
                         }
                     if (!rewriteChunks && chunksOf(underRetired) == personalChunks) {
-                        if (manifests.ensureCopy(contentId, current, retired, targetStore) == KeyScopedManifests.Result.FAILED) {
+                        val copy = manifests.ensureCopy(contentId, current, retired, targetStore) { reason ->
+                            holdIfRefused(runtime.context.ownerId, reason)
+                        }
+                        if (copy == KeyScopedManifests.Result.FAILED) {
                             return Placed.Failed
                         }
                         personalChunks + original
@@ -4197,10 +4911,19 @@ class SyncObserver(
         val runtime = realmRegistry?.runtimeFor(realmId) ?: return false
         val store = runtime.contentBlobStore ?: return false
         val current = runtime.context.derivedKeys
-        val manifests = KeyScopedManifests(sessionContext, cryptoManager)
+        val manifests = KeyScopedManifests(sessionContext, cryptoManager, versionCaps)
         for (ref in listOf(manifestContentRef(contentId), keyScopedManifestRefOf(contentId, manifestKeyTag(current.sharedIdentityKey)))) {
             val cipher = manifests.fetch(store, ref) ?: continue
             if (manifests.open(cipher, contentId, current) != null) return true
+            // Segmented content is readable when its index and every segment are.
+            val index = manifests.openIndex(cipher, contentId, current, contentSegmentBytes) ?: continue
+            return contentSegmentsOf(contentId, index.totalSize.get(), contentSegmentBytes).all { segment ->
+                listOf(manifestContentRef(segment.contentId), keyScopedManifestRefOf(segment.contentId, manifestKeyTag(current.sharedIdentityKey)))
+                    .any { segmentRef ->
+                        manifests.fetch(store, segmentRef)?.let { manifests.open(it, segment.contentId, current) }
+                            ?.let { index.ifSegment(segment.index, it) } != null
+                    }
+            }
         }
         return false
     }
@@ -4209,10 +4932,105 @@ class SyncObserver(
      * The backfill's scan (§4.3 step 1): whether [contentId] has a personal source. Null when this could not be asked;
      * false only when the personal relay answered that it is gone. Writes nothing.
      */
-    internal suspend fun hasPersonalSource(contentId: String): Boolean? = when (openPersonalContentOutcome(contentId)) {
+    internal suspend fun hasPersonalSource(contentId: String): Boolean? = when (val opened = openPersonalContentOutcome(contentId)) {
         is PersonalContent -> true
+        // ⚠ The index alone: asking every segment is a request each on every pass, and the copy that follows holds
+        // each to the index and answers for one that is gone.
+        is PersonalSegmented -> true
         PersonalContentMissing -> false
         null -> null
+    }
+
+    /**
+     * [placeInRealm] for content stored as segments (`file-large-file-segments.md` §6): each segment is placed as
+     * the content object it is, then the index is written, last.
+     *
+     * ⚠⚠ The index is rebuilt, never copied: it is sealed under the realm's key and names [targetPropertyId], which a
+     * member's reader holds each segment to. Written once, like a manifest (SL-3): under a retired key only, it stays
+     * and the current key gets its key-scoped copy.
+     */
+    private suspend fun placeSegmentedInRealm(
+        contentId: String,
+        index: FileSegmentIndexPayload,
+        runtime: RealmRuntime,
+        targetStore: ContentBlobStore,
+        targetPropertyId: String,
+        rewriteChunks: Boolean,
+    ): Placed {
+        val totalSize = index.totalSize.get()
+        val segments = LinkedHashMap<String, List<String>>()
+        for (segment in contentSegmentsOf(contentId, totalSize, contentSegmentBytes)) {
+            // ⚠ Held to the index before anything of it is copied: a member's reader refuses a segment that disagrees
+            // with the index, and the share would have reported success.
+            when (val personal = openPersonalContentOutcome(segment.contentId)) {
+                is PersonalContent -> if (index.ifSegment(segment.index, personal.manifest) == null) return Placed.Failed
+                PersonalContentMissing -> return Placed.Unsourced
+                else -> return Placed.Failed
+            }
+            // ⚠ [rewriteChunks] is a revive of the index, and puts back the index alone: a freed segment is revived as
+            // the content it is, by its own id, and placing it here too would send it twice.
+            if (rewriteChunks) continue
+            when (val placed = placeInRealm(segment.contentId, runtime, targetStore, targetPropertyId, rewriteChunks = false)) {
+                is Placed.Refs -> segments[segment.contentId] = placed.refs
+                Placed.Unsourced -> return Placed.Unsourced
+                Placed.Failed -> return Placed.Failed
+            }
+        }
+        val current = runtime.context.derivedKeys
+        val retired = runtime.context.historicalDerivedKeys
+        val manifests = KeyScopedManifests(sessionContext, cryptoManager, versionCaps)
+        val original = manifestContentRef(contentId)
+        val currentScoped = keyScopedManifestRefOf(contentId, manifestKeyTag(current.sharedIdentityKey))
+        suspend fun write(ref: String): Boolean {
+            val rebuilt = FileSegmentIndexPayload.create(
+                context = sessionContext.context,
+                fileId = contentId,
+                propertyId = targetPropertyId,
+                totalSize = totalSize,
+                wholeFileHash = index.wholeFileHash.get(),
+                segments = index.segments.toList(),
+            )
+            val sealed = BlockPayloadEnvelope.seal(BinarySerializer().serialize(rebuilt), stampScope.stampFor(rebuilt))
+            val put = targetStore.putChunk(ref, cryptoManager.encrypt(sealed, current.sharedIdentityKey))
+            if (put !is TResult.Success) holdIfRefused(runtime.context.ownerId, (put as? TResult.Failure)?.error?.messageOrNull())
+            return put is TResult.Success
+        }
+        fun same(there: FileSegmentIndexPayload) = there.propertyId.get() == targetPropertyId &&
+            there.totalSize.get() == totalSize && there.wholeFileHash.get() == index.wholeFileHash.get()
+
+        // ⚠⚠ A failed read is not an absent original, as for a manifest ([placeInRealm]).
+        val existing = manifests.fetch(targetStore, original)
+        if (existing == null && targetStore.hasChunk(original) != false) return Placed.Failed
+        val written: List<String> = when {
+            existing == null -> if (write(original)) listOf(original) else return Placed.Failed
+            else -> {
+                val underCurrent = manifests.openIndex(existing, contentId, current, contentSegmentBytes)
+                when {
+                    // [rewriteChunks] is a revive: the relay freed the index, so it is put back as it is.
+                    underCurrent != null ->
+                        if ((same(underCurrent) && !rewriteChunks) || write(original)) listOf(original) else return Placed.Failed
+                    retired.any { manifests.openIndex(existing, contentId, it, contentSegmentBytes) != null } -> {
+                        val scopedThere = manifests.fetch(targetStore, currentScoped)
+                            ?.let { manifests.openIndex(it, contentId, current, contentSegmentBytes) }
+                        if ((scopedThere != null && same(scopedThere)) || write(currentScoped)) listOf(currentScoped, original) else return Placed.Failed
+                    }
+                    else -> {
+                        println("WARN SyncObserver -> $contentId is in the realm under a key this device does not hold, or as one object; not overwriting it")
+                        return Placed.Failed
+                    }
+                }
+            }
+        }
+        val scoped = mutableListOf<String>()
+        for (ref in (listOf(current) + retired).map { keyScopedManifestRefOf(contentId, manifestKeyTag(it.sharedIdentityKey)) }) {
+            if (ref in written) continue
+            when {
+                manifests.fetch(targetStore, ref) != null -> scoped += ref
+                targetStore.hasChunk(ref) == false -> Unit
+                else -> return Placed.Failed
+            }
+        }
+        return Placed.Refs((written + scoped).distinct(), segments = segments, segmentedSize = totalSize)
     }
 
     private suspend fun describeInRealm(store: ContentBlobStore, contentId: String, refs: List<String>): RealmContentCopy? {
@@ -4227,6 +5045,9 @@ class SyncObserver(
     /** The personal manifest of one content, decrypted, with its unwrapped key. */
     private class PersonalContent(val contentId: String, val manifest: FileContentManifestPayload, val cek: ByteArray) :
         PersonalContentOutcome
+
+    /** The personal index of content stored as segments; each segment is then opened as content of its own. */
+    private class PersonalSegmented(val index: FileSegmentIndexPayload) : PersonalContentOutcome
 
     private sealed interface PersonalContentOutcome
     private data object PersonalContentMissing : PersonalContentOutcome
@@ -4248,11 +5069,16 @@ class SyncObserver(
             sessionContext.context.schemaProvider(),
             sessionContext.context.dataFactory(),
         )
-        val manifest = (runCatching {
+        val described = runCatching {
             val plain = cryptoManager.decrypt(manifestCipher, personalRealm.derivedKeys.sharedIdentityKey)
             val opened = BlockPayloadEnvelope.open(plain) ?: return PersonalContentMissing
             parser.parse<Data>(opened.payloadBytes)
-        }.getOrNull() as? FileContentManifestPayload)?.ifManifestOf(contentId) ?: return PersonalContentMissing
+        }.getOrNull()
+        if (described is FileSegmentIndexPayload) {
+            // ⚠ An index that is not this content's is "could not ask", never "gone", which drops a shared block.
+            return described.ifIndexOf(contentId, contentSegmentBytes)?.let(::PersonalSegmented)
+        }
+        val manifest = (described as? FileContentManifestPayload)?.ifManifestOf(contentId) ?: return PersonalContentMissing
 
         // Unwrap the CEK under the personal volume key(s) (current + retired, GR-7).
         val personalVolumeKeys = buildList {
@@ -4261,6 +5087,10 @@ class SyncObserver(
         }
         val cek = unwrapCek(manifest.wrappedCek.get(), contentId, personalVolumeKeys) ?: return PersonalContentMissing
         return PersonalContent(contentId, manifest, cek)
+    }
+
+    private fun holdIfRefused(realmId: String, reason: String?) {
+        if (reason?.contains(ENTITLEMENT_REJECTION_MARKER) == true) contentEntitlementHold.refused(realmId)
     }
 
     /**
@@ -4279,6 +5109,7 @@ class SyncObserver(
         val manifest = personal.manifest
         val personalStore = contentBlobStore ?: return null
         val targetKeys = target.derivedKeys
+        val refusalsAtStart = contentEntitlementHold.refusals(target.ownerId)
 
         // 3. Copy the CEK-encrypted chunk blobs personal → target store, by ref. The
         //    ciphertext is realm-independent, so the same `blob-<sha256(ciphertext)>` ref
@@ -4302,7 +5133,9 @@ class SyncObserver(
                             if (personalStore.hasChunk(ref) == false) onSourceMissing()
                             throw ChunkPutFailed("shareContentToRealm -> source chunk GET failed ($ref)")
                         }
-                if (targetStore.putChunk(ref, cipher) is TResult.Failure) {
+                val put = targetStore.putChunk(ref, cipher)
+                if (put is TResult.Failure) {
+                    holdIfRefused(target.ownerId, put.error.messageOrNull())
                     throw ChunkPutFailed("shareContentToRealm -> target chunk PUT failed ($ref)")
                 }
             }
@@ -4328,10 +5161,15 @@ class SyncObserver(
             wrappedCek = reWrappedCek,
         )
         val reEncrypted = cryptoManager.encrypt(
-            BlockPayloadEnvelope.seal(BinarySerializer().serialize(reKeyed), blockStamp),
+            BlockPayloadEnvelope.seal(BinarySerializer().serialize(reKeyed), stampScope.stampFor(reKeyed)),
             targetKeys.sharedIdentityKey
         )
-        if (targetStore.putChunk(manifestRef, reEncrypted) !is TResult.Success) return null
+        val put = targetStore.putChunk(manifestRef, reEncrypted)
+        if (put !is TResult.Success) {
+            holdIfRefused(target.ownerId, (put as? TResult.Failure)?.error?.messageOrNull())
+            return null
+        }
+        contentEntitlementHold.accepted(target.ownerId, refusalsAtStart)
         wakeSignal?.wake()
         return chunks.map { it.ref.get() } + manifestRef
     }

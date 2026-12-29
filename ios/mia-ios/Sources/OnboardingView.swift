@@ -1,9 +1,9 @@
 import SwiftUI
 
-// The one-time intro flow (home-and-mia-apps.md §4, M5), SwiftUI twin of the Compose
-// onboarding: Welcome → integration guidance → Done, every step skippable. The middle
-// step is iOS-specific (D7): Siri cannot be replaced, so it points at the Action Button /
-// "Hey Siri, ask Mia" ceiling instead of a role request.
+// The one-time intro flow (home-and-mia-apps.md §4, M5): three pages, every step skippable.
+// ⚠⚠ Each page says only what this build does (guideline 5.6): no widget, no Siri phrase, no
+// setting that is not in Settings. The middle page is the one a new user needs most: Mia
+// creates nothing, so alone it has nothing to find.
 struct OnboardingView: View {
     @Binding var onboarded: Bool
     @State private var step = 0
@@ -54,25 +54,25 @@ struct OnboardingView: View {
     private var symbol: String {
         switch step {
         case 0: return "bubble.left.and.text.bubble.right"
-        case 1: return "sparkles"
+        case 1: return "square.stack.3d.up"
         default: return "checkmark.circle"
         }
     }
 
-    private var title: String {
+    private var title: LocalizedStringKey {
         switch step {
         case 0: return "Meet Mia"
-        case 1: return "Mia, one press away"
+        case 1: return "Mia reads your Tenshu apps"
         default: return "All set"
         }
     }
 
-    private var body_: String {
+    private var body_: LocalizedStringKey {
         switch step {
-        // ⚠ Reads only: "…and control your home" stood here, and Mia on iPhone offers no action.
-        case 0: return "Your assistant for everything in your realm. Find photos from your Drive, places from your Timeline, and what's on your calendar. Private by design."
-        case 1: return "Siri can't be replaced on iOS, but you can bind the Action Button to Mia, add the widget, and say \u{201C}Hey Siri, ask Mia\u{201D} once App Intents land."
-        default: return "Ask Mia anything, and find voice identification, model settings and more in Settings."
+        // ⚠ Reads only: Mia on iPhone offers no action.
+        case 0: return "Ask a question about your own data, and Mia shows you what it found. Mia only reads. It never changes anything."
+        case 1: return MiaCopy.readsOtherApps
+        default: return "Type your question in Chat. It is answered on this device and is not sent to a server or an AI service."
         }
     }
 }

@@ -22,7 +22,7 @@ func dataSourceName(_ kind: DataSourceKind) -> String {
 
 func dataSourceHint(_ kind: DataSourceKind) -> String {
     switch kind {
-    case .tenshuHealth: return String(localized: "Workouts you record, enter or that are detected")
+    case .tenshuHealth: return String(localized: "Workouts you record in Fit")
     // Both platform stores read the same categories, so the one hint serves both.
     case .healthConnect, .appleHealth: return String(localized: "Steps, workouts, sleep and vitals")
     @unknown default: return ""
@@ -51,10 +51,10 @@ func dataSourceStatus(_ state: DataSourceState) -> String {
         return String(localized: "Not available on this device")
     case .sample:
         return String(localized: "Sample data, not yours")
-    case .recording(let s):
-        // ⚠ The setting, not a quantity: a count of Fit's own workouts cannot be produced
-        // honestly (see `TenshuHealthInput`), and there is no import here to report on.
-        return s.autoDetect ? String(localized: "Detecting automatically") : String(localized: "Detection off")
+    case .recording:
+        // ⚠ Neither a quantity nor the detection setting: a count of Fit's own workouts cannot be
+        // produced honestly (see `TenshuHealthInput`), and iOS has no detector to report on.
+        return String(localized: "Always on")
     @unknown default:
         return ""
     }

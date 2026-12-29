@@ -50,6 +50,13 @@ class StrandApplyTypesTest {
             // A label's membership rows, and the label they point at: a label delete tombstones both.
             "tenshu/mail/label",
             "tenshu/mail/labelEntry",
+            // An inbox key: its loss would leave queued mail no device can open (threat model A51).
+            "tenshu/mail/inboxKey",
+            // An account at another provider: the device holding its login reads a missing row as a
+            // removal and forgets the login (`mail-private-email-service.md` §3.11).
+            "tenshu/mail/account",
+            // A change waiting for the login device: deleted only once made on the server.
+            "tenshu/mail/accountChange",
             "tenshu/photo/albumEntry",
             "tenshu/contact/contactSource",
             "tenshu/calendar/eventOverride",

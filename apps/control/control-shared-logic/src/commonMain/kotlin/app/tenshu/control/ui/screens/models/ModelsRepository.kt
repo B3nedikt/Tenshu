@@ -52,6 +52,7 @@ import org.tenshu.inference.InferenceCapability
 import org.tenshu.inference.InstalledModel
 import org.tenshu.inference.ModelUnavailable
 import org.tenshu.inference.availableModels
+import org.tenshu.inference.cancelModelDownload
 import org.tenshu.inference.capabilityIds
 import org.tenshu.inference.client.inferenceService
 import org.tenshu.inference.deleteModel
@@ -59,6 +60,7 @@ import org.tenshu.inference.downloadModel
 import org.tenshu.inference.IndexingPaused
 import org.tenshu.inference.downloadProgress
 import org.tenshu.inference.installedModels
+import org.tenshu.inference.modelDownloads
 import org.tenshu.inference.startDocumentIndexPass
 import org.tenshu.inference.startMediaIndexPass
 import org.tenshu.preference.client.preferenceService
@@ -117,7 +119,7 @@ data class ModelsState(
 data class ModelsCapabilities(
     /** A download can be ended. */
     val cancel: Boolean,
-    /** A download is offered twice: on Wi-Fi only, and with mobile data allowed. */
+    /** A download can be held to Wi-Fi or allowed mobile data, so the user is given the choice. */
     val cellularChoice: Boolean,
     /**
      * While one model is being downloaded no other is: a second press is **queued**
@@ -177,23 +179,35 @@ sealed interface StoreReadOnly {
 /**
  * How a `DownloadModel` call ended, by its typed reason.
  *
- * ⚠ Six failures, not one, because the screen owes each a different sentence and several of them
+ * ⚠ Ten failures, not one, because the screen owes each a different sentence and several of them
  * a different button: [TransportFailed] is worth retrying, [IntegrityFailed] fetches the same wrong
  * bytes from the same CDN, and [StoreNotOwned] / [StoreLockUnavailable] cannot succeed while this
  * process lives.
  */
-enum class ModelDownloadOutcome {
-    Landed,
-    NoCatalog,
-    UnknownModel,
-    TransportFailed,
-    IntegrityFailed,
+sealed interface ModelDownloadOutcome {
+    data object Landed : ModelDownloadOutcome
+    data object NoCatalog : ModelDownloadOutcome
+    data object UnknownModel : ModelDownloadOutcome
+    data object TransportFailed : ModelDownloadOutcome
+    data object IntegrityFailed : ModelDownloadOutcome
 
     /** Another Control process owns the model store. ⚠ Never offer a retry: it cannot work. */
-    StoreNotOwned,
+    data object StoreNotOwned : ModelDownloadOutcome
 
     /** The store's lock could not be taken at all. ⚠ Not [StoreNotOwned], and no retry either. */
-    StoreLockUnavailable,
+    data object StoreLockUnavailable : ModelDownloadOutcome
+
+    /** Not enough free space (OB-1). ⚠ The figures are the proxy's, so the row can say them. */
+    data class NeedsSpace(val neededBytes: Long, val freeBytes: Long) : ModelDownloadOutcome
+
+    /** Nothing was started: the free space, the transport or the download's record could not be read. */
+    data object NotStarted : ModelDownloadOutcome
+
+    /** A download of the model under the other mobile-data choice is running. ⚠ The request's refusal, not the download's. */
+    data object OtherCellularChoice : ModelDownloadOutcome
+
+    /** The download was cancelled while the call waited on it: what the user asked for. */
+    data object Cancelled : ModelDownloadOutcome
 }
 
 /**
@@ -336,8 +350,8 @@ data class OtherDeviceConsent(
  * feature screen's switch is the only way on.
  *
  * ⭐ `FACE_CLUSTERING` is offered with its backend (`MediaPipeFaceBackend`).
- * ⚠⚠ Settings-only and off by default (IN-D3) — never offered in onboarding
- * (`offerableInOnboarding = false`) — and withdrawing it deletes the face templates, not the names.
+ * ⚠⚠ Off by default (IN-D3): Photos' first-run sheet offers it unticked (OB-D4), and withdrawing it
+ * deletes the face templates, not the names.
  * ⭐ `PET_RECOGNITION` (`photos-pets.md` PT-3c) with its backend (`PixelPetBackend`), on the same
  * terms: Settings-only, off, and withdrawing it deletes `pets.log` — never the faces — and keeps names.
  */
@@ -358,22 +372,30 @@ internal val OfferedConsents: List<InferenceCapability> =
  * is the consent under which the pass indexes, and search shows, the text another device read out
  * of pixels (§24.10). Without it a phone can never find a scan a Mac read.
  */
-internal fun controlModelsCapabilities(documentIndex: DocumentIndexSource?): ModelsCapabilities =
+internal fun controlModelsCapabilities(documentIndex: DocumentIndexSource?, cellularChoice: Boolean = false): ModelsCapabilities =
     if (documentIndex?.indexedHere == true) {
         ControlModelsCapabilities.copy(
             features = OfferedConsents + InferenceCapability.TEXT_IN_IMAGES,
             readsTextInImagesHere = documentIndex.readsTextInImages,
+            cellularChoice = cellularChoice,
         )
     } else {
-        ControlModelsCapabilities
+        ControlModelsCapabilities.copy(cellularChoice = cellularChoice)
     }
 
+/** Bound `true` where a download may be held to Wi-Fi: Control on Android (OB-1). */
+const val MODELS_CELLULAR_CHOICE = "modelsCellularChoice"
+
+/** Bound where [MODELS_CELLULAR_CHOICE] is: the network watch behind [ModelsRepository.onUnmeteredNetwork]. */
+const val MODELS_UNMETERED_NETWORK = "modelsUnmeteredNetwork"
+
 /**
- * Control on Android and desktop. ⚠ No cancel and no cellular choice: the in-process downloader
- * has neither (`tech-debt.md`).
+ * Control on Android and desktop (`photos-feature-onboarding.md` OB-1): a download can be ended.
+ * ⚠ No mobile-data choice by default: desktop has no metered network to tell apart. Android's
+ * repository turns it on ([ClientModelsRepository]'s `cellularChoice`).
  */
 val ControlModelsCapabilities = ModelsCapabilities(
-    cancel = false,
+    cancel = true,
     cellularChoice = false,
     // ⚠ The progress stream cannot tell two downloads apart (`ModelBytes`).
     oneDownloadAtATime = true,
@@ -488,6 +510,16 @@ interface ModelsConsents {
  * Control owns it because Control owns the store — the same reason Offline maps lives here.
  */
 interface ModelsRepository : ModelsConsents {
+
+    /**
+     * Whether this device is on an unmetered network now: `false` on mobile data or none, `null`
+     * where nothing watches the network (`photos-feature-onboarding.md` §12.4). A Wi-Fi-only
+     * download says *Waiting for Wi-Fi* while it is `false`, and Control asks before a download may
+     * use mobile data. ⚠⚠ Said from the network and not
+     * from the transfer: the transport's own constraint holds a Wi-Fi-only download back on
+     * exactly this network, so the sentence is true by construction.
+     */
+    fun onUnmeteredNetwork(): Flow<Boolean?> = flowOf(null)
 
     /**
      * What this platform's repository can do. Fixed for the process, but for
@@ -637,14 +669,20 @@ class ClientModelsRepository(
      * (`drive-content-search.md` §17). ⚠ `null`, or one with no index here, draws no document row.
      */
     private val documentIndex: DocumentIndexSource? = null,
+    /** Whether a download is offered on Wi-Fi only and with mobile data: Android's transport holds it to Wi-Fi (OB-1). */
+    private val cellularChoice: Boolean = false,
+    /** [ModelsRepository.onUnmeteredNetwork]: Android's network watcher, `null` where a download is never held to Wi-Fi. */
+    private val unmeteredNetwork: Flow<Boolean?>? = null,
     /** ⚠ The process's, not a screen's: a download goes on, and is followed, with no screen open. */
     scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
     private val consentHalf: ClientModelsConsents = ClientModelsConsents(client, devices, controlModelsCapabilities(documentIndex).features),
 ) : ModelsRepository, ModelsConsents by consentHalf {
 
-    override val capabilities: ModelsCapabilities get() = controlModelsCapabilities(documentIndex)
+    override val capabilities: ModelsCapabilities get() = controlModelsCapabilities(documentIndex, cellularChoice)
 
     override fun lastCoverage(): Flow<IndexCoverage?> = coverage?.coverage ?: flowOf(null)
+
+    override fun onUnmeteredNetwork(): Flow<Boolean?> = unmeteredNetwork ?: flowOf(null)
 
     private val ledger = ModelsLedger(
         calls = ClientModelCalls(client),
@@ -655,13 +693,12 @@ class ClientModelsRepository(
 
     override fun models(): Flow<ModelsState> = ledger.state
 
-    // ⚠ [allowsCellular] is not sent: `DownloadModel` carries no such choice, and nothing here
-    // restricts a download to Wi-Fi ([ModelsCapabilities.cellularChoice] is false).
-    override suspend fun download(modelId: String, allowsCellular: Boolean): ModelActionResult = ledger.download(modelId)
+    // ⚠ Sent as asked; where there is no metered network to tell apart (desktop) the screen offers
+    // no choice ([ModelsCapabilities.cellularChoice]) and the proxy's transport ignores it.
+    override suspend fun download(modelId: String, allowsCellular: Boolean): ModelActionResult =
+        ledger.download(modelId, allowsCellular)
 
-    /** ⚠ Never asked: [ModelsCapabilities.cancel] is false, and there is no operation to send. */
-    override suspend fun cancel(modelId: String): ModelActionResult =
-        ModelActionResult.Refused(ModelActionResult.Why.Unnamed)
+    override suspend fun cancel(modelId: String): ModelActionResult = ledger.cancel(modelId)
 
     override suspend fun checkAgain() = ledger.checkAgain()
 
@@ -1060,14 +1097,25 @@ private class ClientModelCalls(private val client: TenshuClient) : ModelCalls {
         }.getOrDefault(ModelRead.NoAnswer)
     }
 
-    override suspend fun download(modelId: String): ModelDownloadOutcome =
-        client.inferenceService.downloadModel(modelId).fold(
+    override suspend fun download(modelId: String, allowsCellular: Boolean): ModelDownloadOutcome =
+        client.inferenceService.downloadModel(modelId, allowsCellular).fold(
             onSuccess = { ModelDownloadOutcome.Landed },
-            // ⚠ Typed, so the four reasons survive to the screen. Anything untyped is treated as a
+            // ⚠ Typed, so the reasons survive to the screen. Anything untyped is treated as a
             // transport failure — the retryable bucket, because denying someone the button that
             // would have worked is the worse of the two mistakes.
-            onFailure = { error -> downloadOutcomeFor((error as? ModelUnavailable)?.reason?.get()) },
+            onFailure = { error ->
+                val typed = error as? ModelUnavailable
+                downloadOutcomeFor(typed?.reason?.get(), typed?.message?.get())
+            },
         )
+
+    override suspend fun cancel(modelId: String): Boolean =
+        client.inferenceService.cancelModelDownload(modelId) is TResult.Success
+
+    override suspend fun underWay(): Map<String, Boolean>? = runCatchingCancellable {
+        val result = client.inferenceService.modelDownloads()
+        (result as? TResult.Success)?.value?.toList()?.associate { it.modelId.get() to it.allowsCellular.get() }
+    }.getOrNull()
 
     override fun progress(modelId: String): Flow<ModelBytes> =
         // ⚠ The id is the proxy's stamp on the tick, never the id asked for: see [ModelBytes].
@@ -1100,6 +1148,7 @@ private class ClientModelCalls(private val client: TenshuClient) : ModelCalls {
  *
  * @param stale [available] is the catalog as it was last read; the read after it failed.
  * @param fetching the models a download of is running, each with the last tick seen (or none yet).
+ * @param wifiOnly those of [fetching] whose download was asked for on Wi-Fi only.
  * @param last how a download last ended, shown only under the catalog version it asked for.
  * @param catalogRead `false` while the first catalog read has not answered: [available] is then
  *   `null` because nothing was read yet, which is not *could not be read*.
@@ -1109,14 +1158,15 @@ internal fun modelsSnapshot(
     available: List<ModelFacts>?,
     stale: Boolean = false,
     fetching: Map<String, ModelBytes?> = emptyMap(),
+    wifiOnly: Set<String> = emptySet(),
     last: Map<String, LastDownload> = emptyMap(),
     catalogRead: Boolean = true,
 ): ModelsAvailability.Listed {
     val resident = installed.associateBy { it.modelId }
     fun download(modelId: String, cataloguedBytes: Long?) = fetching[modelId].let { tick ->
-        // ⚠ Nothing restricts an in-process download to Wi-Fi, and nothing can hold one.
+        // ⚠ Nothing can hold a download back here but its network: what is held is said in its row.
         ModelSetup.Download(
-            allowsCellular = true,
+            allowsCellular = modelId !in wifiOnly,
             writtenBytes = tick?.written,
             totalBytes = tick?.total ?: cataloguedBytes ?: 0L,
             held = null,
@@ -1204,13 +1254,22 @@ internal fun deleteOutcomeFor(reason: String?): ModelDeleteOutcome = when (reaso
     else -> ModelDeleteOutcome.Failed
 }
 
-/** The same for [org.tenshu.inference.DownloadModel]. ⚠ Unnamed failures stay in the retryable bucket. */
-internal fun downloadOutcomeFor(reason: String?): ModelDownloadOutcome = when (reason) {
+/**
+ * The same for [org.tenshu.inference.DownloadModel]. ⚠ Unnamed failures stay in the retryable bucket,
+ * and so does a space refusal whose [message] carries no figures: a row cannot say what it was not told.
+ */
+internal fun downloadOutcomeFor(reason: String?, message: String? = null): ModelDownloadOutcome = when (reason) {
     ModelUnavailable.Reasons.NO_CATALOG -> ModelDownloadOutcome.NoCatalog
     ModelUnavailable.Reasons.UNKNOWN_MODEL -> ModelDownloadOutcome.UnknownModel
     ModelUnavailable.Reasons.INTEGRITY_FAILED -> ModelDownloadOutcome.IntegrityFailed
     ModelUnavailable.Reasons.STORE_NOT_OWNED -> ModelDownloadOutcome.StoreNotOwned
     ModelUnavailable.Reasons.STORE_LOCK_UNAVAILABLE -> ModelDownloadOutcome.StoreLockUnavailable
+    ModelUnavailable.Reasons.NOT_ENOUGH_SPACE -> ModelUnavailable.Space.read(message)
+        ?.let { (needed, free) -> ModelDownloadOutcome.NeedsSpace(needed, free) }
+        ?: ModelDownloadOutcome.TransportFailed
+    ModelUnavailable.Reasons.NOT_STARTED -> ModelDownloadOutcome.NotStarted
+    ModelUnavailable.Reasons.OTHER_CELLULAR_CHOICE -> ModelDownloadOutcome.OtherCellularChoice
+    ModelUnavailable.Reasons.CANCELLED -> ModelDownloadOutcome.Cancelled
     else -> ModelDownloadOutcome.TransportFailed
 }
 

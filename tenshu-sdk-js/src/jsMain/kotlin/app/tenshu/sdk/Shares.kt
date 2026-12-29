@@ -3,6 +3,7 @@
 package app.tenshu.sdk
 
 import app.tenshu.sdk.internal.JsRuntime
+import app.tenshu.sdk.internal.awaitRealmKeys
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.flow.first
@@ -53,6 +54,7 @@ object Shares {
     fun create(path: String, expiresAtMillis: Double, maxOpens: Int): Promise<dynamic> =
         GlobalScope.promise {
             JsRuntime.awaitReady()
+            if (!awaitRealmKeys()) return@promise null
             val client = JsRuntime.tenshuClient
             client.fileService.defaultFileSystem.shareLink(
                 path = path,
@@ -105,13 +107,14 @@ object Shares {
     }
 
     /**
-     * Revoke a link share by id (Eager-flips `revoked` + `DELETE`s the relay
-     * record). Resolves `true` on success, `false` on any error. The caller
-     * should re-[list] afterwards (or the realm's reactive projection updates
+     * Revoke a link share by id (`DELETE`s the relay record, then Eager-flips
+     * `revoked`). ⚠⚠ `false` means the link may still open: say so, never hide it.
+     * The caller should re-[list] afterwards (or the realm's reactive projection updates
      * other devices) — the flipped row stays in the list with a Revoked badge.
      */
     fun revoke(shareId: String): Promise<Boolean> = GlobalScope.promise {
         JsRuntime.awaitReady()
+        if (!awaitRealmKeys()) return@promise false
         JsRuntime.tenshuClient.fileService.defaultFileSystem.revokeShareLink(shareId).fold(
             onSuccess = { true },
             onFailure = { false },

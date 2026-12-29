@@ -73,7 +73,8 @@
 
         <activity
             android:name=".MainActivity"
-            android:exported="true">
+            android:exported="true"
+            android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -142,7 +143,7 @@
              grants — only Drive's own process ever opens the uri (MediaPlayer reads in-process,
              then hands a raw fd to the media server), so the stream never leaves the app here. -->
         <provider
-            android:name="app.tenshu.drive.ui.common.StreamingVideoProvider"
+            android:name="app.tenshu.ui.video.StreamingVideoProvider"
             android:authorities="${applicationId}.streaming"
             android:exported="false"
             android:grantUriPermissions="false" />

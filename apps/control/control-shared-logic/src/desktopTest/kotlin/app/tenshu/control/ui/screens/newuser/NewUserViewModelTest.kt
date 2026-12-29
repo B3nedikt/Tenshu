@@ -83,13 +83,110 @@ class NewUserViewModelTest {
         )
         vm.onUseDeviceProtection()
         advanceUntilIdle()
-        assertFalse(vm.uiState.value.syncFunded, "no storage yet: the page offers Turn on sync")
+        assertFalse(vm.uiState.value.syncFunded, "no storage yet: the page says local only")
 
         funded.value = true // signed in, and the entitlement synced back
         advanceUntilIdle()
 
         assertTrue(vm.uiState.value.syncFunded)
         assertEquals(NewUserStep.YoureSetUp, vm.uiState.value.step, "still left through Continue")
+    }
+
+    // ---- The plan step ----------------------------------------------------------------------
+
+    private fun offeringPlans(funded: MutableStateFlow<Boolean> = MutableStateFlow(false)) =
+        NewUserViewModel(
+            FakeSyncRepository(), FakeBiometricUnlockDelegate(available = true),
+            syncFunded = funded, offerPlans = true,
+        )
+
+    @Test
+    fun aNewRealm_isOfferedAPlan_beforeYoureSetUp() = vmTest { vms ->
+        val vm = vms.own(offeringPlans())
+        vm.onUseDeviceProtection()
+        advanceUntilIdle()
+        assertEquals(NewUserStep.ChoosePlan, vm.uiState.value.step)
+    }
+
+    @Test
+    fun theExpertLockPath_isOfferedAPlanToo() = vmTest { vms ->
+        val vm = vms.own(offeringPlans())
+        vm.onShowAdvancedUnlock()
+        vm.onChoosePassphrase()
+        vm.onUnlockPassphraseChanged("strongphrase")
+        vm.onUnlockPassphraseConfirmChanged("strongphrase")
+        vm.onUnlockSetupSubmit()
+        advanceUntilIdle()
+        assertEquals(NewUserStep.ChoosePlan, vm.uiState.value.step)
+    }
+
+    @Test
+    fun notNow_leavesThePlanStep_withTheRealmStillLocal() = vmTest { vms ->
+        val vm = vms.own(offeringPlans())
+        vm.onUseDeviceProtection()
+        advanceUntilIdle()
+
+        vm.onSkipPlan()
+
+        assertEquals(NewUserStep.YoureSetUp, vm.uiState.value.step)
+        assertFalse(vm.uiState.value.syncFunded, "skipping buys nothing: the last page still says local only")
+    }
+
+    @Test
+    fun storageArrivingOnThePlanStep_doesNotLeaveIt() = vmTest { vms ->
+        val funded = MutableStateFlow(false)
+        val vm = vms.own(offeringPlans(funded))
+        vm.onUseDeviceProtection()
+        advanceUntilIdle()
+
+        funded.value = true // signed in, bought or redeemed on a screen pushed over this one
+        advanceUntilIdle()
+
+        assertEquals(NewUserStep.ChoosePlan, vm.uiState.value.step)
+        assertTrue(vm.uiState.value.syncFunded)
+    }
+
+    @Test
+    fun comingBackWithoutStorage_staysOnThePlanStep() = vmTest { vms ->
+        val funded = MutableStateFlow(false)
+        val vm = vms.own(offeringPlans(funded))
+        vm.onUseDeviceProtection()
+        advanceUntilIdle()
+
+        funded.value = false // a cancelled sign-in or checkout changes nothing
+        advanceUntilIdle()
+
+        assertEquals(NewUserStep.ChoosePlan, vm.uiState.value.step)
+    }
+
+    @Test
+    fun aRealmThatAlreadyHasStorage_isNotAskedToChoose() = vmTest { vms ->
+        val vm = vms.own(offeringPlans(MutableStateFlow(true)))
+        advanceUntilIdle()
+        vm.onUseDeviceProtection()
+        advanceUntilIdle()
+        assertEquals(NewUserStep.YoureSetUp, vm.uiState.value.step)
+    }
+
+    @Test
+    fun storageArriving_movesNoOtherStep() = vmTest { vms ->
+        val funded = MutableStateFlow(false)
+        val vm = vms.own(offeringPlans(funded))
+        funded.value = true
+        advanceUntilIdle()
+        assertEquals(NewUserStep.SetupUnlock, vm.uiState.value.step, "nothing is skipped before the realm exists")
+
+        vm.onSkipPlan()
+        assertEquals(NewUserStep.SetupUnlock, vm.uiState.value.step, "Not now only leaves the plan step")
+    }
+
+    /** A surface that cannot draw the step (iOS, until it has one) must never be sent to it. */
+    @Test
+    fun withoutOfferPlans_theFlowIsUnchanged() = vmTest { vms ->
+        val vm = vms.own(NewUserViewModel(FakeSyncRepository(), FakeBiometricUnlockDelegate(available = true)))
+        vm.onUseDeviceProtection()
+        advanceUntilIdle()
+        assertEquals(NewUserStep.YoureSetUp, vm.uiState.value.step)
     }
 
     @Test

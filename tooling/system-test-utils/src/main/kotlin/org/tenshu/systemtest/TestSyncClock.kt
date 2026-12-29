@@ -8,8 +8,8 @@ import kotlin.time.Duration
  * runtime reads, frozen until the test moves it.
  *
  * What reads it: each device's `initSyncService(nowMs)`. That is the scheduler's three
- * `RejectionBackoff` windows (`402` entitlement, `401` registration, `507` storage), relay
- * reachability, the health row's stamps, the shared-realm runtimes and the HLC-divergence tracker.
+ * `RejectionBackoff` windows (`402` entitlement, `401` registration, `507` storage), the shared
+ * realms' push hold, relay reachability, the health row's stamps, the shared-realm runtimes and the HLC-divergence tracker.
  * So a test can stand a device inside a backoff window for as many ticks as it likes, then
  * [advance] across it and tick once more. The window's length is still the backoff's own; the test
  * decides only *when* it has passed.

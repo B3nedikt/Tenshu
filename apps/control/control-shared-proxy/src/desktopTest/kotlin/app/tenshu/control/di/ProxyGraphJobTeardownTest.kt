@@ -82,6 +82,7 @@ class ProxyGraphJobTeardownTest {
         koin.get<TenshuClient>()
         koin.get<HostPairingMonitor>()
         koin.get<PendingRequestsRepository>()
+        koin.get<org.tenshu.inference.proxy.FeatureSetup>()
     }
 
     private val CoroutineScope.job: Job get() = assertNotNull(coroutineContext[Job], "a scope with no job cannot be cancelled")
@@ -230,6 +231,7 @@ class ProxyGraphJobTeardownTest {
             ProxyGraphJob.Owners.SCHEMA_ANNOUNCER,
             ProxyGraphJob.Owners.HOST_PAIRING_MONITOR,
             ProxyGraphJob.Owners.PENDING_REQUESTS,
+            ProxyGraphJob.Owners.FEATURE_SETUP,
         )
     }
 }

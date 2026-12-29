@@ -7,10 +7,8 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 // AEAD-shape correctness: encrypt/decrypt round-trips, length checks,
-// authentication failure on tampered ciphertext. Doesn't pin known
-// XChaCha20-Poly1305 vectors against the JVM impl alone — the cross-
-// backend interop test (`AeadCrossBackendTest` in tenshu-sdk-js) is the
-// real "does this match the spec" anchor.
+// authentication failure on tampered ciphertext. The known answers that
+// tie this backend to the others are in `CryptoBackendVectorsTest`.
 class BouncyCastleAeadBackendTest {
 
     private val backend = BouncyCastleAeadBackend()

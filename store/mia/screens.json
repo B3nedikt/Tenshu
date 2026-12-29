@@ -1,5 +1,5 @@
 {
-  "about": "Every screen name scripts/store-screenshots.sh mia captures for Tenshu Mia (`captured`, from the UI test in `uiTests`). Mia keeps no data of its own: the walk first fills the realm through Drive's, Calendar's and (iPhone only) Fit's own seed launches, then asks Mia questions the grammar answers from those rows (docs/how-to/store-screenshots.md §3g). `devices` limits a screen to the devices whose walk captures it. Settings is never captured: every row there is a \"Coming soon\" placeholder. Adding a capture means adding it here. Docs: docs/how-to/store-screenshots.md §5.",
+  "about": "Every screen name scripts/store-screenshots.sh mia captures for Tenshu Mia (`captured`, from the UI test in `uiTests`). Mia keeps no data of its own: the walk first fills the realm through Drive's, Calendar's and (iPhone only) Fit's own seed launches, then asks Mia questions the grammar answers from those rows (docs/how-to/store-screenshots.md §3g). `devices` limits a screen to the devices whose walk captures it. Settings is not captured. ⚠⚠ The App Store listing takes only the screens App Review can reproduce (listing.json). Adding a capture means adding it here. Docs: docs/how-to/store-screenshots.md §5.",
   "version": 1,
   "platform": "ios",
   "appearances": [

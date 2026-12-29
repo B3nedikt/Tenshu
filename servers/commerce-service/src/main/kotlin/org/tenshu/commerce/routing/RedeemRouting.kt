@@ -34,6 +34,7 @@ import java.util.Base64
 fun Route.configureRedeemRouting(
     store: CommerceStore,
     minter: EntitlementMinter,
+    sessionTtlMs: Long,
     now: () -> Long = System::currentTimeMillis,
     /** Failed redemptions per client per window; `limit <= 0` (this default) is no budget. */
     failuresPerClient: RateLimiter = RateLimiter(limit = 0, windowMs = AccountRateLimits.HOUR_MS),
@@ -69,21 +70,19 @@ fun Route.configureRedeemRouting(
         // never learns, `/token` would keep reporting the old tier, and the code would be gone. That
         // is exactly the failure this binding exists to prevent, so it must not be reachable by
         // presenting a stale session.
-        // ⚠ Two calls on purpose. `gateBySession` owns the authorization semantics (validity,
-        // expiry-with-cleanup, and the closed-account refusal) and must stay the single place those
-        // live — but it returns `Authorized(ownerId, productId)` and never exposes the account id,
-        // which is what the ledger row needs. So: gate for the decision, session for the identity.
         val boundAccountId: String? = request.sessionToken?.let { token ->
-            when (store.gateBySession(token, nowMs)) {
-                // `NoEntitlement` is a REAL account, and in fact the common case here: a fresh Free
-                // signup has a session and a ledger row, but a redeem may also precede any grant.
-                is SessionGateResult.Authorized, SessionGateResult.NoEntitlement ->
-                    store.getSession(SessionTokens.hash(token))?.accountId
-                SessionGateResult.NoSession, SessionGateResult.AccountClosed -> {
-                    call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "session_invalid"))
-                    return@post
-                }
+            val accountId = when (val gate = store.gateBySession(token, nowMs, sessionTtlMs)) {
+                is SessionGateResult.Authorized -> gate.accountId
+                // A REAL account all the same: a redeem may precede any grant. Gone by now = signed out
+                // since the gate read it, so it is refused like any dead session.
+                SessionGateResult.NoEntitlement -> store.getSession(SessionTokens.hash(token))?.accountId
+                SessionGateResult.NoSession, SessionGateResult.AccountClosed -> null
             }
+            if (accountId == null) {
+                call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "session_invalid"))
+                return@post
+            }
+            accountId
         }
 
         // ⚠⚠ The spend IS the decision (threat model T-CB-18). The row read above may be stale by

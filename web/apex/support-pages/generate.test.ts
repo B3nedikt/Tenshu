@@ -50,9 +50,9 @@ const site = await buildSupportSite({ chrome })
 const PLATFORMS: Record<string, readonly string[]> = {
   control: ['android', 'ios', 'macos', 'web', 'windows'],
   drive: ['android', 'ios', 'macos', 'web', 'windows'],
-  // Calendar, Contacts and Fit are not distributed on macOS, Windows or the web yet; Photos is on
-  // Windows (the Microsoft Store listing links its support page), not on macOS or the web.
-  calendar: ['android', 'ios'],
+  // Contacts and Fit are not distributed on macOS, Windows or the web yet; Photos and Calendar are on
+  // Windows (their Microsoft Store listings link their support pages), not on macOS or the web.
+  calendar: ['android', 'ios', 'windows'],
   contacts: ['android', 'ios'],
   fit: ['android', 'ios'],
   photos: ['android', 'ios', 'windows'],
@@ -137,7 +137,7 @@ describe('support pages', () => {
       expect(file.content).not.toContain('class="site-footer')
       if (lang !== 'en') continue // the copy checks below are the English chrome's
       // Docs and Support in the bar; Support is the current section and leads to the hub.
-      expect(shared.header).toContain('href="https://github.com/B3nedikt/Tenshu/tree/master/docs"')
+      expect(shared.header).toContain('href="/how-it-works"')
       expect(shared.header).toMatch(new RegExp(`<a href="${supportHref}" aria-current="page"[^>]*>Support</a>`))
       // The CTA as a logged-out visitor sees it: a plain link to /start.
       expect(shared.header).toMatch(/<a [^>]*href="\/start"[^>]*>(Get started|Coming soon)<\/a>/)
@@ -177,9 +177,10 @@ describe('support pages', () => {
       const footer = page.html.slice(page.html.lastIndexOf('<footer'))
       const pickers = [...pickersOf(head), ...pickersOf(footer)]
       expect(pickers, page.url).toHaveLength(2)
-      // The page head's opens downwards at the trailing edge; the footer's opens upwards.
+      // Both sit at the trailing edge and line their list up with it: the page head's opens
+      // downwards, the footer's upwards.
       expect(pickers[0], page.url).toMatch(/<ul class="[^"]*top-full[^"]*right-0/)
-      expect(pickers[1], page.url).toMatch(/<ul class="[^"]*bottom-full[^"]*left-0/)
+      expect(pickers[1], page.url).toMatch(/<ul class="[^"]*bottom-full[^"]*right-0/)
       for (const picker of pickers) {
         // The summary is labelled ("Language" in the page's language, then the current one's name)
         // and shows the current language in its own name. No aria-expanded: <summary> reports it,

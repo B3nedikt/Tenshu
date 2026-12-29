@@ -1,5 +1,6 @@
 package app.tenshu.contacts.data
 
+import kotlinx.coroutines.flow.first
 import app.tenshu.contacts.model.Contact
 import app.tenshu.contacts.model.OwnProfile
 import app.tenshu.contacts.model.OwnProfileRead
@@ -57,5 +58,27 @@ class FailedReadMappingTest {
         val none = ListLoadState.Loaded(emptyList<Nothing>())
 
         assertEquals(ListLoadState.Loaded(listOf(mira)), joinedContacts(people, none, none, ListLoadState.Failed))
+        // Photos still loading do not hold the address book back.
+        assertEquals(ListLoadState.Loaded(listOf(mira)), joinedContacts(people, none, none, ListLoadState.Loading))
+    }
+
+    /** The repository's composition: a photo read that has not answered yet never holds the list. */
+    @Test
+    fun anUnansweredPhotoReadDoesNotHoldTheList() = kotlinx.coroutines.test.runTest {
+        val people = ListLoadState.Loaded(listOf(mira))
+        val none = ListLoadState.Loaded(emptyList<Nothing>())
+        val neverAnswers = kotlinx.coroutines.flow.flow<ListLoadState<Pair<String, ByteArray>>> {
+            kotlinx.coroutines.awaitCancellation()
+        }
+
+        val first = kotlinx.coroutines.withTimeout(5_000) {
+            joinedContactsFlow(
+                kotlinx.coroutines.flow.flowOf(people),
+                kotlinx.coroutines.flow.flowOf(none),
+                kotlinx.coroutines.flow.flowOf(none),
+                neverAnswers,
+            ).first()
+        }
+        assertEquals(ListLoadState.Loaded(listOf(mira)), first)
     }
 }

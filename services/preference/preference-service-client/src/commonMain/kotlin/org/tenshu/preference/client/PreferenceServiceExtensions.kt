@@ -161,6 +161,24 @@ suspend fun <T> PreferenceService.readOnce(pref: Preference<T>): T {
 }
 
 /**
+ * [readOnce] that can say **"could not read"**: `null` when the realm's settings could not be read at
+ * all, [Preference.default] only for an absent or undecodable row. The realm twin of
+ * [readOnceForDeviceOrNull], for the same kind of decision.
+ */
+suspend fun <T> PreferenceService.readOnceOrNull(pref: Preference<T>): T? {
+    val result = try {
+        realmSettings.getAll()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Throwable) {
+        return null
+    }
+    val rows = (result as? TResult.Success)?.value?.toList() ?: return null
+    val row = rows.firstOrNull { it.preferenceId.get() == pref.id }
+    return pref.adapter.fromData(row?.value) ?: pref.default
+}
+
+/**
  * Reactive per-device read: emits [pref]'s value for [deviceId], re-emitting on
  * change. Falls back to [Preference.default] when the `(deviceId, preferenceId)`
  * row is absent or undecodable. The canonical reader for DEVICE-scoped

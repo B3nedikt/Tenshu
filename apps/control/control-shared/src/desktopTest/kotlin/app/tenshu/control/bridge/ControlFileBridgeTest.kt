@@ -67,6 +67,16 @@ class ControlFileBridgeTest {
     }
 
     @Test
+    fun aKeptItemSaysSo_andBecomingKeptIsAChange() {
+        // Nothing kept: no `kept` key, so an older extension reads exactly what it always did.
+        assertTrue("kept" !in fileItemMap(file))
+        assertEquals("self", fileItemMap(folder.copy(kept = FileProviderKept.KEPT_SELF))["kept"])
+        assertEquals("folder", fileItemMap(file.copy(kept = FileProviderKept.KEPT_BY_FOLDER))["kept"])
+        // The change feed diffs versions: without this a newly kept item would never reach Finder.
+        assertTrue(file.version() != file.copy(kept = FileProviderKept.KEPT_BY_FOLDER).version())
+    }
+
+    @Test
     fun fileItemMapKeepsNullsForFolderTimestampsAndCategory() {
         val map = fileItemMap(folder)
         assertEquals(true, map["isFolder"])

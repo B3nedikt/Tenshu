@@ -4,6 +4,7 @@ package app.tenshu.sdk
 
 import app.tenshu.sdk.internal.DocumentSearchPlugin
 import app.tenshu.sdk.internal.JsRuntime
+import app.tenshu.sdk.internal.deleteWithKeys
 import app.tenshu.sdk.internal.failureResult
 import app.tenshu.sdk.internal.okResult
 import app.tenshu.sdk.internal.generatePreview
@@ -58,7 +59,6 @@ import org.tenshu.core.file.Size
 import org.tenshu.core.file.files
 import org.tenshu.core.file.path
 import org.tenshu.core.file.system.createFolder
-import org.tenshu.core.file.system.deleteFile
 import org.tenshu.core.file.system.hasLocalData
 import org.tenshu.core.file.system.moveFile
 import org.tenshu.core.file.system.uploadFile
@@ -424,8 +424,7 @@ object FileSystem {
     // Mirrors `TenshuFilesRepository.deleteFile`.
     fun delete(path: String): Promise<Boolean> = GlobalScope.promise {
         JsRuntime.awaitReady()
-        val client = JsRuntime.tenshuClient
-        client.fileService.defaultFileSystem.deleteFile(path).fold(
+        deleteWithKeys(path).fold(
             onSuccess = { true },
             onFailure = { false },
         )

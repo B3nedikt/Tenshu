@@ -39,7 +39,8 @@ object MacImageDecoder {
     /** Generous ceiling; a 50 MP HEIC decodes in well under a second in practice. */
     private const val TIMEOUT_SECONDS = 20L
 
-    private val helper: java.io.File? by lazy {
+    /** The helper binary, which also takes a frame out of a video ([MacVideoFrame]). */
+    internal val helper: java.io.File? by lazy {
         val isMac = System.getProperty("os.name").orEmpty().startsWith("Mac", ignoreCase = true)
         if (isMac) HELPER.resolve() else null
     }

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- ADR 0016: Photos' catalogue starts with the Control banner and walls (ADR 0025); the rest of
-         the app's strings follow in the i18n rollout. Bare apostrophes, never \' (docs/agent.md). -->
+         the app's strings follow in the i18n rollout. Bare apostrophes, never ' (docs/agent.md). -->
     <string name="photos_control_wall_title">Set up Tenshu Control</string>
     <string name="photos_control_not_set_up">Tenshu Control is installed but isn't set up on this device yet. Photos keeps your library in Control — open it to start fresh or join your other devices, then come back.</string>
     <string name="photos_control_open_action">Open Control</string>
@@ -18,6 +18,10 @@
     <string name="photos_control_fenced_update_app">This device is behind the rest of your realm and has stopped receiving photos. Update Photos to catch up.</string>
     <string name="photos_control_fenced_update_both">This device is behind the rest of your realm and has stopped receiving photos. Update Photos and Tenshu Control to catch up.</string>
     <string name="photos_control_fenced_update_unknown">This device is behind the rest of your realm and has stopped receiving photos. Update Tenshu on this device to catch up.</string>
+    <string name="photos_control_held_update_app">Update Photos to get new photos. New photos from your other devices will appear after the update, and photos can't be changed on this device until then. Everything already here is safe.</string>
+    <string name="photos_control_held_update_both">Update Photos and Tenshu Control to get new photos. New photos from your other devices will appear after the update, and photos can't be changed on this device until then. Everything already here is safe.</string>
+    <string name="photos_control_held_update_control">Update Tenshu Control to get new photos. New photos from your other devices will appear after the update, and photos can't be changed on this device until then. Everything already here is safe.</string>
+    <string name="photos_control_held_update_unknown">Update Tenshu on this device to get new photos. New photos from your other devices will appear after the update, and photos can't be changed on this device until then. Everything already here is safe.</string>
     <!-- The bar / rail (navigation/PhotosNavItems.kt). "Photos" is the app's own name and stays
          untranslated, as on iOS. -->
     <string name="photos_nav_photos">Photos</string>
@@ -62,9 +66,21 @@
     <string name="photos_viewer_about">About</string>
     <string name="photos_viewer_about_hide">Hide about</string>
     <string name="photos_viewer_revert">Revert to original</string>
+    <string name="photos_viewer_captions_show">Show captions</string>
+    <string name="photos_viewer_captions_hide">Hide captions</string>
+    <string name="photos_viewer_caption_title">Caption</string>
+    <string name="photos_viewer_caption_add">Add a caption</string>
+    <string name="photos_viewer_caption_edit">Edit caption</string>
+    <string name="photos_viewer_caption_save">Save</string>
+    <string name="photos_viewer_caption_remove">Remove</string>
+    <string name="photos_viewer_caption_cancel">Cancel</string>
+    <string name="photos_viewer_caption_failed">The caption couldn't be saved.</string>
+    <string name="photos_viewer_caption_in_file">In the file: %1$s</string>
     <string name="photos_viewer_edit">Edit</string>
     <string name="photos_viewer_add_to">Add to</string>
     <string name="photos_viewer_bin">Bin</string>
+    <string name="photos_viewer_play_video">Play video</string>
+    <string name="photos_viewer_video_failed">This video couldn't be played.</string>
     <string name="photos_viewer_not_downloaded">This photo hasn't been downloaded to this device yet.</string>
     <string name="photos_viewer_unsupported_format">This photo is on this device, but its format can't be opened here.</string>
     <string name="photos_viewer_albums">Albums</string>
@@ -80,6 +96,7 @@
     <string name="photos_album_create_failed">Tenshu couldn’t save the album right now. Try again in a moment.</string>
     <string name="photos_selection_clear">Clear selection</string>
     <string name="photos_selection_trash">Move to trash</string>
+    <string name="photos_save_to_device">Save to device</string>
     <string name="photos_revert_title">Revert to original?</string>
     <string name="photos_revert_body">Your edits to this photo will be removed. This can’t be undone.</string>
     <string name="photos_revert_action">Revert</string>
@@ -214,6 +231,11 @@
     <string name="photos_section_things">Things</string>
     <string name="photos_section_years">Years</string>
     <string name="photos_search_badge_semantic">looks like this</string>
+    <string name="photos_search_badge_place">at %1$s</string>
+    <!-- PS-2: %1$s is the country's name as PhotoSearchCopy.countryName gives it, its article included ("the Netherlands"). -->
+    <string name="photos_search_badge_country">in %1$s</string>
+    <string name="photos_search_badge_online_place">in %1$s (online)</string>
+    <string name="photos_search_look_up_online">Look it up online</string>
     <string name="photos_search_badge_tagged">tagged</string>
     <string name="photos_search_badge_tagged_as">tagged "%1$s"</string>
     <!-- Settings topics ST-2/ST-3 (control-settings-topics.md §12, §13): opening a model page, and the first-run offer. -->
@@ -222,12 +244,6 @@
     <string name="photos_model_setup_old_control">This version of Control can't open that page. Open Control and go to Settings → Models.</string>
     <string name="photos_model_setup_not_in_front">Control didn't open, because Photos wasn't in front.</string>
     <string name="photos_model_setup_other">Control didn't open. Open it and go to Settings → Models.</string>
-    <string name="photos_offer_title_search">Search photos by description</string>
-    <string name="photos_offer_title_pets">Group your photos by the cats and dogs in them</string>
-    <string name="photos_offer_body_about">A download of about %1$d MB. Looking through your photos uses battery, so it runs on this device while it's idle and charging.</string>
-    <string name="photos_offer_body_up_to">A download of up to %1$d MB. Looking through your photos uses battery, so it runs on this device while it's idle and charging.</string>
-    <string name="photos_offer_set_up">Set up in Control</string>
-    <string name="photos_offer_not_now">Not now</string>
     <!-- SS-4c (suite-sync-status.md §14.2): the preview backfill's status line in Settings.
          %1$s / %2$s are already-grouped numbers (photos_preview_backfill_group_separator). -->
     <string name="photos_preview_backfill_title">Previews on this device</string>
@@ -245,4 +261,76 @@
     </plurals>
     <!-- The thousands separator for the counts above: 1,240. -->
     <string name="photos_preview_backfill_group_separator">,</string>
+    <string name="photos_setup_title">Set up Photos</string>
+    <string name="photos_setup_intro">Everything runs on this device. You can change it later in Settings.</string>
+    <string name="photos_setup_group_backup">Back up</string>
+    <string name="photos_setup_group_find">Find your photos</string>
+    <string name="photos_setup_backup_title">Back up this device's photos</string>
+    <string name="photos_setup_backup_line">Copies your photos to your other devices, end-to-end encrypted.</string>
+    <string name="photos_setup_videos_title">Videos too</string>
+    <string name="photos_setup_search_title">By what's in them</string>
+    <string name="photos_setup_search_line">Search for things like "beach" or "red car".</string>
+    <string name="photos_setup_words_title">By the words in them</string>
+    <string name="photos_setup_words_line">Signs, receipts and screenshots. Also makes Drive documents searchable.</string>
+    <string name="photos_setup_people_title">People</string>
+    <string name="photos_setup_people_line">Groups photos of the same person. Face data stays on this device; only names sync. Off deletes it.</string>
+    <string name="photos_setup_pets_title">Pets</string>
+    <string name="photos_setup_pets_line">Groups your cats and dogs so you can name them.</string>
+    <string name="photos_setup_size">%1$d MB</string>
+    <string name="photos_setup_no_download">No download</string>
+    <string name="photos_setup_ready">Ready</string>
+    <string name="photos_setup_already">Already downloaded</string>
+    <string name="photos_setup_elsewhere">On for your other devices. Turn on here too?</string>
+    <string name="photos_setup_mobile_title">Also use mobile data</string>
+    <string name="photos_setup_total_wifi">%1$d MB to download, waits for Wi-Fi</string>
+    <string name="photos_setup_total">%1$d MB to download</string>
+    <string name="photos_setup_total_none">Nothing to download</string>
+    <string name="photos_setup_skip">Skip</string>
+    <string name="photos_setup_continue">Continue</string>
+    <string name="photos_settings_recognition">On-device recognition</string>
+    <string name="photos_settings_search_title">Objects and scenes</string>
+    <string name="photos_settings_words_title">Text in photos</string>
+    <string name="photos_settings_recognition_note">AI models on this device can look through your photos. Your photos aren't sent anywhere for this. The models are in Control, under Settings → Models.</string>
+    <string name="photos_setup_on">On</string>
+    <string name="photos_setup_off">Off</string>
+    <string name="photos_strip_search">Getting search ready</string>
+    <string name="photos_strip_words">Reading the text in your photos</string>
+    <string name="photos_strip_people">Finding people</string>
+    <string name="photos_strip_pets">Finding pets</string>
+    <string name="photos_strip_waiting">Waiting</string>
+    <string name="photos_strip_mb">%1$d of %2$d MB</string>
+    <string name="photos_strip_photos">Indexing %1$d of %2$d</string>
+    <string name="photos_strip_indexing">Indexing your photos</string>
+    <string name="photos_strip_preparing">Preparing the model</string>
+    <string name="photos_strip_not_ready">Waiting: too warm or low on power</string>
+    <string name="photos_strip_paused">Paused</string>
+    <string name="photos_strip_failed">Couldn't finish</string>
+    <string name="photos_strip_pause">Pause</string>
+    <string name="photos_strip_resume">Resume</string>
+    <string name="photos_strip_open">Open</string>
+    <string name="photos_strip_dismiss">Dismiss</string>
+    <string name="photos_strip_fallback">Finish setting this up in Control</string>
+    <string name="photos_setup_next">Next</string>
+    <string name="photos_setup_back">Back</string>
+    <string name="photos_setup_done">Done</string>
+    <string name="photos_setup_places_title">Places</string>
+    <string name="photos_setup_places_intro">Places work offline. These options use the internet.</string>
+    <string name="photos_setup_maps_title">Download maps for where your photos are</string>
+    <string name="photos_setup_maps_line">%1$s · %2$d MB</string>
+    <string name="photos_setup_apple_maps_title">Show the map with Apple Maps</string>
+    <string name="photos_setup_apple_maps_line">Works everywhere. Apple sees which areas you look at on the map. Off, Tenshu's own maps draw it and nothing goes to Apple.</string>
+    <string name="photos_setup_online_title">Load the map online where none is downloaded</string>
+    <string name="photos_setup_online_line">The map server learns roughly where your photos were taken.</string>
+    <string name="photos_setup_search_online_title">Find places by name online</string>
+    <string name="photos_setup_search_online_line">Sends what you type, never where your photos were taken.</string>
+    <string name="photos_strip_maps">Downloading maps</string>
+    <string name="photos_strip_maps_failed">Maps didn't download. They try again on Wi-Fi.</string>
+    <string name="photos_strip_retry">Retry</string>
+    <string name="photos_places_download_region">Download %1$s · %2$d MB</string>
+    <string name="photos_places_downloading">Downloading %1$s · %2$d of %3$d MB</string>
+    <string name="photos_places_download_failed">The map didn't download. Try again on Wi-Fi.</string>
+    <string name="photos_places_load_online">Load it online</string>
+    <string name="photos_places_online_failed">The map didn't load online. Check that Tenshu Control is running and connected, then try again.</string>
+    <string name="photos_tile_photo">Photo, %1$s</string>
+    <string name="photos_tile_video">Video, %1$s</string>
 </resources>

@@ -24,7 +24,7 @@
 # profile as the relay's fat-jar build — hence the heap caps below so it survives
 # on a modest box. CI (the prebuilt-image path) runs this on a GitHub runner with
 # plenty of RAM; on-box builds lean on the cloud-init swapfile.
-FROM eclipse-temurin:21-jdk AS sdk
+FROM eclipse-temurin:21-jdk@sha256:a23dfdaf46f0fed2a5332565fe504fc02cfe0149ca68f6a58722ab96020cf68d AS sdk
 WORKDIR /src
 
 COPY . .
@@ -46,7 +46,7 @@ RUN chmod +x ./gradlew && ./gradlew --no-daemon :tenshu-sdk-js:jsBrowserDistribu
 # never executes it). The floor that bites is jsdom 30's `^22.22.2 || ^24.15.0 ||
 # >=26.0.0`, which is why .github/workflows/web.yml is on 22; this stage tracks it so
 # the image and CI are not built on two different runtimes. Node 20 is also out of LTS.
-FROM node:22-slim AS web
+FROM node:22-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070 AS web
 WORKDIR /src
 
 # Pin the same pnpm the workspace declares (web/package.json packageManager).
@@ -131,7 +131,7 @@ RUN bash -c '. /src/deploy/lib/web-apps.sh && rm -rf .apps-dist && mkdir .apps-d
 # come from the native build's env, NOT from this Dockerfile's ARGs. build-apex-image.sh passes them.
 # ⚠ 2.11, not 2: the Caddyfile's logs use `roll_interval`, which caddy 2.10 refuses at startup, and
 # a builder with an old cached `caddy:2` would ship it (docs/how-to/server-logging.md).
-FROM caddy:2.11 AS base
+FROM caddy:2.11@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7 AS base
 # The Caddyfile + the built site are baked into the image (apex is stateless), so
 # the only runtime volumes on the droplet are Caddy's ACME cert stores.
 COPY web/apex/Caddyfile /etc/caddy/Caddyfile

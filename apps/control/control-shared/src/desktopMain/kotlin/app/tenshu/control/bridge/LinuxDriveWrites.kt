@@ -1,5 +1,6 @@
 package app.tenshu.control.bridge
 
+import app.tenshu.linux.FuseErrno
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.Locale
@@ -21,6 +22,20 @@ internal object LinuxDriveWrites {
         if (lower.startsWith("~$") || lower.startsWith(".~lock.") || lower.startsWith("~wr")) return true
         if (Regex("""\.sw[a-p]$""").containsMatchIn(lower) && lower.startsWith(".")) return true
         return TEMPORARY_SUFFIXES.any { lower.endsWith(it) }
+    }
+
+    /**
+     * Whether a write refused with this bridge code ([writeFailureCode]) stays refused however often it is asked
+     * again: the plan is full, or the folder to write into is not there. Everything else is tried again by the clock.
+     */
+    fun isLastingRefusal(code: String): Boolean = code == "over_quota" || code == "not_found"
+
+    /** The errno a refused write is answered with: "no space" for the plan, as a full disk is. */
+    fun errnoOf(code: String): Int = when (code) {
+        "already_exists" -> FuseErrno.EEXIST
+        "not_found" -> FuseErrno.ENOENT
+        "over_quota" -> FuseErrno.ENOSPC
+        else -> FuseErrno.EIO
     }
 
     private val TEMPORARY_SUFFIXES = listOf(".tmp", ".temp", ".crdownload", ".partial", ".part", ".download")

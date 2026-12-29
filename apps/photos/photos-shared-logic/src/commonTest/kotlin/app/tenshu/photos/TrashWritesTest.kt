@@ -48,6 +48,7 @@ class TrashWritesTest {
         var gate: CompletableDeferred<Unit>? = null
         val readGates = mutableMapOf<Int, CompletableDeferred<Unit>>()
         private var reads = 0
+        val readCount: Int get() = reads
 
         /** The N-th read waits on a gate that IGNORES cancellation — a Binder read. */
         val uninterruptible = mutableMapOf<Int, CompletableDeferred<Unit>>()
@@ -76,6 +77,20 @@ class TrashWritesTest {
     }
 
     private suspend fun Trash.holding(vararg photos: Photo) = apply { photos.forEach { delegate.trash(it) } }
+
+    /** The shell's view model only trashes: it never reads the trash it does not show. */
+    @Test
+    fun aWriterThatListsNothingNeverReadsTheTrash() = vmTest(dispatcher) { vms ->
+        val repo = Trash()
+        var done: Boolean? = null
+        val vm = vms.own(TrashViewModel(repo, lists = false))
+        testScheduler.advanceUntilIdle()
+
+        vm.trash(photo(1)) { done = it }
+        testScheduler.advanceUntilIdle()
+        assertEquals(true, done, "the photo was trashed")
+        assertEquals(0, repo.readCount, "no listing read, at start or after the trash")
+    }
 
     @Test
     fun aRefusedRestoreIsSaid_andThePhotoStays() = vmTest(dispatcher) { vms ->

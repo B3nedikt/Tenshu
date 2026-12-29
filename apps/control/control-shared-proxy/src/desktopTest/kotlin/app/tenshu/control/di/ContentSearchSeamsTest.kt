@@ -277,16 +277,20 @@ class ContentSearchSeamsTest {
         device.pass()
         val afterFirst = device.bytes.total
         // Two per document — one to extract, one to confirm the bytes are still the content they
-        // will be filed under (`confirmsContent`; a small file is one hash chunk) — none for the image.
-        assertEquals(mapOf("/docs/a.txt" to 2, "/docs/b.md" to 2), device.bytes.reads, "precondition")
+        // will be filed under (`confirmsContent`; a small file is one hash chunk) — and the image's
+        // the same, read for its caption (`photos-embedded-captions.md` CAP-D4).
+        assertEquals(mapOf("/docs/a.txt" to 2, "/docs/b.md" to 2, "/docs/photo.jpg" to 2), device.bytes.reads, "precondition")
 
         val second = device.pass()
 
         assertEquals(afterFirst, device.bytes.total, "the second pass read bytes: ${device.bytes.reads}")
-        assertEquals(2, second.alreadyCurrent)
+        assertEquals(3, second.alreadyCurrent)
     }
 
-    /** ⚠⚠ Only files an extractor reads are walked: an image or a PDF is not handed to the text decoder. */
+    /**
+     * ⚠⚠ Only files an extractor reads are walked, and never by the wrong one: a PDF is not walked
+     * here, and an image is walked for its caption alone, so its bytes are never decoded as text.
+     */
     @Test
     fun filesNoExtractorReadsAreNotIndexed() = runTest {
         val device = Device(this)
@@ -294,7 +298,7 @@ class ContentSearchSeamsTest {
 
         val pass = device.pass()
 
-        assertEquals(1, pass.documentsWalked)
+        assertEquals(2, pass.documentsWalked)
         assertEquals(listOf("/docs/notes.txt"), device.search("marmalade").map { it.filePath.get() })
     }
 
@@ -870,6 +874,46 @@ class ContentSearchSeamsTest {
         assertTrue("12.00" in mixed.mentionText && "45,90" !in mixed.mentionText, mixed.mentionText)
     }
 
+    /**
+     * `photos-ios-text-search.md` PTS-D2: a graph narrowed to photos (Photos' iOS index) walks the
+     * photos and nothing else. A text file and a PDF with published text are never listed or read,
+     * so that copy of the index holds no document's words; the photo is still read from its pixels.
+     */
+    @Test
+    fun aWalkNarrowedToPhotos_listsThePhotosAlone() = runTest {
+        val device = Device(this)
+        device.seed("notes.txt" to "plain apricot notes")
+        device.upload("receipt.png", photoPng())
+        device.upload("statement.pdf", blankPdf())
+        device.write(InferenceCapability.TEXT_IN_IMAGES.realmConsent, true)
+        device.write(InferenceCapability.TEXT_IN_IMAGES.deviceConsent, true, deviceId = thisDevice)
+        var statement: String? = null
+        device.control.walkDocumentLibrary { name, contentId ->
+            if (name == "statement.pdf") statement = contentId
+            false
+        }
+        val captions = org.tenshu.file.proxy.EmbeddedCaptionTextExtractor()
+        val photosOnly = controlDocumentSource(
+            device.bytes,
+            TextExtractors.Default,
+            fileLiveDocuments,
+            ocrExtractors = { TextExtractors(listOf(org.tenshu.file.proxy.jvm.ImageOcrTextExtractor(engine)) + TextExtractors.Default.all) },
+            ocrAllowed = { true },
+            // ⚠ Marked: walked on any other graph for its published text alone.
+            markedContents = { setOf(checkNotNull(statement)) },
+            walks = DocumentWalkScope { captions.handles(it) },
+        )
+
+        val walk = photosOnly.walk(device.control)
+        assertEquals(listOf("/docs/receipt.png"), walk.documents.map { it.filePath })
+        val pass = device.indexer.index(device.control, walk)
+
+        assertEquals(1, pass.indexed, pass.summaryLine())
+        assertEquals(listOf("/docs/receipt.png"), device.search("marmalade").map { it.filePath.get() })
+        assertEquals(emptyList(), device.search("apricot"), "a text file was read into a photos-only index")
+        assertEquals(null, device.bytes.reads["/docs/notes.txt"])
+    }
+
     /** A small PNG: what the engine is handed is the fake's business; this is only something to decode. */
     private fun photoPng(): ByteArray =
         java.io.ByteArrayOutputStream().also {
@@ -877,8 +921,10 @@ class ContentSearchSeamsTest {
         }.toByteArray()
 
     /**
-     * ⚠⚠ CS-5b through the real seam: an image is a document only while text in images is on, and
-     * its amounts then need a total (CS5-D13).
+     * ⚠⚠ CS-5b through the real seam: an image's PIXELS are read only while text in images is on,
+     * and its amounts then need a total (CS5-D13). With it off the image is still walked, for its
+     * caption alone (`photos-embedded-captions.md` CAP-D4): no pixels, no amounts, and no layer
+     * for a photo that has no caption.
      */
     @Test
     fun anImageIsWalkedOnlyWhileTextInImagesIsOn_andItsAmountsNeedATotal() = runTest {
@@ -887,12 +933,18 @@ class ContentSearchSeamsTest {
         device.upload("receipt.jpg", photoPng())
         val source = device.ocrSource()
 
-        assertEquals(emptyList(), source.walk(device.control).documents.map { it.filePath })
+        val captionOnly = source.walk(device.control).documents.single()
+        assertEquals("embeddedCaption", captionOnly.extractor.id)
+        assertTrue(!captionOnly.readsPixels, "a caption is not read from pixels")
+        val captionRead = assertIs<DocumentText.Extracted>(captionOnly.text())
+        assertEquals(FileTextMatch.Sources.TEXT_LAYER, captionRead.source)
+        assertTrue(captionRead.layerGiven && captionRead.layer == null && captionRead.mentionText.isEmpty(), "$captionRead")
 
         device.write(InferenceCapability.TEXT_IN_IMAGES.realmConsent, true)
         device.write(InferenceCapability.TEXT_IN_IMAGES.deviceConsent, true, deviceId = thisDevice)
         val photo = source.walk(device.control).documents.single()
         assertEquals("/docs/receipt.jpg", photo.filePath)
+        assertTrue(photo.extractor.id.endsWith(org.tenshu.file.proxy.CaptionedImageOcrExtractor.CAPTION_SUFFIX) && photo.readsPixels, "${photo.extractor}")
         val read = assertIs<DocumentText.Extracted>(photo.text())
         assertEquals(FileTextMatch.Sources.OCR, read.source)
         assertTrue(read.mentionsNeedATotal && read.mentionsFromPixels, "$read")

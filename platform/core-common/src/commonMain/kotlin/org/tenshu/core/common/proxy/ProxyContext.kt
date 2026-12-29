@@ -1,5 +1,6 @@
 package org.tenshu.core.common.proxy
 
+import org.tenshu.core.TenshuException
 import org.tenshu.core.PureOperationRunner
 import org.tenshu.core.common.content.StoredContentReferences
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
@@ -126,6 +127,36 @@ class ProxyContext(
      */
     val storedContentReferences: StoredContentReferences? by lazy {
         (schemaProvider as? SchemaRegistry)?.let { StoredContentReferences(it, database, context) }
+    }
+
+    /**
+     * Asked before every local save and delete, with the type being written, and refuses by
+     * throwing. Never asked for a row a peer's block is being applied from. `null` refuses nothing.
+     * Sync installs the one gate there is: a held service is read-only on this device
+     * (`core-schema-fence-relaxation.md` §4.11).
+     */
+    var localWriteGate: ((typeId: String) -> Unit)?
+        get() = localWriteGateRef.load()
+        set(value) = localWriteGateRef.store(value)
+
+    private val localWriteGateRef = AtomicReference<((typeId: String) -> Unit)?>(null)
+
+    /**
+     * Whether [localWriteGate] would refuse a local write of [typeId] now.
+     *
+     * For a writer nobody asked for (a scheduled refresh, a seed, a sweep): it asks before it
+     * starts and skips the run, where writing would fail the run at its first row and a read of
+     * the frozen rows would be taken for the truth (`docs/agent.md`, *Writers nobody asked for*).
+     * A write somebody asked for does not ask: it writes, and the refusal is its answer.
+     */
+    fun refusesLocalWrite(typeId: String): Boolean {
+        val gate = localWriteGate ?: return false
+        return try {
+            gate(typeId)
+            false
+        } catch (refusal: TenshuException) {
+            true
+        }
     }
 
     private val callerRef = AtomicReference<SessionContext?>(null)

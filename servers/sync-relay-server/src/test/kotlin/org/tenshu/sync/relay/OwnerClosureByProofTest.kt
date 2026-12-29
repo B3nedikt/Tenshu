@@ -250,11 +250,77 @@ class OwnerClosureByProofTest {
         assertKept(outcome, "alice")
     }
 
+    /**
+     * ⚠⚠ The owner came back on a new account, which then signed in on another realm: nothing is bound here now, so
+     * commerce mints the first closure again as an ordinary record, long past its grace. The realm was used since.
+     */
     @Test
-    fun anUncontestedClosure_ignoresTheCredentialValue_asBefore() {
+    fun anUncontestedClosure_isHeldToo_whileANewerCredentialWasPresented() {
         witnesses.record("alice", aliceWitness, "alice-phone")
         issuance.raise("alice", (closedAtSec + 100) * 1_000)
         val record = contested(heldUntilSec).copy(heldUntilSec = null)
-        assertIs<AccountClosureReclaimer.Outcome.Reclaimed>(reclaimer.reclaimIfDue(record, pastGrace()))
+        val outcome = reclaimer.reclaimIfDue(record, pastGrace() + 365 * day)
+        assertEquals(AccountClosureReclaimer.Outcome.ContestedHold(untilMs = null), outcome)
+        assertKept(outcome, "alice")
+    }
+
+    /**
+     * ⚠⚠ The hold is against the OLD closure only: closing the newer account still erases, after its own full grace.
+     * With the newer account's own witness, as `GET /sync/usage` and every write record it (`OwnerClosureRoutingTest`).
+     */
+    @Test
+    fun theNewerAccountsOwnClosure_erases_onceItsOwnGraceIsOver() {
+        val newerWitness = AccountOwnerWitness.of("alices-second-account", "alice")
+        witnesses.record("alice", aliceWitness, "alice-phone")
+        witnesses.record("alice", newerWitness, "alice-phone")
+        issuance.raise("alice", (closedAtSec + 100) * 1_000)
+        val secondClosedAtSec = closedAtSec + 90 * 24 * 3_600
+        val record = contested(heldUntilSec)
+            .copy(heldUntilSec = null, closedAtSec = secondClosedAtSec, accountWitness = newerWitness)
+
+        val early = reclaimer.reclaimIfDue(record, secondClosedAtSec * 1_000 + graceMs - 1)
+        assertIs<AccountClosureReclaimer.Outcome.WithinGrace>(early)
+        assertKept(early, "alice")
+
+        assertIs<AccountClosureReclaimer.Outcome.Reclaimed>(reclaimer.reclaimIfDue(record, secondClosedAtSec * 1_000 + graceMs))
+        assertEquals(0, content.blobCount("alice"))
+    }
+
+    private fun releasing(owner: String, membership: MembershipStore = MembershipStore()) = AccountClosureReclaimer(
+        erasure = AccountErasure(listOf(content, realms)),
+        config = RelayConfig(
+            devMode = true, bindHost = "127.0.0.1", port = 8080,
+            accountClosureReclaim = true, accountClosureGraceMs = graceMs, accountClosureReleasedOwners = setOf(owner),
+        ),
+        witnesses = witnesses, devices = devices, realms = realms, membership = membership,
+        ed25519 = ed, credentialIssuance = issuance,
+    )
+
+    /** A hold with no end that no one can lift would keep a closed account's data for ever. */
+    @Test
+    fun anOperatorsRelease_liftsTheHoldOfANewerCredential() {
+        issuance.raise("alice", (closedAtSec + 100) * 1_000)
+        val record = contested(heldUntilSec).copy(heldUntilSec = null)
+
+        assertIs<AccountClosureReclaimer.Outcome.WithinGrace>(releasing("alice").reclaimIfDue(record, pastGrace() - 1))
+        assertIs<AccountClosureReclaimer.Outcome.Reclaimed>(releasing("alice").reclaimIfDue(record, pastGrace()))
+    }
+
+    /** ⚠⚠ While an open account is bound to the realm, the newer credential is that account's: no release erases it. */
+    @Test
+    fun anOperatorsRelease_neverLiftsTheHold_whileAnOpenAccountIsBound() {
+        issuance.raise("alice", (closedAtSec + 100) * 1_000)
+        val outcome = releasing("alice").reclaimIfDue(contested(heldUntilSec), heldUntilSec * 1_000 + 365 * day)
+        assertEquals(AccountClosureReclaimer.Outcome.ContestedHold(untilMs = null), outcome)
+        assertKept(outcome, "alice")
+    }
+
+    @Test
+    fun anOperatorsRelease_neverErasesARealmWithMembers() {
+        issuance.raise("alice", (closedAtSec + 100) * 1_000)
+        val members = MembershipStore().apply { recordAdmission("alice", ByteArray(32) { 5 }, "bob-phone") }
+        val outcome = releasing("alice", members).reclaimIfDue(contested(heldUntilSec).copy(heldUntilSec = null), pastGrace())
+        assertIs<AccountClosureReclaimer.Outcome.NotWitnessed>(outcome)
+        assertKept(outcome, "alice")
     }
 }

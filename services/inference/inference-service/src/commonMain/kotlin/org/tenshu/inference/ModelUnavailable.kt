@@ -62,7 +62,7 @@ interface ModelUnavailable : TError {
     }
 
     /**
-     * ⚠ Seven reasons, because a screen owes a different sentence — and a different button — to each.
+     * ⚠ Eleven reasons, because a screen owes a different sentence — and a different button — to each.
      * ⚠ Plain strings in a `string` field, not a `TConstant` family: a new one changes no shape.
      */
     object Reasons {
@@ -111,5 +111,34 @@ interface ModelUnavailable : TError {
          * The error's message names the lock path and the cause.
          */
         const val STORE_LOCK_UNAVAILABLE = "storeLockUnavailable"
+
+        /**
+         * Not enough free space to fetch and keep the model (`photos-feature-onboarding.md` OB-1).
+         * ⚠ The message is [Space.said]'s, so the figures cross the wire: a row words them.
+         */
+        const val NOT_ENOUGH_SPACE = "notEnoughSpace"
+
+        /** Nothing was started: the free space, the transport or the download's record could not be read. Ask again. */
+        const val NOT_STARTED = "notStarted"
+
+        /** A download of this model under the other mobile-data choice is running. ⚠ Cancel it first. */
+        const val OTHER_CELLULAR_CHOICE = "otherCellularChoice"
+
+        /** The download was cancelled while this call waited on it. ⚠ What the user asked for: nothing to say. */
+        const val CANCELLED = "cancelled"
+    }
+
+    /** [Reasons.NOT_ENOUGH_SPACE]'s message: the bytes needed and the bytes free, as plain figures. */
+    object Space {
+        fun said(neededBytes: Long, freeBytes: Long): String = "$neededBytes $freeBytes"
+
+        /** The figures [said] wrote, or `null` for any other message. */
+        fun read(message: String?): Pair<Long, Long>? {
+            val parts = message?.split(' ') ?: return null
+            if (parts.size != 2) return null
+            val needed = parts[0].toLongOrNull() ?: return null
+            val free = parts[1].toLongOrNull() ?: return null
+            return needed to free
+        }
     }
 }

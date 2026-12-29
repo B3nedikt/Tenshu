@@ -270,13 +270,26 @@ describe('FileBrowser', () => {
     await waitFor(() => expect(onFocusChange).toHaveBeenLastCalledWith(expect.objectContaining({ path: '/b.jpg' })))
   })
 
-  it('does not offer Download for a folder', async () => {
+  it('offers Download for a folder, which saves it as one archive', async () => {
     listFiles.mockResolvedValue([folder('/Docs')])
     renderBrowser()
 
     await userEvent.click(await screen.findByRole('button', { name: 'Actions for Docs' }))
-    // Folders get Get info (a summary) but no Download.
-    expect(screen.queryByRole('menuitem', { name: 'Download' })).toBeNull()
+    expect(screen.getByRole('menuitem', { name: 'Download' })).toBeInTheDocument()
+  })
+
+  it('says an empty folder is empty instead of opening a save dialog for it', async () => {
+    const picker = vi.fn()
+    ;(window as unknown as Record<string, unknown>).showSaveFilePicker = picker
+    listFiles.mockResolvedValue([folder('/Docs')])
+    renderBrowser()
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Actions for Docs' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Download' }))
+
+    expect(await screen.findByText('This folder is empty.')).toBeInTheDocument()
+    expect(picker).not.toHaveBeenCalled()
+    delete (window as unknown as Record<string, unknown>).showSaveFilePicker
   })
 
   // Grid tiles: the name was squeezed to nothing beside the size and date — now they sit under it.

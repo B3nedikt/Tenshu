@@ -27,6 +27,12 @@ deleted by mistake shows up as a file that fails to open, and is restored from t
 review round found another gap in. Those checks are now **verification** steps: they measure whether
 the lifecycle machinery works.
 
+⚠⚠ **Never on a relay restored from a database snapshot.** Declarations and references made after the snapshot
+are missing, so content in use reads as undescribed
+([`back-up-the-relay-database.md`](back-up-the-relay-database.md) *Why the sweep stays off after a restore*). These
+routes do not look at `CONTENT_SWEEP_MODE`. On a database the backup has marked, `enqueue` answers `409` and `drain`
+deletes only what an erased owner left; a snapshot older than the mark has to be marked by hand (step 1b there).
+
 ## Gates: all required before draining
 
 1. **The emit dedupe fix (one content, one upload: published content is never re-emitted under fresh
@@ -159,11 +165,13 @@ can reach them.
 #    take-down-a-share-link.md §3). Check it is there exactly once; only if it is missing, add one and
 #    recreate the relay. ⚠ Two assignments make the read-back below a two-line value, and every call
 #    then fails authentication.
-DC='docker compose -f servers/sync-relay-server/docker-compose.yml --env-file /opt/tenshu/deploy.env'
+# The compose file is read off the container: its path differs between the boxes (servers-folder-move.md).
+export COMPOSE_PATH_SEPARATOR=, COMPOSE_FILE="$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project.config_files"}}' sync-relay-server-relay-1)"
+DC='docker compose -p sync-relay-server --env-file /opt/tenshu/deploy.env'
 grep -c '^RELAY_OPERATOR_TOKEN=' /opt/tenshu/deploy.env   # must print 1
 # If 0:
 #   echo "RELAY_OPERATOR_TOKEN=$(openssl rand -hex 32)" >> /opt/tenshu/deploy.env
-#   (cd /opt/tenshu/repo && $DC up -d relay)
+#   $DC up -d relay
 
 # Read it back from the file, so a new shell (the run can span days) still has it.
 T=$(sed -n 's/^RELAY_OPERATOR_TOKEN=//p' /opt/tenshu/deploy.env)
@@ -178,7 +186,7 @@ OWNER=<owner-id>
 #    bind-backed by `/mnt/relay_data`, so `/mnt/relay_data/relay.db` (the backup guide's spelling) is the
 #    same file. Whichever you use, prove it is the live database before trusting an answer from it:
 DB=/var/lib/docker/volumes/sync-relay-server_relay_data/_data/relay.db
-[ "$(sqlite3 -readonly "$DB" "SELECT count(*) FROM content_blob WHERE owner_id='$OWNER'")" -gt 0 ] \
+[ "$(sqlite3 -safe -readonly "$DB" "SELECT count(*) FROM content_blob WHERE owner_id='$OWNER'")" -gt 0 ] \
   || { echo "STOP: $DB is not the relay's database (no blobs for this owner)"; exit 1; }
 E=/root/b0-evidence; mkdir -p $E
 
@@ -214,7 +222,7 @@ N=$(echo "$ENQ" | sed -n 's/.*"enqueued":\([0-9][0-9]*\).*/\1/p')
 #     One file per run, named once: a date-only name is overwritten by a second run that day (another
 #     owner, or this one again), and Restore then has no lengths for the first.
 Q=$E/enqueued-$OWNER-$(date -u +%Y%m%dT%H%M%SZ).txt
-sqlite3 -readonly "$DB" "SELECT ref || ' ' || byte_len FROM content_free_queue
+sqlite3 -safe -readonly "$DB" "SELECT ref || ' ' || byte_len FROM content_free_queue
                          WHERE owner_id='$OWNER' ORDER BY ref" > "$Q"
 #     The saved list must be exactly what THIS enqueue authorised. A different count means a failed
 #     enqueue over a leftover queue, or the wrong $DB (which reads 0).
@@ -235,6 +243,7 @@ sqlite3 -readonly "$DB" "SELECT ref || ' ' || byte_len FROM content_free_queue
 $A s3 cp "$Q" s3://<S3_BUCKET>/archive/reclaim-<archive date>/ || exit 1
 
 # 4. Drain, repeating until "remaining": 0. Each call does at most 50 batches of 200.
+#    (On a restored relay it stops above 0: what else is queued stays.)
 #    "pausedOnEdgeOnly" > 0 means a declaration was halfway through: nothing was deleted, call again later.
 ops POST "/ops/content-reclaim/drain?owner=$OWNER"
 
@@ -277,7 +286,7 @@ If a file will not open after the drain (a content-missing or manifest error in 
        echo "INSERT OR IGNORE INTO content_blob(owner_id, ref, last_referenced_at, byte_len)
              VALUES('$OWNER', '$ref', $NOW, $len);"
      done < <the saved queue list>      # step 3b's $Q; or only the lines of the refs you copied back
-     echo 'COMMIT;'; } | sqlite3 "$DB"
+     echo 'COMMIT;'; } | sqlite3 -safe "$DB"
    ```
    ⚠⚠ **Not from the database snapshot.** The backup bucket expires every object after 30 days
    (`back-up-the-relay-database.md`), and the reconciliation below can take longer than that. The
@@ -316,7 +325,7 @@ still stores:
      **after** the drain therefore needs a device that has not latched, or a format bump.
 2. **Nothing described is missing.** After the drain, on the relay, this must print 0:
    ```sh
-   sqlite3 -readonly "$DB" "SELECT count(DISTINCT r.ref) FROM content_ref r WHERE r.owner_id='$OWNER'
+   sqlite3 -safe -readonly "$DB" "SELECT count(DISTINCT r.ref) FROM content_ref r WHERE r.owner_id='$OWNER'
      AND NOT EXISTS (SELECT 1 FROM content_blob b WHERE b.owner_id=r.owner_id AND b.ref=r.ref)"
    ```
    A described ref with no stored blob is a live chunk that is gone: restore it, then find out why.

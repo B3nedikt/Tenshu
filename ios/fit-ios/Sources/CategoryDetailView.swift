@@ -164,8 +164,8 @@ struct CategoryDetailView: View {
 
     // The provenance footer of the screen — the twin of Compose `DataSourcesRow`. Rendered under
     // every mode (including Empty), because "where did these numbers come from?" is exactly the
-    // question a screen with *no* numbers raises too. Informational in v1: the Compose row carries
-    // no click handler either, since the source list lives on Profile.
+    // question a screen with *no* numbers raises too. Informational: it opens nothing, so it has no
+    // chevron, and its second line says where the source list is.
     private var dataSourcesRow: some View {
         HStack(spacing: 12) {
             Image(systemName: (model.state?.categoryId ?? .activity).sfSymbol)
@@ -173,10 +173,9 @@ struct CategoryDetailView: View {
                 .frame(width: 20)
             VStack(alignment: .leading, spacing: 2) {
                 Text("Data sources").font(.subheadline.weight(.semibold))
-                Text("Your connected data sources").font(.caption).foregroundStyle(.secondary)
+                Text("Managed under Profile").font(.caption).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
-            Image(systemName: "chevron.right").font(.footnote).foregroundStyle(.tertiary)
         }
         .padding(.vertical, 4)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -194,11 +193,18 @@ struct CategoryDetailView: View {
     @ViewBuilder private var emptyContent: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("No data yet").font(.headline)
-            Text("Import or record data to see it here.").font(.subheadline).foregroundStyle(.secondary)
+            Text(emptyHint).font(.subheadline).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    /// Says what fills this category: only workouts can be recorded here, the rest is imported.
+    private var emptyHint: String {
+        (model.state?.categoryId ?? .activity) == .activity
+            ? String(localized: "Record a workout or import from Apple Health to see it here.")
+            : String(localized: "This comes from Apple Health. Import it under Profile, Data sources.")
     }
 
     private var title: String {

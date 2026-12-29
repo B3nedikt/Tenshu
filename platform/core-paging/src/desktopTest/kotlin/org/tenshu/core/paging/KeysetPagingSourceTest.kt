@@ -283,8 +283,13 @@ class KeysetPagingSourceTest {
 
     // ── refresh anchoring ────────────────────────────────────────────────────────────────────
 
+    /**
+     * ⚠⚠ A rank, not the cursor that produced the anchor page: a refresh is a new generation over a
+     * changed list, and a carried cursor's tie skip and its page's positional `prevKey` are both of
+     * the OLD list (`KeysetListingKeepsItsPlaceTest` has what that cost).
+     */
     @Test
-    fun getRefreshKey_returnsTheCursorThatProducedTheAnchorPage() = runTest {
+    fun getRefreshKey_seeksToTheRankWhereTheAnchorPageBegan() = runTest {
         val list = SliceableTList(tContext, rows(30) { 100L - it })
         val source = sourceOver(list)
         val pager = TestPager(config(pageSize = 10), source)
@@ -296,9 +301,9 @@ class KeysetPagingSourceTest {
         // Anchor in the third page (rows 21..30).
         val state = pager.getPagingState(anchorPosition = 25)
         assertEquals(
-            KeysetKey(80L, skip = 1, position = 20),
+            KeysetKey<Long>(cursor = null, position = 20),
             source.getRefreshKey(state),
-            "a reload must re-open the window that produced the anchor page, not the head",
+            "a reload must re-open where the anchor page began, not the head, and by rank",
         )
     }
 

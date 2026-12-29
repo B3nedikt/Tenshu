@@ -1,5 +1,8 @@
 package app.tenshu.fit.ui.screens.profile
 
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -411,9 +414,11 @@ private fun ProfileToggleRow(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
 ) {
+    // One Role.Switch named by its label; the switch only shows the state.
     Row(
         Modifier.fillMaxWidth()
-            .clickable { onCheckedChange(!checked) }
+            .heightIn(min = PROFILE_ROW_MIN_HEIGHT)
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
             .padding(vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -428,9 +433,12 @@ private fun ProfileToggleRow(
                 )
             }
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        Switch(checked = checked, onCheckedChange = null)
     }
 }
+
+/** A profile row is a full touch target, however short its text. */
+private val PROFILE_ROW_MIN_HEIGHT = 48.dp
 
 @Composable
 private fun ProfileRow(
@@ -442,7 +450,7 @@ private fun ProfileRow(
 ) {
     val rowModifier = if (onClick != null) Modifier.fillMaxWidth().clickable(onClick = onClick) else Modifier.fillMaxWidth()
     Row(
-        rowModifier.padding(vertical = 12.dp),
+        rowModifier.heightIn(min = PROFILE_ROW_MIN_HEIGHT).padding(vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -480,6 +488,7 @@ private fun SourceRow(
 ) {
     Row(
         Modifier.fillMaxWidth()
+            .heightIn(min = PROFILE_ROW_MIN_HEIGHT)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),

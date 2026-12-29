@@ -38,6 +38,8 @@ data class TimelineHomeUiState(
      */
     val daysLoaded: Boolean = false,
     val placesLoaded: Boolean = false,
+    /** Whether older days exist than [days] shows; the feed's end then offers them (§7). */
+    val hasOlderDays: Boolean = false,
     val activitiesLoaded: Boolean = false,
 ) {
     /**
@@ -67,18 +69,43 @@ class TimelineHomeViewModel(
         viewModelScope.launch {
             repository.homeDays().collect { v -> _uiState.update { it.copy(days = v, daysLoaded = true) } }
         }
+        viewModelScope.launch {
+            repository.homeHasOlderDays().collect { v -> _uiState.update { it.copy(hasOlderDays = v) } }
+        }
         viewModelScope.launch { repository.tripSuggestion().collect { v -> _uiState.update { it.copy(suggestion = v) } } }
         viewModelScope.launch { repository.boundTrips().collect { v -> _uiState.update { it.copy(boundTrips = v) } } }
-        viewModelScope.launch {
-            repository.places().collect { v -> _uiState.update { it.copy(places = v, placesLoaded = true) } }
-        }
         viewModelScope.launch {
             repository.activities()
                 .collect { v -> _uiState.update { it.copy(activities = v, activitiesLoaded = true) } }
         }
     }
 
-    fun selectTab(tab: HomeTab) = _uiState.update { it.copy(tab = tab) }
+    /** The feed reached its end: extend it into older days. */
+    fun showOlderDays() = repository.showOlderHomeDays()
+
+    fun selectTab(tab: HomeTab) {
+        _uiState.update { it.copy(tab = tab) }
+        tabShown(tab)
+    }
+
+    /** A tab became visible — through [selectTab] on iOS, through the shell's navigation on Compose. */
+    fun tabShown(tab: HomeTab) {
+        if (tab == HomeTab.Places) loadPlaces()
+    }
+
+    private var placesJob: kotlinx.coroutines.Job? = null
+
+    /**
+     * Started the first time the Places tab opens, not with Home: it reads every moment and scans
+     * the whole history's photos, which Home's first frame must not wait behind
+     * (`timeline-home-load-performance.md` §7.2).
+     */
+    private fun loadPlaces() {
+        if (placesJob != null) return
+        placesJob = viewModelScope.launch {
+            repository.places().collect { v -> _uiState.update { it.copy(places = v, placesLoaded = true) } }
+        }
+    }
 
     fun setPersonalisationStrength(strength: Float) =
         _uiState.update { it.copy(personalisationStrength = strength.coerceIn(0f, 1f)) }

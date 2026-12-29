@@ -197,9 +197,12 @@ class GrantSharedRealmSystemTest {
         val refused = java.util.concurrent.atomic.AtomicReference<String?>(null)
         val system = TestSystem.builder().membershipStore { store ->
             object : org.tenshu.sync.relay.mailbox.MembershipRegistry by store {
-                override fun appendRevocation(record: org.tenshu.sync.relay.mailbox.MembershipRegistry.RevocationRecord) {
+                override fun appendRevocation(
+                    record: org.tenshu.sync.relay.mailbox.MembershipRegistry.RevocationRecord,
+                    maxOnRecord: Int,
+                ): Boolean {
                     check(record.memberAuthorityPublicKey.toHexString() != refused.get()) { "store refused" }
-                    store.appendRevocation(record)
+                    return store.appendRevocation(record, maxOnRecord)
                 }
             }
         }.build()

@@ -1,4 +1,4 @@
-@file:OptIn(org.maplibre.compose.util.ExperimentalMaplibreComposeApi::class)
+@file:OptIn(org.maplibre.compose.ExperimentalMaplibreComposeApi::class)
 
 package app.tenshu.ui.map.desktop
 
@@ -28,12 +28,19 @@ import app.tenshu.basemap.fileGlyphsUrl
 import app.tenshu.basemap.labelLanguageFor
 import app.tenshu.basemap.mapPalette
 import app.tenshu.basemap.offlineBasemapStyleJson
+import app.tenshu.basemap.photoHeatmapStyleJson
 import app.tenshu.basemap.resolveBasemapSource
 import app.tenshu.basemap.routeBasemapStyleJson
 import app.tenshu.basemap.routeCameraFrame
 import app.tenshu.macos.MacScrollMonitor
 import app.tenshu.ui.map.DesktopBasemapScene
 import app.tenshu.ui.map.DesktopLiveBasemap
+import app.tenshu.ui.map.PhotoMapCamera
+import app.tenshu.ui.map.PhotoMapGestureLatch
+import app.tenshu.ui.map.ReportPhotoMapUserMoves
+import app.tenshu.ui.map.trackPhotoMapUserMoves
+import app.tenshu.ui.map.PhotoMarkerLayer
+import app.tenshu.ui.map.photoMapOpeningCamera
 import app.tenshu.ui.map.RegionStreamSource
 import app.tenshu.ui.map.desktopBasemapCacheDir
 import app.tenshu.ui.map.pmtilesBounds
@@ -41,17 +48,22 @@ import java.awt.Window
 import java.io.File
 import kotlinx.io.files.Path
 import org.maplibre.compose.camera.CameraPosition
-import org.maplibre.compose.desktop.ProvideMapPresentationHost
-import org.maplibre.compose.desktop.rememberAwtComposeMapPresentationHost
-import org.maplibre.compose.interaction.MapInteractions
+import org.maplibre.compose.interaction.GestureOptions
+import kotlinx.coroutines.flow.mapNotNull
+import org.maplibre.compose.map.MapEvent
 import org.maplibre.compose.map.MapRuntime
-import org.maplibre.compose.map.MapUiOptions
+import org.maplibre.compose.map.RenderStats
+import app.tenshu.ui.map.MapFrameSignal
+import app.tenshu.ui.map.awaitFirstMapFrame
 import org.maplibre.compose.map.MaplibreMap
+import org.maplibre.compose.map.ProvideDesktopMapPresentationHost
+import org.maplibre.compose.map.RenderBackend
+import org.maplibre.compose.map.RenderOptions
 import org.maplibre.compose.map.createMapRuntime
+import org.maplibre.compose.map.rememberDesktopAwtMapPresentationHost
 import org.maplibre.compose.map.rememberMapState
-import org.maplibre.compose.map.StyleLoadState
 import org.maplibre.compose.style.BaseStyle
-import org.jetbrains.skiko.GraphicsApi
+import org.maplibre.compose.style.StyleLoadState
 import org.maplibre.spatialk.geojson.Position
 import org.tenshu.core.common.storage.DesktopAppPaths
 
@@ -73,9 +85,17 @@ class MapLibreDesktopBasemap internal constructor(
 
     private val streams = RegionStreamResources()
 
+    /** The backend the window presents with ([MapLibreDesktopHost.renderBackend]); 0.22 picks per map. */
+    private val desktopRenderOptions by lazy {
+        val backend = MapLibreDesktopHost.current().renderBackend()
+        if (backend == null) RenderOptions.Standard else RenderOptions(RenderOptions.Standard) { renderBackend = backend }
+    }
+
     /** Created on first use and kept: closing it measured no memory saving. */
     private val runtime: MapRuntime? by lazy {
         runCatching {
+            // A packaged app names its staged engine library; a dev run extracts it from the runtime jar.
+            StagedMapLibreNative.load()
             val cache = File(desktopBasemapCacheDir(), "maplibre-cache.db")
             cache.parentFile.mkdirs()
             createMapRuntime {
@@ -85,14 +105,22 @@ class MapLibreDesktopBasemap internal constructor(
         }.getOrNull()
     }
 
-    override fun isAvailable(): Boolean =
-        System.getProperty("os.name").orEmpty().startsWith("Mac", ignoreCase = true) &&
-            System.getProperty("os.arch") == "aarch64" &&
-            Runtime.version().feature() >= MINIMUM_JAVA
+    override fun isAvailable(): Boolean = MapLibreDesktopHost.current().rendersHere()
 
-    /** A non-Metal Skia layer cannot present the engine and reports no style failure, only a blank map. */
-    override fun canPresentIn(window: Window): Boolean =
-        (window as? ComposeWindow)?.renderApi == GraphicsApi.METAL
+    /**
+     * The window can present the map, and on Windows there is a Vulkan device to draw it with: without one the
+     * engine fails silently into an empty map ([WindowsVulkanProbe]).
+     */
+    override fun canPresentIn(window: Window): Boolean {
+        val host = MapLibreDesktopHost.current()
+        return host.presentsInto((window as? ComposeWindow)?.renderApi) &&
+            (host.renderBackend() != RenderBackend.Vulkan || WindowsVulkanProbe.hasDevice)
+    }
+
+    /** The Vulkan probe, answered once off the UI thread so [canPresentIn] only reads it. */
+    override fun warmUp() {
+        if (MapLibreDesktopHost.current().renderBackend() == RenderBackend.Vulkan) WindowsVulkanProbe.hasDevice
+    }
 
     override fun prepareAssets() = assets.ensure()
 
@@ -129,6 +157,7 @@ class MapLibreDesktopBasemap internal constructor(
         window: Window,
         modifier: Modifier,
         onFailed: () -> Unit,
+        onFirstFrame: () -> Unit,
         content: @Composable BoxScope.() -> Unit,
     ) {
         val engine = runtime
@@ -148,16 +177,30 @@ class MapLibreDesktopBasemap internal constructor(
                         palette, tilesUrl, scene.route, routeColor.hex(), language, glyphs,
                     )
                     is DesktopBasemapScene.Point -> offlineBasemapStyleJson(palette, tilesUrl, language, glyphs)
+                    is DesktopBasemapScene.Photos -> photoHeatmapStyleJson(
+                        palette, tilesUrl, scene.heat, routeColor.hex(), language, glyphs,
+                    )
                 },
             )
         }
-        val interactive = (scene as? DesktopBasemapScene.Route)?.interactive == true
+        val interactive = when (scene) {
+            is DesktopBasemapScene.Route -> scene.interactive
+            is DesktopBasemapScene.Point -> false
+            is DesktopBasemapScene.Photos -> true
+        }
+        // ⚠⚠ The photo map's opening camera is keyed on what the caller asked for, never on its heat or
+        // the window size: a resize or a restyle must not re-frame it (PM-D5).
+        val cameraKey: Any = if (scene is DesktopBasemapScene.Photos) scene.initialCamera ?: Unit else scene
 
-        ProvideMapPresentationHost(rememberAwtComposeMapPresentationHost(window)) {
+        ProvideDesktopMapPresentationHost(rememberDesktopAwtMapPresentationHost(window)) {
             val pinchAnchor = remember { PinchAnchor() }
-            val trackedModifier = if (interactive) modifier.trackPinchAnchor(pinchAnchor, window) else modifier
+            // ⚠⚠ The photo map's only notion of "the user moved it" (`photos-places-map.md` PM-3): the list
+            // follows, and a stream may attach, only after this latch has seen a drag, scroll or pinch.
+            val latch = remember { PhotoMapGestureLatch { (scene as? DesktopBasemapScene.Photos)?.events?.onUserTouch?.invoke() } }
+            val pinchTracked = if (interactive) modifier.trackPinchAnchor(pinchAnchor, window) else modifier
+            val trackedModifier = if (scene is DesktopBasemapScene.Photos) pinchTracked.trackPhotoMapUserMoves(latch) else pinchTracked
             BoxWithConstraints(modifier = trackedModifier, contentAlignment = Alignment.Center) {
-                val camera = remember(scene, maxWidth, maxHeight) {
+                val camera = remember(cameraKey, if (scene is DesktopBasemapScene.Photos) Unit else maxWidth to maxHeight) {
                     when (scene) {
                         is DesktopBasemapScene.Route -> {
                             val frame = routeCameraFrame(scene.route, maxWidth.value.toDouble(), maxHeight.value.toDouble())
@@ -170,11 +213,27 @@ class MapLibreDesktopBasemap internal constructor(
                             center = Position(longitude = scene.center.longitude, latitude = scene.center.latitude),
                             zoom = scene.center.zoom,
                         )
+                        is DesktopBasemapScene.Photos -> {
+                            val opening = photoMapOpeningCamera(
+                                scene.heat, scene.initialCamera, maxWidth.value.toDouble(), maxHeight.value.toDouble(),
+                            )
+                            CameraPosition(
+                                center = Position(longitude = opening.centerLongitude, latitude = opening.centerLatitude),
+                                zoom = opening.zoom,
+                            )
+                        }
                     }
                 }
                 val state = rememberMapState(runtime = engine, baseStyle = style, initialCameraPosition = camera)
                 val load = state.style.loadState
                 LaunchedEffect(load) { if (load is StyleLoadState.Failed) onFailed() }
+                // ⚠ Subscribed as the map is composed: the engine's events are not replayed, and its first frame
+                // comes hundreds of milliseconds after this effect starts.
+                val firstFrame by rememberUpdatedState(onFirstFrame)
+                LaunchedEffect(state) {
+                    awaitFirstMapFrame(state.events.mapNotNull { it.frameSignal() })
+                    firstFrame()
+                }
                 if (interactive) {
                     val density = LocalDensity.current.density
                     val width by rememberUpdatedState(maxWidth.value.toDouble())
@@ -182,6 +241,7 @@ class MapLibreDesktopBasemap internal constructor(
                     DisposableEffect(window, state, density) {
                         val pinch = MacPinchGesture.attach(window) { magnification ->
                             val cursor = pinchAnchor.position ?: return@attach
+                            latch.onUserInput()
                             val current = state.cameraPosition
                             val next = pinchedCamera(
                                 latitude = current.center.latitude,
@@ -192,11 +252,11 @@ class MapLibreDesktopBasemap internal constructor(
                                 anchorDy = cursor.y / density - height / 2.0,
                                 maxZoom = MAX_PINCH_ZOOM,
                             )
-                            state.setCameraPosition(
+                            state.moveCamera(
                                 current.copy(
                                     center = Position(longitude = next.longitude, latitude = next.latitude),
                                     zoom = next.zoom,
-                                ),
+                                ).toCameraUpdate(),
                             )
                         }
                         pinchAnchor.windowHandle = (window as? ComposeWindow)?.windowHandle ?: 0L
@@ -208,6 +268,7 @@ class MapLibreDesktopBasemap internal constructor(
                             },
                             onGestureStart = panBase::reset,
                         ) { dx, dy ->
+                            latch.onUserInput()
                             val current = state.cameraPosition
                             val center = panBase.next(
                                 latitude = current.center.latitude,
@@ -216,8 +277,9 @@ class MapLibreDesktopBasemap internal constructor(
                                 dxDp = dx,
                                 dyDp = dy,
                             ) ?: return@MacTrackpadPan
-                            state.setCameraPosition(
-                                current.copy(center = Position(longitude = center.longitude, latitude = center.latitude)),
+                            state.moveCamera(
+                                current.copy(center = Position(longitude = center.longitude, latitude = center.latitude))
+                                    .toCameraUpdate(),
                             )
                         }
                         // Null when AppKit cannot be reached: scrolling then stays the library's zoom.
@@ -231,25 +293,54 @@ class MapLibreDesktopBasemap internal constructor(
                         }
                     }
                 }
-                val interactions = remember(interactive) {
+                // ⚠⚠ Since 0.22 camera gestures are `gestureOptions` alone; `MapInteractions` only reports clicks.
+                val gestures = remember(interactive) {
                     if (interactive) {
-                        MapInteractions(MapInteractions.Standard) {
-                            camera {
-                                rotate { enabled = false }
-                                pitch { enabled = false }
-                            }
+                        GestureOptions(GestureOptions.Standard) {
+                            rotate { enabled = false }
+                            pitch { enabled = false }
                         }
                     } else {
-                        MapInteractions.None
+                        GestureOptions.None
                     }
                 }
                 MaplibreMap(
                     modifier = Modifier.matchParentSize(),
                     state = state,
-                    interactions = interactions,
-                    uiOptions = if (interactive) MapUiOptions.Standard else MapUiOptions.None,
+                    renderOptions = desktopRenderOptions,
+                    gestureOptions = gestures,
                     overlay = {},
                 )
+                if (scene is DesktopBasemapScene.Photos) {
+                    // ⚠⚠ Only a camera the latch lets through is reported: never the opening one (§5).
+                    ReportPhotoMapUserMoves(
+                        latch = latch,
+                        camera = {
+                            val c = state.cameraPosition
+                            PhotoMapCamera(c.center.latitude, c.center.longitude, c.zoom)
+                        },
+                        widthDp = maxWidth.value.toDouble(),
+                        heightDp = maxHeight.value.toDouble(),
+                        onUserCamera = { moved, w, h -> scene.events.onUserCamera(moved, w, h) },
+                    )
+                    // Read-only on the camera; the one write is the user's tap on the edge marker.
+                    PhotoMarkerLayer(
+                        current = scene.marker.current,
+                        thumbnail = scene.marker.thumbnail,
+                        camera = {
+                            val c = state.cameraPosition
+                            PhotoMapCamera(c.center.latitude, c.center.longitude, c.zoom)
+                        },
+                        onPanTo = { next ->
+                            latch.onUserInput()
+                            state.moveCamera(
+                                state.cameraPosition.copy(
+                                    center = Position(longitude = next.centerLongitude, latitude = next.centerLatitude),
+                                ).toCameraUpdate(),
+                            )
+                        },
+                    )
+                }
                 content()
             }
         }
@@ -282,12 +373,17 @@ class MapLibreDesktopBasemap internal constructor(
         }
     }
 
+    /** What [awaitFirstMapFrame] reads from the engine's events; null for any other event. */
+    private fun MapEvent.frameSignal(): MapFrameSignal? = when (this) {
+        is MapEvent.FrameRendered ->
+            if (stats.mode == RenderStats.Mode.Full) MapFrameSignal.Full else MapFrameSignal.Partial
+        is MapEvent.Idle -> MapFrameSignal.Idle
+        else -> null
+    }
+
     private fun androidx.compose.ui.graphics.Color.hex(): String = "#%06X".format(toArgb() and 0xFFFFFF)
 
     private companion object {
-        /** The engine's binding uses `java.lang.foreign`, final in 22. */
-        const val MINIMUM_JAVA = 22
-
         /** MapLibre's default ceiling, so a pinch reaches as far as scrolling does. */
         const val MAX_PINCH_ZOOM = 22.0
     }

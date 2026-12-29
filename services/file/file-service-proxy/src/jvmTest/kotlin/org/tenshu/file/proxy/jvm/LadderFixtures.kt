@@ -35,9 +35,9 @@ internal object LadderFixtures {
     class CountingDecoder : JvmImageDecoder {
         val decodes = AtomicInteger()
 
-        override fun decode(bytes: ByteArray): BufferedImage? {
+        override fun decode(bytes: ByteArray, fileName: String): BufferedImage? {
             decodes.incrementAndGet()
-            return JvmImageDecoder.Default.decode(bytes)
+            return JvmImageDecoder.Default.decode(bytes, fileName)
         }
 
     }

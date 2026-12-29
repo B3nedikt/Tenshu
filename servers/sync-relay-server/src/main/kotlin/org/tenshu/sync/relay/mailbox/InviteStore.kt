@@ -42,10 +42,11 @@ class InviteStore(
         // cap is administrative anti-griefing (T-CI-05), not an invariant —
         // the relaxed check matches the SQLite backend's read-then-insert
         // under its single-writer lock.
-        val openCount = records.values.count {
-            it.ownerId == ownerId && it.state == InviteRecord.State.OPEN && nowMs < it.expiresAtMs
+        val stored = records.values.filter { it.ownerId == ownerId }
+        val openCount = stored.count { it.state == InviteRecord.State.OPEN && nowMs < it.expiresAtMs }
+        if (openCount >= maxOpenPerOwner || stored.size >= maxOpenPerOwner.toLong() * InviteRegistry.STORED_PER_OPEN) {
+            return InviteRegistry.RegisterResult.CAP_EXCEEDED
         }
-        if (openCount >= maxOpenPerOwner) return InviteRegistry.RegisterResult.CAP_EXCEEDED
         val prior = records.putIfAbsent(
             inviteId,
             InviteRecord(

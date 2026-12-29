@@ -15,12 +15,45 @@ struct AboutSheetView: View {
     let content: AboutSheetContent
     /// ⚠ The header is worded here: `content.title` is the shared English date.
     let capturedAtMs: Int64
+    /// Saves the caption the user wrote (CAP-5a); blank removes it. ⚠ `nil` where nothing can write it.
+    var onSaveCaption: ((String, @escaping (Bool) -> Void) -> Void)? = nil
+
+    /// The editor's text while it is open. ⚠ Here, not on the viewer: an alert presented by the viewer
+    /// does not show over this sheet.
+    @State private var draft = ""
+    @State private var editingCaption = false
+    @State private var saveFailed = false
+    /// What a failed save was asked to write, so the editor reopens with it rather than retyped.
+    @State private var unsaved: String?
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 Text(PhotosDates.capturedAt(capturedAtMs)).font(.headline)
                 Text(content.fileName).font(.footnote).foregroundStyle(.secondary)
+
+                // The file's own caption (photos-embedded-captions.md CAP-D3), selectable as Compose's is.
+                if let caption = content.caption {
+                    Text(caption).font(.body).textSelection(.enabled).padding(.top, 12)
+                        .accessibilityIdentifier("aboutCaption")
+                }
+                // CAP-D6: the file's own, under the user's, where the two differ. Neither hides the other.
+                if let fileCaption = content.fileCaption {
+                    Text("In the file: \(fileCaption)").font(.footnote).foregroundStyle(.secondary)
+                        .textSelection(.enabled).padding(.top, 4)
+                }
+                // CAP-5a: only where the user's caption was read, so a save never replaces one unseen.
+                if onSaveCaption != nil, let initial = content.captionDraft {
+                    Button {
+                        draft = unsaved ?? initial
+                        editingCaption = true
+                    } label: {
+                        if initial.isEmpty { Text("Add a Caption") } else { Text("Edit Caption") }
+                    }
+                    .font(.subheadline)
+                    .padding(.top, 8)
+                    .accessibilityIdentifier("aboutEditCaption")
+                }
 
                 // ⚠ Omitted when empty — a heading that says nothing is not a section.
                 if !content.albums.isEmpty {
@@ -46,6 +79,30 @@ struct AboutSheetView: View {
             .padding(20)
         }
         .accessibilityIdentifier("aboutSheet")
+        .alert("Caption", isPresented: $editingCaption) {
+            TextField("Caption", text: $draft, axis: .vertical)
+                .accessibilityIdentifier("aboutCaptionField")
+            // ⚠ Nothing to save when unchanged, or blank where there is no caption to remove.
+            Button("Save") { save(draft) }
+                .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines)
+                    == (content.captionDraft ?? "").trimmingCharacters(in: .whitespacesAndNewlines))
+            if !(content.captionDraft ?? "").isEmpty {
+                Button("Remove", role: .destructive) { save("") }
+            }
+            Button("Cancel", role: .cancel) {}
+        }
+        // ⚠ Said, never swallowed: a closed editor would otherwise read as saved.
+        .alert("The caption couldn’t be saved.", isPresented: $saveFailed) {
+            Button("OK") {}
+        }
+    }
+
+    /// ⚠ Not capped here: the service caps in UTF-16 units without splitting a pair, and a cap in
+    /// characters here would disagree with it.
+    private func save(_ text: String) {
+        onSaveCaption?(text) { ok in
+            if ok { unsaved = nil } else { unsaved = text; saveFailed = true }
+        }
     }
 
     @ViewBuilder

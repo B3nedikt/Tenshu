@@ -10,14 +10,14 @@ import TenshuSdk
 /// exactly that phone, and the listing names the features. Share and Share Link say what they need
 /// in their own sheets; Photo Backup's switch stays off with a line saying why.
 ///
-/// ⚠ Without Control, shown only once a plan is *confirmed*: unknown hides, so it never flashes on.
-/// ⚠ `canOpenControl` is read once per observation (each return to the foreground), as the storage
-/// strip reads it: installing Control and coming back brings sharing back.
+/// ⚠ Live only once a plan is *confirmed*, with or without Control: unknown reads as none, so the
+/// switch never flashes on. Control being installed says nothing about a plan, and a live switch
+/// on a realm without one asks for the photo library and then cannot back anything up.
 @MainActor
 final class SyncAvailability: ObservableObject {
     static let shared = SyncAvailability()
 
-    @Published private(set) var available = RealmStorageSurface.shared.canOpenControl()
+    @Published private(set) var available = false
 
     private var run = 0
 
@@ -25,11 +25,6 @@ final class SyncAvailability: ObservableObject {
     func observe() async {
         run += 1
         let mine = run
-        if RealmStorageSurface.shared.canOpenControl() {
-            available = true
-            return
-        }
-        available = false
         for await hasPlan in RealmStorageSurface.shared.observeHasPlan() {
             guard run == mine else { return }
             available = hasPlan?.boolValue == true

@@ -1,5 +1,6 @@
 package org.tenshu.sync.common
 
+import org.tenshu.core.common.module.schemaMigration
 import org.tenshu.core.common.impl.TConstantRo
 import org.tenshu.core.core.TContext
 import org.tenshu.core.request.RequestChain
@@ -23,6 +24,8 @@ import org.tenshu.core.entity.DataIdProvider
 import org.tenshu.core.entity.StringDataIdProviderSchema
 import org.tenshu.core.relation.ServiceDataRelation
 import org.tenshu.core.schema.typeOf
+import org.tenshu.sync.DataBlockPayload
+import org.tenshu.sync.DeltaBatchPayload
 import org.tenshu.sync.ContentTransferStatus
 import org.tenshu.sync.ContentUploadProgress
 import org.tenshu.sync.ContentUploadProgressDataIdProvider
@@ -31,6 +34,8 @@ import org.tenshu.sync.RuntimeIdentity
 import org.tenshu.sync.RuntimeIdentityDataIdProvider
 import org.tenshu.sync.SchemaFenceStatus
 import org.tenshu.sync.SchemaFenceStatusDataIdProvider
+import org.tenshu.sync.SchemaHoldStatus
+import org.tenshu.sync.SchemaHoldStatusDataIdProvider
 import org.tenshu.sync.SyncCatchUpHeartbeat
 import org.tenshu.sync.SyncCatchUpHeartbeatDataIdProvider
 import org.tenshu.sync.SyncCatchUpStatus
@@ -111,6 +116,8 @@ import org.tenshu.sync.SyncBlock
 import org.tenshu.sync.SyncService
 import org.tenshu.sync.SyncStatus
 import org.tenshu.sync.PairingDeviceRemovedError
+import org.tenshu.sync.ReadNeedsUpdateError
+import org.tenshu.sync.ServiceHeldError
 import org.tenshu.sync.PairingApproverRevokedError
 import org.tenshu.sync.PairingThisDeviceRemovedError
 import org.tenshu.sync.PairingFailedError
@@ -178,6 +185,26 @@ val syncServiceCommonModule = tModule {
         },
     )
 
+    // Which services this device holds (`core-schema-fence-relaxation.md` §4.6): one row the
+    // proxy derives, stored here and never sent. Registered like SchemaFenceStatus above, Ro
+    // included, since every app reads it.
+    registerDeviceLocal(SchemaHoldStatus.ID)
+    composite(
+        interfaceClass = SchemaHoldStatus::class,
+        dataSchema = SchemaHoldStatus.Schema,
+        dtoFactory = ::SchemaHoldStatusDto,
+        roFactory = { chain, ctx ->
+            SchemaHoldStatusRo(requestChain = chain, context = ctx, schema = SchemaHoldStatus.Schema)
+        },
+    )
+    trait(
+        dataSchema = SchemaHoldStatus.Schema,
+        traitSchema = SchemaHoldStatusDataIdProvider.Schema,
+        traitFactory = { context, schema ->
+            SchemaHoldStatusDataIdProviderImpl(context, schema as StringDataIdProviderSchema)
+        },
+    )
+
     // Runtime host identity (core-schema-skew-surface.md SK-2): the single-row,
     // non-Syncable RuntimeIdentity the proxy publishes once at init so a client can
     // name the right binary to update. Registered exactly like SchemaFenceStatus above.
@@ -223,6 +250,15 @@ val syncServiceCommonModule = tModule {
             from = SyncService.ID,
             to = SyncService.Relations.SCHEMA_FENCE,
             type = TList.typeOf(SchemaFenceStatus.Schema),
+        ),
+    )
+    serviceDataRelation(
+        fromId = SyncService.ID,
+        targetId = SyncService.Relations.SCHEMA_HOLD,
+        relation = ServiceDataRelation.create(
+            from = SyncService.ID,
+            to = SyncService.Relations.SCHEMA_HOLD,
+            type = TList.typeOf(SchemaHoldStatus.Schema),
         ),
     )
 
@@ -613,9 +649,18 @@ val syncServiceCommonModule = tModule {
         SyncBlockDataIdProviderImpl(context)
     }
 
+    // What a sync block's ciphertext holds. No row stores these and every other device parses
+    // them, so they are data for the shape baseline although nothing marks them `Syncable`.
+    registerPeerPayload(DataBlockPayload.ID)
+    registerPeerPayload(FileContentManifestPayload.ID)
+    registerPeerPayload(org.tenshu.sync.FileSegmentIndexPayload.ID)
+    registerPeerPayload(DeltaBatchPayload.ID)
+    // The relay keeps each device's tip and serves it to every other device, which parses it.
+    registerPeerPayload(SignedHlcTip.ID)
+
     composite(
-        interfaceClass = org.tenshu.sync.DataBlockPayload::class,
-        dataSchema = org.tenshu.sync.DataBlockPayload.Schema,
+        interfaceClass = DataBlockPayload::class,
+        dataSchema = DataBlockPayload.Schema,
         dtoFactory = ::DataBlockPayloadDto
     )
 
@@ -633,6 +678,23 @@ val syncServiceCommonModule = tModule {
         interfaceClass = FileContentManifestPayload::class,
         dataSchema = FileContentManifestPayload.Schema,
         dtoFactory = ::FileContentManifestPayloadDto
+    )
+
+    // v1 -> v2: the segment index and its entries are new types; no stored row changes. The step is
+    // what keeps a v1 store migrating instead of wiping. ⚠ Never delete it.
+    schemaMigration(org.tenshu.core.common.schema.migration.schemaMigration(org.tenshu.sync.SyncService.ID, fromVersion = 1) {})
+
+    // What sits at a content id whose content is several content objects (`file-large-file-segments.md`).
+    composite(
+        interfaceClass = org.tenshu.sync.FileSegmentRef::class,
+        dataSchema = org.tenshu.sync.FileSegmentRef.Schema,
+        dtoFactory = ::FileSegmentRefDto
+    )
+
+    composite(
+        interfaceClass = org.tenshu.sync.FileSegmentIndexPayload::class,
+        dataSchema = org.tenshu.sync.FileSegmentIndexPayload.Schema,
+        dtoFactory = ::FileSegmentIndexPayloadDto
     )
 
     // Task-scoped sync lane (core-background-processing.md §10): the
@@ -681,8 +743,8 @@ val syncServiceCommonModule = tModule {
     )
 
     composite(
-        interfaceClass = org.tenshu.sync.DeltaBatchPayload::class,
-        dataSchema = org.tenshu.sync.DeltaBatchPayload.Schema,
+        interfaceClass = DeltaBatchPayload::class,
+        dataSchema = DeltaBatchPayload.Schema,
         dtoFactory = ::DeltaBatchPayloadDto
     )
 
@@ -772,6 +834,35 @@ val syncServiceCommonModule = tModule {
         interfaceClass = PairingFailedError::class,
         dataSchema = PairingFailedError.Schema,
         dtoFactory = ::PairingFailedErrorDto
+    )
+
+    composite(
+        interfaceClass = ServiceHeldError::class,
+        dataSchema = ServiceHeldError.Schema,
+        dtoFactory = ::ServiceHeldErrorDto,
+    )
+
+    composite(
+        interfaceClass = ReadNeedsUpdateError::class,
+        dataSchema = ReadNeedsUpdateError.Schema,
+        dtoFactory = ::ReadNeedsUpdateErrorDto,
+    )
+
+    // A pulled block set aside until an update can read it (`core-schema-fence-relaxation.md`
+    // §4.4). Stored on this device and never sent, which the declaration below tells the
+    // schema baseline: adding it moves no data version.
+    registerDeviceLocal(HeldBlock.ID)
+    composite(
+        interfaceClass = HeldBlock::class,
+        dataSchema = HeldBlock.Schema,
+        dtoFactory = ::HeldBlockDto,
+    )
+    trait(
+        dataSchema = HeldBlock.Schema,
+        traitSchema = HeldBlock.DataIdProviderSchema,
+        traitFactory = { context, schema ->
+            StringDataIdProviderImpl(context, schema as StringDataIdProviderSchema)
+        },
     )
 
     composite(

@@ -1,5 +1,7 @@
 package app.tenshu.photos.ui.screens.viewer
 
+import app.tenshu.photos.model.UserCaption
+
 import app.tenshu.photos.data.ExifReadResult
 import app.tenshu.photos.model.apertureLabel
 import app.tenshu.photos.model.exposureBiasLabel
@@ -48,6 +50,28 @@ data class AboutSheetContent(
     val title: String,
     val fileName: String,
     /**
+     * The caption the file carries, shown under the name (`photos-embedded-captions.md` CAP-D3).
+     *
+     * ⚠ From the same on-device read as [settings] where the original is here. Where it is not, the
+     * caption another device published for it (CAP-D3 step 1), or `null` while that reads and for
+     * none; [settings] already says the original is elsewhere in one line.
+     * ⚠⚠ The user's own caption (CAP-5a) instead wherever one is written (CAP-D6); the file's then
+     * moves to [fileCaption]. The file's words are never edited here (CAP-D1).
+     */
+    val caption: String?,
+    /**
+     * The file's own caption, shown under [caption] as *In the file* only where the user wrote one and
+     * the two differ (CAP-D6): what the file says and what the user said are different statements,
+     * and neither hides the other.
+     */
+    val fileCaption: String?,
+    /**
+     * What the caption editor opens with: the user's own caption, or empty. ⚠ `null` where the sheet
+     * offers no editing: the photo has no content id, or the user's caption is unread or unreadable
+     * (saving then could replace one written elsewhere, unseen).
+     */
+    val captionDraft: String?,
+    /**
      * One line per album the photograph is in. ⚠ Empty — the section omitted — both while unread and
      * when it is in none: an empty "Albums" heading is a section that exists to say nothing.
      */
@@ -66,9 +90,26 @@ data class AboutSheetContent(
         fun of(state: PhotoViewerUiState, formatCapturedAt: (Long) -> String): AboutSheetContent {
             val photo = state.photo
             val details = state.details
+            // ⚠ The file's own read where it ran, even when it found none: the published one is the
+            // same file's, read elsewhere, and only stands in where this device cannot read it.
+            val fromFile = when (val exif = state.exif) {
+                is ExifReadResult.Read -> exif.media.description
+                else -> state.syncedCaption
+            }?.trim()?.takeIf { it.isNotEmpty() }
+            // CAP-D6: the user's caption, where written, is the caption.
+            val written = (state.userCaption as? UserCaption.Written)?.text
             return AboutSheetContent(
                 title = formatCapturedAt(photo.capturedAtMs),
                 fileName = photo.path.substringAfterLast('/'),
+                // ⚠ The file's own read where it ran, even when it found none: the published one is
+                // the same file's, read elsewhere, and only stands in where this device cannot read it.
+                caption = written ?: fromFile,
+                fileCaption = fromFile?.takeIf { written != null && it.trim() != written },
+                captionDraft = if (photo.contentId.isEmpty()) null else when (val user = state.userCaption) {
+                    is UserCaption.Written -> user.text
+                    UserCaption.None -> ""
+                    UserCaption.Unreadable, null -> null
+                },
                 albums = state.albums.orEmpty().map { album ->
                     AboutAlbum(
                         albumId = album.albumId,

@@ -10,7 +10,10 @@ import app.tenshu.control.bridge.ControlSyncState
 import app.tenshu.control.bridge.recentEvents
 import app.tenshu.control.data.SyncPauseState
 import app.tenshu.control.lifecycle.WindowController
+import app.tenshu.control.bridge.FeatureSetupNoticeTexts
+import app.tenshu.control.lifecycle.sni.LinuxDesktopNotifier
 import app.tenshu.control.lifecycle.sni.LinuxStatusNotifierTray
+import app.tenshu.control.notifications.FeatureSetupNoticeBoard
 import app.tenshu.control.lifecycle.sni.TrayStatus
 import app.tenshu.control.lifecycle.sni.TrayStatusPoller
 import app.tenshu.control.lifecycle.sni.showWindowWhenTrayHostIsGone
@@ -100,6 +103,34 @@ internal fun rememberLinuxControlTray(
     }
     DisposableEffect(tray) { onDispose { tray.close() } }
     return tray
+}
+
+/**
+ * OB-D6 on Linux (`photos-feature-onboarding.md` §25): an app that turned features on is said as a
+ * desktop notification, read from the board at the tray's pace.
+ *
+ * ⚠⚠ Composed on **every** Linux desktop, not only where a tray host drew the icon: a notification
+ * server is a separate service, present on plain GNOME where no tray host is.
+ * ⚠ A notice whose post failed (no notification server yet at login, a lost bus) is tried again at the
+ * next tick: it is marked said only once posted.
+ */
+@Composable
+internal fun LinuxFeatureSetupNotices(koin: Koin, onOpen: () -> Unit) {
+    val notifier = remember { LinuxDesktopNotifier(onOpen = onOpen) }
+    val noticeTexts = remember { FeatureSetupNoticeTexts() }
+    LaunchedEffect(notifier) {
+        while (isActive) {
+            val board = runCatching { koin.getOrNull<FeatureSetupNoticeBoard>() }.getOrNull()
+            val fresh = board?.let { noticeTexts.fresh(it.current()) }.orEmpty()
+            if (fresh.isNotEmpty()) {
+                withContext(Dispatchers.IO) {
+                    fresh.forEach { if (notifier.post(it.notificationKey, it.title, it.body)) noticeTexts.said(it) }
+                }
+            }
+            delay(TRAY_POLL_MS)
+        }
+    }
+    DisposableEffect(notifier) { onDispose { notifier.close() } }
 }
 
 /**

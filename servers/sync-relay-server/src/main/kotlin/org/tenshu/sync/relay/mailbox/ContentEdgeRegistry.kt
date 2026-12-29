@@ -67,9 +67,18 @@ interface ContentEdgeRegistry : OwnerScopedStore {
      *
      * ⚠ CR-2 B5r: a content this left with no live edge gets `since = now` on the clock.
      *
+     * ⚠⚠ [latestMs] bounds a removal whose stamp is only the sender's word (a reap, a cascade name): past it the
+     * removal acts at [boundedRemoval]'s stamp instead of [at]. A watermark far in the future would turn every later
+     * write of that holder into a no-op, and the sweep would then free the content of a row every peer still shows.
+     *
      * @return how many registers went from an edge to none.
      */
-    fun removeHolders(ownerId: String, holderHashes: Collection<String>, at: HlcStamp): Int
+    fun removeHolders(
+        ownerId: String,
+        holderHashes: Collection<String>,
+        at: HlcStamp,
+        latestMs: Long = Long.MAX_VALUE,
+    ): Int
 
     /** The register at `(owner, holder, property)`, none included — `null` when there is none at all. */
     fun register(ownerId: String, holderHash: String, propertyId: String): Register?
@@ -101,7 +110,13 @@ interface ContentEdgeRegistry : OwnerScopedStore {
     /** Every clock row of [ownerId], `contentId -> since`. The quota's held set (D5). */
     fun unreferencedContents(ownerId: String): Map<String, Long>
 
-    /** Clock rows of every owner with `since <= cutoffMs`, oldest first, at most [limit]. The sweep's step 1. */
+    /**
+     * Clock rows of every owner with `since <= cutoffMs`, at most [limit]: each owner's oldest, then each
+     * owner's second oldest, and so on. The sweep's step 1.
+     *
+     * ⚠ Turn by turn and not oldest first over everyone: one owner dropping more content than a run takes
+     * would fill every run until it was through, and nobody else's storage would be freed meanwhile.
+     */
     fun expiredUnreferenced(cutoffMs: Long, limit: Int = Int.MAX_VALUE): List<Unreferenced>
 
     /** Every clock row, for the status route's totals. */

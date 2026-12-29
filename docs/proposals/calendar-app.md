@@ -66,6 +66,7 @@ Sibling to [`contacts-app.md`](contacts-app.md), [`maps-app.md`](maps-app.md),
   declines `USE_EXACT_ALARM` because Play restricts it "to apps whose *core* function is alarms
   or calendars". **Calendar is literally that app** — but ⚠ the alarm is scheduled by *Control*
   (the proxy process), which is not a calendar app. The permission is in the wrong process. Q6.
+  ⚠ Since §4.10 the Calendar app schedules its own reminders on Android and holds that permission.
 - **UI: less than it looks, but not free.** Roughly **70 % of the event-editing surface is
   free** from Material 3 (`DatePicker`/`TimePicker` are already used in `:fit-shared-ui`), and
   the agenda list is a `LazyColumn`. The month grid and the week/day time-grid have **no
@@ -427,6 +428,14 @@ Control is a sync/permissions app, not a calendar. So:
 their first reminder**, and revisit only if the prompt measurably hurts. But this is a
 product/policy call with a Play-review dimension, not an engineering one. **Q6.**
 
+⚠⚠ **Superseded 2026-12-26.** The second option was built
+([`calendar-reminders-fire-in-calendar.md`](calendar-reminders-fire-in-calendar.md), §4.9 and
+§4.10 here): the Calendar app declares `USE_EXACT_ALARM`, holds its reminders as exact alarms
+and posts them, and Control shows what Calendar is not holding. Control keeps
+`SCHEDULE_EXACT_ALARM` for routines and for that fallback. ⚠ The contextual request for it is
+still unbuilt (`ExactAlarmPermission` has no caller), so Control's own alarm is inexact on a
+device where the user never granted it.
+
 ### 4.5 ⭐ What is genuinely free
 
 Multi-device sync of events, calendars and reminder settings: **zero Calendar-side work**. Mark
@@ -500,6 +509,208 @@ already works, rather than the v0.3 hand-roll. ⚠ The `dueAtEpochMs`-on-the-ite
 discarded** — it remains the right fix for the generic in-process punctual class on any host with
 no OS mechanism (and is strictly better than the tick accumulator regardless), but it stops being
 Calendar's problem and stops gating desktop shipping alongside Android.
+
+### 4.7 Android: an alarm the OS dropped comes back
+
+⚠ This is Control's alarm. Since §4.10 it shows only the reminders the Calendar app is not
+holding; Calendar restores its own alarms after a restart or an update (§4.10).
+
+`AlarmManager` clears every alarm at a reboot and at a force-stop, and cannot be asked what it
+still holds. The reminder wake was armed only when a calendar row changed (`ReminderRearmObserver`),
+so after either the next reminder did not fire until the calendar was next edited. On a device
+under a Calendar hold no row changes at all, so there it stayed lost until the update
+(`core-schema-fence-relaxation.md` §8.12, where it was seen).
+
+The fix sits below the calendar, in the scheduler, because routines arm through the same alarm:
+
+- `PunctualAlarmScheduler` writes each alarm down (`dedupKey`, op id, instant) in a device-local
+  preferences file, and drops the entry when the alarm fires or is cancelled.
+- `restore()` sets again every entry still ahead. An entry already past runs its op once, now, and
+  its own alarm is cancelled. `DeliverDueReminders` then shows what is inside its catch-up window,
+  drops what is older, and arms the next wake.
+- It runs after a boot and after an update (`PunctualAlarmBootReceiver`, declared in Control's
+  manifest) and at Control's process start (`ControlApplication`). The last is what covers a
+  force-stop, which sends no broadcast.
+
+⚠⚠ **Not a plan at start.** `planOnStart` stays off on Android: a plan there also posts, and
+Control's process is often started *by* the alarm, so a startup plan would post the alert the
+alarm's own run posts a moment later. Setting a recorded alarm again posts nothing.
+
+⚠⚠ **An entry runs its op once, for whoever takes it.** In that same alarm-started process the
+restore runs before the alarm's receiver and finds the entry past. The restore and the receiver
+both take the entry under one lock, compared by its instant, and only the one that gets it queues
+the op. Without that the op ran twice. (When this was built `DeliverDueReminders` kept no record
+of what it had shown, so the alert sounded again. It does now, §4.8, but one run is still the
+right number.)
+
+⚠ The stored `ScheduleItem` cannot serve as the record: it carries a delay, not an instant.
+⚠ An alarm set by a build without the record has no entry, so the first reboot after the update
+is covered only once the wake has been armed again.
+A time-zone change is covered separately (§4.11).
+⚠ `BOOT_COMPLETED` arrives only after the first unlock, so a reminder due between a reboot and
+that unlock is late. It is still shown while its occurrence has not ended (§4.8).
+⚠ Unchanged and separate: `ScheduleDrainLoop` also dispatches a punctual one-shot, counting its
+delay from process start, and the alarm's run never marks the row done.
+
+Tests: `PunctualAlarmLedgerTest` (the decisions), `PunctualAlarmRestoreTest` (Robolectric, the
+real scheduler against `AlarmManager`).
+
+On a device (2026-12-26, an API 37 emulator, a local realm with no sync): after `am force-stop`
+the alarm was gone and was back at the same instant once Control ran again; after a reboot it
+was back with Control never opened, the process started by `PunctualAlarmBootReceiver`; a
+reminder that fired after such a restore posted once; and with Control kept down past a
+reminder's time, starting it posted that reminder once.
+⚠ Seen on that run: without the exact-alarm grant the alarm is inexact, one was delivered six
+minutes late, and at the time a reminder more than five minutes late posted nothing. §4.8
+changed that.
+⚠ A force-stop of Control alone does not keep it down while an app is bound to it: the process
+comes straight back, and the restore at start sets the alarm again.
+
+### 4.8 Late, once, and at least once a day
+
+Three defects in how Control delivers a reminder where it posts for itself (Android), fixed
+together as P0 of [`calendar-reminders-fire-in-calendar.md`](calendar-reminders-fire-in-calendar.md).
+Where the presenter hands the schedule to the OS, nothing changes but the plan's window: it now
+starts at now, and what is handed over is the same.
+
+**Late.** A reminder more than five minutes late used to be dropped. Android may deliver an
+inexact alarm ten minutes or more after its time, so that dropped real reminders. Now a late
+reminder is shown **while its occurrence has not ended**, and for five minutes after its own time
+in any case (`ReminderDrainCalculator`). `DueReminder` carries the occurrence's end for this.
+⚠ The op looks back one day (`LATE_LOOKBACK`), so a reminder more than a day late is not shown
+even while a days-long event is still running.
+⚠ Behind now and ahead of now are planned separately, and behind now with **no limit**. The
+planner keeps the earliest 64: in one plan a busy day behind now pushed the next wake out, and
+with a limit behind now it filled up with reminders shown hours ago and cut off the one due this
+minute.
+
+**Once, and only if it was coming.** `DeliverDueReminders` runs on every calendar change as well
+as at each reminder's time, and used to show whatever was inside the allowance on every run.
+With five minutes that was mostly invisible. With the wider allowance two things would go wrong,
+and a device-local `ReminderDeliveryLedger` records what prevents each. Its key is reminder,
+occurrence and instant, so a snooze's re-alert is a new firing and a title edit is not. On
+Android it is a preferences file (`tenshu_calendar_reminder_deliveries`).
+
+- *Shown.* A firing is claimed before it is posted, in one step, so a later run does not show it
+  again and two runs at one moment (the alarm's and the row observer's) show it once.
+- *Expected.* Each run records the firings it sees ahead of it. Past the five minutes, a late
+  firing is shown only if it was recorded. Otherwise adding a reminder to a running event, moving
+  one, or syncing a calendar in would show every such reminder at once: its time is behind it
+  and it was never shown, which is all "late" would otherwise mean.
+
+⚠ Nothing is claimed when the presenter cannot post. With notifications off the reminder stays
+due.
+⚠ The first run after the update expects nothing yet, so a reminder already late then keeps the
+five-minute allowance. So does one synced in while the phone was off.
+⚠ The factory takes the ledger with no default: it runs per operation lookup, and a default
+would hand every run a new, empty one.
+
+**At least once a day.** The plan sees seven days ahead. With nothing due inside that, no wake
+was armed, and nothing planned again until a calendar row changed: a reminder eight days out on a
+quiet calendar was never armed. While any reminder row exists the next wake is now at most a day
+away (`ReminderDrainCalculator.wakeAt`).
+⚠ "Any reminder row" includes one on an event long past, so such a device wakes once a day for
+nothing. Telling a live reminder from a dead one needs the recurrence expanded without a bound.
+⚠ A device already in that state is repaired by its next calendar change, not by the update
+itself: nothing runs the op at start on Android (§4.7).
+⚠ The same seven-day limit applies where the OS holds the schedule. There a plan runs when the
+app or the desktop daemon starts, which this change leaves alone.
+⚠ Control on iOS binds a presenter that cannot post, so it runs this path, claims nothing, and
+arms the same wake it armed before, now daily at the least.
+
+Tests: `ReminderDrainCalculatorTest` (the rule, and `wakeAt`), `DeliverDueRemindersTest` (late,
+ended, once, notifications off, appearing already past, a busy day behind),
+`SharedPreferencesReminderDeliveryLedgerTest` (Robolectric).
+⚠ Not tested at the op: that the daily wake is armed. The test proxy has no scheduler.
+⚠ Not run on a device.
+
+### 4.9 Control's side of the handoff to the Calendar app
+
+P1 of [`calendar-reminders-fire-in-calendar.md`](calendar-reminders-fire-in-calendar.md), whose
+§4 is the design and §12.5 the as-built differences. **Inert:** no app confirms yet, so Control
+shows every reminder exactly as §4.8 describes.
+
+- **Three ops**, API only (`apiVersion` 3, `version` and `apiFloor` unchanged):
+  `PlannedReminderAlerts` returns the alerts ahead of now with a revision,
+  `ConfirmReminderHandoff(revision)` says the caller has set its alarms for that plan,
+  `ActOnReminderAlert(tapPayload, actionId)` runs the existing `ReminderActionHandler`.
+- **The skip.** A due reminder is left alone when `ReminderAlertPlans.isHeld` says so: the holder
+  confirmed this firing with this content, the confirmation was within the lease (26 hours) when
+  the firing came due, and the holder's alarms have not been lost since the confirmation. And
+  the holder can hold now (`ReminderHolderState.canHold`: installed, enabled, first-party, not
+  stopped). Control then claims the firing in its ledger, so the decision is made once.
+  ⚠ *Not stopped* says less than it looks: a force-stop while Control is running is undone
+  within milliseconds by Control's own binding to the app
+  (`calendar-reminders-fire-in-calendar.md` §7.1).
+  ⚠⚠ A reminder that came due while the phone was off is **not** left: the holder's alarms
+  were lost at boot, whatever it confirmed the evening before.
+- **The signal.** Each `DeliverDueReminders` run remembers the plan a fetch would get and, while
+  the revision the holder last confirmed is another one, sends a contentless broadcast
+  (`ReminderAlertPlans.ACTION_PLAN_CHANGED`) to the Calendar package. ⚠ On every such run, so a
+  lost one is repaired by the next.
+
+⚠⚠ A confirmation is a promise to show. From the moment `ConfirmReminderHandoff` answers true,
+Control shows none of that plan's alerts while the conditions hold. A caller that confirms and
+then shows nothing silences them for up to a lease.
+⚠ Every platform binds a `ReminderHolderState` and a `ReminderPlanSignal` by name. Only Android
+binds real ones. `NoReminderHolder` never holds, so a confirmation elsewhere changes nothing.
+⚠ Owed with the caller, in P2: Calendar's `BundledAppManifestSource` entries for the three ops.
+A test refuses them before a caller exists.
+
+Tests: `ReminderAlertPlansTest` (the rule, the fingerprint, the revision), `ReminderHandoffTest`
+(the three ops through the proxy, the test playing the Calendar app, one test over the wire),
+`SharedPreferencesReminderDeliveryLedgerTest` (Robolectric).
+⚠ Not tested: `AndroidCalendarHolderState` and `AndroidReminderPlanSignal`. What Android reports
+for a stopped app, and whether the broadcast starts a receiver, is the device check
+(the note's §7).
+
+### 4.10 The Calendar app holds its reminders and posts them (Android)
+
+P2 of [`calendar-reminders-fire-in-calendar.md`](calendar-reminders-fire-in-calendar.md), which
+has the design, the reasons and what was checked on an emulator (§12.6). This is what exists.
+
+- **The holder** is `AndroidHeldAlertPresenter` in `:app-notify`, app-agnostic like the presenter
+  beside it. One exact alarm per alert, and a device-local record (`tenshu_held_alerts`) with
+  each alert whole, because the alarm's intent carries the id only. `HeldAlertReceiver` posts
+  from that record with no call out of the process.
+- **It posts only under a lease.** `HeldAlertRules.mayPost` is Control's skip rule read from the
+  other side: the lease began within 26 hours of the alert's time and after the last boot or
+  update of this app. Outside it the alert is dropped here, because Control is showing it.
+- **The refresh** is `ReminderHandoffRefresh` in `:calendar-shared-logic`: fetch, hold, and
+  confirm if the app can deliver. Single-flight. The Android shell reaches it through the
+  injected `ReminderHandoff`. It runs at every process start, on Control's
+  signal, after a boot or update, when the app comes to the foreground, and every twelve hours.
+- **Can deliver** means notifications on, the channel not blocked, exact alarms allowed, and
+  battery use not restricted. Otherwise the app holds the plan and confirms nothing.
+- **Every process start sets the alarms again**, synchronously, before anything else
+  (`ReminderHandoff.onProcessStart`). ⚠⚠ That is what covers a force-stop, which Control
+  cannot see while it is running.
+- **Snooze and Dismiss** go to Control as `ActOnReminderAlert` (`RemoteReminderActionHandler`).
+  The notification is removed only after Control answered that it wrote.
+- **The notification permission** is asked once, in the foreground, when the app holds at least
+  one reminder.
+
+⚠ Control's path is still armed. It posts whatever Calendar has not confirmed, with Control's
+own icon and channel. One change on its side: serving a plan drops a held firing that is
+still ahead and no longer in it (`ReminderDeliveryLedger.served`), because Calendar cancels
+it on that fetch.
+
+### 4.11 Android: a time-zone change plans the reminders again
+
+An event with no zone of its own is read in the device's zone, so its reminder moves when the
+zone does. The armed wake and the alarms the Calendar app holds are absolute instants from the
+old zone, and until now nothing planned again before a calendar row changed.
+
+`ReminderZoneChangeReceiver` (Control's manifest, `TIMEZONE_CHANGED`) queues one run of
+`DeliverDueReminders` as expedited work, the path an alarm's own run takes. That run plans in
+the zone the device has now, shows what the change made due within the last five minutes,
+arms the next wake, and signals
+the Calendar app, because the plan it confirmed no longer matches. Until Calendar confirms
+again Control shows the moved reminder itself.
+
+⚠ Android only. ⚠⚠ A reminder the change moves more than five minutes into the past is not
+shown at all, and one already shown that the change moves ahead of now is shown a second time
+(`calendar-reminders-fire-in-calendar.md` §12.7).
 
 ## 5. UI — how much do we actually write?
 
@@ -745,7 +956,7 @@ the same day by the `mia-query-layer.md` v0.2 amendment. Nothing below is open.
 | **Q3** | Time model per §3 D3 — `(LocalDateTime, tzid)` canonical, instants derived, never stored as truth? | ✅ **Yes.** ⚠ Accepted with eyes open: windowing becomes a predicate scan rather than a field sort. Fine at calendar scale (thousands of rows, not Drive's 107k), and F1 fusion already covers the "next N events" read |
 | **Q4** | Are reminders **per-device** (§4.2) — i.e. `ExecutorClaim` explicitly not reused? | ✅ **Yes, per-device.** ⚠⚠ To be stated in the reminder scheduler's own KDoc, not only here — the next person to see `ExecutorClaim` will reasonably assume it applies |
 | **Q5** | Is the notification presenter scoped as a **platform** slice or a Calendar internal? | ✅ **Platform slice.** Routines, Fit and Drive all want it; Calendar merely forces it |
-| **Q6** | ⭐ Exact alarms: `SCHEDULE_EXACT_ALARM` in Control vs `USE_EXACT_ALARM` in Calendar? | ✅ **`SCHEDULE_EXACT_ALARM` in Control**, asked contextually at the first reminder with copy saying why. Keeps "Control is the proxy" intact and makes no Play-policy claim we would have to defend. ⚠ `USE_EXACT_ALARM` stays undeclared **everywhere**, `PunctualAlarmScheduler`'s KDoc unchanged |
+| **Q6** | ⭐ Exact alarms: `SCHEDULE_EXACT_ALARM` in Control vs `USE_EXACT_ALARM` in Calendar? | ✅ **`SCHEDULE_EXACT_ALARM` in Control**, asked contextually at the first reminder with copy saying why. Keeps "Control is the proxy" intact and makes no Play-policy claim we would have to defend. ⚠ `USE_EXACT_ALARM` stays undeclared **everywhere**, `PunctualAlarmScheduler`'s KDoc unchanged ⚠⚠ **Superseded 2026-12-26**: `USE_EXACT_ALARM` is declared in the Calendar app, which holds and posts its reminders on Android (§4.4, §4.10). Control keeps `SCHEDULE_EXACT_ALARM` for routines and for the reminders it shows itself |
 | **Q7** | Does `UICalendarView` (iOS 16+) meet our deployment target? | ✅ **Yes — verified**, not assumed: all eight iOS shells pin `deploymentTarget: iOS "16.0"` in their `project.yml`. No bump needed; the month view rides `UIViewRepresentable` |
 | **Q8** | Which platform ships first? | ✅ **Android + desktop together**, the house default — they share `:calendar-shared-ui`. ⭐ **v0.4 removed the condition**: v0.3 made this contingent on hand-rolling a desktop punctual path, but §4.6 found macOS's idiomatic mechanism already running in Control's tray agent, so desktop's reminder half is an extension of working Swift rather than new scheduler machinery |
 | **Q9** | Is ICS *subscription* (§2.4) in the roadmap, given it is the app's first outbound network reach? | ✅ **Yes, at CA-7, per-subscription opt-in.** Rides Control's proxy-mediated egress; each subscription opted into individually, with copy naming what the publisher learns (IP + refresh cadence) |
@@ -2078,6 +2289,17 @@ the first answer. The host calls `updateToday` whenever the civil date moves.
   `currentSystemZone` clears both; `setDefault(null)` alone re-reads the stale property.
 - **iOS** listens for the day-change, time-zone, significant-time and foreground notifications.
   ⚠ `UICalendarView` keeps the calendar it was built with, so the grid is rebuilt when today changes.
+
+#### The window read — `CalendarService` 1 → 2 (2026-12-15)
+
+The grid's occurrence reads no longer ship every event: one-off events are filtered by day
+overlap in the store and series are read whole, through three properties derived on read
+(`Event.StartDay`, `Event.EndDay`, `Event.OneOff`, resolved by the new `EventDayOf` op). The
+design, and why these are not stored fields, is `timeline-home-load-performance.md` §12.1.
+
+⚠⚠ HR#9, for the same reason as the 2 → 3 bump below (the version numbers restarted at the
+release cut): no composite reshaped, but `EventDayOf` is a new op id, so the service moves to 2
+with an **empty** `fromVersion = 1` step. Never delete that step.
 
 ## CA-6 — ICS import and export
 

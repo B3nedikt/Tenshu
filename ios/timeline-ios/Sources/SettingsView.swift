@@ -22,7 +22,12 @@ struct SettingsView: View {
     // live route-1 runtime, which owns the fingerprint store. Off by default. The status line under
     // the toggle is the S7 observability half — without it "it does nothing" is unanswerable
     // without a log tail, which is exactly how the feature looked dead on Android.
+    //
+    // ⚠⚠ And only in a build signed with the Wi-Fi entitlement (`TenshuWifiRecognition`,
+    // project.yml): without it iOS answers "no network" on a phone that is on Wi-Fi, and the
+    // switch would be one that does nothing (`docs/how-to/ios-5-6-audit.md` T5).
     private let wifiAvailable = TimelineSurface.shared.wifiRecognitionAvailable()
+        && (Bundle.main.object(forInfoDictionaryKey: "TenshuWifiRecognition") as? Bool ?? false)
     @State private var wifiEnabled = TimelineSurface.shared.wifiRecognitionEnabled()
     @State private var wifiStatus = ""
 
@@ -35,6 +40,8 @@ struct SettingsView: View {
                             TimelineCaptureRuntime.shared.setCaptureEnabled(enabled: enabled)
                         }
                     Text("Capture the places you visit and the trips between them, in the background. Off by default — everything stays end-to-end encrypted on your own devices; no location ever reaches a server in the clear. Needs the \u{201C}Always\u{201D} location permission to record while the app is closed.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Text("Turning this on adds the place you are at now as your first visit.")
                         .font(.caption).foregroundStyle(.secondary)
                 } header: {
                     Text("Location capture")

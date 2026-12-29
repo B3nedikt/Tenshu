@@ -16,6 +16,11 @@ import kotlin.reflect.KClass
 
 /**
  * Deeply searches a list and its children for all elements matching a predicate.
+ *
+ * ⚠ **Deep means every row's list fields too.** The walk also visits each member of each
+ * element's `list(...)` fields, but it skips testing a member whose type lacks the predicate's
+ * first field (still searching inside it), so a `Moment`'s `sources` no longer fail a
+ * `timestamp` test. A flat table query still wants [filter], which does not descend.
  */
 @Suppress("UNCHECKED_CAST")
 inline fun <reified T : Data> TList<*>.searchAll(

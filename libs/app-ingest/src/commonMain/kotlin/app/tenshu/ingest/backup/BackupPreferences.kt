@@ -5,9 +5,7 @@ import app.tenshu.ingest.backup.BackupUploadOutcome
 import app.tenshu.ingest.DeviceIdentity
 import app.tenshu.ingest.IngestPreferences
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.emitAll
 import org.tenshu.core.common.TenshuClient
 import org.tenshu.core.common.util.runCatchingCancellable
 import org.tenshu.core.getOrNull
@@ -31,8 +29,7 @@ import org.tenshu.preference.client.setForDevice
  *
  * Mirrors [TenshuOfflinePreferences] verbatim (§9): the underlying preferences
  * are [org.tenshu.preference.PreferenceScope.DEVICE]-scoped, so every read/write
- * is keyed by this device's sync identity, resolved via [DeviceIdentity] and
- * cached. Device scope is load-bearing — a bucket id / directory path is a
+ * is keyed by this device's sync identity, resolved via [DeviceIdentity]. Device scope is load-bearing — a bucket id / directory path is a
  * device-local identity that must not roam (§3.1).
  */
 interface BackupPreferences {
@@ -91,6 +88,31 @@ interface BackupPreferences {
 
     /** Whether video items are included, right now. */
     suspend fun readVideos(): Boolean
+
+    /**
+     * Whose watermark a gallery bucket's videos advance (see [VideoWatermarks]). ⚠ Defaulted to
+     * [VideoWatermarks.OWN], the state of every device that turns videos on from now on, so a
+     * fake that stores nothing needs no change.
+     */
+    suspend fun videoWatermarks(): VideoWatermarks = VideoWatermarks.OWN
+
+    /** Records that this device's videos have watermarks of their own from here on. */
+    suspend fun setVideoWatermarksOwn() = Unit
+
+    /**
+     * The video size limit up to which this device's left-out videos have been offered again
+     * ([BackupSource.formerMaxVideoBytes]), or `null` when none was recorded or it could not be read: the
+     * offer is then made again, which costs a listing and uploads nothing twice.
+     */
+    suspend fun videoLimitOffered(): Long? = null
+
+    /** Records that every video up to [bytes] was offered. */
+    suspend fun setVideoLimitOffered(bytes: Long) = Unit
+
+    /** The URIs of the left-out videos already dealt with, while others are still owed their offer. */
+    suspend fun videosOfferedAgain(): Set<String> = emptySet()
+
+    suspend fun setVideosOfferedAgain(uris: Set<String>) = Unit
 
     /** Whether backup is restricted to unmetered networks, right now. */
     suspend fun readWifiOnly(): Boolean
@@ -159,6 +181,12 @@ interface BackupPreferences {
      */
     suspend fun readCursors(sourceId: String): Map<String, String>
 
+    /**
+     * The device the cursors belong to, `null` while unknown. ⚠⚠ A drain that began under one device must
+     * not advance another's: a new pairing mid-drain would inherit a watermark for files it never uploaded.
+     */
+    suspend fun cursorDevice(): String? = null
+
     /** Advance one (source, bucket) cursor; a read-modify-write over the cursor blob. */
     suspend fun setCursor(sourceId: String, bucketId: String, cursor: String)
 
@@ -193,6 +221,11 @@ interface BackupPreferences {
 class TenshuBackupPreferences(
     private val client: TenshuClient,
     private val identity: DeviceIdentity = DeviceIdentity(client),
+    /**
+     * The row the videos switch is stored in. ⚠ iPhone passes
+     * [IngestPreferences.BackupVideosSizeLimited]: see there.
+     */
+    private val videosPreference: Preference<Boolean> = IngestPreferences.BackupVideos,
 ) : BackupPreferences {
 
     // Retries across the startup race instead of silently no-op'ing (see [DeviceIdentity]).
@@ -202,9 +235,8 @@ class TenshuBackupPreferences(
     // still resolving strands its collector on the fallback forever (see [DeviceIdentity]).
     // ⚠ The seed is for **screens**. It means `.first()` on anything built from this returns
     // the fallback rather than the stored row; one-shot callers use [readOnce] below.
-    private fun <T> observe(preference: Preference<T>, fallback: T): Flow<T> = flow {
-        emit(fallback)
-        emitAll(client.preferenceService.readForDevice(preference, identity.await()))
+    private fun <T> observe(preference: Preference<T>, fallback: T): Flow<T> = identity.observe(fallback) { id ->
+        client.preferenceService.readForDevice(preference, id)
     }
 
     /**
@@ -341,13 +373,70 @@ class TenshuBackupPreferences(
     }
 
     override fun observeVideos(): Flow<Boolean> =
-        observe(IngestPreferences.BackupVideos, false)
+        observe(videosPreference, false)
 
-    override suspend fun setVideos(enabled: Boolean) =
-        set(IngestPreferences.BackupVideos, enabled)
+    /**
+     * ⚠⚠ Turning videos on writes [IngestPreferences.BackupVideoWatermarks] **first**, and a
+     * drain reads the two rows in the other order (videos, then the mark): a drain that sees
+     * videos on because of this call therefore also sees the mark, and offers every video of a
+     * bucket instead of taking the photos' watermark for theirs ([VideoWatermarks]).
+     *
+     * ⚠ The mark is left out only for a stored `true`: a device whose videos were already on
+     * has had them handled under the shared watermark. A row that could not be read is marked
+     * too, since the wrong guess there costs a second look at videos already backed up, and
+     * the other wrong guess leaves older videos out for good.
+     *
+     * ⚠⚠ One device id for all of it, and the switch is written only once the mark reads back:
+     * a mark that did not land (identity resolving between the two writes) with the switch on
+     * is exactly the state a drain takes for a device whose videos were on all along.
+     */
+    override suspend fun setVideos(enabled: Boolean) {
+        val id = deviceId() ?: return
+        if (enabled && storedOrNull(videosPreference, id) != true) {
+            client.preferenceService.setForDevice(IngestPreferences.BackupVideoWatermarks, true, id)
+            if (storedOrNull(IngestPreferences.BackupVideoWatermarks, id) != true) return
+        }
+        client.preferenceService.setForDevice(videosPreference, enabled, id)
+    }
 
     override suspend fun readVideos(): Boolean =
-        readOnce(IngestPreferences.BackupVideos, false)
+        readOnce(videosPreference, false)
+
+    override suspend fun videoWatermarks(): VideoWatermarks =
+        when (deviceId()?.let { storedOrNull(IngestPreferences.BackupVideoWatermarks, it) }) {
+            true -> VideoWatermarks.OWN
+            false -> VideoWatermarks.SHARED_WITH_PHOTOS
+            null -> VideoWatermarks.UNREADABLE
+        }
+
+    override suspend fun setVideoWatermarksOwn() =
+        set(IngestPreferences.BackupVideoWatermarks, true)
+
+    override suspend fun videoLimitOffered(): Long? =
+        deviceId()?.let { storedOrNull(IngestPreferences.BackupVideoLimitOffered, it) }
+
+    override suspend fun setVideoLimitOffered(bytes: Long) =
+        set(IngestPreferences.BackupVideoLimitOffered, bytes)
+
+    override suspend fun videosOfferedAgain(): Set<String> =
+        deviceId()?.let { storedOrNull(IngestPreferences.BackupVideosOfferedAgain, it) }.orEmpty().toSet()
+
+    override suspend fun setVideosOfferedAgain(uris: Set<String>) =
+        set(IngestPreferences.BackupVideosOfferedAgain, uris.toList())
+
+    /**
+     * This device's row, or its declared default when no row is stored; `null` only when it
+     * could not be read (no device identity yet, or the proxy could not be reached).
+     */
+    private suspend fun <T : Any> storedOrNull(preference: Preference<T>, id: String): T? {
+        return try {
+            client.preferenceService.readOnceForDeviceOrNull(preference, id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            null
+        }
+    }
 
     // Folded into the generic realm-scoped background-data policy (§2): the
     // backup Wi-Fi switch IS `ControlPreferences.WifiOnly` — the same row that
@@ -382,6 +471,8 @@ class TenshuBackupPreferences(
     override suspend fun readPausedByUser(): Boolean =
         readOnce(IngestPreferences.BackupPausedByUser, false)
 
+    override suspend fun cursorDevice(): String? = deviceId()
+
     override suspend fun readCursors(sourceId: String): Map<String, String> {
         val id = deviceId() ?: return emptyMap()
         val encoded = client.preferenceService
@@ -415,14 +506,14 @@ class TenshuBackupPreferences(
     // Cache only a *resolved* friendly name: while only the deviceId fallback is
     // available (the Device row hasn't synced yet) we keep retrying each drain, so a
     // late-arriving name still takes effect; once resolved it's pinned for
-    // destination stability within the process.
-    private var cachedDeviceLabel: String? = null
+    // destination stability within the process, for the device it names.
+    private var cachedDeviceLabel: Pair<String, String>? = null
 
     override suspend fun deviceLabel(): String? {
-        cachedDeviceLabel?.let { return it }
         val id = deviceId() ?: return null
+        cachedDeviceLabel?.let { (device, name) -> if (device == id) return name }
         val name = runCatchingCancellable { client.identityService.deviceName(id) }.getOrNull()
-        if (name != null) cachedDeviceLabel = name
+        if (name != null) cachedDeviceLabel = id to name
         return name ?: id
     }
 }
@@ -446,6 +537,12 @@ object BackupCursors {
      * is taken verbatim. (Phase 3a — the engine namespaces cursors per source.)
      */
     fun key(sourceId: String, bucketId: String): String = "$sourceId/$bucketId"
+
+    /**
+     * The cursor namespace of [sourceId]'s **video** watermarks ([VideoWatermarks]). `#` cannot
+     * occur in a source id, and the name holds no `/`, so [forSource] keeps the two apart.
+     */
+    fun videoSource(sourceId: String): String = "$sourceId#video"
 
     /** Project the full blob to one source's `bucketId -> cursor` map (prefix stripped). */
     fun forSource(all: Map<String, String>, sourceId: String): Map<String, String> {
@@ -479,6 +576,31 @@ object BackupCursors {
             if (idx <= 0) return@mapNotNull null
             entry.substring(0, idx) to entry.substring(idx + 1)
         }.toMap()
+}
+
+/**
+ * Whose watermark a gallery bucket's videos advance.
+ *
+ * A bucket has two watermarks: the one its photos advance (the source's own cursor namespace)
+ * and one for its videos ([BackupCursors.videoSource]). Turning videos on therefore changes no
+ * cursor at all: the video watermark of a bucket nobody backed videos up from is simply absent,
+ * and an absent watermark offers everything. That is what lets the switch be flipped while a
+ * drain runs, in this app or another one on the phone, and what keeps photos from being read
+ * again (`drive-synced-folders.md` open-Q4).
+ */
+enum class VideoWatermarks {
+    /** An absent video watermark means no video of that bucket was handled: offer them all. */
+    OWN,
+
+    /**
+     * Videos were turned on before they had a watermark of their own, so the bucket's one
+     * watermark covers them. The next drain copies it to the video watermark and records
+     * [OWN]; it never offers again what that watermark had passed.
+     */
+    SHARED_WITH_PHOTOS,
+
+    /** The row could not be read. A drain leaves videos alone rather than guess. */
+    UNREADABLE,
 }
 
 /** No-op reader for previews / tests where the sync identity is unavailable. */

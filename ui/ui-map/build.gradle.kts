@@ -20,10 +20,14 @@ kotlin {
 
     android {
         namespace = "app.tenshu.ui.map"
-        compileSdk = 37
+        compileSdk { version = release(37) { minorApiLevel = 2 } }
         minSdk = 24
         androidResources {
             enable = true
+        }
+        // Robolectric gives `AndroidPhotoMapTiles` the Context its constructor takes.
+        withHostTest {
+            isIncludeAndroidResources = true
         }
     }
 
@@ -88,10 +92,18 @@ kotlin {
                 implementation(libs.ui.tooling)
                 // Live MapLibre basemap (Android only — the lib's desktop target is early-stage,
                 // so desktop keeps the schematic). The offline style is built as JSON at runtime.
+                // Since 0.22 this carries the Android render runtime too (0.15–0.21 needed a separate
+                // `runtimeOnly` artifact). ⚠ Its default backend is Vulkan on a Vulkan 1.1 device; the
+                // Android renderers pin OpenGL ES (`ui-map-agent.md`, `AndroidMapRenderOptions`).
                 implementation(libs.maplibre.compose)
-                // ⚠ Since 0.15 the render backend is NOT transitive: without this the module
-                // compiles and the map fails at runtime. OpenGL ES, not Vulkan — see the catalog.
-                runtimeOnly(libs.maplibre.compose.runtime)
+            }
+        }
+        getByName("androidHostTest") {
+            dependencies {
+                implementation(libs.junit)
+                implementation(libs.robolectric)
+                implementation(libs.testCoreKtx)
+                implementation(libs.kotlinx.coroutines.test)
             }
         }
         getByName("desktopMain") {

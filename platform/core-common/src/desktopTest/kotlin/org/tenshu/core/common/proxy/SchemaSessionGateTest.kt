@@ -8,7 +8,7 @@ import org.tenshu.core.UnannouncedSessionError
 import org.tenshu.core.collection.list.TList
 import org.tenshu.core.id
 import org.tenshu.core.collection.list.toTList
-import org.tenshu.core.common.TENSHU_STORAGE_FORMAT_VERSION
+import org.tenshu.core.common.TENSHU_CORE_API_VERSION
 import org.tenshu.core.common.TestProxy
 import org.tenshu.core.common.app.AnnounceSession
 import org.tenshu.core.common.impl.OperationDto
@@ -18,7 +18,7 @@ import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
 import org.tenshu.core.common.schema.SessionAdmission
 import org.tenshu.core.common.schema.VersionVector
-import org.tenshu.core.common.schema.currentVersionVector
+import org.tenshu.core.common.schema.currentApiVector
 import org.tenshu.core.schema.Type
 import org.tenshu.core.schema.operation
 import org.tenshu.core.toTString
@@ -80,7 +80,7 @@ class SchemaSessionGateTest {
         bytesOf(OperationDto(params = emptyMap(), schema = stubSchema))
 
     private fun TestProxy.announceBytes(
-        vector: VersionVector = schemaRegistry.currentVersionVector(tContext),
+        vector: VersionVector = schemaRegistry.currentApiVector(tContext),
     ): ByteArray = bytesOf(
         OperationDto(
             params = mapOf(
@@ -134,7 +134,7 @@ class SchemaSessionGateTest {
                 proxy.announceBytes(
                     vector = VersionVector.create(
                         proxy.tContext,
-                        coreVersion = TENSHU_STORAGE_FORMAT_VERSION + 1,
+                        coreVersion = TENSHU_CORE_API_VERSION + 1,
                         services = emptyList(),
                     )
                 )

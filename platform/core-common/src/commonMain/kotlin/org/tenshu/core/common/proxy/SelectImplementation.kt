@@ -219,7 +219,10 @@ internal class SelectImplementation : SyncOperationImplementation {
                             continue
                         }
                     }
+                    // ⚠ An async resolver cannot be waited for here (the deferred patch path can):
+                    // its pending call is dropped and the row reads as a local miss.
                     val value = sessionContext.resolveProperty(item, dynRef, selector.params)
+                        .takeUnless { it is AsyncReference }
                     if (value != null) {
                         properties[dynRef.get()] = value
                     } else {

@@ -68,6 +68,8 @@ enum CollectionsRoute: Hashable {
     case trash
     /// The Duplicates tile.
     case duplicates
+    /// The Map tile: the places map (`photos-feature-onboarding.md` §21).
+    case placesMap
 }
 
 struct CollectionsScreen: View {
@@ -104,6 +106,16 @@ struct CollectionsScreen: View {
                         }
                     }
                     newAlbumName = ""
+                }
+            }
+            // PT-5a: one *"Are these the same pet?"* card at a time, driven by the view model's `petReview`.
+            .sheet(isPresented: Binding(
+                get: { model.state.petReview != nil },
+                set: { if !$0 { model.viewModel.closePetReview() } }
+            )) {
+                if let review = model.state.petReview {
+                    PetReviewSheet(review: review, viewModel: model.viewModel)
+                        .presentationDetents([.medium, .large])
                 }
             }
             .alert("Couldn’t Create the Album", isPresented: $createRefused) {
@@ -178,6 +190,21 @@ struct CollectionsScreen: View {
                         .buttonStyle(.plain)
                 }
             }
+            // ⚠ Swift's, as on Compose: the shared layout does not list it (`photos-places-map.md`).
+            NavigationLink(value: CollectionsRoute.placesMap) {
+                HStack(spacing: 10) {
+                    Image(systemName: "map.fill").font(.title3).foregroundStyle(Color.accentColor)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(PhotosWords.say(PlacesMapCopy.shared.TILE_TITLE)).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                        Text(PhotosWords.say(PlacesMapCopy.shared.TILE_SUBTITLE)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(12)
+                .background(RoundedRectangle(cornerRadius: 12).fill(Color(uiColor: .secondarySystemBackground)))
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("collections-map")
         }
         .padding(.horizontal, 16)
     }
@@ -279,6 +306,13 @@ struct CollectionsScreen: View {
                 // ST-4: the screen that fixes it, Photos' own Settings → Models.
                 ModelsSetupButton(visible: people.hasSetup, capability: people.setupCapability)
                     .padding(.horizontal, 16)
+            }
+            // PT-5a: one quiet line, no badge (`photos-pets.md` §11.5).
+            if let line = people.petReviewLine {
+                Button(PhotosWords.say(line)) { model.viewModel.openPetReview() }
+                    .font(.subheadline)
+                    .padding(.horizontal, 16)
+                    .accessibilityIdentifier("petReviewLine")
             }
             if !people.people.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -393,6 +427,8 @@ struct CollectionsScreen: View {
         case .duplicates:
             // A keep-only trashes or deletes photographs — the tab's counts and years re-read.
             DuplicatesScreen { model.viewModel.changed() }
+        case .placesMap:
+            PlacesMapScreen()
         }
     }
 }
@@ -426,13 +462,23 @@ struct CoverImageView: View {
     let edge: CGFloat
     let placeholderSymbol: String
     @State private var image: UIImage?
+    /// The path [image] was drawn for.
+    @State private var loadedPath: String?
     @Environment(\.displayScale) private var scale
+
+    /// ⚠ The cache is asked while drawing, as a grid tile's is: a card built again starts with no
+    /// `image`, and waiting for the task would show one frame of grey.
+    private var drawn: UIImage? {
+        guard let cover else { return nil }
+        if let image, loadedPath == cover.path { return image }
+        return TileImageLoader.cached(path: cover.path, edgePixels: Int(edge * scale))
+    }
 
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 10).fill(Color(uiColor: .secondarySystemFill))
-            if let image {
-                Image(uiImage: image).resizable().scaledToFill()
+            if let drawn {
+                Image(uiImage: drawn).resizable().scaledToFill()
             } else if cover == nil {
                 Image(systemName: placeholderSymbol).font(.title2).foregroundStyle(.secondary)
             }
@@ -440,21 +486,15 @@ struct CoverImageView: View {
         .frame(width: edge, height: edge)
         .clipShape(RoundedRectangle(cornerRadius: 10))
         .task(id: cover?.path) {
-            image = nil
-            guard let cover else { return }
-            let px = Int32(edge * scale)
-            guard let data = try? await PhotosSurface.shared.tilePreview(
-                path: cover.path, tileEdgePx: px, pixelWidth: cover.width, pixelHeight: cover.height
-            ) else { return }
-            // ⚠ Decoded OFF the main actor, as the viewer's hero is: a populated tab resumes many of
-            // these at once, and a synchronous ImageIO decode each on the main actor stalls scrolling
-            // and navigation.
-            let bytes = data as Foundation.Data
-            let maxPixels = Int(px) * 2
-            let decoded = await Task.detached(priority: .userInitiated) {
-                TileImageLoader.downsample(bytes, maxPixels: maxPixels)
-            }.value
-            if !Task.isCancelled { image = decoded }
+            // ⚠⚠ A cover already drawn stays: this task runs again on EVERY return to the tab, and
+            // dropping the image first would blank them all until the store answers (§8.22.4).
+            if loadedPath != cover?.path { image = nil }
+            guard let cover else { loadedPath = nil; return }
+            let loaded = await TileImageLoader.load(path: cover.path, edgePixels: Int(edge * scale),
+                                                    pixelWidth: cover.width, pixelHeight: cover.height)
+            guard !Task.isCancelled, let loaded else { return }
+            image = loaded
+            loadedPath = cover.path
         }
     }
 }
@@ -548,6 +588,9 @@ struct FaceCoverView: View {
     let edge: CGFloat
     var fallback: CoverRef? = nil
     @State private var image: UIImage?
+    /// The face [image] was cut for, and whether a smaller thumbnail stood in for it.
+    @State private var loadedFace: String?
+    @State private var loadedStandIn = false
     /// The square cut, as `left,top,side of WxH` — read by `CollectionsUITests` to tell a face from a centre.
     @State private var cut = ""
     @Environment(\.displayScale) private var scale
@@ -568,7 +611,7 @@ struct FaceCoverView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityIdentifier(cover == nil ? "photoCover" : "faceCrop")
         .accessibilityValue(accessibilityText)
-        .task(id: cover?.path) { await loadFaceCrop() }
+        .task(id: faceKey) { await loadFaceCrop() }
     }
 
     // ⚠ Typed members, not inline in `body`: the ternary and the decode closure inline made `body`
@@ -581,12 +624,25 @@ struct FaceCoverView: View {
         return String(name)
     }
 
+    /// The photograph AND the region: two people in one photograph are two faces.
+    private var faceKey: String? {
+        guard let cover else { return nil }
+        let r = cover.region
+        return "\(cover.path)#\(r)"
+    }
+
     private func loadFaceCrop() async {
-        image = nil
+        // ⚠⚠ A face already drawn stays, as a cover does: this runs on every return to the tab.
+        // ⚠ One cut from a stand-in stays too, while the sharper one is asked for again.
+        if loadedFace != faceKey || image == nil {
+            image = nil
+        } else if !loadedStandIn {
+            return
+        }
         guard let cover else { return }
         let px = Int32(edge * scale)
-        guard let data = try? await PhotosSurface.shared.facePreview(cover: cover, edgePx: px) else { return }
-        let bytes = data as Foundation.Data
+        guard let preview = try? await PhotosSurface.shared.facePreview(cover: cover, edgePx: px) else { return }
+        let bytes = preview.data as Foundation.Data
         let maxPixels = Int(PhotosSurface.shared.facePreviewPx(cover: cover, edgePx: px))
         let region = cover.region
         // ⚠ Decoded and cut OFF the main actor, as every cover is.
@@ -600,6 +656,8 @@ struct FaceCoverView: View {
         if !Task.isCancelled, let result {
             image = result.0
             cut = result.1
+            loadedFace = faceKey
+            loadedStandIn = preview.standIn
         }
     }
 }

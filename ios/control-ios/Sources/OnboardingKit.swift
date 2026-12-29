@@ -147,12 +147,11 @@ enum OnboardingStrings {
     // created here is held local-only by `StorageSyncGate` until an account is bound, so a user who
     // taps straight through gets a Tenshu that will never reach their other devices and is never
     // told so (ios-services-status-and-purchase.md §3.5). Local-first is the design (ADR 0019), so
-    // this states it as the fact it is rather than as a warning — and `newUserTurnOnSync` beside it
-    // is the way to change it. Mirrors the CMP `new_user_youre_set_up_body`.
+    // this states it as the fact it is rather than as a warning; the plan step before it is the way
+    // to change it. Mirrors the CMP `new_user_youre_set_up_body`.
     static let newUserYoureSetUpBody = String(localized: "Your realm is ready on this device. Until you turn on sync, everything stays here. Nothing leaves this device.")
     /// Replaces [newUserYoureSetUpBody] once an account is bound (sign-in pops back here).
     static let newUserYoureSetUpSignedInBody = String(localized: "You're signed in, so sync is on. Everything is encrypted on this device before it leaves.")
-    static let newUserTurnOnSync = String(localized: "Turn on sync")
     static let newUserContinue = String(localized: "Continue")
 
     // Recovery — entry

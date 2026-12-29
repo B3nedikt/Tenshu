@@ -10,7 +10,9 @@ import org.tenshu.commerce.BilledBy
 import org.tenshu.commerce.BillingRules
 import org.tenshu.commerce.PurchaseRail
 import org.tenshu.commerce.SessionTokens
+import org.tenshu.commerce.store.AccountStatus
 import org.tenshu.commerce.store.CommerceStore
+import org.tenshu.commerce.store.EntitlementSource
 
 /**
  * `POST /commerce/account/billing` (`commerce-store-link-out.md` §0.6 P1): the signed-in account's
@@ -70,9 +72,18 @@ fun Route.configureBillingRouting(
 internal fun CommerceStore.realmAccountIds(accountId: String): List<String> =
     (listOf(accountId) + (liveOwner(accountId)?.let(::accountIdsForOwner).orEmpty())).distinct()
 
-/** Each of [accountIds] with its current plan, for [BillingRules.realmRefusal]. */
+/**
+ * Each of [accountIds], the buyer's first, with its current plan, for [BillingRules.realmRefusal].
+ *
+ * ⚠⚠ Without the plans of other accounts that were closed. Their paid period runs on in our books for up to a month, but
+ * closing stopped the billing, and whoever deletes an account and signs up again could not buy anything until then. Only
+ * Apple's stay: nobody but the user can stop those ([SubscriptionCanceller]), so they may still bill.
+ */
 internal fun CommerceStore.realmPlans(accountIds: List<String>, nowMs: Long): List<BillingRules.RealmPlan> =
-    accountIds.map { BillingRules.RealmPlan(it, currentEntitlement(it, nowMs)) }
+    accountIds.map { BillingRules.RealmPlan(it, currentEntitlement(it, nowMs)) }.filter {
+        it.accountId == accountIds.first() || it.current?.source == EntitlementSource.IapApple ||
+            findAccountById(it.accountId)?.status != AccountStatus.Closed
+    }
 
 @Serializable
 data class BillingRequest(
@@ -91,7 +102,7 @@ data class BillingResponse(
     /** The current plan; null when the account holds no valid entitlement. */
     val productId: String?,
     val billedBy: BilledBy?,
-    /** When the current grant ends (epoch ms). For a renewing plan, the end of the paid period. */
+    /** When the current grant ends (epoch ms). For a Stripe plan, the end of the paid period and [RENEWAL_GRACE_MS]. */
     val validUntil: Long?,
     /** What this device may buy, lowest first. Empty means "nothing here", never "nothing exists". */
     val offers: List<String>,

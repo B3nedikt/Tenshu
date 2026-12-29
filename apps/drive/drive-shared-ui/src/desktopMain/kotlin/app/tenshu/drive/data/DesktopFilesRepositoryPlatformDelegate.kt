@@ -8,20 +8,28 @@ import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import org.tenshu.core.Data
+import org.tenshu.core.InternalError
 import org.tenshu.core.TResult
-import org.tenshu.core.TaskHandle
 import org.tenshu.core.common.TenshuClient
+import org.tenshu.core.common.storage.AppUploadStaging
 import org.tenshu.core.file.system.replaceFile
-import org.tenshu.core.file.system.replaceFileBackground
+import org.tenshu.core.file.system.replaceSourceFile
 import org.tenshu.core.file.system.uploadFile
-import org.tenshu.core.file.system.uploadFileBackground
+import org.tenshu.core.file.system.uploadSourceFile
 import org.tenshu.file.client.fileService
 
-class DesktopFilesRepositoryPlatformDelegate : FilesRepositoryPlatformDelegate {
+class DesktopFilesRepositoryPlatformDelegate(
+    /** ⚠ Resolved at the first upload, not at construction: it makes a directory under the user's data root. */
+    stagingProvider: () -> AppUploadStaging = AppUploadStaging::shared,
+) : FilesRepositoryPlatformDelegate {
+
+    private val staging: AppUploadStaging by lazy(stagingProvider)
 
     override fun getPlatformFileName(uriString: String): String {
         // On desktop the uriString is a file name or this OS's path. `File` splits on the OS's own
@@ -83,11 +91,12 @@ class DesktopFilesRepositoryPlatformDelegate : FilesRepositoryPlatformDelegate {
         fileName: String,
         uriString: String
     ): TResult<Data?> {
-        return client.fileService.defaultFileSystem.uploadFile(
-            parentPath = parentPath,
-            fileName = fileName,
-            data = readFileBytes(uriString),
-            sourceModifiedAt = sourceModifiedAt(uriString),
+        val files = client.fileService.defaultFileSystem
+        val modifiedAt = sourceModifiedAt(uriString)
+        return staged(
+            uriString,
+            byName = { files.uploadSourceFile(parentPath, fileName, uri = it, sourceModifiedAt = modifiedAt) },
+            byBytes = { files.uploadFile(parentPath, fileName, data = it, sourceModifiedAt = modifiedAt) },
         )
     }
 
@@ -97,47 +106,60 @@ class DesktopFilesRepositoryPlatformDelegate : FilesRepositoryPlatformDelegate {
         fileName: String,
         uriString: String
     ): TResult<Data?> {
-        return client.fileService.defaultFileSystem.replaceFile(
-            parentPath = parentPath,
-            fileName = fileName,
-            data = readFileBytes(uriString)
+        val files = client.fileService.defaultFileSystem
+        val modifiedAt = sourceModifiedAt(uriString)
+        return staged(
+            uriString,
+            byName = { files.replaceSourceFile(parentPath, fileName, uri = it, sourceModifiedAt = modifiedAt) },
+            byBytes = { files.replaceFile(parentPath, fileName, data = it, sourceModifiedAt = modifiedAt) },
         )
     }
 
-    override suspend fun uploadPlatformFileCancellable(
-        client: TenshuClient,
-        parentPath: String,
-        fileName: String,
-        uriString: String
-    ): TaskHandle<Data?> {
-        return client.fileService.defaultFileSystem.uploadFileBackground(
-            parentPath = parentPath,
-            fileName = fileName,
-            data = readFileBytes(uriString),
-            sourceModifiedAt = sourceModifiedAt(uriString),
-        )
+    /**
+     * Uploads the file at [uriString] by handing Control a staged copy's name ([byName]), and
+     * removes the copy when the upload is over, a cancelled one included. ⚠ Control removes it
+     * too, when its upload ends.
+     *
+     * ⚠⚠ The file is handed over, never read here (`file-streaming-upload.md` D5): as bytes in
+     * a request it is in this heap and in Control's at once, and above 256 MiB no request at
+     * all. Control cannot open the picked path itself: on macOS consent to a file is per binary.
+     *
+     * ⚠⚠ [byBytes] is for a Control that cannot take the name. Drive and Control are installed
+     * and updated apart, a Control older than the by-name ops answers them with an
+     * [InternalError], and nothing announces which it is. So that one answer, for a file small
+     * enough to be a request, is asked again with the bytes.
+     */
+    private suspend fun staged(
+        uriString: String,
+        byName: suspend (name: String) -> TResult<Data?>,
+        byBytes: suspend (data: ByteArray) -> TResult<Data?>,
+    ): TResult<Data?> {
+        val name = stage(uriString)
+        val result = try {
+            byName(name)
+        } finally {
+            staging.discard(name)
+        }
+        return if (result.wasNotTakenByName(uriString)) byBytes(readFileBytes(uriString)) else result
     }
 
-    override suspend fun replacePlatformFileCancellable(
-        client: TenshuClient,
-        parentPath: String,
-        fileName: String,
-        uriString: String
-    ): TaskHandle<Data?> {
-        return client.fileService.defaultFileSystem.replaceFileBackground(
-            parentPath = parentPath,
-            fileName = fileName,
-            data = readFileBytes(uriString)
-        )
+    private fun TResult<Data?>.wasNotTakenByName(uriString: String): Boolean =
+        this is TResult.Failure<*> && error is InternalError &&
+            java.io.File(uriString).length() <= MAX_BYTES_IN_A_REQUEST
+
+    // Dispatched for the same reason as [stage], and under the same budget.
+    private suspend fun readFileBytes(uriString: String): ByteArray {
+        val file = java.io.File(uriString)
+        return readWithBudget(file.name, cloudReadTimeoutMs(file.length())) { file.readBytes() }
     }
 
     // `viewModelScope` collects on `Dispatchers.Main.immediate`; combined with
     // `rememberCoroutineScope().launch { upload(...) }` at the call site, the
     // coroutine starts executing inline on the EDT until its first real
-    // suspension. Without the dispatch hop here, `file.readBytes()` for a
-    // 50 MB JPEG blocks the EDT — the bottom sheet stays visible until the
-    // read completes because `onHideAddFileActions()` only runs after return.
-    private suspend fun readFileBytes(uriString: String): ByteArray {
+    // suspension. Without the dispatch hop here, copying a 50 MB JPEG blocks the EDT:
+    // the bottom sheet stays visible until the copy completes because
+    // `onHideAddFileActions()` only runs after return.
+    private suspend fun stage(uriString: String): String {
         val file = java.io.File(uriString)
         if (!file.exists()) {
             error("File not found: $uriString")
@@ -150,7 +172,11 @@ class DesktopFilesRepositoryPlatformDelegate : FilesRepositoryPlatformDelegate {
         // (drive-folder-upload.md §11). P1 mitigation: bound the read so a stuck
         // cloud file fails THIS file (→ FileOutcome.Failed, isolated in the loop)
         // instead of the whole upload. `length()` reads metadata only (no fault-in).
-        return readWithBudget(file.name, cloudReadTimeoutMs(file.length())) { file.readBytes() }
+        return stageWithBudget(
+            file.name, cloudReadTimeoutMs(file.length()),
+            stage = { staging.stage(file.toPath(), MAX_UPLOAD_BYTES) },
+            discard = { staging.discard(it) },
+        )
     }
 
     // The source file's own last-modified time (epoch millis) so the proxy seeds
@@ -159,6 +185,42 @@ class DesktopFilesRepositoryPlatformDelegate : FilesRepositoryPlatformDelegate {
     private fun sourceModifiedAt(uriString: String): Long? =
         java.io.File(uriString).lastModified().takeIf { it > 0L }
 }
+
+/**
+ * Runs [stage] under [readWithBudget] and returns the name it staged a copy under.
+ *
+ * ⚠⚠ An abandoned copy still finishes (a file copy does not answer an interrupt), on a timeout
+ * and on a cancel alike, and its name reaches nobody. Whichever of the two sides comes second
+ * [discard]s it: the copier sets the name before it reads the flag, and the abandoner sets the
+ * flag before it reads the name.
+ */
+internal suspend fun stageWithBudget(
+    fileName: String,
+    timeoutMs: Long,
+    stage: () -> String,
+    discard: (String) -> Unit,
+): String {
+    val abandoned = AtomicBoolean(false)
+    val copied = AtomicReference<String?>()
+    return try {
+        readWithBudget(fileName, timeoutMs) {
+            stage().also { name ->
+                copied.set(name)
+                if (abandoned.get()) discard(name)
+            }
+        }
+    } catch (e: Throwable) {
+        abandoned.set(true)
+        copied.get()?.let(discard)
+        throw e
+    }
+}
+
+/** The largest upload Drive hands over: what the proxy takes. */
+private const val MAX_UPLOAD_BYTES = org.tenshu.core.common.content.LargestSegmentedContentBytes
+
+/** The largest file sent as bytes in one request: under the socket's 256 MiB frame with room for the rest of it. */
+private const val MAX_BYTES_IN_A_REQUEST = 128L * 1024 * 1024
 
 // Shared daemon pool for the potentially-blocking cloud-file fault-in reads. Daemon
 // so an ABANDONED (timed-out) read's still-parked thread never keeps the JVM alive;
@@ -176,11 +238,11 @@ private val cloudReadExecutor = Executors.newCachedThreadPool { runnable ->
  * parking for the whole budget. On timeout throws [CloudFileReadTimeout]; a failure
  * inside [reader] is unwrapped and rethrown.
  */
-internal suspend fun readWithBudget(
+internal suspend fun <T> readWithBudget(
     fileName: String,
     timeoutMs: Long,
-    reader: () -> ByteArray,
-): ByteArray {
+    reader: () -> T,
+): T {
     val future = cloudReadExecutor.submit(Callable(reader))
     return try {
         // Map to the caller-facing exceptions *inside* the block: kotlinx

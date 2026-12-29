@@ -92,4 +92,12 @@ class BackupNotificationTest {
         )
         assertEquals("catalogue:COULD_NOT_CHECK_REALM", content?.text)
     }
+
+    @Test
+    fun justFinished_withNoRoomOnTheDevice_putsTheCataloguesCopyInTheBody() {
+        val content = notification(
+            BackupState.JustFinished(0, 1, failureKind = BackupFailureKind.NOT_ENOUGH_DEVICE_SPACE),
+        )
+        assertEquals("catalogue:NOT_ENOUGH_DEVICE_SPACE", content?.text)
+    }
 }

@@ -16,20 +16,27 @@
          a WorkManager long-running worker whose foreground type is mediaProcessing on API 35+. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROCESSING" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- A model the user asked for downloads as a user-initiated data transfer job on API 34+
+         (photos-feature-onboarding.md §12.4): no foreground service, no ten-minute job limit. -->
+    <uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS" />
     <!--
-      RE-D5 (routines-engine.md): punctual routine wake-ups.
+      RE-D5 (routines-engine.md): punctual routine wake-ups, and the calendar reminders
+      Control shows itself. The Calendar app holds its own with USE_EXACT_ALARM.
       ⚠⚠ SCHEDULE_EXACT_ALARM, deliberately NOT USE_EXACT_ALARM — the latter grants
       exactness without asking, but Play policy restricts it to apps whose CORE
       function is alarms or calendars, and claiming it for a smart-home app risks
       the whole listing for one feature. This one is user-grantable and should be
       requested only when a household has no always-on device; without it the
       scheduler falls back to setAndAllowWhileIdle (inexact but Doze-aware).
+      ⚠ No screen asks for it yet, so on most devices that fallback is what runs.
     -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <!-- PunctualAlarmBootReceiver: the alarms above are gone after a reboot. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <!--
-      CA-5f: Control posts Calendar's reminders, so a *tap* has to launch Calendar
-      rather than Control, which knows nothing about an occurrence.
+      CA-5f: Control posts a Calendar reminder the Calendar app is not holding, so a
+      *tap* has to launch Calendar and not Control, which knows nothing about an occurrence.
       ⚠⚠ Without this, `getLaunchIntentForPackage` returns null on API 30+ and the
       tap silently does nothing — package visibility is opt-in, and the failure has
       no error, just a notification that ignores you.
@@ -109,11 +116,30 @@
     <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.Drive">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
 
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- The browser's way back after Stripe checkout or the billing portal
+             (`tenshu://checkout-result`, commerce's return URLs). It only brings Control forward;
+             CheckoutReturnActivity has why it is not a filter on MainActivity.
+             ⚠ Scheme and host are pinned to commerce's by CheckoutReturnLinkTest. -->
+        <activity
+            android:name=".CheckoutReturnActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="tenshu" android:host="checkout-result" />
             </intent-filter>
         </activity>
 
@@ -125,6 +151,19 @@
                 <action android:name="app.tenshu.control.android.IProxyInterface" />
             </intent-filter>
         </service>
+
+        <!-- §12.4 of photos-feature-onboarding.md: one model artifact's user-initiated job (API 34+).
+             ⚠ `tools:targetApi`: the class is @RequiresApi(34) and only its own API 34+ port
+             (UserInitiatedModelTransferPort) schedules it, so nothing below 34 ever creates it. -->
+        <service
+            android:name="app.tenshu.control.inference.ModelTransferJobService"
+            android:exported="false"
+            tools:targetApi="34"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+        <!-- §20: the model download notification's Stop. -->
+        <receiver
+            android:name="app.tenshu.control.inference.ModelTransferStopReceiver"
+            android:exported="false" />
 
         <!-- Phase 1.5 (docs/proposals/control-pairing-ux.md §3.5): keeps Control's process
              (and the in-memory ephemeral pairing key) resident during a host pairing session,
@@ -157,9 +196,30 @@
             android:name="org.tenshu.sync.proxy.PunctualAlarmReceiver"
             android:exported="false" />
 
-        <!-- CA-5f: Snooze / Dismiss on a calendar reminder. Control posts the
-             notification (it owns the AlarmManager), so Control is where the
-             button press lands and where the write happens — no app is opened.
+        <!-- A reboot clears every alarm: sets the recorded punctual alarms again, and after an
+             update too. exported=false: only the system sends either broadcast. -->
+        <receiver
+            android:name="org.tenshu.sync.proxy.PunctualAlarmBootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- A floating event's reminder moves with the device's time zone: plans the calendar
+             reminders again when it changes. exported=false: only the system sends it. -->
+        <receiver
+            android:name="app.tenshu.control.di.ReminderZoneChangeReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- CA-5f: Snooze / Dismiss on a calendar reminder Control posted. The
+             button press lands here and the write happens here; no app is opened.
+             A reminder the Calendar app posted has its own receiver in that app.
              exported=false: only our own PendingIntents may fire it. -->
         <receiver
             android:name="app.tenshu.notify.AlertActionReceiver"

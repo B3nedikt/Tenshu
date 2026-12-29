@@ -30,6 +30,7 @@ class IcsRoundTripTest {
             client = proxy.asTenshuClient(),
             deviceIdentity = CalendarDeviceIdentity { "device-a" },
             reachability = null /* test: no reachability engine */,
+            held = { false } /* test: nothing is held */,
         )
 
     private suspend fun seed(proxy: TestProxy) {

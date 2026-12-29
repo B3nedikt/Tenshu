@@ -6,6 +6,7 @@ import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.post
 import kotlinx.serialization.Serializable
+import org.tenshu.commerce.clientNetworkKey
 import org.tenshu.commerce.EntitlementMinter
 import org.tenshu.commerce.ProductCatalog
 import org.tenshu.commerce.SessionTokens
@@ -34,6 +35,7 @@ fun Route.configureRealmEntitlementRouting(
     minter: EntitlementMinter,
     store: CommerceStore,
     topTierQuotaBytes: Long,
+    sessionTtlMs: Long,
     now: () -> Long = System::currentTimeMillis,
 ) {
     val ed25519 = BouncyCastleEd25519Backend()
@@ -50,7 +52,7 @@ fun Route.configureRealmEntitlementRouting(
         }
 
         val nowMs = now()
-        val gate = when (val result = store.gateBySession(request.sessionToken, nowMs)) {
+        val gate = when (val result = store.gateBySession(request.sessionToken, nowMs, sessionTtlMs)) {
             SessionGateResult.NoSession -> {
                 call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "unauthorized"))
                 return@post
@@ -161,7 +163,7 @@ fun Route.configureRealmReleaseRouting(
     realmRelease: RealmRelease,
     now: () -> Long,
     /**
-     * Per caller IP. ⚠ The route needs no session and every valid request makes one relay request, so without it anyone
+     * Per caller network ([clientNetworkKey]: an IPv6 caller by its /64). ⚠ The route needs no session and every valid request makes one relay request, so without it anyone
      * could turn commerce into a request amplifier against the relay. An owner releases once per stop.
      */
     perIp: org.tenshu.commerce.RateLimiter = org.tenshu.commerce.RateLimiter(limit = 30, windowMs = 60L * 60 * 1000),
@@ -169,7 +171,7 @@ fun Route.configureRealmReleaseRouting(
     val ed25519 = BouncyCastleEd25519Backend()
 
     post("/commerce/entitlement/realm/release") {
-        if (!perIp.tryAcquire(call.clientIp(), now())) {
+        if (!perIp.tryAcquire(clientNetworkKey(call.clientIp()), now())) {
             call.respond(HttpStatusCode.TooManyRequests, mapOf("error" to "rate_limited"))
             return@post
         }

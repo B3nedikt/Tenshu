@@ -1,6 +1,6 @@
 package app.tenshu.control.ui.screens.settings
 
-import androidx.compose.material3.AlertDialog
+import app.tenshu.ui.chrome.AppDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -50,10 +50,10 @@ internal fun BackgroundRunPrompt(
         if (accepted) onAccept()
     }
 
-    AlertDialog(
+    AppDialog(
         onDismissRequest = { answer(accepted = false) },
-        title = { Text(stringResource(Res.string.background_prompt_title)) },
-        text = { Text(stringResource(Res.string.background_prompt_body)) },
+        title = stringResource(Res.string.background_prompt_title),
+        content = { Text(stringResource(Res.string.background_prompt_body)) },
         confirmButton = {
             Button(onClick = { answer(accepted = true) }) {
                 Text(stringResource(Res.string.background_prompt_accept))

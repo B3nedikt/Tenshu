@@ -38,9 +38,9 @@ object FiringIds {
     fun deviceEvent(routineId: String, deviceId: String, freshAsOfEpochMs: Long): String =
         "$routineId$SEPARATOR$deviceId$SEPARATOR$freshAsOfEpochMs"
 
-    /** Chained firings carry the root so a chain is one traceable unit. */
-    fun chained(rootFiringId: String, index: Int): String =
-        "$rootFiringId$CHAIN_SEPARATOR$index"
+    /** A chained firing carries the one that started it, and so the root, so a chain is one traceable unit. */
+    fun chained(parentFiringId: String, index: Int): String =
+        "$parentFiringId$CHAIN_SEPARATOR$index"
 
     /** Manual "Run now" — distinct from any scheduled firing of the same routine. */
     fun manual(routineId: String, atEpochMs: Long): String =

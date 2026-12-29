@@ -15,8 +15,31 @@
 	# (?pairingSecret=) and every header (X-Entitlement). It goes to the DEFAULT logger, which the
 	# access snippet's filter never sees, so it is routed out of stdout into its own filtered file.
 	# Same filter and same roll as the `access_log` snippet below (docs/how-to/server-logging.md).
+	# ⚠⚠ The DEFAULT logger (stdout, so `docker logs`) gets the same filter. Not only boot lines reach
+	# it: `reverse_proxy` logs a WARN with the whole request object whenever a client drops a
+	# response half-way ("aborting with incomplete response"), routine for a phone losing signal.
+	# On a line without a request the filter changes nothing. CaddyLogFilterTest checks every `log`.
+	# ⚠ Response headers go too: the access line of the plain-HTTP redirect for a request no site
+	# matches lands here, and its `Location` repeats the whole URI, query included (seen 2026-12-15).
 	log default {
 		exclude http.log.error
+		format filter {
+			wrap json
+			request>remote_ip {$INCIDENT_IP_FILTER:delete}
+			request>client_ip {$INCIDENT_IP_FILTER:delete}
+			request>remote_port delete
+			# Same uri filter as the access_log snippet below; the comment there explains it.
+			request>uri multi_regexp {
+				regexp "[?].*" "?…"
+				regexp "^/s/[^/?]+" "/s/{shareId}"
+				regexp "^/control/data/devices/[^/?]+" "/control/data/devices/{deviceId}"
+				regexp "/[A-Za-z0-9_%-]{20,}([/?]|$)" "/{id}$1"
+				regexp "/[A-Za-z0-9_%-]{20,}([/?]|$)" "/{id}$1"
+			}
+			request>headers delete
+			error regexp "[^ ]+:[0-9]+->[^ ]+:[0-9]+" "{conn}"
+			resp_headers delete
+		}
 	}
 	log errors {
 		include http.log.error
@@ -28,8 +51,8 @@
 		}
 		format filter {
 			wrap json
-			request>remote_ip ip_mask 24 48
-			request>client_ip ip_mask 24 48
+			request>remote_ip {$INCIDENT_IP_FILTER:delete}
+			request>client_ip {$INCIDENT_IP_FILTER:delete}
 			request>remote_port delete
 			# Same uri filter as the access_log snippet below; the comment there explains it.
 			request>uri multi_regexp {
@@ -40,6 +63,8 @@
 				regexp "/[A-Za-z0-9_%-]{20,}([/?]|$)" "/{id}$1"
 			}
 			request>headers delete
+			error regexp "[^ ]+:[0-9]+->[^ ]+:[0-9]+" "{conn}"
+			resp_headers delete
 		}
 	}
 	# Uncomment to rehearse against the Let's Encrypt staging CA (looser rate
@@ -49,7 +74,8 @@
 
 # Access log: one line per request, written to a FILE that is bounded by TIME as well as size, with
 # the personal data filtered out first. Policy and reasons: docs/how-to/server-logging.md.
-#   - client IPs truncated to their /24 (IPv4) or /48 (IPv6) network, source port dropped;
+#   - no client address at all: remote_ip, client_ip and the source port deleted (the incident
+#     switch below is the one exception);
 #   - the query string dropped (`?pairingSecret=`, `?token=`, `?email=` travel there);
 #   - the share id of the Mode-A viewer (`/s/<id>`, a capability: it fetches the share from the
 #     relay) and the device id of `/control/data/devices/<id>` replaced by their route templates.
@@ -63,8 +89,10 @@
 #     by size, which is why this log goes to a file rather than stdout.
 # Read it with: docker exec <caddy container> tail -f /var/log/caddy/<site>.log   (JSON lines; pipe to jq)
 # ⚠ roll_interval needs caddy >= 2.11 — hence the pinned `caddy:2.11` image.
-# ⚠ Abuse handling: a /24 is what an operator blocks anyway. For a live incident that needs exact
-#   addresses, change the ip_mask lines below temporarily — and revert them afterwards.
+# ⚠⚠ INCIDENT_IP_FILTER is the incident switch, off (`delete`) by default: during an active attack an
+#   operator recreates Caddy with INCIDENT_IP_FILTER="ip_mask 24 48" to log the attacker's network,
+#   for 48 hours at most, and a timer set in the same step turns it off again. Never set it in
+#   deploy.env. Runbook: docs/how-to/server-logging.md "Incident switch".
 (access_log) {
 	log {
 		output file /var/log/caddy/{args[0]}.log {
@@ -76,14 +104,8 @@
 		format filter {
 			# JSON, not console: the console encoder writes ANSI colour codes into the file.
 			wrap json
-			request>remote_ip ip_mask {
-				ipv4 24
-				ipv6 48
-			}
-			request>client_ip ip_mask {
-				ipv4 24
-				ipv6 48
-			}
+			request>remote_ip {$INCIDENT_IP_FILTER:delete}
+			request>client_ip {$INCIDENT_IP_FILTER:delete}
 			request>remote_port delete
 			# Applied in order (multi_regexp, caddy >= 2.10): the query string, then the SPA routes whose
 			# path carries an identifier (RuntimeApp.tsx). Add a line when a route gains one.
@@ -102,6 +124,7 @@
 				regexp "/[A-Za-z0-9_%-]{20,}([/?]|$)" "/{id}$1"
 			}
 			request>headers delete
+			error regexp "[^ ]+:[0-9]+->[^ ]+:[0-9]+" "{conn}"
 			resp_headers delete
 		}
 	}
@@ -128,6 +151,10 @@
 	#                           resolve.
 	try_files {path} {path}/index.html /index.html
 	file_server
+
+	# The sample files the store review notes link are for importing, so they download: Safari
+	# would otherwise draw an XML type as a page and leave nothing under "Downloads".
+	header /samples/* Content-Disposition attachment
 
 	# Content-Security-Policy, the header half (docs/web/architecture.md §5.3). Every page the
 	# build emits also carries a <meta> policy with the rest — script-src with its inline-script

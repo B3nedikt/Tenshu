@@ -1,5 +1,8 @@
 package app.tenshu.fit.ui
 
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.plus
+import androidx.compose.foundation.layout.safeDrawing
 import app.tenshu.ui.feedback.SyncActivityCapsule
 import app.tenshu.ui.feedback.rememberSyncActivity
 import org.tenshu.sync.client.anyCatchUpHeartbeat
@@ -15,7 +18,6 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.ui.Modifier
@@ -27,7 +29,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -60,6 +61,7 @@ import app.tenshu.fit.ui.components.rememberRealmStorageState
 import org.tenshu.storage.common.RealmStorageState
 import app.tenshu.fit.ui.components.FitIcons
 import app.tenshu.fit.ui.navigation.Destination
+import app.tenshu.fit.ui.navigation.rememberFitNavState
 import app.tenshu.fit.ui.screens.browse.BrowseScreen
 import app.tenshu.fit.ui.screens.browse.BrowseViewModel
 import app.tenshu.fit.ui.screens.category.CategoryDetailScreen
@@ -95,6 +97,8 @@ import app.tenshu.ui.layout.AdaptiveNavItem
 import app.tenshu.fit.ui.components.FirstDetectionPrompt
 import app.tenshu.ui.layout.AdaptiveNavScaffold
 import app.tenshu.ui.navigation.KmpNavHost
+import app.tenshu.ui.navigation.popOrLeaveApp
+import app.tenshu.ui.navigation.rememberAppExit
 import app.tenshu.ui.navigation.kmpEntryProvider
 import kotlinx.coroutines.flow.first
 import org.jetbrains.compose.resources.stringResource
@@ -168,15 +172,21 @@ private fun MainShell(appViewModel: AppViewModel, openTargets: Flow<DataId>) {
     // point at during onboarding, and an abstract version of this question is one people click past.
     val firstDetection = koinViewModel<FirstDetectionViewModel>()
     val detectionCandidate by firstDetection.candidate.collectAsState()
-    val backStack = remember { mutableStateListOf<Destination>(Destination.Home) }
+    val navState = rememberFitNavState()
+    val backStack = navState.backStack
     fun push(destination: Destination) { backStack.add(destination) }
-    fun pop() { if (backStack.size > 1) backStack.removeLastOrNull() }
+    // ⚠⚠ Through `popOrLeaveApp`: after a cross-app open the workout is the only entry, and popping
+    // it is a `NavDisplay` crash. With a root so a desktop window (no exit) gets back to Home.
+    val exitApp = rememberAppExit()
+    fun pop() = backStack.popOrLeaveApp(exitApp, root = Destination.Home)
 
     // Cross-app open, receiving half (`control-cross-app-open.md` TT-2b).
     // ⚠ A target of another type is ignored rather than guessed at: Control routes by type, so
     // receiving one is a table bug, and opening a screen anyway would hide it.
+    // ⚠⚠ `receiveOpenTarget` REPLACES the stack (CO-D11): back must leave for the app that sent
+    // the user, not descend into Home.
     LaunchedEffect(openTargets) {
-        openTargets.collect { target -> destinationForTarget(target)?.let(::push) }
+        openTargets.collect(backStack::receiveOpenTarget)
     }
 
     fun selectTop(destination: Destination.TopLevel) {
@@ -295,7 +305,17 @@ private fun MainShell(appViewModel: AppViewModel, openTargets: Flow<DataId>) {
         // on a pushed screen there is no bottom chrome at all and nothing else would claim it.
         // Dropping it wholesale — Drive's posture — would need every Fit screen to host its own
         // `Scaffold` for the bottom inset, which buys nothing the shell is not already doing.
-        contentWindowInsets = WindowInsets.systemBars.only(WindowInsetsSides.Bottom),
+        //
+        // ⚠ The sides too: a pushed screen (a workout, the summary) on a phone on its side has no
+        // rail or bar beside it, and its rows would run under the cutout or a 3-button bar.
+        // ⚠ None for the live recording: its dark surface runs to every edge, under the bars, and
+        // the screen keeps its own content clear of them.
+        contentWindowInsets = if (current == Destination.RecordLive) {
+            WindowInsets(0, 0, 0, 0)
+        } else {
+            WindowInsets.systemBars.only(WindowInsetsSides.Bottom)
+                .union(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+        },
     ) {
         // ⚠⚠ The banner is the one thing above the screens, so it is the one thing with no bar to
         // own its inset. `windowInsetsPadding` both pads it below the status bar
@@ -322,7 +342,10 @@ private fun MainShell(appViewModel: AppViewModel, openTargets: Flow<DataId>) {
             Modifier.fillMaxSize()
                 .then(
                     if (bannerVisible) {
-                        Modifier.windowInsetsPadding(WindowInsets.statusBars)
+                        // Top and sides: on a phone on its side the camera cutout is beside it.
+                        Modifier.windowInsetsPadding(
+                            WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+                        )
                     } else {
                         Modifier
                     },
@@ -365,6 +388,12 @@ private fun NavContent(
     push: (Destination) -> Unit,
     selectTop: (Destination.TopLevel) -> Unit,
 ) {
+    // ⚠⚠ Not `pop(); push(…)`: at the bottom of the stack `pop` LEAVES the app (CO-D11), which would
+    // finish the activity halfway through replacing a screen. This one only swaps the top.
+    fun swapTop(destination: Destination) {
+        if (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
+        push(destination)
+    }
     KmpNavHost(
             backStack = backStack,
             onBack = pop,
@@ -402,10 +431,7 @@ private fun NavContent(
                 entry<Destination.RecordSummary> {
                     RecordSummaryScreen(
                         viewModel = koinViewModel<RecordViewModel>(key = RECORD_VM_KEY),
-                        onFinished = { workoutId ->
-                            pop()
-                            push(Destination.WorkoutDetail(workoutId))
-                        },
+                        onFinished = { workoutId -> swapTop(Destination.WorkoutDetail(workoutId)) },
                         // Discard, or saved-locally (Control unreachable, journalled on-device —
                         // no readable detail yet): leave the review surface.
                         onClosed = pop,
@@ -469,10 +495,7 @@ private fun NavContent(
                         onBack = pop,
                         // The export lives behind the Batch import screen, which owns the picker —
                         // so the terminal step goes there.
-                        onOpenImport = {
-                            pop()
-                            push(Destination.BatchImport)
-                        },
+                        onOpenImport = { swapTop(Destination.BatchImport) },
                     )
                 }
                 entry<Destination.WorkoutDetail> { destination ->

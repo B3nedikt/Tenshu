@@ -9,7 +9,8 @@ already shows, at every width — `NavRailPreference` is deleted. §1–§7 belo
 expanded/toggle design as it was; read §10 before reintroducing either.
 Remaining: **N7** (§7.4, secondary destinations + a header FAB — the prerequisite for ever
 offering an expanded rail again) and open question **Q2** (the compact margin, still unverified).
-**N6 SHIPPED** as its own doc — [`ios-adaptive-navigation.md`](ios-adaptive-navigation.md). §9: the opt-in floating compact bar (Photos).
+**N6 SHIPPED** as its own doc — [`ios-adaptive-navigation.md`](ios-adaptive-navigation.md). §9: the opt-in floating compact bar (Photos). ⚠⚠ **§11 (2026-12-16): a short window keeps the bottom bar** — the chrome is placed by
+`usesBottomNavigation()` (width compact **or height compact**), never by width alone.
 Proposed replacing the permanent
 navigation drawer in `AdaptiveNavScaffold` with the collapsed/expanded navigation rail that
 Material 3 now specifies in its place, adding the two window size classes the current three-class
@@ -737,3 +738,37 @@ cannot show* — secondary destinations or a header FAB/logo (N7, §7.4). Bringi
 or an expanded default on its own repeats N3 and §7. `AdaptiveNavMetricsTest`'s
 `railOffersNoExpandToggleAtAnyWidth` and `everyWiderClass_railIsCollapsedAt96dp` pin this.
 
+## 11. A phone in landscape keeps its bottom bar (2026-12-16)
+
+**What was wrong.** The scaffold placed its chrome by width alone. A phone held sideways is a
+Medium or Expanded *width* (the maintainer's phone: about 845 × 384 dp), so it got a tablet's
+96 dp collapsed rail and the 24 dp window margin: 120 dp gone from the start of the content and
+24 dp from its end, on a screen under 400 dp tall. Photos' grid, which scales by the width it is
+given (`photos-app.md` §33), stayed at three columns because the rail left it about 700 dp.
+
+**What Material and the reference apps do.** §D4 already recorded it:
+`NavigationSuiteScaffoldDefaults.navigationSuiteType()` picks a short navigation bar for **compact
+height**, and a rail only for windows wide *and* tall enough. On the maintainer's phone, Google Photos
+and Amazon Photos both keep their floating bottom bar in landscape and run the content edge to edge
+(seen 2026-12-16).
+
+**The rule now.**
+- `WindowHeightSizeClass` (Compact `< 480 dp`, Medium `< 900 dp`, Expanded), provided beside the
+  width class by `ProvideWindowWidthSizeClass` as `LocalWindowHeightSizeClass`.
+- `usesBottomNavigation()` — width compact **or** height compact — is the one rule
+  `AdaptiveNavScaffold` places its chrome by: the bar or the pill, and no window margin, exactly as
+  in portrait. Tablets in landscape (≥ 480 dp tall) and desktop windows keep the rail.
+- ⚠⚠ A screen that needs to know where the chrome is asks `usesBottomNavigation()`, never
+  `LocalWindowWidthSizeClass.current == Compact`. Photos did the latter twice (Search's chrome, the
+  feed header that hides on scroll); on a landscape phone it would have put the pill over search
+  results. Both now ask the shared rule.
+- Width-driven **layout** is unchanged and deliberately so: Calendar's toolbar `+`, Contacts'
+  list-detail, Mail's panes and the docked search bar still follow the width class, because they are
+  about room across the window, not about where the navigation is. Whether each reads well on a
+  phone in landscape is a per-app judgement, not checked here.
+
+**Pinned by** `AdaptiveNavMetricsTest.aShortWindow_keepsTheBottomBarAndTheWholeWidth_atEveryWidth`
+(845 × 384, 932 × 430, 1280 × 479: body runs the whole width) and
+`aWideWindowTallEnough_keepsTheRail` (1024 × 700, 1280 × 480). Placing by width again fails the first
+with the body at 120 … 821 dp, the defect as seen. `WindowWidthSizeClassTest.heightBoundaries_matchMaterial3`
+pins the breakpoints.

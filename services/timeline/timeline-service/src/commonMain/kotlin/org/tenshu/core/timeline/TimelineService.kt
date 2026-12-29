@@ -43,9 +43,14 @@ interface TimelineService : Service {
         val Schema: ServiceSchema = service(
             id = ID,
             // v1 is the release baseline (`core-schema-evolution.md` Appendix A).
+            // v2: `resolveTransitStops` + `TransitStops` + the deferred `MovementTrace.TransitStops`
+            // (`timeline-home-load-performance.md` §6). Nothing stored reshaped; the step is empty.
             // ⚠ `MovementTrace` rides as a `recordMovementTrace` parameter and so cannot gain a
             // field (`SchemaMigrationRegistry.verify`); see `SnappedRoute`.
-            version = 1,
+            // v3: `momentEndOf` + the derived `Moment.EndsAt` (`timeline-home-load-performance.md`
+            // §8.3), so Home's window is a store read. Nothing stored reshaped; the step is empty,
+            // and the bump is the fence: an older Control refuses the window read by name.
+            version = 3,
             relations = listOf(
                 serviceDataRelation(
                     id = Relations.MOMENTS,

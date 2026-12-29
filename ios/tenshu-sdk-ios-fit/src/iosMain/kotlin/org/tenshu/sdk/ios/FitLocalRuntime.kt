@@ -1,5 +1,6 @@
 package org.tenshu.sdk.ios
 
+import org.tenshu.core.health.HealthService
 import kotlinx.coroutines.cancel
 import app.tenshu.reachability.MutableSchemaSkewSource
 import kotlinx.coroutines.flow.map
@@ -58,6 +59,7 @@ object FitLocalRuntime {
         FirstPartyLocalRuntime.Config(
             clientId = FIT_CLIENT_ID,
             secureStorageService = SECURE_STORAGE_SERVICE,
+            heldServicesShown = listOf(HealthService.ID),
         ),
     )
 
@@ -131,6 +133,7 @@ object FitLocalRuntime {
             base.ownSchemaFence(),
             alertScope,
         )
+        schemaAlerts.bindHold(base.ownSchemaHold(listOf(HealthService.ID)), alertScope)
         // ⚠ Read, not asserted. This runtime publishes its own `RuntimeIdentity` (the route-1
         // override in `FirstPartyLocalRuntime.assembleBase`), so the same code path that tells an
         // Android app "Control hosts you" tells this one "you host yourself" — no branch here.
@@ -142,6 +145,7 @@ object FitLocalRuntime {
         val repository = FitProjectionRepository(
             proxyHost = schemaAlerts.host,
             schemaFence = schemaAlerts.fence,
+            schemaHold = schemaAlerts.hold,
             client = client,
             context = base.koin.get<TContext>(),
             importer = importer,

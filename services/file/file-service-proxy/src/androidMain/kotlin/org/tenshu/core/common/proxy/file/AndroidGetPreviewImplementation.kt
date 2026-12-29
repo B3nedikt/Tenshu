@@ -32,6 +32,7 @@ import org.tenshu.core.file.GetData
 import org.tenshu.core.file.GetPreview
 import org.tenshu.core.file.GetStoredThumbnail
 import org.tenshu.core.file.fileCategoryForName
+import org.tenshu.core.file.isCameraRawName
 import org.tenshu.core.file.isPdf
 import org.tenshu.core.file.readMediaMetadata
 import org.tenshu.file.proxy.ExifUpright
@@ -39,11 +40,19 @@ import org.tenshu.core.file.path
 import org.tenshu.core.id
 import org.tenshu.core.number.TInteger
 import org.tenshu.core.relation.StaticPropertyRelation
+import org.tenshu.core.common.proxy.FileDatabase
+import org.tenshu.file.impl.UploadFileImplementation
 import org.tenshu.file.proxy.motion.MotionClipPlan
 import java.io.ByteArrayOutputStream
 
 internal class AndroidGetPreviewImplementation(
-    private val previewCache: PreviewCache = NoOpPreviewCache
+    private val previewCache: PreviewCache = NoOpPreviewCache,
+    /**
+     * The store the files are in. With it a video's poster is read from the stored file by its
+     * path, and a file too large to hold is never read; without it (a test) every file is read
+     * whole through `GetData`.
+     */
+    private val fileDatabase: FileDatabase? = null,
 ) : SyncOperationImplementation {
 
     @Suppress("UNCHECKED_CAST")
@@ -110,11 +119,12 @@ internal class AndroidGetPreviewImplementation(
         // instead of attempting a (futile) image decode. The caller is a plain
         // `File` composite at upload (File.create) and an `Entity<File>` on a
         // File.Preview read — read the path from whichever shape applies.
-        val fileName = when (file) {
+        val filePath = when (file) {
             is Entity<*> -> @Suppress("UNCHECKED_CAST") (file as Entity<out File>).path.get()
             is File -> file.path.get()
             else -> ""
-        }.substringAfterLast('/')
+        }
+        val fileName = filePath.substringAfterLast('/')
         val isVideo = fileCategoryForName(fileName) == FileCategory.Video
         val isPdf = isPdf(fileName)
 
@@ -149,6 +159,13 @@ internal class AndroidGetPreviewImplementation(
             }
         }
 
+        // ⚠ A camera raw is never decoded here: this path's `BitmapFactory` read is unsampled, and a
+        // raw is routinely 45–60 MP — 200 MB of bitmap on Control's heap. It shows the classes a
+        // desktop minted (`desktop-windows-port.md` §3.13), exactly as before raw was an image.
+        if (isCameraRawName(fileName)) {
+            return storedFallback(sessionContext, file, generateFresh, requestedMaxEdge = maxOf(width, height))
+        }
+
         // `GetData` returns null when this file's bytes aren't on the device yet
         // — `File.Data` is `Syncable(OnDemand)`, so a file synced from another
         // device has metadata but no bytes until it's opened. A preview can't be
@@ -159,13 +176,19 @@ internal class AndroidGetPreviewImplementation(
         // (drive-synced-thumbnails.md §10.1 / §10.2). `null` (→ category icon) when
         // neither bytes nor a stored thumbnail are present (non-image / pre-feature
         // file).
-        val bytes = sessionContext.execute<TByteArray?>(
-            operationId = GetData.ID,
-            caller = file
-        )?.get()
-
-        if (bytes == null || bytes.isEmpty()) {
+        // ⚠⚠ Before the read below, which holds the whole file: a video is as large as it is long,
+        // and the frame decoder takes a path, so the stored file is all it needs.
+        val storedVideo = if (isVideo) fileDatabase?.localPath(filePath) else null
+        // ⚠ And nothing else too large for this process's heap is decoded here: it shows what was stored for it.
+        if (storedVideo == null && (fileDatabase?.fileSize(filePath) ?: 0L) > maxDecodeBytes()) {
             return storedFallback(sessionContext, file, generateFresh, requestedMaxEdge = maxOf(width, height))
+        }
+
+        val bytes = if (storedVideo != null) {
+            null
+        } else {
+            sessionContext.execute<TByteArray?>(operationId = GetData.ID, caller = file)?.get()?.takeIf { it.isNotEmpty() }
+                ?: return storedFallback(sessionContext, file, generateFresh, requestedMaxEdge = maxOf(width, height))
         }
 
         // Cache lookup keyed by content + dimensions (+ format and quality, since encoded bytes
@@ -176,8 +199,13 @@ internal class AndroidGetPreviewImplementation(
         // ⚠⚠ Rungs and previews are stored UPRIGHT (`ExifUpright`), and `BitmapFactory` ignores EXIF
         // — for HEIC too — so the turn is ours to make. Before the cache read, because the key
         // depends on it.
-        val orientation = if (!isVideo && !isPdf) readMediaMetadata(bytes).orientation else null
-        val contentHash = cacheKey(sha256(bytes).toHexString(), format, quality, orientation)
+        val orientation = if (bytes != null && !isVideo && !isPdf) readMediaMetadata(bytes).orientation else null
+        // ⚠ A stored video is keyed by what identifies its bytes without reading them: the path,
+        // the size and the time it was written.
+        val identity = bytes ?: checkNotNull(fileDatabase).let { store ->
+            "video\u0000$filePath\u0000${store.fileSize(filePath)}\u0000${store.lastModifiedMs(filePath)}".encodeToByteArray()
+        }
+        val contentHash = cacheKey(sha256(identity).toHexString(), format, quality, orientation)
         previewCache.get(contentHash, width, height)?.let { cached ->
             return InMemoryByteArrayDto(cached)
         }
@@ -194,13 +222,14 @@ internal class AndroidGetPreviewImplementation(
         // failure (corrupt / encrypted) falls back to a stored thumbnail rather
         // than crashing the best-effort thumbnail render.
         val originalBitmap = when {
-            isVideo -> extractVideoPoster(bytes)
+            isVideo -> (storedVideo?.let { path -> extractVideoPoster { it.setDataSource(path) } }
+                ?: bytes?.let { held -> extractVideoPoster { it.setDataSource(InMemoryMediaDataSource(held)) } })
                 ?: return storedFallback(sessionContext, file, generateFresh, requestedMaxEdge = maxOf(width, height))
 
-            isPdf -> renderPdfFirstPage(bytes, maxEdge = maxOf(width, height))
+            isPdf -> renderPdfFirstPage(checkNotNull(bytes), maxEdge = maxOf(width, height))
                 ?: return storedFallback(sessionContext, file, generateFresh, requestedMaxEdge = maxOf(width, height))
 
-            else -> BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            else -> checkNotNull(bytes).let { BitmapFactory.decodeByteArray(it, 0, it.size) }
                 ?: error("Could not decode bitmap")
         }
 
@@ -394,8 +423,8 @@ internal class AndroidGetPreviewImplementation(
     }
 
     /**
-     * Extracts a poster-frame [Bitmap] from in-memory video [bytes] via
-     * [MediaMetadataRetriever] over an [InMemoryMediaDataSource] (no temp file).
+     * Extracts a poster-frame [Bitmap] from the video [open] points a
+     * [MediaMetadataRetriever] at: the stored file by its path, or an array in hand.
      * Targets a frame ~1 s in (or the midpoint of a shorter clip) so the poster
      * isn't a black leading frame, snapping to the nearest keyframe. ⚠ The offset is
      * [MotionClipPlan.posterOffsetUs], shared with the `MOTION` clip so the loop's first
@@ -403,10 +432,10 @@ internal class AndroidGetPreviewImplementation(
      * on any failure (unsupported codec, corrupt container) — the caller then falls
      * back to a stored thumbnail. Best-effort: it must never throw out of here.
      */
-    private fun extractVideoPoster(bytes: ByteArray): Bitmap? {
+    private fun extractVideoPoster(open: (MediaMetadataRetriever) -> Unit): Bitmap? {
         val retriever = MediaMetadataRetriever()
         return try {
-            retriever.setDataSource(InMemoryMediaDataSource(bytes))
+            open(retriever)
             val durationMs = retriever
                 .extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
                 ?.toLongOrNull() ?: 0L
@@ -479,6 +508,13 @@ internal class AndroidGetPreviewImplementation(
     }
 
     private companion object {
+        /**
+         * The largest file read whole to be decoded: the upload's own budget, and never more
+         * than half this process's heap.
+         */
+        fun maxDecodeBytes(): Long =
+            minOf(UploadFileImplementation.DERIVED_FROM_WHOLE_FILE_MAX_BYTES, Runtime.getRuntime().maxMemory() / 2)
+
         /** Longest edge of the `LIST` thumbnail class — the smallest-class boundary. */
         const val LIST_THUMBNAIL_PX = GetStoredThumbnail.LIST_PX
 

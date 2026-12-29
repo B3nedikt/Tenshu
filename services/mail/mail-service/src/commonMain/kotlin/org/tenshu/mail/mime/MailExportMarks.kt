@@ -12,6 +12,10 @@ package org.tenshu.mail.mime
 data class MailExportMarks(
     /** In Gmail's Trash or Spam. */
     val discarded: Boolean,
+    /** In Gmail's Spam. */
+    val spam: Boolean = false,
+    /** In Gmail's Trash. */
+    val trash: Boolean = false,
     /** In Gmail's Sent: written by the user. */
     val sent: Boolean,
     /** In Gmail's Inbox. */
@@ -53,6 +57,8 @@ data class MailExportMarks(
             val indexDeleted = thunderbirdFlags != null && thunderbirdFlags and (MOZILLA_EXPUNGED or ThunderbirdIndex.IMAP_DELETED) != 0
             return MailExportMarks(
                 discarded = any(GmailSystemLabels.TRASH) || any(GmailSystemLabels.SPAM),
+                spam = any(GmailSystemLabels.SPAM),
+                trash = any(GmailSystemLabels.TRASH),
                 sent = any(GmailSystemLabels.SENT),
                 inbox = any(GmailSystemLabels.INBOX),
                 starred = any(GmailSystemLabels.STARRED) || status and MOZILLA_MARKED != 0,

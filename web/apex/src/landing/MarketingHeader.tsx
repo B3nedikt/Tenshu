@@ -55,7 +55,11 @@ export function MarketingHeader({ supportHref = SUPPORT_HREF, current }: Marketi
           >
             {t('header.pricing')}
           </a>
-          <a href={DOCS_HREF} className="text-text-2 hover:text-text">
+          <a
+            href={DOCS_HREF}
+            aria-current={current === 'docs' ? 'page' : undefined}
+            className={linkClass('docs')}
+          >
             {t('header.docs')}
           </a>
           {/* A plain <a>, never a router <Link>: the support pages are static files outside the

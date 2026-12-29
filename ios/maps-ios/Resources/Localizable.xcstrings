@@ -45,17 +45,6 @@
         }
       }
     },
-    "Contribute" : {
-      "comment" : "Maps: segmented tab",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Beitragen"
-          }
-        }
-      }
-    },
     "Copyright 2022 The Noto Project Authors" : {
       "comment" : "Open-source licences (ios-about, docs/oss-licences.md)",
       "localizations" : {
@@ -89,6 +78,17 @@
         }
       }
     },
+    "Dismiss" : {
+      "comment" : "Sync strip: closes the 'Saved on this iPhone only' notice (accessibility label)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schließen"
+          }
+        }
+      }
+    },
     "Done" : {
       "comment" : "Basemap: closes the full-screen Apple map",
       "localizations" : {
@@ -96,39 +96,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Fertig"
-          }
-        }
-      }
-    },
-    "Download isn't available yet" : {
-      "comment" : "Maps region picker: alert title",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Download ist noch nicht verfügbar"
-          }
-        }
-      }
-    },
-    "Downloaded" : {
-      "comment" : "Maps region picker: installed badge",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Heruntergeladen"
-          }
-        }
-      }
-    },
-    "Downloaded regions stay on this device until you delete them." : {
-      "comment" : "Maps region picker: storage note",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Heruntergeladene Regionen bleiben auf diesem Gerät, bis du sie löschst."
           }
         }
       }
@@ -151,17 +118,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Erstmals gesehen: %@"
-          }
-        }
-      }
-    },
-    "For you" : {
-      "comment" : "Maps: segmented tab",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Für dich"
           }
         }
       }
@@ -265,17 +221,6 @@
         }
       }
     },
-    "No visits recorded here yet." : {
-      "comment" : "Maps place detail: empty history",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hier wurden noch keine Aufenthalte aufgezeichnet."
-          }
-        }
-      }
-    },
     "Not syncing. This device has no storage plan, so your data stays on this device. Set up storage to sync across your devices." : {
       "comment" : "Sync strip (ios-storage RealmStorageBanner)",
       "localizations" : {
@@ -283,17 +228,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Keine Synchronisierung. Dieses Gerät hat keinen Speicherplan, deine Daten bleiben also auf diesem Gerät. Richte Speicher ein, um zwischen deinen Geräten zu synchronisieren."
-          }
-        }
-      }
-    },
-    "Nothing pending" : {
-      "comment" : "Maps Contribute tab: empty state",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nichts ausstehend"
           }
         }
       }
@@ -485,39 +419,6 @@
         }
       }
     },
-    "Regions you already have keep working." : {
-      "comment" : "Maps region picker: alert body when a download is unavailable",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Regionen, die du schon hast, funktionieren weiterhin."
-          }
-        }
-      }
-    },
-    "Regions you keep on this device. Tenshu's map is drawn only from regions downloaded here and a small built-in area; it never fetches map tiles over the network. Without a downloaded region, places outside that area show as a simple sketch. A downloaded region works with no network at all." : {
-      "comment" : "Maps region picker: explanation (iOS draws only downloaded regions, never streams tiles)",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Regionen, die du auf diesem Gerät behältst. Tenshus Karte wird nur aus hier heruntergeladenen Regionen und einem kleinen eingebauten Gebiet gezeichnet; sie lädt nie Kartenkacheln über das Netzwerk. Ohne heruntergeladene Region werden Orte außerhalb dieses Gebiets als einfache Skizze angezeigt. Eine heruntergeladene Region funktioniert ganz ohne Netzwerk."
-          }
-        }
-      }
-    },
-    "Saved" : {
-      "comment" : "Maps: segmented tab",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gespeichert"
-          }
-        }
-      }
-    },
     "Saved on this iPhone only. Deleting the Tenshu apps deletes it." : {
       "comment" : "Sync strip: no storage plan, no Tenshu Control installed, and no App Store link to it yet",
       "localizations" : {
@@ -694,28 +595,6 @@
         }
       }
     },
-    "This map is drawn on your device from map data you hold. Nothing about this place leaves it." : {
-      "comment" : "Maps place detail: trust note",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Diese Karte wird auf deinem Gerät aus Kartendaten gezeichnet, die du besitzt. Nichts über diesen Ort verlässt dein Gerät."
-          }
-        }
-      }
-    },
-    "Trips through here" : {
-      "comment" : "Maps place detail: Timeline link card title",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Strecken über diesen Ort"
-          }
-        }
-      }
-    },
     "Use Apple Maps" : {
       "comment" : "Settings toggle: map renderer election",
       "localizations" : {
@@ -734,28 +613,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Hier Apple Maps verwenden"
-          }
-        }
-      }
-    },
-    "Yours" : {
-      "comment" : "Maps: segmented tab 'Yours'",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Deine"
-          }
-        }
-      }
-    },
-    "keep the places you save end-to-end encrypted and synced across your devices" : {
-      "comment" : "Set-up screen: completes “%@ uses Tenshu Control to …”. German: an infinitive clause ending in “zu …”, completing “…, um”",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "deine gespeicherten Orte Ende-zu-Ende-verschlüsselt und auf all deinen Geräten synchron zu halten"
           }
         }
       }
@@ -1029,6 +886,600 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nur auf diesem iPhone gespeichert. Wenn du die Tenshu-Apps löschst, sind die Daten weg. Mit Tenshu Control kannst du sie synchronisieren und sichern."
+          }
+        }
+      }
+    },
+    "Update this app to get everything. Some new changes from your other devices will appear after the update, and that data can't be changed on this device until then. Everything already here is safe." : {
+      "comment" : "Sync strip (ios-storage RealmStorageBanner)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktualisiere diese App, um alles zu erhalten. Einige neue Änderungen von deinen anderen Geräten erscheinen nach dem Update, und bis dahin lassen sich diese Daten auf diesem Gerät nicht ändern. Alles, was bereits hier ist, ist sicher."
+          }
+        }
+      }
+    },
+    "keep your places end-to-end encrypted and synced across your devices" : {
+      "comment" : "What Maps uses Control for; an infinitive clause placed into the set-up screen's sentence",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "deine Orte Ende-zu-Ende-verschlüsselt zu speichern und zwischen deinen Geräten zu synchronisieren"
+          }
+        }
+      }
+    },
+    "Add a place" : {
+      "comment" : "Places list button and the title of the sheet it opens",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ort hinzufügen"
+          }
+        }
+      }
+    },
+    "Nothing to show until Tenshu Control is unlocked." : {
+      "comment" : "Places list empty state while the realm is locked",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nichts anzuzeigen, bis Tenshu Control entsperrt ist."
+          }
+        }
+      }
+    },
+    "Name" : {
+      "comment" : "Place name field",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Name"
+          }
+        }
+      }
+    },
+    "Cancel" : {
+      "comment" : "Dismiss without saving",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abbrechen"
+          }
+        }
+      }
+    },
+    "Save" : {
+      "comment" : "Store the place or its new name",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sichern"
+          }
+        }
+      }
+    },
+    "Map" : {
+      "comment" : "Add a place: label of the menu that chooses which held map to pin on",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Karte"
+          }
+        }
+      }
+    },
+    "Built-in area" : {
+      "comment" : "Add a place: the map area that ships inside the app",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Integriertes Gebiet"
+          }
+        }
+      }
+    },
+    "Opening this region's map…" : {
+      "comment" : "Add a place: shown while a downloaded region is opened",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Karte dieser Region wird geöffnet …"
+          }
+        }
+      }
+    },
+    "This region's map couldn't be opened. Choose another map, or download the region again under Offline maps." : {
+      "comment" : "Add a place: a downloaded region could not be opened",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Karte dieser Region konnte nicht geöffnet werden. Wähle eine andere Karte oder lade die Region unter „Offline-Karten“ erneut herunter."
+          }
+        }
+      }
+    },
+    "There is no map on this iPhone to pin a place on yet. Download a region under Offline maps." : {
+      "comment" : "Add a place: no map is held on the device",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auf diesem iPhone gibt es noch keine Karte, auf der du einen Ort markieren kannst. Lade unter „Offline-Karten“ eine Region herunter."
+          }
+        }
+      }
+    },
+    "The pin is outside this map. Move it back, or download the region it is in under Offline maps." : {
+      "comment" : "Add a place: the pin was moved off the held map",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Markierung liegt außerhalb dieser Karte. Schiebe sie zurück oder lade die Region, in der sie liegt, unter „Offline-Karten“ herunter."
+          }
+        }
+      }
+    },
+    "Move the map until the pin is on the place." : {
+      "comment" : "Add a place: how to position the pin",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bewege die Karte, bis die Markierung auf dem Ort liegt."
+          }
+        }
+      }
+    },
+    "Couldn't save this place" : {
+      "comment" : "Add a place: failure alert title",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Ort konnte nicht gesichert werden"
+          }
+        }
+      }
+    },
+    "Nothing was saved. Try again." : {
+      "comment" : "Add a place: failure alert message",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es wurde nichts gesichert. Versuche es erneut."
+          }
+        }
+      }
+    },
+    "Rename" : {
+      "comment" : "Place detail toolbar button",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Umbenennen"
+          }
+        }
+      }
+    },
+    "Rename this place" : {
+      "comment" : "Place detail rename alert title",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diesen Ort umbenennen"
+          }
+        }
+      }
+    },
+    "Couldn't rename this place" : {
+      "comment" : "Place detail rename failure title",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Ort konnte nicht umbenannt werden"
+          }
+        }
+      }
+    },
+    "Nothing was changed. Try again." : {
+      "comment" : "Place detail rename failure message",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es wurde nichts geändert. Versuche es erneut."
+          }
+        }
+      }
+    },
+    "Home" : {
+      "comment" : "A place the user confirmed as their home",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zuhause"
+          }
+        }
+      }
+    },
+    "Work" : {
+      "comment" : "A place the user confirmed as their workplace",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arbeit"
+          }
+        }
+      }
+    },
+    "The region catalogue lives behind Tenshu Control. Unlock Control to see it." : {
+      "comment" : "Offline maps: no runtime to read the catalogue through",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Liste der Regionen liegt hinter Tenshu Control. Entsperre Control, um sie zu sehen."
+          }
+        }
+      }
+    },
+    "Couldn't load the list of regions. Check your connection and try again." : {
+      "comment" : "Offline maps: the catalogue could not be read",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Liste der Regionen konnte nicht geladen werden. Prüfe deine Verbindung und versuche es erneut."
+          }
+        }
+      }
+    },
+    "Couldn't refresh the list of regions, so it may be out of date." : {
+      "comment" : "Offline maps: a refresh failed and the last list is still shown",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Liste der Regionen konnte nicht aktualisiert werden und ist möglicherweise veraltet."
+          }
+        }
+      }
+    },
+    "Try Again" : {
+      "comment" : "Retry button",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erneut versuchen"
+          }
+        }
+      }
+    },
+    "There are no regions to download right now." : {
+      "comment" : "Offline maps: the catalogue is empty",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zurzeit gibt es keine Regionen zum Herunterladen."
+          }
+        }
+      }
+    },
+    "Couldn't download this region" : {
+      "comment" : "Offline maps: download failure alert title",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Region konnte nicht heruntergeladen werden"
+          }
+        }
+      }
+    },
+    "Check your connection and free space, then try again. Regions you already have keep working." : {
+      "comment" : "Offline maps: download failure alert message",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prüfe deine Verbindung und den freien Speicher und versuche es dann erneut. Regionen, die du schon hast, funktionieren weiter."
+          }
+        }
+      }
+    },
+    "Places" : {
+      "comment" : "Title of the list of places",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Orte"
+          }
+        }
+      }
+    },
+    "No places yet" : {
+      "comment" : "Empty list of places: title",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noch keine Orte"
+          }
+        }
+      }
+    },
+    "Add one by putting a pin on the map. Places that Tenshu Timeline records on this iPhone appear here too." : {
+      "comment" : "Empty list of places: body",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Füge einen hinzu, indem du eine Markierung auf die Karte setzt. Orte, die Tenshu Timeline auf diesem iPhone aufzeichnet, erscheinen ebenfalls hier."
+          }
+        }
+      }
+    },
+    "Places are locked" : {
+      "comment" : "List of places while Tenshu Control is locked: title",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Orte sind gesperrt"
+          }
+        }
+      }
+    },
+    "You can pin places in the built-in area and in regions you downloaded under Offline maps. Maps never uses your location." : {
+      "comment" : "Add a place: footer under the map",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du kannst Orte im integrierten Gebiet und in Regionen markieren, die du unter „Offline-Karten“ heruntergeladen hast. Maps nutzt nie deinen Standort."
+          }
+        }
+      }
+    },
+    "Unnamed place" : {
+      "comment" : "A place nobody has named",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unbenannter Ort"
+          }
+        }
+      }
+    },
+    "Place" : {
+      "comment" : "Title of one place's screen",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ort"
+          }
+        }
+      }
+    },
+    "Place not found" : {
+      "comment" : "One place's screen when the place is gone",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ort nicht gefunden"
+          }
+        }
+      }
+    },
+    "History" : {
+      "comment" : "Place: header of the visits section",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verlauf"
+          }
+        }
+      }
+    },
+    "Photos" : {
+      "comment" : "Place: header of the photos section",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fotos"
+          }
+        }
+      }
+    },
+    "This map is drawn on your device. Nobody sees which place you open." : {
+      "comment" : "Under a place's map, while Tenshu's own map draws it",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Karte wird auf deinem Gerät gezeichnet. Niemand sieht, welchen Ort du öffnest."
+          }
+        }
+      }
+    },
+    "Drawn on this device, so nobody sees which place you open. Areas without map data show a sketch." : {
+      "comment" : "Map question: what choosing Tenshu Maps means",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wird auf diesem Gerät gezeichnet, daher sieht niemand, welchen Ort du öffnest. Gegenden ohne Kartendaten erscheinen als Skizze."
+          }
+        }
+      }
+    },
+    "Covers everywhere, with a connection. Apple sees which place you open, and when." : {
+      "comment" : "Map question: what choosing Apple Maps means",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deckt mit Verbindung alles ab. Apple sieht, welchen Ort du öffnest und wann."
+          }
+        }
+      }
+    },
+    "Only for this app. Change it any time under Offline maps." : {
+      "comment" : "Map question: footer",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nur für diese App. Du kannst es jederzeit unter „Offline-Karten“ ändern."
+          }
+        }
+      }
+    },
+    "Off by default. Tenshu's map is drawn on this device, so opening a place sends nothing anywhere. Apple Maps covers everywhere, but Apple sees which place you open, and when. Only for this app, and you can turn it off at any time." : {
+      "comment" : "Offline maps: footer under the Use Apple Maps switch",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Standardmäßig aus. Die Karte von Tenshu wird auf diesem Gerät gezeichnet, daher wird beim Öffnen eines Ortes nichts gesendet. Apple Maps deckt alles ab, aber Apple sieht, welchen Ort du öffnest und wann. Gilt nur für diese App, und du kannst es jederzeit ausschalten."
+          }
+        }
+      }
+    },
+    "Regions" : {
+      "comment" : "Offline maps: header of the list of regions",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Regionen"
+          }
+        }
+      }
+    },
+    "Tenshu's map comes from the regions you download and a small built-in area. Downloaded regions work without a connection and stay on this device until you delete them." : {
+      "comment" : "Offline maps: footer under the list of regions",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Karte von Tenshu stammt aus den Regionen, die du herunterlädst, und einem kleinen integrierten Gebiet. Heruntergeladene Regionen funktionieren ohne Verbindung und bleiben auf diesem Gerät, bis du sie löschst."
+          }
+        }
+      }
+    },
+    "%@, downloaded" : {
+      "comment" : "Offline maps: under a downloaded region's name; %@ = its size",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, heruntergeladen"
+          }
+        }
+      }
+    },
+    "Keep %@ offline" : {
+      "comment" : "Place: downloads the region the place is in; %@ = region name",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ offline behalten"
+          }
+        }
+      }
+    },
+    "Keeping %@ offline: %lld%%" : {
+      "comment" : "Place: the region is downloading; %1$@ = region name, %2$lld = percent",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ wird offline gespeichert: %2$lld %%"
+          }
+        }
+      }
+    },
+    "%@ is kept offline" : {
+      "comment" : "Place: the region the place is in is downloaded; %@ = region name",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ist offline verfügbar"
+          }
+        }
+      }
+    },
+    "Couldn't keep %@ offline" : {
+      "comment" : "Place: the region download failed; %@ = region name",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ konnte nicht offline gespeichert werden"
+          }
+        }
+      }
+    },
+    "Nothing else is affected. Tap to try again." : {
+      "comment" : "Place: under the failed region download",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sonst ist nichts betroffen. Tippe, um es erneut zu versuchen."
+          }
+        }
+      }
+    },
+    "%@. Works without a connection." : {
+      "comment" : "Place: under the offer to keep a region offline; %@ = its size",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@. Funktioniert ohne Verbindung."
+          }
+        }
+      }
+    },
+    "Update this app to keep syncing. Your other devices use a newer version of Tenshu, so their latest changes aren't arriving on this device. Everything already here is safe." : {
+      "comment" : "Sync strip (ios-storage RealmStorageBanner)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktualisiere diese App, um weiter zu synchronisieren. Deine anderen Geräte nutzen eine neuere Version von Tenshu, daher kommen ihre neuesten Änderungen auf diesem Gerät nicht an. Alles, was bereits hier ist, ist sicher."
           }
         }
       }

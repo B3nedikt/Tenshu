@@ -275,6 +275,23 @@ class OwnerClosureStoreTest {
         }
     }
 
+    /** A checkout moves an account only if it was started after this time (`StripeWebhookRouting`). */
+    @Test
+    fun theLiveOwnersRun_startsWhenTheAccountLastChangedRealm_notAtTheLastSignIn() = both { store ->
+        val account = store.newAccount()
+        assertNull(store.liveOwnerSince(account))
+        val first = unique("owner")
+        val second = unique("owner")
+        store.bindOwner(account, first, boundAt = 100)
+        store.bindOwner(account, first, boundAt = 150)
+        assertEquals(100, store.liveOwnerSince(account), "signing in again on the same realm changes nothing")
+        store.bindOwner(account, second, boundAt = 200)
+        store.bindOwner(account, second, boundAt = 300)
+        assertEquals(200, store.liveOwnerSince(account))
+        store.bindOwner(account, first, boundAt = 400)
+        assertEquals(400, store.liveOwnerSince(account), "back on the first realm, the run starts again")
+    }
+
     // --- §7.4 -------------------------------------------------------------------------------------------------------
 
     @Test

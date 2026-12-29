@@ -123,8 +123,12 @@ class ControlTrayModelTest {
     @Test
     fun everyStateCodeHasTheOtherTraysWordsAndAnUnknownOneHasNone() {
         assertEquals(
-            listOf("Synced", "Syncing…", "Offline", "Consistency warning", "Update Control to keep syncing", "Paused", "Locked", "Sync off"),
-            listOf("SYNCED", "SYNCING", "OFFLINE", "DIVERGENCE", "NEEDS_UPDATE", "PAUSED", "LOCKED", "DISABLED").map(ControlTrayModel::headline),
+            listOf(
+                "Synced", "Synced. Some data is waiting for a Control update", "Syncing…", "Offline", "Consistency warning",
+                "Update Control to keep syncing", "Paused", "Locked", "Sync off",
+            ),
+            listOf("SYNCED", "UPDATE_PENDING", "SYNCING", "OFFLINE", "DIVERGENCE", "NEEDS_UPDATE", "PAUSED", "LOCKED", "DISABLED")
+                .map(ControlTrayModel::headline),
         )
         assertEquals(null, ControlTrayModel.headline("SOMETHING_NEW"))
         assertEquals(null, ControlTrayModel.headline(null))

@@ -333,7 +333,7 @@ of them are in the **login keychain**, account `tenshu`, which is what `security
 |---|---|---|
 | `tenshu-model-signing-key` | the catalog signing seed (§1) | ⚠⚠ **no** — a new key means a rotation |
 | `r2-models-access-key-id` / `r2-models-secret-access-key` | the S3 pair of the Cloudflare token **"R2 User Token Models"** (writes `tenshu-models`) | yes — roll it in Cloudflare |
-| `r2-access-key-id` / `r2-secret-access-key` | the tiles token's pair — `tiles-pipeline.md`'s `r2publish` reads these | yes — roll it |
+| `r2-tiles-access-key-id` / `r2-tiles-secret-access-key` | the tiles token's pair — `tiles-pipeline.md`'s `r2publish` reads these | yes — roll it |
 
 ⚠⚠ **The tiles pair cannot write the models bucket** — it is scoped to tiles and answers
 `AccessDenied` on the first upload (2026-09-25). Use the models pair.

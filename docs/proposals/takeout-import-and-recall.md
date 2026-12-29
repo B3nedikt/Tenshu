@@ -180,6 +180,7 @@ fail halfway. No resume bookkeeping is needed: re-run it.
 | **B3** ✅ | Timeline-only UI: the empty state as the import entry point, and the two distinct empties (TB-D6) | B2 |
 | **B4** ✅ | Mia recall: "N units ago", place-anchored recall, "when was I last in X", and the refusal that replaces the filename fallback (TB-D5) | — (independent) |
 | **B5** ✅ | Google Photos from the zip: sidecar-authoritative capture time + coordinate, the `UploadFile` op parameter, streaming (TB-D4) | B1 + a schema bump |
+| **B5c** ✅ | The sidecar's `description` as the user's caption (`photos-embedded-captions.md` CAP-5b, §14). ⚠ Timeline now declares `:photo-service`. | B5 + CAP-5a |
 
 ⭐ **B4 is independent of the import work** and is the cheapest user-visible win in the track — it
 fixes five confidently-wrong answers with grammar, no new storage and no new op except the recency

@@ -102,11 +102,11 @@ class PlayStoreBilling(context: Context) : StoreBilling {
             // ⚠⚠ A Google account can be signed in to two Tenshu accounts on two devices. A plan
             // it pays for another Tenshu account is that account's: replacing it would end their
             // plan, and buying beside it would bill this Google account twice.
-            // ⚠ A purchase naming NO account (no obfuscatedAccountId — not one our app made, say a
-            // promo code redeemed in the Play Store) is no Tenshu account's: commerce refuses to
-            // bind it (verify: account_mismatch) and RTDN finds no account for it. So it is
-            // replaced, like this account's own — blocking on it would lock the device out for
-            // good, and buying beside it would bill twice.
+            // ⚠ A purchase naming NO account (no obfuscatedAccountId) was made in the Play Store. It is
+            // replaced, like this account's own: one from a promo code is no Tenshu account's, and
+            // blocking on it would lock the device out for good, while buying beside it would bill
+            // twice. ⚠ A subscription resumed there is the account's that had it before, and this
+            // cannot tell (docs/tech-debt.md "A plan resumed in the Play Store can be replaced").
             if (owned.any { it.accountIdentifiers?.obfuscatedAccountId.let { id -> id != null && id != accountId } }) {
                 return@withLock StorePurchaseOutcome.Failed(OTHER_ACCOUNT)
             }

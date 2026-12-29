@@ -24,6 +24,7 @@ import kotlin.concurrent.withLock
 class RelayDatabase(
     jdbcUrl: String,
     private val connection: Connection = DriverManager.getConnection(jdbcUrl),
+    private val nowMs: () -> Long = System::currentTimeMillis,
 ) : AutoCloseable {
 
     private val lock = ReentrantLock()
@@ -32,6 +33,9 @@ class RelayDatabase(
         // PRAGMAs are connection-scoped; set once on the single connection.
         connection.createStatement().use { st ->
             st.execute("PRAGMA journal_mode=WAL")
+            // ⚠ SQLite never shrinks a WAL by itself: one long read (the nightly backup) would leave it at its largest
+            // until a restart, and the disk floor counts those bytes as gone.
+            st.execute("PRAGMA journal_size_limit=$WAL_SIZE_LIMIT_BYTES")
             st.execute("PRAGMA busy_timeout=5000")
             st.execute("PRAGMA foreign_keys=ON")
             // ⚠⚠ Freed pages are zeroed, not left in the file: a body drop or an erasure that only
@@ -39,6 +43,7 @@ class RelayDatabase(
             st.execute("PRAGMA secure_delete=ON")
         }
         migrate()
+        moveSequencePastARestore()
     }
 
     /**
@@ -76,6 +81,70 @@ class RelayDatabase(
             throw t
         } finally {
             connection.autoCommit = true
+        }
+    }
+
+    /**
+     * The bytes of the pages SQLite keeps free in the file for reuse, or `null` while another thread holds the connection:
+     * `/health` asks, and must answer while a long statement runs.
+     *
+     * ⚠⚠ Never read this, or anything, by opening the database file here. POSIX drops every lock a process holds on a file
+     * when it closes **any** descriptor of it, SQLite's included. Another process that opens it for writing then takes itself
+     * for the last one out and deletes the live WAL, and every write from then on is lost with the process.
+     */
+    fun freePageBytesOrNull(): Long? {
+        if (!lock.tryLock()) return null
+        return try {
+            connection.createStatement().use { st ->
+                fun pragma(name: String) = st.executeQuery("PRAGMA $name").use { rs -> if (rs.next()) rs.getLong(1) else 0L }
+                pragma("freelist_count") * pragma("page_size")
+            }
+        } catch (_: java.sql.SQLException) {
+            null
+        } finally {
+            lock.unlock()
+        }
+    }
+
+    /**
+     * When the snapshot this database was restored from was taken, or `null` for one that never was a snapshot.
+     *
+     * The nightly backup writes the `snapshot_mark` table into the copy it uploads, never into the live database
+     * (`deploy/scaleway-relay/backup-relay-db.sh`), so a relay that finds it runs on a restored copy.
+     * ⚠⚠ Such a copy has forgotten every reference made after the snapshot, and nothing sends them again: content in use
+     * reads as unused. Nothing may be freed on its word (threat model T-R-20).
+     */
+    fun restoredFromSnapshotAtMs(): Long? = withConnection { conn ->
+        conn.createStatement().use { st ->
+            val marked = st.executeQuery("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'snapshot_mark'").use { it.next() }
+            if (!marked) return@withConnection null
+            st.executeQuery("SELECT COALESCE(MAX(taken_at_ms), 0) FROM snapshot_mark").use { rs -> rs.next(); rs.getLong(1) }
+        }
+    }
+
+    /**
+     * Once per restore: moves `relay_seq` past every number the lost database can have given out.
+     *
+     * ⚠⚠ A client asks only for what lies above its cursor, and its cursor comes from the lost database. Numbering on from
+     * the snapshot would put new changes below it, and no device would ever be told of them (threat model T-R-21).
+     *
+     * ⚠⚠ To the clock, in milliseconds: no relay stores a thousand changes a second for long, so the
+     * clock is past every number given out, also by an earlier restore of the same or of a newer snapshot. A fixed jump
+     * would give the second restore the numbers of the first. [RESTORE_SEQUENCE_JUMP] is for a clock that is
+     * behind, the one case where the counter runs ahead of the clock (by 12 days at most).
+     * The row remembers that it was done, so a snapshot of a restored relay, and one restored again, are moved once more.
+     */
+    private fun moveSequencePastARestore() {
+        if (restoredFromSnapshotAtMs() == null) return
+        inTransaction { conn ->
+            conn.createStatement().use { st ->
+                val remembers = st.executeQuery("SELECT 1 FROM pragma_table_info('snapshot_mark') WHERE name = 'sequence_moved_at_ms'").use { it.next() }
+                if (!remembers) st.executeUpdate("ALTER TABLE snapshot_mark ADD COLUMN sequence_moved_at_ms INTEGER")
+                val now = nowMs()
+                if (st.executeUpdate("UPDATE snapshot_mark SET sequence_moved_at_ms = $now WHERE sequence_moved_at_ms IS NULL") > 0) {
+                    st.executeUpdate("UPDATE relay_seq SET value = CASE WHEN $now > value THEN $now ELSE value + $RESTORE_SEQUENCE_JUMP END")
+                }
+            }
         }
     }
 
@@ -142,6 +211,12 @@ class RelayDatabase(
     private data class Migration(val version: Int, val statements: List<String>)
 
     internal companion object {
+        /** What SQLite cuts the WAL back to once a checkpoint has emptied it. */
+        const val WAL_SIZE_LIMIT_BYTES: Long = 64L * 1024 * 1024
+
+        /** More changes than any relay stores between two backups; used only when the clock is behind the counter. */
+        const val RESTORE_SEQUENCE_JUMP: Long = 1_000_000_000
+
         /**
          * Written by the current version-1 baseline; a versioned database without it holds an older
          * chain or an older cut of version 1, and is refused.
@@ -153,6 +228,16 @@ class RelayDatabase(
          * would never fix.
          */
         const val BASELINE_MARKER = "2026-11-reset"
+
+        /** Deletes every row of [table] but the newest by `revoked_at` for each [key]. */
+        private fun onlyTheNewestPer(table: String, key: String): String =
+            """
+            DELETE FROM $table WHERE rowid IN (
+                SELECT id FROM (
+                    SELECT rowid AS id, ROW_NUMBER() OVER (PARTITION BY $key ORDER BY revoked_at DESC, rowid) AS nth FROM $table
+                ) WHERE nth > 1
+            )
+            """.trimIndent()
 
         // Append-only. NEVER edit a shipped migration — add a new version.
         //
@@ -596,6 +681,28 @@ class RelayDatabase(
                 version = 6,
                 statements = listOf(
                     "ALTER TABLE content_free_queue ADD COLUMN origin TEXT",
+                ),
+            ),
+            // The content sweep reads each owner's oldest deletions in turn (`SqliteContentEdgeStore.expiredUnreferenced`).
+            // ⚠ An index only, so the previous relay image still starts on this database.
+            Migration(
+                version = 7,
+                statements = listOf(
+                    "CREATE INDEX content_unreferenced_by_owner ON content_unreferenced(owner_id, since, content_id)",
+                ),
+            ),
+            // `/sync/realm-member/standing` looks one member up with no credential, and both offer tables are counted per
+            // realm on every post. One row per key is kept since (T-R-19), so the older ones of a key go here.
+            // ⚠ The shapes stay, so the previous relay image still starts on this database.
+            Migration(
+                version = 8,
+                statements = listOf(
+                    onlyTheNewestPer("admission_revocation", "owner_id, device_id, device_a33_public_key"),
+                    onlyTheNewestPer("member_revocation", "realm_id, member_authority_pub"),
+                    "CREATE INDEX admission_revocation_by_key ON admission_revocation(owner_id, device_id, device_a33_public_key, revoked_at)",
+                    "CREATE INDEX member_revocation_by_authority ON member_revocation(realm_id, member_authority_pub, revoked_at)",
+                    "CREATE INDEX pairing_offer_response_by_owner ON pairing_offer_response(owner_id)",
+                    "CREATE INDEX pairing_offer_announce_by_owner ON pairing_offer_announce(owner_id)",
                 ),
             ),
         )

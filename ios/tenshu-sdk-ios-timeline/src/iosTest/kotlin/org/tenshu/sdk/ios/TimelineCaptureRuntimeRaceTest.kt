@@ -31,6 +31,10 @@ class TimelineCaptureRuntimeRaceTest {
         val calls = ArrayList<String>()
         override fun start() { calls += "start" }
         override fun stop() { calls += "stop" }
+        override fun recordCurrentPlace(automatic: Boolean, onDone: (Boolean) -> Unit) {
+            calls += if (automatic) "place:auto" else "place:asked"
+            onDone(true)
+        }
         override fun detach() {
             calls += "detach"
             onDetach()

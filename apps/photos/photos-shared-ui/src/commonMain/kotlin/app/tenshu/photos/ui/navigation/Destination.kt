@@ -4,8 +4,8 @@ import app.tenshu.photos.ui.screens.collections.CollectionSection
 import kotlinx.serialization.Serializable
 
 /**
- * Photos navigation destinations. Custom KMP navigation (`:ui-core` `KmpNavHost`) over a plain
- * `mutableStateListOf` back stack — the shape every sibling app uses.
+ * Photos navigation destinations. Custom KMP navigation (`:ui-core` `KmpNavHost`) over a
+ * `mutableStateListOf` back stack, retained across activity recreation by [PhotosNavState].
  *
  * ⚠⚠ **A route is an ADDRESS, not cargo, and that is the whole reason this file exists.** Photos
  * previously switched on a `remember`ed `Destination` whose cases carried *payloads*: a
@@ -64,6 +64,13 @@ sealed interface Destination {
      */
     @Serializable
     data object Duplicates : Destination
+
+    /**
+     * The places map (`photos-places-map.md` PM-2): the map beside the photographs with a location.
+     * ⚠ Desktop only until the phone layout (PM-4); opened from the Collections tile [placesMapHere] gates.
+     */
+    @Serializable
+    data object PlacesMap : Destination
 
     /**
      * One section of the Collections tab in full — its *View all* (`photos-app.md` §35).

@@ -19,11 +19,13 @@ import org.tenshu.core.file.File
 import org.tenshu.core.file.Folder
 import org.tenshu.core.file.LastModifiedAt
 import org.tenshu.core.file.Size
+import org.tenshu.core.common.proxy.DELETE_CASCADE_SLICE_TIME
 import org.tenshu.core.time.HybridLogicalClock
 import org.tenshu.file.impl.deleteBytesOfRow
 import org.tenshu.sync.common.SemanticMerger
 import org.tenshu.sync.common.SubtreeReapOrdering
 import org.tenshu.sync.common.resolveListField
+import kotlin.time.TimeSource
 
 class FolderMerger(
     /**
@@ -166,6 +168,9 @@ class FolderMerger(
      * ⚠ The cursor resumes each folder **after the last survivor's hash**, not at a position: between
      * slices a peer's write may remove a member above it, which would shift a position and skip one. A
      * survivor that has gone since restarts that folder from the top, which only costs a rescan.
+     *
+     * ⚠⚠ And at most [DELETE_CASCADE_SLICE_TIME], once something is reaped: a reaped file's delete
+     * deletes its whole history too, which no row count here sees (`StagedDeleteCascade.drainAhead`).
      */
     override fun reapMembersDeletedAtSlice(
         sessionContext: SessionContext,
@@ -178,6 +183,7 @@ class FolderMerger(
         val folderId = sessionContext.getDataId(data) as? DataId.EntityDataId ?: return null
         val frames = (cursor as? ReapCursor)?.frames ?: ArrayDeque<ReapFrame>().apply { add(ReapFrame(folderId)) }
         var left = maxRows
+        val deadline = TimeSource.Monotonic.markNow() + DELETE_CASCADE_SLICE_TIME
         while (frames.isNotEmpty()) {
             if (left <= 0) return ReapCursor(frames)
             val frame = frames.last()
@@ -251,12 +257,13 @@ class FolderMerger(
                     continue
                 }
                 ordering.recordReap(memberId, point)
-                left -= sessionContext.drainDeleteCascadeSlice(memberId, WriteOrigin.SYNC_INGEST, left)
+                left -= sessionContext.drainDeleteCascadeSlice(memberId, WriteOrigin.SYNC_INGEST, left, deadline)
                 // Its subtree may not be drained yet: the next slice examines it again and carries on.
                 if (left <= 0) return ReapCursor(frames)
                 removeAndDelete(sessionContext, listRef, memberId)
                 reaped++
                 left--
+                if (deadline.hasPassedNow()) return ReapCursor(frames)
             }
         }
         return null

@@ -48,19 +48,24 @@ COUNTS_SQL="SELECT 'sync_block',COUNT(*) FROM sync_block UNION ALL SELECT 'conte
 OLD_COUNTS="$(rsh "$OLD_RELAY" "$COUNTS_SQL" <<'EOF'
 set -euo pipefail
 cd /mnt/relay_data
-sqlite3 relay.db "PRAGMA wal_checkpoint(TRUNCATE);" >/dev/null
+# ⚠⚠ This open writes, and a crafted journal would have it delete any path it names. A WAL database has none.
+[ ! -e relay.db-journal ] || { echo "relay.db-journal is there and should not be: look at it first" >&2; exit 1; }
+sqlite3 -safe relay.db "PRAGMA wal_checkpoint(TRUNCATE);" >/dev/null
 [ ! -s relay.db-wal ] || { echo "WAL still holds $(stat -c %s relay.db-wal) bytes after the checkpoint" >&2; exit 1; }
-sqlite3 -readonly relay.db "$1"
+sqlite3 -safe -readonly relay.db "$1"
 EOF
 )" || die "relay checkpoint failed; nothing copied (./rollback.sh restarts the old relay)"
+# ⚠ The archive carries the source's mount point too, its owner and mode included, so both are set again
+# afterwards: closed to everyone but root and the nightly backup's reader (gid 10001), which needs
+# relay.db itself world-readable inside it.
 ssh "${SSH_OPTS[@]}" "root@$OLD_RELAY" \
   "tar -C /mnt/relay_data --exclude=./lost+found --exclude=./relay.db-wal --exclude=./relay.db-shm -czf - ." \
   | ssh "${SSH_OPTS[@]}" "root@$NEW_RELAY" \
-  "rm -f /mnt/relay_data/relay.db-wal /mnt/relay_data/relay.db-shm && tar --numeric-owner -C /mnt/relay_data -xzf - && chmod -R a+rwX /mnt/relay_data"
+  "rm -f /mnt/relay_data/relay.db-wal /mnt/relay_data/relay.db-shm && tar --numeric-owner -C /mnt/relay_data -xzf - && chown -R 0:0 /mnt/relay_data && chmod -R u=rwX,go=rX /mnt/relay_data && chown 0:10001 /mnt/relay_data && chmod 750 /mnt/relay_data"
 NEW_COUNTS="$(rsh "$NEW_RELAY" "$COUNTS_SQL" <<'EOF'
 set -euo pipefail
-[ "$(sqlite3 -readonly /mnt/relay_data/relay.db 'PRAGMA quick_check;')" = ok ] || { echo "quick_check failed" >&2; exit 1; }
-sqlite3 -readonly /mnt/relay_data/relay.db "$1"
+[ "$(sqlite3 -safe -readonly /mnt/relay_data/relay.db 'PRAGMA quick_check;')" = ok ] || { echo "quick_check failed" >&2; exit 1; }
+sqlite3 -safe -readonly /mnt/relay_data/relay.db "$1"
 EOF
 )"
 echo "$OLD_COUNTS" | sed 's/^/   scaleway  /'
