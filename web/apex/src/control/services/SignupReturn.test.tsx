@@ -47,8 +47,8 @@ describe('FreeAccountSignupPage, on the way to a purchase', () => {
     ).toBeInTheDocument()
   })
 
-  it('goes to Services when it was an ordinary sign-in', async () => {
+  it('goes on to adding a device when it was an ordinary sign-in', async () => {
     await signInFrom('')
-    expect(await screen.findByText('landed /control/services')).toBeInTheDocument()
+    expect(await screen.findByText('landed /add-device?from=plan')).toBeInTheDocument()
   })
 })

@@ -130,6 +130,27 @@ class InviteRoutingTest {
         assertEquals(HttpStatusCode.NotFound, client.get("/sync/invite/ack?inviteId=$id").status)
     }
 
+    /** ⚠ Invitations opened beforehand each take 4 KiB more with their answer, and as much again with the ack. */
+    @Test
+    fun underHalfTheDiskFloor_anOpenInvitationTakesNoAnswerAndNoAck_untilThereIsRoom() = testApplication {
+        var free = 501L
+        val floor = org.tenshu.sync.relay.storage.DiskFloor(1_000, volumeBytes = { free }, refreshMs = 1, nowMs = System::nanoTime)
+        application { testModule(diskFloor = floor) }
+        val id = inviteId(1)
+        suspend fun post(path: String, body: String) = client.post(path) {
+            header("X-Dev-Owner", "alice"); contentType(ContentType.Application.Json); setBody(body)
+        }.status
+        assertEquals(HttpStatusCode.Created, post("/sync/invite", registerBody(id)))
+        free = 500
+        assertEquals(HttpStatusCode.InsufficientStorage, post("/sync/invite/response", responseBody(id, byteArrayOf(1))))
+        free = 501
+        assertEquals(HttpStatusCode.NoContent, post("/sync/invite/response", responseBody(id, byteArrayOf(1))))
+        free = 500
+        assertEquals(HttpStatusCode.InsufficientStorage, post("/sync/invite/ack", ackBody(id, byteArrayOf(2))))
+        free = 501
+        assertEquals(HttpStatusCode.NoContent, post("/sync/invite/ack", ackBody(id, byteArrayOf(2))))
+    }
+
     @Test
     fun register_duplicateId_is409_andCapIsEnforced() = testApplication {
         val cap = 3

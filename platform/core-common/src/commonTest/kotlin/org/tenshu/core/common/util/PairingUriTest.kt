@@ -21,6 +21,38 @@ class PairingUriTest {
     private val signingKey = ByteArray(32) { (it + 200).toByte() }
     private val secret = "test-pairing-secret".encodeToByteArray()
 
+    // ── join secret ──────────────────────────────────────────────────────────
+
+    @Test
+    fun newJoinSecret_isSixteenRandomBytesAsBase32() {
+        val secret = PairingUri.newJoinSecret()
+        // 16 bytes = 128 bits → 26 unpadded base32 characters (improvements §7).
+        assertEquals(26, secret.length)
+        assertTrue(secret.all { it in 'A'..'Z' || it in '2'..'7' }, secret)
+        assertEquals(PairingUri.JOIN_SECRET_BYTES, decodeBase32(secret).size)
+        val many = List(64) { PairingUri.newJoinSecret() }.toSet()
+        assertEquals(64, many.size, "each secret is drawn fresh")
+    }
+
+    /**
+     * The joiner reads the QR's secret with `decodeToString()` and hands that string on. A new
+     * host's secret must come back as the identical string, or the two sides hash and derive
+     * different values and cannot meet on the relay. Base32 is ASCII, so it does; raw bytes
+     * would not.
+     */
+    @Test
+    fun newJoinSecret_survivesTheJoinersStringRoundTrip() {
+        val secret = PairingUri.newJoinSecret()
+        val uri = PairingUri.joinUri(
+            ownerId = "owner-abc123",
+            hostDeviceId = "device-xyz789",
+            hostPublicKey = publicKey,
+            pairingSecret = secret.encodeToByteArray(),
+        )
+        val parsed = assertIs<ParsedPairingUri.Join>(PairingUri.parse(uri))
+        assertEquals(secret, parsed.pairingSecret.decodeToString())
+    }
+
     // ── join round-trip ──────────────────────────────────────────────────────
 
     @Test

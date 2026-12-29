@@ -1,6 +1,7 @@
 package app.tenshu.control.ui.screens.offlinemaps
 
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
@@ -13,6 +14,7 @@ import org.tenshu.core.fold
 import org.tenshu.core.mapregion.InstalledRegion
 import org.tenshu.core.mapregion.MeteredNetworkRefusedError
 import org.tenshu.core.mapregion.RegionEntry
+import org.tenshu.core.mapregion.WholeWorldRegion
 import org.tenshu.core.mapregion.catalog
 import org.tenshu.core.mapregion.deleteRegion
 import org.tenshu.core.mapregion.downloadProgress
@@ -160,6 +162,9 @@ class ClientOfflineMapsRepository internal constructor(
 
     override fun downloadProgress(regionId: String): Flow<Long> =
         client.mapRegionService.downloadProgress(regionId).map { it.writtenBytes.get() }
+            // ⚠ Display only: a failed progress stream ends quietly, never failing the download it sits
+            // beside in the caller's scope (`quietOnFailure` in `RegionTerminus.kt` says why).
+            .catch { }
 
     override suspend fun delete(regionId: String) {
         client.mapRegionService.deleteRegion(regionId)
@@ -207,11 +212,15 @@ internal fun offlineMapsSnapshot(
      */
     lastKnownCatalog: List<RegionFacts>? = null,
 ): OfflineMapsSnapshot {
+    val residentIds = installed.mapTo(HashSet()) { it.regionId }
+    // ⚠⚠ The whole-world region (~70 GB) streams to every device and is never offered to download
+    // (maps-region-delivery.md §6.1). A resident copy still lists, so it can be deleted.
+    fun List<RegionFacts>.offerable() =
+        filter { !WholeWorldRegion.isWholeWorld(it.coverage) || it.regionId in residentIds }
     if (catalog == null && lastKnownCatalog != null) {
-        val residentIds = installed.mapTo(HashSet()) { it.regionId }
         val listed = lastKnownCatalog.mapTo(HashSet()) { it.regionId }
         return OfflineMapsSnapshot(
-            regions = lastKnownCatalog.map {
+            regions = lastKnownCatalog.offerable().map {
                 OfflineMapRegion(
                     regionId = it.regionId,
                     name = it.name,
@@ -246,7 +255,7 @@ internal fun offlineMapsSnapshot(
     // moved on in the catalog can offer an update (track 3b).
     val residentShas = installed.associate { it.regionId to it.sha256 }
     return OfflineMapsSnapshot(
-        regions = catalog.map { entry ->
+        regions = catalog.offerable().map { entry ->
             offlineMapRegion(
                 regionId = entry.regionId,
                 name = entry.name,

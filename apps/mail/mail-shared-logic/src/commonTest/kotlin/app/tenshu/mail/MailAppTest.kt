@@ -10,6 +10,7 @@ import app.tenshu.mail.ui.ConversationViewModel
 import app.tenshu.mail.ui.ImportNote
 import app.tenshu.mail.ui.MailProblem
 import app.tenshu.mail.ui.MailboxViewModel
+import androidx.lifecycle.ViewModelStore
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -23,7 +24,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.tenshu.mail.MailBodyFormat
@@ -85,6 +89,32 @@ class MailAppTest {
         val part = mail.thread(row.threadId).first { it.singleOrNull()?.attachments?.isNotEmpty() == true }.single().attachments.single()
         assertEquals("logo@example.com", part.inlineCid)
         assertContentEquals(byteArrayOf(0x89.toByte(), 'P'.code.toByte(), 'N'.code.toByte(), 'G'.code.toByte()), ok(mail.attachmentData(part.attachmentId)))
+    }
+
+    /**
+     * A conversation and a single message are read by their own ids in the store: opening one
+     * shows that conversation's messages and never another's.
+     */
+    @Test
+    fun a_thread_and_a_message_read_only_their_own_rows() = vmTest {
+        val world = MailTestWorld(backgroundScope)
+        val mail = world.user("ana").repository()
+        fun raw(subject: String, id: String) = listOf(
+            "From: Bo <bo@example.com>", "Subject: $subject", "Message-ID: <$id@example.com>",
+            "Content-Type: text/plain", "", "Body of $subject.", "",
+        ).joinToString("\r\n").encodeToByteArray()
+        ok(mail.importMessage(raw("Lunch", "lunch-1")))
+        ok(mail.importMessage(raw("Rent", "rent-1")))
+
+        val rows = mail.messages().first { it.size == 2 }
+        val lunch = rows.single { it.subject == "Lunch" }
+        val rent = rows.single { it.subject == "Rent" }
+        assertTrue(lunch.threadId != rent.threadId, "two conversations")
+
+        val thread = mail.thread(lunch.threadId).first { it.isNotEmpty() }
+        assertEquals(listOf("Lunch"), thread.map { it.summary.subject })
+        assertEquals("Rent", assertNotNull(mail.message(rent.messageId)).summary.subject)
+        assertNull(mail.message("no-such-message"))
     }
 
     /**
@@ -264,16 +294,16 @@ class MailAppTest {
         val threadId = aliceWritesBob(aliceMail, bobMail, bob.fingerprint, "x".encodeToByteArray())
 
         val mailbox = vms.own(MailboxViewModel(bobMail))
-        val unreadRow = mailbox.uiState.first { !it.loading && it.conversations.isNotEmpty() }
-        assertTrue(unreadRow.conversations.single().unread)
-        assertEquals(1, unreadRow.folders.first { it.id == MailFolder.INBOX }.unread)
+        val rows = mailbox.rows(backgroundScope)
+        assertTrue(rows.first { it.isNotEmpty() }.single().unread)
+        assertEquals(1, mailbox.uiState.first { !it.loading }.folders.first { it.id == MailFolder.INBOX }.unread)
 
         val conversation = vms.own(ConversationViewModel(bobMail, threadId, MailFolder.INBOX))
         assertEquals("Hi", conversation.uiState.first { it.messages.isNotEmpty() }.subject)
-        mailbox.uiState.first { it.conversations.singleOrNull()?.unread == false }
+        rows.first { it.singleOrNull()?.unread == false }
 
         val reply = assertNotNull(conversation.reply())
-        assertEquals(listOf(alice.fingerprint), reply.recipientFingerprints)
+        assertEquals(listOf(alice.fingerprint), reply.recipients)
         assertEquals("Re: Hi", reply.subject)
 
         val composer = vms.own(ComposeViewModel(bobMail, reply = reply))
@@ -284,14 +314,14 @@ class MailAppTest {
         ok(bobMail.sync())
 
         // Bob's Inbox row now stands for both messages, his own reply included.
-        assertEquals(2, mailbox.uiState.first { it.conversations.singleOrNull()?.count == 2 }.conversations.single().count)
+        assertEquals(2, rows.first { it.singleOrNull()?.count == 2 }.single().count)
 
         // And for Alice the reply joins the conversation she started. Her clock moves first: each
         // user has one of their own, and the reply must not arrive at the instant she sent.
         alice.clock.nowEpochMs += 60_000
         ok(aliceMail.sync())
         val aliceInbox = vms.own(MailboxViewModel(aliceMail))
-        val row = aliceInbox.uiState.first { it.conversations.isNotEmpty() }.conversations.single()
+        val row = aliceInbox.rows(backgroundScope).first { it.isNotEmpty() }.single()
         assertEquals(2, row.count, "the reply did not join the thread of the message it answers")
         assertEquals("Re: Hi", row.latest.subject)
     }
@@ -309,9 +339,10 @@ class MailAppTest {
         ok(bobMail.send(replyId))
 
         val mailbox = vms.own(MailboxViewModel(bobMail))
-        mailbox.uiState.first { it.conversations.singleOrNull()?.count == 2 }
+        val rows = mailbox.rows(backgroundScope)
+        rows.first { it.singleOrNull()?.count == 2 }
         mailbox.archive(threadId)
-        mailbox.uiState.first { !it.loading && it.conversations.isEmpty() }
+        rows.first { it.isEmpty() }
 
         val folders = bobMail.messages().first { all -> all.any { it.folder == MailFolder.ARCHIVE } }.associate { it.messageId to it.folder }
         assertEquals(MailFolder.SENT, folders[replyId])
@@ -371,9 +402,10 @@ class MailAppTest {
         val world = MailTestWorld(backgroundScope)
         val real = world.user("ana").repository()
         val asked = mutableListOf<Boolean>()
+        val askedLock = Mutex()
         val mail = object : MailRepository by real {
             override suspend fun importMessage(bytes: ByteArray, ownAddresses: Set<String>, gmailLabels: Boolean, thunderbirdFlags: Int?): MailResult<Boolean> {
-                synchronized(asked) { asked += gmailLabels }
+                askedLock.withLock { asked += gmailLabels }
                 return MailResult.Success(true)
             }
 
@@ -391,12 +423,12 @@ class MailAppTest {
 
         mailbox.importMail(Source(file("Posteingang,Geöffnet,Reisen")))
         val german = mailbox.uiState.first { it.lastImport != null }
-        assertEquals(listOf(false), synchronized(asked) { asked.toList() })
+        assertEquals(listOf(false), askedLock.withLock { asked.toList() })
         assertEquals(ImportNote.LABELS_NOT_IMPORTED, german.importNote, "labels left out without a word")
         mailbox.dismissImport()
         mailbox.importMail(Source(file("Work", "Inbox,Opened,Trips")))
         val english = mailbox.uiState.first { it.lastImport != null }
-        assertEquals(listOf(false, true, true), synchronized(asked) { asked.toList() })
+        assertEquals(listOf(false, true, true), askedLock.withLock { asked.toList() })
         assertNull(english.importNote)
         mailbox.dismissImport()
         // A file with no Gmail labels at all has nothing to say about them.
@@ -444,6 +476,37 @@ class MailAppTest {
         reopened.discard()
         assertEquals(ComposeDone.DISCARDED, reopened.uiState.first { it.done != null }.done)
         assertTrue(alice.messages().first { it.isEmpty() }.isEmpty())
+    }
+
+    @Test
+    fun a_composer_cleared_before_its_autosave_still_saves_what_was_written() = vmTest { vms ->
+        // The screen went away without a close (back out of the app, or a recreation): the autosave
+        // is cancelled with the view model, so clearing it must save in its place.
+        val world = MailTestWorld(backgroundScope)
+        val alice = world.user("alice").repository()
+        val store = ViewModelStore()
+        val composer = ComposeViewModel(alice, autosaveDelayMs = 3_600_000, flushScope = backgroundScope)
+        store.put("composer", composer)
+        composer.setBody("written just before leaving")
+
+        store.clear()
+
+        alice.messages().first { it.isNotEmpty() }
+        assertEquals("written just before leaving", alice.message(composer.messageId)?.body)
+    }
+
+    @Test
+    fun a_cleared_composer_nobody_wrote_in_leaves_no_draft() = vmTest { vms ->
+        val world = MailTestWorld(backgroundScope)
+        val alice = world.user("alice").repository()
+        val store = ViewModelStore()
+        store.put("composer", ComposeViewModel(alice, autosaveDelayMs = 3_600_000, flushScope = backgroundScope))
+
+        store.clear()
+        // Lets a save the clear might have launched run before the check.
+        advanceUntilIdle()
+
+        assertTrue(alice.messages().first().isEmpty(), "clearing an untouched composer wrote a draft")
     }
 
     @Test
@@ -551,7 +614,7 @@ class MailAppTest {
 
         val mailbox = vms.own(MailboxViewModel(alice))
         mailbox.selectFolder(MailFolder.DRAFTS)
-        val rows = mailbox.uiState.first { it.conversations.size == 2 }.conversations
+        val rows = mailbox.rows(backgroundScope).first { it.size == 2 }
         assertEquals(setOf(first, second), rows.map { it.key }.toSet())
         assertTrue(rows.all { it.count == 1 })
 

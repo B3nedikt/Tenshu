@@ -24,11 +24,12 @@ import org.tenshu.commerce.clientNetworkKey
 import org.tenshu.commerce.emailDomain
 import org.tenshu.commerce.shortId
 import org.tenshu.commerce.store.Acceptance
+import org.tenshu.commerce.store.Account
+import org.tenshu.commerce.store.AccountExistsException
 import org.tenshu.commerce.store.CommerceStore
 import org.tenshu.commerce.store.EntitlementHistory
 import org.tenshu.commerce.store.EntitlementSource
 import org.tenshu.commerce.store.ErasedAccounts
-import org.tenshu.commerce.store.Session
 import org.tenshu.commerce.SignupCap
 import org.tenshu.commerce.TurnstileVerifier
 import org.tenshu.commerce.isBrowserCall
@@ -115,13 +116,12 @@ fun Route.configureAccountRouting(
             call.respond(HttpStatusCode.Accepted, mapOf("status" to "otp_sent"))
             return@post
         }
-        var account = existing
-            ?: store.createAccount(email, rail = Rail.Free, createdAt = nowMs)
+        var account = existing ?: findOrCreateAccount(store, email, nowMs)
         // Versioned acceptance (§5.1) — contract formation, recorded on every register.
         // ⚠ False = the unverified-account sweep deleted the account we just found: start a
         // fresh one, exactly as if the request had come a moment later.
         if (!store.recordAcceptance(registrationOf(account.id))) {
-            account = store.createAccount(email, rail = Rail.Free, createdAt = nowMs)
+            account = findOrCreateAccount(store, email, nowMs)
             check(store.recordAcceptance(registrationOf(account.id))) { "account vanished twice during /register" }
         }
         // ⚠⚠ A review address never gets a mailed code (T-CB-12): its only code is the fixed one,
@@ -181,7 +181,7 @@ fun Route.configureAccountRouting(
         val nowMs = now()
         // Bounds guessing *across* re-issued codes; the per-code attempt burn below only bounds
         // guessing within one. A 429 here leaks nothing about whether the account exists.
-        if (!limits.allowVerify(email, nowMs)) {
+        if (!limits.allowVerify(call.clientIp(), email, nowMs)) {
             call.respond(HttpStatusCode.TooManyRequests, mapOf("error" to "rate_limited"))
             return@post
         }
@@ -243,7 +243,7 @@ fun Route.configureAccountRouting(
             return@post
         }
 
-        // Null = the account was expired between the lookup and the stamp; the code went with it.
+        // Null = the account was expired or erased between the lookup and the stamp; the code went with it.
         val signedIn = completeSignIn(store, account.id, request.ownerId, email, sessionTtlMs, nowMs)
         if (signedIn == null) {
             call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "unauthorized"))
@@ -269,7 +269,7 @@ fun Route.configureAccountRouting(
         // Refresh: slide the expiry forward so an active client stays signed in — but never past the
         // session's absolute lifetime, or a token taken from a lost device renews for as long as the
         // thief keeps using it. Past that the client signs in again with an emailed code.
-        val expiresAt = minOf(nowMs + sessionTtlMs, session.createdAt + MAX_SESSION_LIFETIME_MS)
+        val expiresAt = session.renewedExpiry(nowMs, sessionTtlMs)
         // ⚠⚠ UPDATE-only: a sign-out or an erasure that deleted the row since the read above wins.
         if (expiresAt < nowMs || !store.extendSession(tokenHash, expiresAt)) {
             store.deleteSession(tokenHash)
@@ -300,12 +300,9 @@ fun Route.configureAccountRouting(
     }
 }
 
-/** [Session.MAX_LIFETIME_MS], under the name the refresh uses. */
-internal const val MAX_SESSION_LIFETIME_MS: Long = Session.MAX_LIFETIME_MS
-
 /**
  * The abuse budgets applied by [configureAccountRouting] (`commerce-end-to-end-dry-run.md` CE-2).
- * Three budgets guard the mail-sending routes and one guards `/verify`; they are separate objects
+ * Four budgets guard the mail-sending routes and two guard the code checks; they are separate objects
  * because they key on different things (IP, inbox, the whole service) and expire independently.
  *
  * ⚠ The per-email send budget keys on the **inbox**, not the typed address ([inboxKey]): Gmail
@@ -328,6 +325,7 @@ class AccountRateLimits(
      * nobody could sign in or delete an account until the day rolled (threat model T-CB-11).
      */
     private val sendPerSourcePerDay: RateLimiter = RateLimiter(limit = 0, windowMs = DAY_MS),
+    private val verifyPerSource: RateLimiter = RateLimiter(limit = 0, windowMs = HOUR_MS),
 ) {
     /**
      * Spend one unit of **both** send budgets, or neither.
@@ -370,7 +368,13 @@ class AccountRateLimits(
         return false
     }
 
-    fun allowVerify(email: String, nowMs: Long): Boolean = verifyPerEmail.tryAcquire(email, nowMs)
+    /**
+     * Spend one code check. ⚠⚠ The source first: the per-email table refuses every address it does not know once it is
+     * full ([RateLimiter]), and an address costs nothing to make up, so one host could fill it and end everybody's
+     * sign-in. A source that is over its own budget adds no address.
+     */
+    fun allowVerify(ip: String, email: String, nowMs: Long): Boolean =
+        verifyPerSource.tryAcquire(clientNetworkKey(ip), nowMs) && verifyPerEmail.tryAcquire(email, nowMs)
 
     companion object {
         /** Every budget disabled — the default for tests and the in-process test module. */
@@ -389,6 +393,7 @@ class AccountRateLimits(
             sendPerEmailPerHour: Int,
             verifyPerEmailPerHour: Int,
             sendGlobalPerDay: Int = 0,
+            verifyPerIpPerHour: Int = 0,
             onTableFull: () -> Unit = {},
             onGlobalSpent: () -> Unit = {},
         ): AccountRateLimits = AccountRateLimits(
@@ -403,6 +408,7 @@ class AccountRateLimits(
                 DAY_MS,
                 onTableFull = onTableFull,
             ),
+            verifyPerSource = RateLimiter(verifyPerIpPerHour, HOUR_MS, onTableFull = onTableFull),
         )
 
         /** How many distinct sources it takes to spend the service-wide daily send budget. */
@@ -446,8 +452,24 @@ class AccountRateLimits(
 internal fun ApplicationCall.clientIp(): String = request.origin.remoteAddress
 
 /**
+ * ⚠ Two requests for one new address (a double tap) both find nothing; the one that inserts second takes the first's.
+ * The expiry sweep may delete that one before it is read, and then the address is free again: hence the second try.
+ */
+private fun findOrCreateAccount(store: CommerceStore, email: String, nowMs: Long): Account {
+    fun create() = store.createAccount(email, rail = Rail.Free, createdAt = nowMs)
+    return try {
+        create()
+    } catch (_: AccountExistsException) {
+        store.findAccountByEmail(email) ?: create()
+    }
+}
+
+/**
  * Verified — by a mailed code or the review code. Mark, (re-)bind the owner (supersede, §3.4), grant
- * the Free entitlement, drop any pending code, open a session.
+ * the Free entitlement, drop any pending code, open a session. Null when the account is gone or erased.
+ *
+ * ⚠⚠ A closed account is signed in to without the binding moving ([CommerceStore.bindOwner]). The session mints nothing
+ * and starts no checkout; the billing portal stays open to it, which is where a bill is looked up.
  */
 private fun completeSignIn(
     store: CommerceStore,
@@ -457,10 +479,11 @@ private fun completeSignIn(
     sessionTtlMs: Long,
     nowMs: Long,
 ): VerifyResponse? {
-    // ⚠⚠ First, and checked: if the expiry sweep took the account, stop before bindOwner /
-    // entitlement / session write orphans keyed by a deleted id (no foreign keys).
+    // ⚠⚠ First, and checked: if the expiry sweep or an erasure took the account, stop before bindOwner /
+    // entitlement / session write orphans keyed by its id (no foreign keys). ⚠ An erasure landing after this line still
+    // gets the Free row below: it names the pseudonymous id alone and grants nothing, since nobody can sign in to it.
     if (!store.markEmailVerified(accountId, nowMs)) return null
-    store.bindOwner(accountId, ownerId, nowMs)
+    val bound = store.bindOwner(accountId, ownerId, nowMs)
     store.appendEntitlementHistory(
         EntitlementHistory(
             accountId = accountId,
@@ -474,7 +497,11 @@ private fun completeSignIn(
     store.deleteEmailVerification(email)
 
     val token = SessionTokens.generate()
-    store.createSession(SessionTokens.hash(token), accountId, createdAt = nowMs, expiresAt = nowMs + sessionTtlMs)
+    val opened = store.createSession(SessionTokens.hash(token), accountId, createdAt = nowMs, expiresAt = nowMs + sessionTtlMs)
+    if (!opened) return null
+    // ⚠⚠ Asked again once the session exists: an account reopened between the refused bind and the session would keep this
+    // one, active and bound to a realm it was not signed in from. A reopening after this line ends the session itself.
+    if (!bound) store.bindOwner(accountId, ownerId, nowMs)
     return VerifyResponse(sessionToken = token)
 }
 

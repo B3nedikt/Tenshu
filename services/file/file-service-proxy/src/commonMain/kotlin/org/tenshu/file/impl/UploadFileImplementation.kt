@@ -1,11 +1,17 @@
 package org.tenshu.file.impl
 
+import org.tenshu.core.common.content.largestUploadBytes
+import org.tenshu.core.common.util.LargestUploadBytes
 import org.tenshu.sync.common.EmitWaitResult
 import org.tenshu.sync.common.awaitEmitIdleResult
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import org.tenshu.core.common.proxy.IncomingFiles
 import org.tenshu.core.common.util.bestEffort
+import org.tenshu.core.common.util.wholeFileHashOfRanges
 import org.tenshu.core.Data
 import org.tenshu.core.TByteArray
 import org.tenshu.core.TResult
@@ -22,7 +28,6 @@ import org.tenshu.core.entity.DataId
 import org.tenshu.core.entity.Entity
 import org.tenshu.core.file.ContentChangedFileModification
 import org.tenshu.core.common.util.generateId
-import org.tenshu.core.common.util.wholeFileHashOf
 import org.tenshu.core.file.ContentHash
 import org.tenshu.core.file.ContentId
 import org.tenshu.core.file.ContentModifiedAt
@@ -36,12 +41,18 @@ import org.tenshu.core.file.DurationMs
 import org.tenshu.core.file.Orientation
 import org.tenshu.core.file.PixelHeight
 import org.tenshu.core.file.PixelWidth
+import org.tenshu.core.file.FileCategory
+import org.tenshu.core.file.MediaMetadata
+import org.tenshu.core.file.fileCategoryForName
 import org.tenshu.core.file.readMediaMetadata
+import org.tenshu.core.file.readMovieMetadataByRange
 import org.tenshu.core.file.ExifLocation
 import org.tenshu.core.file.CaptureLngE7
 import org.tenshu.core.file.CaptureLatE7
 import org.tenshu.core.file.GetPreview
+import org.tenshu.file.proxy.ConflictCopies
 import org.tenshu.file.proxy.FileBytesPropertyWriter
+import org.tenshu.file.proxy.LocalFileWrites
 import org.tenshu.file.proxy.ThumbnailClass
 import org.tenshu.file.proxy.ThumbnailClasses
 import org.tenshu.core.file.LastModifiedAt
@@ -78,7 +89,23 @@ internal class UploadFileImplementation(
      * every rung, only four times slower, which `ThumbnailLadderRendererWiringTest` audits on desktop.
      */
     private val thumbnailLadderRenderer: ThumbnailLadderRenderer? = null,
+    /**
+     * Whether this platform's `GetPreview` makes a still from the **stored** file without holding
+     * the file (an iPhone's reads a video by its path). A streamed upload then asks it rung by
+     * rung and reads nothing whole for its stills, whatever the file's size.
+     * ⚠⚠ `true` on a platform whose `GetPreview` reads the file into an array puts back the
+     * whole-file read a streamed upload exists to avoid.
+     */
+    private val stillsFromStoredFile: Boolean = false,
+    /**
+     * Whether this platform's `GetPreview` can take a frame out of a video. `false` where it cannot
+     * (Linux): a streamed movie is then not read whole for stills nothing will render.
+     */
+    private val videoStills: Boolean = true,
 ) : AsyncOperationImplementation {
+
+    /** The largest stored file read whole for its stills, metadata and motion thumbnail. */
+    internal var derivedFromWholeFileMaxBytes: Long = DERIVED_FROM_WHOLE_FILE_MAX_BYTES
 
     /**
      * The one mint (render, write, emit) — shared with the backfill so a class minted after
@@ -164,6 +191,89 @@ internal class UploadFileImplementation(
          * carry (a Takeout photo's JSON sidecar). `null` falls back to parsing the bytes below.
          */
         captureLocation: ExifLocation? = null,
+    ): TResult<Data?> = uploadFile(
+        sessionContext, parentPath, fileName, InMemoryUploadSource(data), replaceExisting, sourceModifiedAt, captureLocation,
+    )
+
+    /**
+     * [uploadFile] over an [UploadSource]; the overload above is this one for bytes in hand.
+     *
+     * A source that is not in memory is **streamed** (`file-streaming-upload.md` D2): written and
+     * hashed in one pass into a file of the upload's own, which takes the destination's name
+     * once the row is about to name it. Whatever way the upload ends, that file does not stay.
+     */
+    internal suspend fun uploadFile(
+        sessionContext: SessionContext,
+        parentPath: String,
+        fileName: String,
+        source: UploadSource,
+        replaceExisting: Boolean = false,
+        sourceModifiedAt: Long? = null,
+        captureLocation: ExifLocation? = null,
+    ): TResult<Data?> {
+        val unfinished = mutableListOf<() -> Unit>()
+        // ⚠ From here, not from where it is moved: an upload that is refused, or finds nothing
+        // changed, never gets that far, and the file was handed over for keeps.
+        if (source is StagedUploadSource) unfinished += { source.incoming.delete(source.name) }
+        try {
+            return upload(sessionContext, parentPath, fileName, source, replaceExisting, sourceModifiedAt, captureLocation, unfinished)
+        } finally {
+            // Moved into place, a staged file is no longer there to delete.
+            unfinished.forEach { bestEffort("UploadFile -> removing its unfinished file", it) }
+        }
+    }
+
+    /**
+     * The refusals of an upload that need none of its bytes, for a caller about to spend time
+     * and disk producing them: a name that is no file's, a destination already taken, a missing
+     * parent folder, a realm with no room for [size] bytes. Throws what [uploadFile] would.
+     *
+     * ⚠ [uploadFile] makes every one of these checks again; passing here promises nothing.
+     * ⚠ A replacement is not held to the quota here: one that changes nothing is taken on a full
+     * realm, and whether it changes anything is not known before its bytes are.
+     */
+    internal suspend fun admit(
+        sessionContext: SessionContext,
+        parentPath: String,
+        fileName: String,
+        size: Long,
+        replaceExisting: Boolean = false,
+    ) {
+        val parentPathSegment = parentPath.removeSuffix("/")
+        val filePath = if (parentPathSegment.isEmpty()) "/$fileName" else "$parentPathSegment/$fileName"
+        sessionContext.refuseDotSegments(UploadFile.Params.FILE_NAME, filePath)
+        sessionContext.refuseStructuralFolder(UploadFile.Params.FILE_NAME, filePath)
+        val dataId = DataId.StringDataId.create(context = sessionContext.context, type = File.ID, keyValue = filePath)
+        if (!replaceExisting && sessionContext.database.getData(dataId) != null) {
+            throw TenshuException(
+                AlreadyExistsError.create(context = sessionContext.context, message = "File already exists at $filePath")
+            )
+        }
+        sessionContext.requireParentFolder(filePath)
+        refuseOverTheLargestUpload(sessionContext, size)
+        if (!replaceExisting) storageCapacityHolder.ensureWithinQuota(sessionContext, size, releasedQueuedBytes = 0L)
+    }
+
+    /**
+     * ⚠⚠ Here, for every platform and every source: a larger file's content can never be declared
+     * to the relay as one object, so it would use its owner's quota for good ([LargestUploadBytes]),
+     * and only a platform that publishes segments takes more ([largestUploadBytes]).
+     */
+    private fun refuseOverTheLargestUpload(sessionContext: SessionContext, size: Long) {
+        val largest = sessionContext.context.largestUploadBytes()
+        check(size <= largest) { "the file is $size bytes; uploads are limited to $largest" }
+    }
+
+    private suspend fun upload(
+        sessionContext: SessionContext,
+        parentPath: String,
+        fileName: String,
+        source: UploadSource,
+        replaceExisting: Boolean,
+        sourceModifiedAt: Long?,
+        captureLocation: ExifLocation?,
+        /** What to undo if this upload does not finish; run by the caller however it ends. */
+        unfinished: MutableList<() -> Unit>,
     ): TResult<Data?> {
 
         val parentPathSegment = parentPath.removeSuffix("/")
@@ -198,12 +308,20 @@ internal class UploadFileImplementation(
         // does not would write a file into a folder with no row, which no listing could show.
         sessionContext.requireParentFolder(filePath)
 
-        val fileSize = data.size.toLong()
+        val fileSize = source.size
+        refuseOverTheLargestUpload(sessionContext, fileSize)
 
-        // `contentHash` is the whole-file hash-chain computed ONCE here over the in-memory upload bytes
+        val inMemory = (source as? InMemoryUploadSource)?.bytes
+        // ⚠ Decided before anything is read or written: a source that is streamed needs somewhere
+        // to be written before it has its name, and an emitter that reads the stored file.
+        val incoming = if (inMemory == null) incomingForStreamedUpload() else null
+
+        // `contentHash` is the whole-file hash-chain computed ONCE over the upload's bytes
         // (file-content-addressing.md §8.4 one-hash-pass). The emitter reads it back through the
         // ExternalPropertyWriter port instead of re-hashing the file it is already streaming to chunk.
-        val contentHash = wholeFileHashOf(data)
+        // ⚠ Bytes in hand are hashed here. A streamed source is hashed while it is written, further
+        // down; only an overwrite that could be the no-op below reads it once more, ahead of that.
+        val hashInHand = inMemory?.let { source.wholeFileHash() }
 
         // ⚠⚠ An overwrite with the bytes the file already holds is a no-op. Every content write below
         // mints a fresh random contentId and emits every chunk under a fresh CEK and nonce, so "save
@@ -219,7 +337,14 @@ internal class UploadFileImplementation(
         // (`ensureContentOnRelay`) and re-emits under the same id when it cannot confirm. An unchanged
         // save is one way a device holding the bytes puts back content the relay lost.
         val keptContentId = if (replaceExisting && existing != null) {
-            heldContentId(sessionContext, existing, filePath, contentHash, data)
+            heldContentId(sessionContext, existing, filePath, source) {
+                hashInHand ?: (source as? StagedUploadSource)?.contentHash ?: checkNotNull(
+                    wholeFileHashOfRanges(source.size) { offset, length ->
+                        currentCoroutineContext().ensureActive()
+                        source.readRange(offset, length)
+                    }
+                ) { "an upload source answered a range with fewer bytes than asked" }
+            }
         } else {
             null
         }
@@ -281,7 +406,13 @@ internal class UploadFileImplementation(
             null
         }
 
-        val bytes = data.toTByteArray(sessionContext.context)
+        // A streamed source is written, and hashed on the way, into a file of this upload's own
+        // that takes the destination's name only inside the owned span below: until then the
+        // stored file is whatever it was, and a failure here leaves nothing behind.
+        // ⚠ Ahead of the emit ownership, which a write this long must not hold.
+        val staged = if (incoming != null) stage(source, incoming, sessionContext, unfinished) else null
+        val contentHash = staged?.contentHash ?: checkNotNull(hashInHand)
+        val bytes = inMemory?.toTByteArray(sessionContext.context)
         // ⚠⚠ Ownership of this content's emit starts HERE — before the bytes and the row are
         // written, not at the emit inside. `emitFileContentNow` re-resolves the current path and
         // row, so a deferred-content drain landing between those writes and the emit publishes
@@ -295,8 +426,43 @@ internal class UploadFileImplementation(
         // re-acquire. A null emitter (no sync wired) runs it unowned, as does the interface
         // default — an emitter with no journal has no drain to race.
         val contentEmitter = syncBlockEmitterHolder?.fileContentEmitter
-        val ownedUpload: suspend () -> Pair<String, List<Pair<ThumbnailClass.Still, ByteArray?>>> = {
-            fileDatabase.writeByteArray(filePath = filePath, bytes = bytes)
+        val ownedUpload: suspend (LocalFileWrites.Write) -> Pair<String, List<Pair<ThumbnailClass.Still, ByteArray?>>> = { write ->
+            if (staged != null) {
+                // ⚠⚠ Writing the file took as long as the file is large, and everything decided above
+                // was read before it: the row a replacement supersedes, and that a new file has none.
+                // A row that arrived or changed meanwhile is another write of this path, and going on
+                // would replace it without recording that it did. Refused here, with nothing moved.
+                val now = sessionContext.database.getData(dataId)
+                if (!replaceExisting && now != null) {
+                    throw TenshuException(
+                        AlreadyExistsError.create(context = sessionContext.context, message = "File already exists at $filePath")
+                    )
+                }
+                check(contentIdOf(sessionContext, now) == supersededContentId) {
+                    "the file at the destination changed while this upload was being written"
+                }
+            }
+            write.begins()
+            if (staged != null) {
+                check(checkNotNull(incoming).moveInto(staged.name, filePath)) { "the upload's own file is gone before it was stored" }
+            } else {
+                fileDatabase.writeByteArray(filePath = filePath, bytes = checkNotNull(bytes))
+            }
+            // What the metadata parse is made from. ⚠ A streamed movie is asked by range first:
+            // everything it says about itself is in one small box, and reading the file whole
+            // to find it is the read a streamed upload exists to avoid.
+            val movieMetadata = if (inMemory == null) {
+                readMovieMetadataByRange(fileSize) { offset, length -> fileDatabase.readBytesRange(filePath, offset, length) }
+            } else {
+                null
+            }
+            val stillsByPath = inMemory == null && stillsFromStoredFile
+            // A video on a platform with no frame decoder: every rung would be declined.
+            val noStills = !videoStills && fileCategoryForName(fileName) == FileCategory.Video
+            // What the stills, and the metadata of anything but a streamed movie, are made from.
+            // ⚠ A movie that said everything by range is read whole only where a still can come of it.
+            val data = inMemory
+                ?: if (movieMetadata != null && (stillsByPath || noStills)) null else wholeStoredFile(filePath, fileSize)
 
             // Content addressing (file-content-addressing.md §3.1): mint a fresh
             // random contentId for THIS content write — upload and overwrite both mint a new
@@ -331,10 +497,14 @@ internal class UploadFileImplementation(
             //
             // ⚠ One decode for the whole ladder where the platform wires a ladder renderer
             // ([ThumbnailClassMinter.renderStills]); rung by rung through `GetPreview` where it does not.
-            val stills: List<Pair<ThumbnailClass.Still, ByteArray?>> = renderThumbnails(
-                sessionContext, filePath = filePath, data = data,
-                rungs = ThumbnailClasses.STILLS, format = GetPreview.Params.FORMAT_JPEG,
-            )
+            val stills: List<Pair<ThumbnailClass.Still, ByteArray?>> = if (data == null && !stillsByPath) {
+                ThumbnailClasses.STILLS.map { it to null }
+            } else {
+                renderThumbnails(
+                    sessionContext, filePath = filePath, data = data.takeUnless { stillsByPath },
+                    rungs = ThumbnailClasses.STILLS, format = GetPreview.Params.FORMAT_JPEG,
+                )
+            }
             // ⚠ The motion class is minted further down, after the row and the file's own bytes have
             // landed — see the comment at its `emitThumbnailClass`.
 
@@ -342,7 +512,7 @@ internal class UploadFileImplementation(
             // dimensions, orientation, camera, video length, and the coordinate.
             // ⚠ Once, not once per field: the walk is the cost, and asking it five times would parse
             // the file five times for the same answer.
-            val metadata = readMediaMetadata(data)
+            val metadata = movieMetadata ?: data?.let(::readMediaMetadata) ?: MediaMetadata()
 
             // The caller's coordinate wins: it comes from a source the bytes do not carry.
             val location = captureLocation ?: metadata.location
@@ -472,11 +642,16 @@ internal class UploadFileImplementation(
                     println("UploadFile -> this session's emit consumer is gone; the file's row was not sealed ahead of its bytes")
                 }
                 // The intent, durable before the span ends — see the comment above this block.
+                // ⚠⚠ Bound to what was written here: a peer's row can have arrived since, and these bytes under its
+                // content id would be refused by every device for good.
                 syncBlockEmitterHolder?.fileContentEmitter?.journalFileContent(
                     targetEntityId = dataId,
                     propertyId = File.Data.id,
                     filePath = filePath,
+                    contentId = contentId,
+                    contentHash = contentHash,
                 )
+                write.isOwed()
             }
 
             val fileContentEmitter = syncBlockEmitterHolder?.fileContentEmitter
@@ -484,24 +659,30 @@ internal class UploadFileImplementation(
                 fileContentEmitter.emitFileContent(
                     targetEntityId = dataId,
                     propertyId = File.Data.id,
-                    filePath = filePath
+                    filePath = filePath,
+                    contentId = contentId,
+                    contentHash = contentHash,
                 )
             } else {
-                syncBlockEmitterHolder?.emitter?.emitPropertyBlock(
-                    targetEntityId = dataId,
-                    propertyId = File.Data.id,
-                    value = bytes
-                )
+                // ⚠ Bytes in hand only: [incomingForStreamedUpload] refused a streamed source here.
+                if (bytes != null) {
+                    syncBlockEmitterHolder?.emitter?.emitPropertyBlock(
+                        targetEntityId = dataId,
+                        propertyId = File.Data.id,
+                        value = bytes
+                    )
+                }
             }
             fileDatabase.deleteFile(unsentMarker)
             contentId to stills
         }
-        val (contentId, stills) =
+        val (contentId, stills) = LocalFileWrites.writing(fileDatabase, filePath) { write ->
             if (contentEmitter != null) {
-                contentEmitter.withContentEmitOwnership(dataId, File.Data.id) { ownedUpload() }
+                contentEmitter.withContentEmitOwnership(dataId, File.Data.id) { ownedUpload(write) }
             } else {
-                ownedUpload()
+                ownedUpload(write)
             }
+        }
 
         // ⚠⚠ The parked intents this overwrite superseded — retired HERE, as soon as the new
         // `File.Data` intent is durable, and not after the thumbnail work below: the motion mint
@@ -512,6 +693,9 @@ internal class UploadFileImplementation(
         // is a new id for each, whether or not new rungs are ever minted. Best-effort, because the
         // drain retires any left behind the next time it runs.
         if (supersededContentId != null && supersededContentId != contentId) {
+            bestEffort("UploadFile -> noting the version it replaced") {
+                ConflictCopies.replaced(fileDatabase, filePath, supersededContentId)
+            }
             bestEffort("UploadFile -> retiring the intents it superseded") {
                 contentEmitter?.discardSupersededContent(
                     targetEntityId = dataId,
@@ -554,10 +738,22 @@ internal class UploadFileImplementation(
         // §14.10. A clip costs 0.55–1.3 s at 1080p and is unmeasured at 4K, and nothing about the
         // row or the bytes depends on it; minting it first would delay the entity every peer is
         // waiting on by exactly that much, for a derivative only a grid ever reads. The mint checks
-        // for cancellation before it starts, so a cancelled `UploadFileBg` spends no second on a
+        // for cancellation before it starts, so a cancelled upload spends no second on a
         // clip nobody will store — it cannot interrupt one in progress, which is what the budget
         // in the renderer is for.
-        val thumbnailMotion: ByteArray? = renderMotionThumbnail(fileName = fileName, data = data)
+        // ⚠ A streamed file is read again here and was not kept since the stills: an array of the
+        // file's size held across the emit above would be held for the length of the upload.
+        // ⚠ And only where a clip can come of it: without a renderer, or for anything but a video,
+        // that read would be of the whole file for nothing.
+        val mintsMotion = motionThumbnailRenderer != null && fileCategoryForName(fileName) == FileCategory.Video
+        // ⚠ And by its path where the renderer reads a stored file: then nothing is read whole, at any size.
+        val storedForMotion = if (inMemory == null && mintsMotion && minter.rendersMotionFromStoredFiles) fileDatabase.localPath(filePath) else null
+        val thumbnailMotion: ByteArray? = if (storedForMotion != null) {
+            (minter.renderMotionStored(fileName, storedForMotion, ThumbnailClasses.MOTION.maxBytes) as? ThumbnailClassMinter.Render.Bytes)?.bytes
+        } else {
+            (inMemory ?: if (mintsMotion) wholeStoredFile(filePath, fileSize) else null)
+                ?.let { renderMotionThumbnail(fileName = fileName, data = it) }
+        }
         emitThumbnailClass(
             sessionContext, dataId, contentId,
             propertyId = ThumbnailClasses.MOTION.property.id,
@@ -569,46 +765,109 @@ internal class UploadFileImplementation(
     }
 
     /**
-     * The `File.ContentId` to keep when [existing] already holds exactly [data], else null: both
+     * Where a streamed source is written, or a refusal before a byte is read.
+     * ⚠⚠ The single-block emit that stands in when no content emitter is wired takes the file as
+     * one value, which a streamed source has no business becoming: such a proxy takes bytes only.
+     */
+    private fun incomingForStreamedUpload(): IncomingFiles {
+        check(syncBlockEmitterHolder == null || syncBlockEmitterHolder.fileContentEmitter != null) {
+            "a streamed upload needs the content emitter; this proxy can only take a file's bytes whole"
+        }
+        return checkNotNull(fileDatabase.incomingFiles()) { "this device's store cannot take a streamed upload yet" }
+    }
+
+    private class Staged(val name: String, val contentHash: String)
+
+    private fun contentIdOf(sessionContext: SessionContext, row: Data?): String? =
+        row?.let { (sessionContext.resolveProperty(it, propertyRef(File.ContentId.id)) as? TString)?.get() }
+            ?.takeIf { it.isNotBlank() }
+
+    /**
+     * One pass over [source]: every stride is written into a file of this upload's own and folded
+     * into the hash, so the file never has to be in memory and is read once.
+     * ⚠⚠ The hash is of what was **written**, whatever an earlier read of the source saw.
+     */
+    private suspend fun stage(
+        source: UploadSource,
+        incoming: IncomingFiles,
+        sessionContext: SessionContext,
+        unfinished: MutableList<() -> Unit>,
+    ): Staged {
+        if (source is StagedUploadSource) {
+            // Already written, and hashed while it was: the file is taken as it is.
+            // ⚠ Before the sweep below, which goes by when a file was last written and would
+            // take this one if its writer finished long ago.
+            check(source.incoming === incoming) { "a staged upload must be in the store it is uploaded to" }
+            return Staged(source.name, source.contentHash)
+        }
+        // What an upload that died with its process left. ⚠ By age: another process may be writing.
+        bestEffort("UploadFile -> clearing files no upload finished") {
+            incoming.deleteWrittenBefore(sessionContext.context.clock().nowEpochMillis() - ABANDONED_AFTER_MS)
+        }
+        val name = generateId()
+        unfinished += { incoming.delete(name) }
+        // Present even when empty: a 0-byte file is a file.
+        incoming.writeRange(name, 0L, ByteArray(0))
+        val contentHash = wholeFileHashOfRanges(source.size) { offset, length ->
+            currentCoroutineContext().ensureActive()
+            source.readRange(offset, length).also { incoming.writeRange(name, offset, it) }
+        }
+        checkNotNull(contentHash) { "an upload source answered a range with fewer bytes than asked" }
+        check(incoming.size(name) == source.size) { "the upload's file is not the size its source said" }
+        return Staged(name, contentHash)
+    }
+
+    /**
+     * The stored file as one array, for what is still made from one (`file-streaming-upload.md`
+     * D4), or `null` over [derivedFromWholeFileMaxBytes]: such a file gets no stills, no
+     * parsed metadata and no motion thumbnail from this upload.
+     */
+    private fun wholeStoredFile(filePath: String, size: Long): ByteArray? =
+        if (size > derivedFromWholeFileMaxBytes) null else fileDatabase.readBytes(filePath)?.get()
+
+    /**
+     * The `File.ContentId` to keep when [existing] already holds exactly [source], else null: both
      * `File.ContentHash` and `File.ContentId` must be present, the hash must equal [contentHash], no
      * write of that content may still be unsent from this device, and this device's store must hold
      * the same bytes at [filePath].
      */
-    private fun heldContentId(
+    private suspend inline fun heldContentId(
         sessionContext: SessionContext,
         existing: Data,
         filePath: String,
-        contentHash: String,
-        data: ByteArray,
+        source: UploadSource,
+        contentHash: () -> String,
     ): String? {
         val storedHash = (sessionContext.resolveProperty(existing, propertyRef(File.ContentHash.id)) as? TString)
             ?.get()
         val storedContentId = (sessionContext.resolveProperty(existing, propertyRef(File.ContentId.id)) as? TString)
             ?.get()
+        // ⚠ Ordered by cost: the hash is a read of the whole source, so it is asked for only when
+        // everything that costs nothing has already allowed the no-op.
         val held = !storedHash.isNullOrBlank() &&
             !storedContentId.isNullOrBlank() &&
-            storedHash == contentHash &&
             fileDatabase.fileSize(unsentContentMarkerPath(storedContentId)) == null &&
-            localBytesEqual(filePath, data)
+            fileDatabase.fileSize(filePath) == source.size &&
+            storedHash == contentHash() &&
+            localBytesEqual(filePath, source)
         return if (held) storedContentId else null
     }
 
     /**
-     * Streams the local file at [filePath] against [data], [COMPARE_CHUNK_BYTES] at a time, stopping at
-     * the first difference. `fileSize` and `readBytesRange` are O(1) and positional on every platform
-     * store, so this costs one read of a file the caller already holds in memory, and only runs once the
-     * hash has matched.
+     * Streams the local file at [filePath] against [source], [COMPARE_CHUNK_BYTES] at a time, stopping
+     * at the first difference. `fileSize` and `readBytesRange` are O(1) and positional on every platform
+     * store, so this costs one read of each side, and only runs once the hash has matched.
      */
-    private fun localBytesEqual(filePath: String, data: ByteArray): Boolean {
-        if (fileDatabase.fileSize(filePath) != data.size.toLong()) return false
-        var offset = 0
-        while (offset < data.size) {
-            val length = minOf(COMPARE_CHUNK_BYTES, data.size - offset)
-            val chunk = fileDatabase.readBytesRange(filePath, offset.toLong(), length) ?: return false
+    private suspend fun localBytesEqual(filePath: String, source: UploadSource): Boolean {
+        val size = source.size
+        if (fileDatabase.fileSize(filePath) != size) return false
+        var offset = 0L
+        while (offset < size) {
+            val length = minOf(COMPARE_CHUNK_BYTES.toLong(), size - offset).toInt()
+            currentCoroutineContext().ensureActive()
+            val chunk = fileDatabase.readBytesRange(filePath, offset, length) ?: return false
             if (chunk.size != length) return false
-            for (i in 0 until length) {
-                if (chunk[i] != data[offset + i]) return false
-            }
+            if (!source.rangeEquals(offset, chunk)) return false
             offset += length
         }
         return true
@@ -643,7 +902,7 @@ internal class UploadFileImplementation(
     private suspend fun renderThumbnails(
         sessionContext: SessionContext,
         filePath: String,
-        data: ByteArray,
+        data: ByteArray?,
         rungs: List<ThumbnailClass.Still>,
         format: String,
     ): List<Pair<ThumbnailClass.Still, ByteArray?>> =
@@ -721,6 +980,11 @@ internal class UploadFileImplementation(
 
         /** Window for [localBytesEqual]: bounds the extra heap of an unchanged-overwrite check. */
         const val COMPARE_CHUNK_BYTES = 1024 * 1024
+
+        const val DERIVED_FROM_WHOLE_FILE_MAX_BYTES = 256L * 1024 * 1024
+
+        /** An incoming file nothing has written to for this long belongs to no upload any more. */
+        const val ABANDONED_AFTER_MS = 24L * 60 * 60 * 1000
 
         private val UNSENT_MARKER_BYTES = byteArrayOf(1)
 

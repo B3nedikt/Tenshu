@@ -310,7 +310,8 @@ Concretely:
 - **Close your account** → the subscription is cancelled **immediately**, and the remainder of the
   current period is **forfeited, not refunded**. Closing is a wind-down: the paid tier stops
   working the moment the account closes, so leaving the subscription running would only mean
-  charging you for something you can no longer use.
+  charging you for something you can no longer use. A payment through our own checkout that only
+  completes **after** the closure is refunded in full.
 
 ⚠️ **If you want the full period you have paid for, cancel the subscription and close the account
 later.** Closing straight away is the shorter path and costs you the remainder — say so plainly at
@@ -388,18 +389,17 @@ record in the EU:
 
    Purchases made *before* `2026-08-06` carry no acknowledgement and remain refundable inside 14
    days regardless of which article applies.
-2. **There is no refund mechanism in the product.** Refunds, where owed, are issued by hand in the
-   Stripe dashboard. That is fine at this volume and should be stated as such rather than implied
-   to be automatic. ⚠️ Note that refunds occur for reasons the acknowledgement does not touch and
+2. **The product refunds two things by itself**: the unused time of a Stripe plan replaced by one on
+   Google Play, and a payment made **after** the account was closed (a checkout page left open, or a
+   renewal that slipped past the cancellation), which buys nothing and goes back in full. Every other
+   refund, where owed, is issued by hand in the Stripe dashboard. That is fine at this volume and should
+   be stated as such rather than implied to be automatic. ⚠️ Note that refunds occur for reasons the acknowledgement does not touch and
    cannot waive — **chargebacks** (which Stripe executes unilaterally), card fraud, billing errors,
    and the non-conformity remedies §5.4 already carves out. "We do not offer refunds" is therefore
-   never the whole picture, and a **money-out event is certain to happen eventually**. ⚠️⚠️ Today
-   the commerce ledger records only money *in*: the webhook handles
-   `checkout.session.completed`/`invoice.paid` and nothing else, so a hand-issued refund leaves the
-   `invoice` table unaware of itself. That is a reporting defect rather than a policy one — it is
-   owned by [`commerce-accounts-and-sessions.md`](../proposals/commerce-accounts-and-sessions.md)
-   §4.7 (WC-1), because VAT already remitted on a refunded sale must be **corrected** in a later
-   OSS return.
+   never the whole picture, and a **money-out event is certain to happen eventually**. The commerce
+   ledger records it: every refund that succeeded on Stripe and every lost dispute becomes a credit
+   note ([`commerce-accounts-and-sessions.md`](../proposals/commerce-accounts-and-sessions.md) §4.7,
+   WC-1), because VAT already remitted on a refunded sale must be **corrected** in a later OSS return.
 3. **Failed payments are covered by §4.2, not here** — a lapse suspends new uploads and deletes
    nothing.
 

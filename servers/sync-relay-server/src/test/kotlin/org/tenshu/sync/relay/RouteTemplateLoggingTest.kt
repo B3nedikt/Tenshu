@@ -6,13 +6,18 @@ import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.read.ListAppender
 import io.ktor.client.request.delete
 import io.ktor.client.request.get
+import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.config.MapApplicationConfig
+import io.ktor.server.response.respondText
 import io.ktor.server.routing.get
 import io.ktor.server.routing.routing
 import io.ktor.server.testing.testApplication
+import io.ktor.utils.io.ClosedByteChannelException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import org.slf4j.LoggerFactory
@@ -22,6 +27,12 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.test.fail
+import org.tenshu.core.common.security.JwtClaims
+import org.tenshu.core.common.security.encodeJwt
+import org.tenshu.core.security.stubEd25519Signature
+import org.tenshu.sync.relay.auth.JwtAuthenticator
+import org.tenshu.sync.relay.auth.KnownDevicesStore
+import org.tenshu.sync.relay.auth.StubEd25519Backend
 
 /**
  * ⚠⚠ **The relay's log names route templates, never request paths** (relay-metadata-minimisation
@@ -114,6 +125,51 @@ class RouteTemplateLoggingTest {
         }
     }
 
+    /**
+     * The client hears "Invalid token" for an unknown device and for a bad signature alike, so the log is
+     * the only place that says which. ⚠ It names the reason and never the owner or the device.
+     */
+    @Test
+    fun aRefusedTokenLogsItsReasonAndNoId() = testApplication {
+        val owner = "OWNERIDsecret0123456789abcdef"
+        val device = "DEVICEIDsecret0123456789abcde"
+        val gone = "GONEDEVICEsecret0123456789abc"
+        val key = "device-key".encodeToByteArray()
+        val now = 1_000L
+        application {
+            testModule()
+            val authenticator = JwtAuthenticator(
+                KnownDevicesStore().apply { register(owner, device, key) },
+                StubEd25519Backend(),
+                nowEpochSec = { now },
+            )
+            routing {
+                get("/test-only/auth/{case}") { if (authenticator.require(call) != null) call.respondText("ok") }
+            }
+        }
+        suspend fun answer(deviceId: String, signedWith: ByteArray = key, iat: Long = now - 10, exp: Long = now + 60): String {
+            val token = encodeJwt(JwtClaims(owner, deviceId, iat, exp)) { stubEd25519Signature(signedWith, it) }
+            return client.get("/test-only/auth/x") { header(HttpHeaders.Authorization, "Bearer $token") }.bodyAsText()
+        }
+
+        client.get("/test-only/auth/x")
+        val unknown = answer(gone)
+        val forged = answer(device, signedWith = "another-key".encodeToByteArray())
+        answer(device, iat = now - 120, exp = now - 60)
+        answer(device, iat = now + 30)
+        assertEquals("ok", answer(device))
+
+        for (reason in listOf("no token", "unknown device", "bad signature", "expired token", "token not yet valid")) {
+            awaitLine("ms ($reason)")
+        }
+        awaitLine("200 OK: GET /test-only/auth/{case}")
+        assertTrue(logText().lines().none { "200 OK" in it && it.endsWith(")") }, "an accepted call names a refusal:\n${logText()}")
+        assertEquals(unknown, forged, "the answer tells an unknown device from a bad signature")
+        for (id in listOf(owner, device, gone)) {
+            assertTrue(!logText().contains(id.take(LOG_ID_PREFIX)), "the log names `$id`:\n${logText()}")
+        }
+    }
+
     @Test
     fun theUnhandledExceptionLineNamesTheTemplate() = testApplication {
         val secret = "BOOMcapability0123456789abcdef"
@@ -127,6 +183,32 @@ class RouteTemplateLoggingTest {
         awaitLine("Unhandled exception serving /test-only/boom/{capability}")
         awaitLine("500 Internal Server Error: GET /test-only/boom/{capability}")
         assertTrue(!logText().contains(secret.take(LOG_ID_PREFIX)), "the log names the path's capability:\n${logText()}")
+    }
+
+    /**
+     * ⚠ Anyone holding a share link can drop a download at will, and when the write fails before the engine notices the
+     * closed connection, the route throws this. An ERROR with a stack trace each would bury the log. Before anything was
+     * sent it is not a client that left, and stays an error.
+     */
+    @Test
+    fun aClientThatLeavesMidAnswer_isNoError() = testApplication {
+        application {
+            testModule()
+            routing {
+                get("/test-only/left") {
+                    // ⚠ After the answer and not inside its writer, whose failure the test engine swallows.
+                    call.respondText("begun")
+                    throw ClosedByteChannelException(null)
+                }
+                get("/test-only/ours") { throw ClosedByteChannelException(null) }
+            }
+        }
+        runCatching { client.get("/test-only/left") }
+        assertEquals(HttpStatusCode.InternalServerError, client.get("/test-only/ours").status)
+
+        awaitLine("GET /test-only/left")
+        awaitLine("Unhandled exception serving /test-only/ours")
+        assertTrue("Unhandled exception serving /test-only/left" !in logText(), logText())
     }
 
     /**

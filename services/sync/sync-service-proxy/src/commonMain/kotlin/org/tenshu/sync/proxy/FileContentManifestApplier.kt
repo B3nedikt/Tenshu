@@ -1,6 +1,7 @@
 package org.tenshu.sync.proxy
 
 import kotlinx.coroutines.currentCoroutineContext
+import org.tenshu.core.common.proxy.ExternalPropertyWriter
 import org.tenshu.core.common.proxy.RefusedFilePathException
 import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.FileDatabase
@@ -121,6 +122,48 @@ class FileContentManifestApplier(
         manifest: FileContentManifestPayload,
         targetEntityHash: String,
         tombstoneRegistry: TombstoneRegistry
+    ): Boolean = applyContent(
+        sessionContext = sessionContext,
+        content = ContentToApply(
+            contentId = manifest.fileId.get(),
+            propertyId = manifest.propertyId.get(),
+            totalSize = manifest.totalSize.get(),
+            wholeFileHash = manifest.wholeFileHash.get(),
+            partCount = 1,
+            manifestOf = { manifest },
+        ),
+        targetEntityHash = targetEntityHash,
+        tombstoneRegistry = tombstoneRegistry,
+    )
+
+    /**
+     * What [applyContent] materialises: one content object ([partCount] 1, its manifest) or segmented
+     * content (`file-large-file-segments.md`), whose parts are its segments' manifests in order.
+     *
+     * ⚠⚠ [manifestOf] answers only a manifest that **agrees with the index**: the segment's id, its
+     * stated size and its stated hash. [applyContent] then holds each part to its own manifest and
+     * the whole to [totalSize] and [wholeFileHash]; it cannot know what the index said of a part.
+     */
+    internal class ContentToApply(
+        val contentId: String,
+        val propertyId: String,
+        val totalSize: Long,
+        val wholeFileHash: String,
+        val partCount: Int,
+        /** Part [index]'s manifest, or `null` when it cannot be had now: nothing is written. */
+        val manifestOf: suspend (index: Int) -> FileContentManifestPayload?,
+    )
+
+    /**
+     * [apply] for content of any number of parts: every part into **one** partial file at a running
+     * offset, under one whole-file hasher, promoted once and only when every part and the whole
+     * verify. A part that is missing or wrong leaves the real path as it was.
+     */
+    internal suspend fun applyContent(
+        sessionContext: SessionContext,
+        content: ContentToApply,
+        targetEntityHash: String,
+        tombstoneRegistry: TombstoneRegistry
     ): Boolean {
         // Shared-realm applier decrypts under its fixed realm keys; the personal
         // applier (realmKeys == null) uses the device's current derived keys.
@@ -135,7 +178,7 @@ class FileContentManifestApplier(
         // null — documented "entity-before-bytes" ordering tolerance:
         // clean no-op, the next resolve retries once it lands.
         val dataId = tombstoneRegistry.resolveDataId(targetEntityHash) ?: return false
-        val propertyId = manifest.propertyId.get()
+        val propertyId = content.propertyId
         val writer = sessionContext.context.externalPropertyWriter() ?: return false
         if (!writer.supports(propertyId)) return false
         val path = writer.resolveExternalPath(
@@ -146,9 +189,8 @@ class FileContentManifestApplier(
         // ⚠⚠ A dot-segment key holds no bytes of its own, so nothing is written for it.
         if (hasDotSegment(path)) return false
 
-        val chunkCount = manifest.chunkCount.get().toInt()
-        val totalSize = manifest.totalSize.get()
-        val expectedWholeFileHash = manifest.wholeFileHash.get()
+        val totalSize = content.totalSize
+        val expectedWholeFileHash = content.wholeFileHash
         // The resolve that asked for this property watches it; a manifest of another property applied by the same
         // entity-keyed fetch (its thumbnails) reports nothing.
         val progress = currentCoroutineContext()[ContentFetchProgressElement]
@@ -158,43 +200,66 @@ class FileContentManifestApplier(
         // The per-chunk fetch + cipherHash-gate + AEAD-decrypt is shared with the
         // streaming read path (D2b S1, drive-streaming-preview.md §3.5); this path
         // layers the whole-file hash/size gate on top.
-        val decryptor = buildDecryptor(manifest, keys)
-        if (!decryptor.isWellFormed) return false
+        val first = content.manifestOf(0) ?: return false
+        if (!buildDecryptor(first, keys).isWellFormed) return false
 
         // Reassemble into a temp sibling path so a failed/tampered set
         // never even momentarily exists at the real path.
-        val tempPath = "$path.tenshu-partial"
+        val tempPath = path + ExternalPropertyWriter.PARTIAL_SUFFIX
         fileDatabase.deleteFile(tempPath)
 
         val wholeFileHasher = IncrementalSha256()
-        val chunkDigests = ArrayList<String>(chunkCount)
+        val chunkDigests = ArrayList<String>()
         var offset = 0L
         var ok = true
 
         try {
-            for (index in 0 until chunkCount) {
-                // A null is a clean gate fail (missing blob, cipherHash mismatch, or no
-                // candidate key authenticates it) — drop the partial set and retry later.
-                val plain = decryptor.decryptChunk(index)
-                if (plain == null) {
+            parts@ for (part in 0 until content.partCount) {
+                val manifest = (if (part == 0) first else content.manifestOf(part)) ?: run {
                     ok = false
-                    break
+                    break@parts
                 }
+                val decryptor = buildDecryptor(manifest, keys)
+                if (!decryptor.isWellFormed) {
+                    ok = false
+                    break@parts
+                }
+                // A part of several is held to its own manifest too; the one part of one content
+                // object is the whole, which the gate below checks.
+                val partHasher = if (content.partCount > 1) IncrementalSha256() else null
+                val partStart = offset
+                for (index in 0 until manifest.chunkCount.get().toInt()) {
+                    // A null is a clean gate fail (missing blob, cipherHash mismatch, or no
+                    // candidate key authenticates it) — drop the partial set and retry later.
+                    val plain = decryptor.decryptChunk(index)
+                    if (plain == null) {
+                        ok = false
+                        break@parts
+                    }
 
-                wholeFileHasher.update(plain)
-                chunkDigests += chunkDigest(plain)
-                // ⚠⚠ Checked right before the write, with no suspension between: the browser's store writes in the
-                // background, so a write issued after the cleanup's flush could land after it was recorded done.
-                if (hasEnded()) {
-                    fileDatabase.deleteFile(tempPath)
-                    return false
+                    wholeFileHasher.update(plain)
+                    partHasher?.update(plain)
+                    chunkDigests += chunkDigest(plain)
+                    // ⚠⚠ Checked right before the write, with no suspension between: the browser's store writes in the
+                    // background, so a write issued after the cleanup's flush could land after it was recorded done.
+                    if (hasEnded()) {
+                        fileDatabase.deleteFile(tempPath)
+                        return false
+                    }
+                    fileDatabase.writeBytesRange(tempPath, offset, plain)
+                    offset += plain.size
+                    progress?.written(offset)
+                    if (hasEnded()) {
+                        fileDatabase.deleteFile(tempPath)
+                        return false
+                    }
                 }
-                fileDatabase.writeBytesRange(tempPath, offset, plain)
-                offset += plain.size
-                progress?.written(offset)
-                if (hasEnded()) {
-                    fileDatabase.deleteFile(tempPath)
-                    return false
+                if (partHasher != null &&
+                    (offset - partStart != manifest.totalSize.get() ||
+                        partHasher.digest().toHexLower() != manifest.wholeFileHash.get())
+                ) {
+                    ok = false
+                    break@parts
                 }
             }
 
@@ -219,19 +284,30 @@ class FileContentManifestApplier(
             val recordPath = writer.verifiedCopyRecordPath(sessionContext, dataId, propertyId)
             val record = recordPath?.let {
                 val rowContentId = writer.resolveContentId(sessionContext, dataId, propertyId)
-                if (rowContentId != null && rowContentId == manifest.fileId.get()) {
+                if (rowContentId != null && rowContentId == content.contentId) {
                     VerifiedCopyRecord(rowContentId, totalSize, expectedWholeFileHash, chunkDigests)
                 } else {
                     null
                 }
             }
-            if (!VerifiedCopies.promote(fileDatabase, tempPath, path, recordPath, record, hasEnded)) return false
+            // ⚠⚠ The fetch took a while: by now the user may have written a version of their own to the path.
+            val promoted = writer.replacing(sessionContext, dataId, propertyId, content.contentId, path) {
+                VerifiedCopies.promote(fileDatabase, tempPath, path, recordPath, record, hasEnded)
+            }
+            if (!promoted) {
+                fileDatabase.deleteFile(tempPath)
+                return false
+            }
         } catch (_: RefusedFilePathException) {
             // The row names a path the store will not use. Nothing surfaces, the decrypted
             // partial is not left behind, and the page this may be part of keeps moving.
             fileDatabase.deleteFile(tempPath)
             println("FileContentManifestApplier: dropping content — the store refused its path")
             return false
+        } catch (e: Throwable) {
+            // ⚠ A full disk or a cancelled fetch: nothing else removes the partial until this path is fetched again.
+            runCatching { fileDatabase.deleteFile(tempPath) }
+            throw e
         }
 
         // Bump the per-property sync metadata so subsequent resolves
@@ -280,6 +356,23 @@ class FileContentManifestApplier(
             hasEnded = hasEnded,
             copy = copy,
         )
+    }
+
+    /**
+     * A stream over content stored as [segmentCount] segments of [segmentBytes], [totalSize] bytes
+     * in all; [manifestOf] gives a segment's manifest, already held to the index. `null` with no
+     * realm keys.
+     */
+    internal fun openSegmentedSession(
+        totalSize: Long,
+        segmentCount: Int,
+        segmentBytes: Long,
+        manifestOf: suspend (index: Int) -> FileContentManifestPayload?,
+    ): SegmentedContentSession? {
+        realmKeys ?: syncManager.getDerivedKeys() ?: return null
+        return SegmentedContentSession(totalSize, segmentBytes, segmentCount, hasEnded) { index ->
+            manifestOf(index)?.let { openStreamingSession(it) }
+        }
     }
 
     /**

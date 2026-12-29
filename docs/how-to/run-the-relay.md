@@ -40,6 +40,7 @@ falls back to the defaults below — ⚠ **with dev mode OFF**: the relay fails 
 | `GENESIS_RATE_LIMIT_PER_HOUR` | `deploy.env` | `20` | Per-IP hourly cap on the unauth `POST /sync/realm` bootstrap — **on by default**. Raise behind a shared NAT; `0` disables. |
 | `PAIRING_REQUEST_RATE_LIMIT_PER_HOUR` | compose default | `120` | Per-IP hourly cap on the unauth `POST /sync/pairing/request` — **on by default**. A joiner posts once per attempt. `0` disables. |
 | `RECOVERY_CHALLENGE_RATE_LIMIT_PER_MINUTE` | compose default | `6` | Per-IP (IPv6: per /64) **per-minute** cap on the unauth `GET /sync/recovery-challenge` — **on by default**; past it `429` + `Retry-After`. `0` disables. Threat model T-RC-08 (a). |
+| `SHARE_READ_RATE_LIMIT_PER_MINUTE` | compose default | `1200` | Per-IP (IPv6: per /64) **per-minute** cap on the unauth `GET /share/{id}` and its chunks, one budget for both — **on by default**; past it `429` + `Retry-After`. `0` disables. ⚠ A download fetches one chunk per 2 MiB and gives up on a `429`, so a low value breaks large shares. Threat model T-R-16 (g). |
 
 Each per-IP cap keys on the forwarded client address; the reasoning behind every limit is
 [`relay-abuse-resistance.md`](relay-abuse-resistance.md). JWT verification keys are public.
@@ -136,14 +137,15 @@ curl -s --max-time 10 https://relay.tenshu.app/health
 ```
 
 `/health` writes a few bytes to the blob volume and deletes them — the same call that throws when
-the disk is full. ⚠ It reports the **binary** question only; "the disk is at 85 %" is monitoring's
+the disk is full. One answer is reused for 5 s, so calling it more often than that tells you nothing new. ⚠ It reports the **binary** question only; "the disk is at 85 %" is monitoring's
 job ([`box-health.md`](box-health.md)), because a check that goes red early is a check people learn
 to ignore.
 
 ⚠⚠ **It deliberately does not touch the database.** `RelayDatabase` serialises every caller on one
 lock over a single SQLite connection, so even a `SELECT 1` would queue behind whatever sync request
-holds it — reporting a *busy* relay as *down*. A full volume breaks the SQLite write too, so probing
-the disk covers both anyway.
+holds it — reporting a *busy* relay as *down*. What a full disk would do to it is asked of the disk instead: less than
+`MIN_FREE_DISK_MIB` free on the database's volume is a `503` too, and pushes and uploads are then refused
+([`relay-storage-ceiling.md`](relay-storage-ceiling.md), *The free-disk floor*).
 
 ⚠ Give any monitor an explicit timeout. Like commerce's, this check can be slow rather than failing,
 and a stall without `--max-time` reads as "no answer yet" rather than "down".
@@ -245,7 +247,8 @@ cannot build it at all.
 
 **Deploy it:** [`deploy/redeploy.sh <relay_host> [tag]`](../../deploy/redeploy.sh) SSHes in,
 `docker compose pull`s the image, and restarts the stack (with the `--env-file` so Caddy keeps its
-domain). Pin a tag (the short sha) rather than `:latest` so you know exactly what's running and can
+domain). It then asks the relay's own `/health` until it answers, and **fails** if it does not in 45
+tries (some 90 seconds, or up to nine minutes if the health check hangs). Pin a tag (the short sha) rather than `:latest` so you know exactly what's running and can
 roll back by re-running with the previous tag.
 
 **GHCR auth on the box:** if the package is **private** (GHCR's default), the box must log in once

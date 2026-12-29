@@ -53,6 +53,10 @@ internal class SubscriptionRefresher(
         sessionContext: SessionContext,
         implementationFactory: OperationImplementationFactory,
     ): Int {
+        // ⚠ Nothing is fetched while Calendar is held on this device
+        // (`core-schema-fence-relaxation.md` §8.7): every write below would be refused, and the
+        // sweep would be deciding from rows that stopped following the realm.
+        if (sessionContext.proxy.refusesLocalWrite(CalendarSubscription.ID)) return 0
         var applied = 0
         // ⚠ Snapshotted before the first fetch: the loop writes rows of the same
         // type it is iterating, and re-reading mid-loop would be a live collection

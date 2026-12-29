@@ -1,5 +1,6 @@
 package org.tenshu.sdk.ios
 
+import org.tenshu.core.place.PlaceService
 import app.tenshu.reachability.MutableSchemaSkewSource
 import kotlinx.coroutines.flow.map
 import org.tenshu.sync.client.runtimeIdentity
@@ -55,6 +56,7 @@ object MapsLocalRuntime {
         FirstPartyLocalRuntime.Config(
             clientId = MAPS_CLIENT_ID,
             secureStorageService = SECURE_STORAGE_SERVICE,
+            heldServicesShown = listOf(PlaceService.ID),
         ),
     )
 
@@ -129,10 +131,12 @@ object MapsLocalRuntime {
             base.ownSchemaFence(),
             scope,
         )
+        schemaAlerts.bindHold(base.ownSchemaHold(listOf(PlaceService.ID)), scope)
         val reach = mapsControlReachability(
             client,
             probeScope = scope,
             schemaFence = schemaAlerts.fence,
+            schemaHold = schemaAlerts.hold,
             proxyHost = schemaAlerts.host,
             controlHasRealm = app.tenshu.reachability.RealmProbe.None("iOS route-1: provisioning is ControlProvisioning's, not this engine's"),
         )

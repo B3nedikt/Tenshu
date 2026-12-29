@@ -1,7 +1,6 @@
 package app.tenshu.mail.ui
 
 import androidx.compose.runtime.Composable
-import app.tenshu.error.ErrorCopyKey
 import app.tenshu.mail.data.MailSyncSummary
 import app.tenshu.mail.model.MailLabelInfo
 import app.tenshu.mail.model.MailPerson
@@ -11,11 +10,9 @@ import kotlin.time.Instant
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import org.jetbrains.compose.resources.stringResource
-import org.tenshu.core.InvalidParameter
 import org.tenshu.mail.MailAttachment
 import org.tenshu.mail.MailFolder
 import org.tenshu.mail.MailLabel
-import org.tenshu.mail.MailSyncResult
 
 /* Every sentence Mail shows that depends on a value. ⚠ The words live in the string resources. */
 
@@ -29,6 +26,7 @@ fun folderLabel(folder: String, userFolders: List<MailLabelInfo> = emptyList()):
     MailFolder.DRAFTS -> stringResource(Res.string.mail_folder_drafts)
     MailFolder.SENT -> stringResource(Res.string.mail_folder_sent)
     MailFolder.ARCHIVE -> stringResource(Res.string.mail_folder_archive)
+    MailFolder.SPAM -> stringResource(Res.string.mail_folder_spam)
     MailFolder.TRASH -> stringResource(Res.string.mail_folder_trash)
     MailLabel.STARRED -> stringResource(Res.string.mail_folder_starred)
     else -> userFolders.firstOrNull { it.labelId == folder }?.name ?: folder
@@ -46,49 +44,35 @@ fun MailPerson.label(): String = when {
 @Composable
 fun peopleNames(people: List<MailPerson>): String = people.map { it.label() }.distinct().joinToString(", ")
 
+/** The sentence for this problem; which one is `MailProblem.sentence`'s choice (`MailCopy.kt`), shared with iOS. */
 @Composable
-fun MailProblem.text(): String = when (this) {
-    MailProblem.NoRecipient -> stringResource(Res.string.mail_problem_no_recipient)
-    MailProblem.AttachmentNotHereYet -> stringResource(Res.string.mail_problem_attachment_not_here)
-    MailProblem.AttachmentUnavailable -> stringResource(Res.string.mail_problem_attachment_unavailable)
-    is MailProblem.DraftNotOpened -> stringResource(
-        when (why) {
-            ComposeDone.BODY_NOT_HERE -> Res.string.mail_problem_draft_not_here
-            ComposeDone.FORMATTED -> Res.string.mail_problem_draft_formatted
-            // The closes the user asked for are never a problem (`MailboxViewModel.composerClosed`).
-            ComposeDone.MISSING, ComposeDone.SENT, ComposeDone.SAVED, ComposeDone.DISCARDED -> Res.string.mail_problem_draft_missing
-        }
-    )
-    is MailProblem.FileFailed -> stringResource(
-        if (action == MailAction.ATTACH) Res.string.mail_problem_read_file else Res.string.mail_problem_write_file
-    )
-    is MailProblem.Failed -> when {
-        // The two refusals a user can do something about get their own sentence.
-        action == MailAction.SEND && reason == InvalidParameter.Reasons.NOT_READY -> stringResource(Res.string.mail_problem_not_ready)
-        action == MailAction.ATTACH && reason == InvalidParameter.Reasons.OUT_OF_RANGE ->
-            stringResource(Res.string.mail_problem_attach_too_large, MAX_ATTACHMENT_MB)
-        else -> {
-            val what = stringResource(
-                when (action) {
-                    MailAction.SAVE_DRAFT -> Res.string.mail_problem_save_draft
-                    MailAction.SEND -> Res.string.mail_problem_send
-                    MailAction.MOVE -> Res.string.mail_problem_move
-                    MailAction.MARK -> Res.string.mail_problem_mark
-                    MailAction.DELETE -> Res.string.mail_problem_delete
-                    MailAction.ATTACH -> Res.string.mail_problem_attach
-                    MailAction.REMOVE_ATTACHMENT -> Res.string.mail_problem_remove_attachment
-                    MailAction.OPEN_ATTACHMENT -> Res.string.mail_problem_open_attachment
-                    MailAction.SYNC -> Res.string.mail_problem_sync
-                    MailAction.LABEL -> Res.string.mail_problem_label
-                    MailAction.EDIT_LABEL -> Res.string.mail_problem_edit_label
-                }
-            )
-            // A typed error that is not a refused parameter says why in the catalogue's words. A
-            // refused parameter's catalogue entry is the generic sentence, which adds nothing.
-            val why = errorKey?.takeIf { reason == null && it != ErrorCopyKey.UNEXPECTED }?.label()
-            if (why == null) what else "$what $why"
-        }
+fun MailProblem.text(): String {
+    val what = when (sentence) {
+        MailProblemCopy.NO_RECIPIENT -> stringResource(Res.string.mail_problem_no_recipient)
+        MailProblemCopy.RECIPIENTS_DO_NOT_FIT -> stringResource(Res.string.mail_problem_recipients_do_not_fit)
+        MailProblemCopy.ATTACHMENT_NOT_HERE -> stringResource(Res.string.mail_problem_attachment_not_here)
+        MailProblemCopy.ATTACHMENT_UNAVAILABLE -> stringResource(Res.string.mail_problem_attachment_unavailable)
+        MailProblemCopy.DRAFT_NOT_HERE -> stringResource(Res.string.mail_problem_draft_not_here)
+        MailProblemCopy.DRAFT_FORMATTED -> stringResource(Res.string.mail_problem_draft_formatted)
+        MailProblemCopy.DRAFT_MISSING -> stringResource(Res.string.mail_problem_draft_missing)
+        MailProblemCopy.READ_FILE -> stringResource(Res.string.mail_problem_read_file)
+        MailProblemCopy.WRITE_FILE -> stringResource(Res.string.mail_problem_write_file)
+        MailProblemCopy.NOT_READY -> stringResource(Res.string.mail_problem_not_ready)
+        MailProblemCopy.ATTACH_TOO_LARGE -> stringResource(Res.string.mail_problem_attach_too_large, MAX_ATTACHMENT_MB)
+        MailProblemCopy.SAVE_DRAFT -> stringResource(Res.string.mail_problem_save_draft)
+        MailProblemCopy.SEND -> stringResource(Res.string.mail_problem_send)
+        MailProblemCopy.MOVE -> stringResource(Res.string.mail_problem_move)
+        MailProblemCopy.MARK -> stringResource(Res.string.mail_problem_mark)
+        MailProblemCopy.DELETE -> stringResource(Res.string.mail_problem_delete)
+        MailProblemCopy.ATTACH -> stringResource(Res.string.mail_problem_attach)
+        MailProblemCopy.REMOVE_ATTACHMENT -> stringResource(Res.string.mail_problem_remove_attachment)
+        MailProblemCopy.OPEN_ATTACHMENT -> stringResource(Res.string.mail_problem_open_attachment)
+        MailProblemCopy.SYNC -> stringResource(Res.string.mail_problem_sync)
+        MailProblemCopy.LABEL -> stringResource(Res.string.mail_problem_label)
+        MailProblemCopy.EDIT_LABEL -> stringResource(Res.string.mail_problem_edit_label)
     }
+    val why = because?.label()
+    return if (why == null) what else "$what $why"
 }
 
 /** One line about an import the user asked for. */
@@ -98,31 +82,27 @@ fun app.tenshu.mail.data.MailImportSummary.text(): String {
     val left = tooLarge + failed
     val notImported = if (left == 0) "" else " " + stringResource(Res.string.mail_import_some_left, left)
     val leftDeleted = if (deleted == 0) "" else " " + stringResource(Res.string.mail_import_deleted, deleted)
-    return done + notImported + leftDeleted
+    val leftOld = if (notOnServer == 0) "" else " " + stringResource(Res.string.mail_import_not_on_server, notOnServer)
+    return done + notImported + leftDeleted + leftOld
 }
 
-/** One line about an exchange the user asked for. */
+/** One line about an exchange the user asked for; which sentence is `MailSyncSummary.sentence`'s choice. */
 @Composable
 fun MailSyncSummary.text(): String {
-    val outcomes = setOf(sendOutcome, collectOutcome)
-    // ⚠ The outcome a user can act on first: a locked Control explains everything after it.
-    return when {
-        MailSyncResult.Outcome.LOCKED in outcomes -> stringResource(Res.string.mail_sync_locked)
-        MailSyncResult.Outcome.NOT_CONFIGURED in outcomes -> stringResource(Res.string.mail_sync_not_configured)
-        MailSyncResult.Outcome.OFFLINE in outcomes -> stringResource(Res.string.mail_sync_offline)
-        MailSyncResult.Outcome.BUSY in outcomes -> stringResource(Res.string.mail_sync_busy)
-        MailSyncResult.Outcome.NOT_ENTITLED in outcomes -> stringResource(Res.string.mail_sync_not_entitled)
-        // ⚠ Before NOT_SIGNED_IN: a copy given up in this run is final, and a device with no
-        // credential still gives up a copy to a contact that is gone.
-        failed > 0 -> stringResource(Res.string.mail_sync_some_failed, failed)
-        // Not NOT_ENTITLED's sentence: nothing is wrong with the plan, and what was sent here still
-        // goes out through a device that has a credential.
-        MailSyncResult.Outcome.NOT_SIGNED_IN in outcomes -> stringResource(Res.string.mail_sync_not_signed_in)
-        // A message can stay owed with nothing wrong: its attachment is on another device, which
-        // uploads it on its next exchange. "0 delivered" alone would read as a failed send.
-        pending > 0 -> stringResource(Res.string.mail_sync_waiting, received, delivered, pending)
-        else -> stringResource(Res.string.mail_sync_done, received, delivered)
+    val exchange = when (sentence) {
+        MailSyncCopy.LOCKED -> return stringResource(Res.string.mail_sync_locked)
+        MailSyncCopy.NOT_CONFIGURED -> return stringResource(Res.string.mail_sync_not_configured)
+        MailSyncCopy.OFFLINE -> return stringResource(Res.string.mail_sync_offline)
+        MailSyncCopy.BUSY -> return stringResource(Res.string.mail_sync_busy)
+        MailSyncCopy.NOT_ENTITLED -> stringResource(Res.string.mail_sync_not_entitled)
+        MailSyncCopy.SOME_FAILED -> stringResource(Res.string.mail_sync_some_failed, failed)
+        MailSyncCopy.NOT_SIGNED_IN -> stringResource(Res.string.mail_sync_not_signed_in)
+        MailSyncCopy.WAITING -> stringResource(Res.string.mail_sync_waiting, received, delivered, pending)
+        MailSyncCopy.DONE -> stringResource(Res.string.mail_sync_done, received, delivered)
     }
+    // ⚠ Said whatever else the run did: held mail is the user's, and nothing else shows it.
+    if (!saysHeld) return exchange
+    return exchange.trimEnd().let { if (it.endsWith('.')) it else "$it." } + " " + stringResource(Res.string.mail_sync_held, held)
 }
 
 /** The time for a message from today, the date for an older one. Numeric, so it needs no translation. */

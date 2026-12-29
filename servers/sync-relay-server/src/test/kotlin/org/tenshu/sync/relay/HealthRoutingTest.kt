@@ -1,5 +1,11 @@
 package org.tenshu.sync.relay
 
+import org.tenshu.sync.relay.routing.configureHealthRouting
+import org.tenshu.sync.relay.routing.HealthProbe
+import org.tenshu.sync.relay.routing.HEALTH_VERDICT_REUSE_MS
+import io.ktor.server.routing.routing
+import io.ktor.server.application.install
+import io.ktor.serialization.kotlinx.json.json
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
@@ -151,6 +157,30 @@ class HealthRoutingTest {
             "a blob volume that cannot be written must read as 503 — this is the outage shape",
         )
         assertTrue(response.bodyAsText().contains("degraded"), response.bodyAsText())
+    }
+
+    /** Anyone may call the route, and on S3 each probe is a billed write. */
+    @Test
+    fun aBurstOfCallsProbesOnce_andALaterOneProbesAgain() = testApplication {
+        val probes = java.util.concurrent.atomic.AtomicInteger()
+        var broken = false
+        var now = 1_000L
+        application {
+            install(io.ktor.server.plugins.contentnegotiation.ContentNegotiation) { json() }
+            routing {
+                configureHealthRouting(
+                    listOf(HealthProbe("p") { probes.incrementAndGet(); check(!broken) { "full" } }),
+                    nowMs = { now },
+                )
+            }
+        }
+        repeat(20) { assertEquals(HttpStatusCode.OK, client.get("/health").status) }
+        assertEquals(1, probes.get())
+
+        broken = true
+        now += HEALTH_VERDICT_REUSE_MS
+        assertEquals(HttpStatusCode.ServiceUnavailable, client.get("/health").status)
+        assertEquals(2, probes.get())
     }
 
     /** A probe must not make a full disk fuller, once per poll. */

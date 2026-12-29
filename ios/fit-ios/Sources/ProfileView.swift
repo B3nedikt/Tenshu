@@ -112,12 +112,12 @@ struct ProfileView: View {
             // A separate section, because a file import is an ACT rather than a standing
             // connection (D11) — no source row, no auto-import switch, nothing to disconnect.
             if let batch = model.state?.batchImport {
-                Section("Batch import") {
+                Section("Files") {
                     NavigationLink(value: FitRoute.batchImport) {
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
-                                Label("Google Takeout", systemImage: "square.and.arrow.down")
-                                Text("Bring your Google Fit history in from an export file")
+                                Label("Import a file", systemImage: "square.and.arrow.down")
+                                Text("A Google Takeout .zip, or a .gpx or .tcx workout")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }

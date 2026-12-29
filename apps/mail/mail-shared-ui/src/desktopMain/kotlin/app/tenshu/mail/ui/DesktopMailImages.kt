@@ -204,10 +204,10 @@ class DesktopMailImages internal constructor(
     internal companion object {
         const val MAX_REDIRECTS = 3
         const val MAX_BYTES = 5 * 1024 * 1024
-        const val MAX_PIXELS = 16_000_000L
+        const val MAX_PIXELS = MailImageBounds.MAX_PIXELS
 
         /** The longer side an image is kept at: twice the 800 dp it is drawn at, at most. */
-        const val MAX_EDGE = 1_600
+        const val MAX_EDGE = MailImageBounds.MAX_EDGE
 
         /** How long one image may take, redirects and body included. */
         const val DEADLINE_MS = 30_000L

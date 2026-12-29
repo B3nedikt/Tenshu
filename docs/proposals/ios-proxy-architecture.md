@@ -1192,7 +1192,7 @@ CI work — no product code, low blast radius, high de-risking value.
     `ownerId`; bounds how many a given owner may open — the `maxOpenPerOwner` pattern). The **app
     is not a realm device** and posts/polls **anonymously** with the pairing-derived address as a
     bearer capability (mirroring invite/grant). Anti-abuse: per-owner session caps, per-address
-    frame caps, short TTL, and rate limiting. **O2 resolved (2026-06-16): no edge App Attest — the
+    frame caps, short TTL, and few frame reads at once. **O2 resolved (2026-06-16): no edge App Attest — the
     JWT-gating + caps above are the whole admission story, keeping the relay vendor-neutral with no
     Apple dependency; revisit only if abuse is observed.**
   - **Poll first, long-poll later.** MVP uses simple poll with backoff (matches today's relay);

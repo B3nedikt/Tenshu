@@ -189,6 +189,7 @@ internal class CatchUpFixture private constructor(
             objectStore: ObjectStore = InMemoryObjectStore(),
             /** `null` leaves `initSyncService`'s own default in force, which is what a test of it needs. */
             catchUpHeartbeat: Boolean? = null,
+            nowMs: () -> Long = { 0L },
         ): CatchUpFixture {
             val proxy = TestProxy(
                 schemaRegistry = createSyntheticTestRegistry(),
@@ -269,6 +270,7 @@ internal class CatchUpFixture private constructor(
                     contentBlobStore = contentBlobStore?.invoke(proxy.tContext),
                     storageGate = storageGate,
                     hostAppId = writerId,
+                    nowMs = nowMs,
                     startBackgroundLoops = false,
                     platformScheduler = NoOpPlatformScheduler,
                 )
@@ -280,6 +282,7 @@ internal class CatchUpFixture private constructor(
                     storageGate = storageGate,
                     hostAppId = writerId,
                     catchUpHeartbeat = catchUpHeartbeat,
+                    nowMs = nowMs,
                     startBackgroundLoops = false,
                     platformScheduler = NoOpPlatformScheduler,
                 )

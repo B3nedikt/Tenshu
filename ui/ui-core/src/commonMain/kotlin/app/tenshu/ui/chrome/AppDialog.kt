@@ -1,12 +1,26 @@
 package app.tenshu.ui.chrome
 
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.window.DialogProperties
 import app.tenshu.ui.preview.PreviewBox
@@ -43,6 +57,13 @@ import androidx.compose.ui.tooling.preview.Preview
  *    usually be `null` (the title carries the meaning), but that ought to be a decision
  *    someone makes rather than a slot they fill in without thinking.
  *  - **the string-label overload below**, which five of the six call sites use.
+ *
+ * ### Accessibility
+ *
+ * The body is a vertical scroll container, so every line stays reachable and the buttons stay on
+ * screen. From font scale 1.5, or in a window under 480 dp tall, the title (and icon) scroll with
+ * the body instead of sitting above it, marked as a heading. Put the whole body in [content]; do
+ * not add a second scroll inside it.
  */
 @Composable
 fun AppDialog(
@@ -55,18 +76,61 @@ fun AppDialog(
     properties: DialogProperties = DialogProperties(),
     content: (@Composable () -> Unit)? = null,
 ) {
+    // In a cramped dialog the title scrolls with the body; otherwise a two-line title at large
+    // text and the button row can take the whole height and leave the body none.
+    val titleScrolls = dialogIsCramped()
+    val iconContent: (@Composable () -> Unit)? = icon?.let {
+        { Icon(imageVector = it, contentDescription = iconContentDescription) }
+    }
     AlertDialog(
         onDismissRequest = onDismissRequest,
         confirmButton = confirmButton,
         dismissButton = dismissButton,
-        icon = icon?.let {
-            { Icon(imageVector = it, contentDescription = iconContentDescription) }
-        },
-        title = { Text(title) },
-        text = content,
+        icon = iconContent.takeUnless { titleScrolls },
+        title = if (titleScrolls) null else ({ Text(title) }),
+        text = if (content == null && !titleScrolls) null else ({
+            // The body scrolls on its own, so the buttons stay on screen and the end of the body
+            // stays reachable.
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                if (titleScrolls) {
+                    // As `AlertDialog` draws them: an icon in the accent colour, centred over a centred title.
+                    if (icon != null) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = iconContentDescription,
+                            tint = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.align(Alignment.CenterHorizontally).padding(bottom = 16.dp),
+                        )
+                    }
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        textAlign = if (icon != null) TextAlign.Center else null,
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp).semantics { heading() },
+                    )
+                }
+                content?.invoke()
+            }
+        }),
         properties = properties,
     )
 }
+
+/**
+ * Whether a dialog has too little room for a fixed title above its body: from font scale 1.5,
+ * or in a window under [CRAMPED_DIALOG_HEIGHT] tall (a phone in landscape).
+ */
+@Composable
+private fun dialogIsCramped(): Boolean {
+    val density = LocalDensity.current
+    val windowHeight = with(density) { LocalWindowInfo.current.containerSize.height.toDp() }
+    return density.fontScale >= CRAMPED_DIALOG_FONT_SCALE ||
+        (windowHeight > 0.dp && windowHeight < CRAMPED_DIALOG_HEIGHT)
+}
+
+private const val CRAMPED_DIALOG_FONT_SCALE = 1.5f
+private val CRAMPED_DIALOG_HEIGHT = 480.dp
 
 /**
  * The common confirm-and-dismiss shape, with the buttons given as labels.

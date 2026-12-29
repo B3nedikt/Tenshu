@@ -309,7 +309,12 @@ interface CalendarRepository {
     /** Unsubscribes, **and deletes the calendar the feed filled**. */
     suspend fun removeSubscription(subscriptionId: String)
 
-    /** Fetches every enabled feed now, rather than waiting for the schedule. */
+    /**
+     * Fetches every enabled feed now, rather than waiting for the schedule.
+     *
+     * @throws CalendarHeldException when Calendar is held on this device: the fetch writes
+     *   events, and the refresh skips a held calendar without saying so.
+     */
     suspend fun refreshSubscriptions()
 
     // ── interop (CA-6) ───────────────────────────────────────────────────────
@@ -443,3 +448,9 @@ data class EventDraft(
     /** A raw `RRULE`, or `""` for a one-off. */
     val recurrenceRule: String = "",
 )
+
+/**
+ * Calendar is held on this device (`core-schema-fence-relaxation.md` §4.6), so something the user
+ * asked for was not started. Worded as [app.tenshu.error.ErrorCopyKey.SERVICE_HELD].
+ */
+class CalendarHeldException : IllegalStateException("Calendar is held on this device")

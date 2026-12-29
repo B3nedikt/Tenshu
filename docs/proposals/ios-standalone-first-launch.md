@@ -510,6 +510,66 @@ Traced from code on 2026-12-11, after a device check found Share still working w
   Control* (its App Store page), and no button while the store id is unset. Reinstalling Control
   renews the plan at its next start. Not a review path (a clean device never has a plan).
 
+### 9.13 A realm with no plan sends no file content (as built, 2026-12-22)
+
+Seen on the simulator on 2026-12-22 (Photos, no Control, no account, production relay): the
+scheduler held its pushes, and each photo added still `PUT` its ciphertext, file and every thumbnail
+class, from inside `UploadFile`. The relay refused each one (`401`, or a dropped connection).
+
+- **Why.** ADR 0019's gate sat in `SyncScheduler` alone. The upload's own content emit
+  (`SyncObserver.emitFileContentOwned`) knew the network rule, a full realm and a waiting plane, and
+  nothing about the plan.
+- **Now.** `SyncObserver` takes the same gate (`personalPushGate`, the `storageGate` handed to
+  `initSyncService`). While it is shut, personal content is journalled and nothing is sent: no
+  upload, no repair, no small piece, no revive, no describe. The op returns as soon as the bytes are
+  local. The scheduler's content drain, already inside the push gate, sends the journal on the first
+  tick after a plan is bound. *Upload over mobile data* does not pass it, and is kept for that tick.
+- ⚠⚠ **An ensure journals too** (`ensureContentOnRelay`). A thumbnail minted on view and a mail
+  piece reach the relay through an ensure alone, and both callers record the piece as handled
+  whatever it answers, so an ensure that left nothing would lose them for good.
+- ⚠ **Nothing wakes the scheduler when the gate opens.** The journal goes on the next tick: a local
+  save, a foreground, or the poll (30 s). On a device with a plan the gate is shut only until the
+  storage figures load (milliseconds at an unlocked start, up to about a second after an unlock),
+  so an upload made in that window waits for that tick where it used to go inline. Blocks already
+  waited the same way.
+- **Asking** (a manifest read, a presence check) follows the pull rule: held only while the realm was
+  also never registered at the relay. The answer is then `UNKNOWN`, never `ABSENT`, so no caller
+  deletes or re-mints on it.
+- **A shared folder's inline upload is not held.** Its owner funds it, and the gate asks about the
+  personal realm only. ⚠ Its *journalled* content (a failed or Wi-Fi-deferred upload) still waits:
+  the scheduler runs the one content drain inside the personal push gate. Open.
+- ⚠ **Not held: `OnDemandResolution`'s reads.** It fetches a manifest by content id for any content
+  whose bytes are not local, which in a realm with no plan is a thumbnail class not minted yet: one
+  small `GET` the relay refuses, after which the class is minted here. No file bytes leave. It has
+  no gate to ask (`OnDemandResolutionImpl` is built without one); open.
+- Android and desktop share the path. With Control installed and no plan they made the same refused
+  uploads; they now journal the same way, and *Local only* reads as before.
+- Pinned by `SyncSchedulerGateTest` (held, then sent once the gate opens),
+  `EnsureContentOnRelayTest` (nothing asked or sent) and `MultiRealmFileContentEmitTest` (a shared
+  realm's content goes).
+
+### 9.14 The standalone strip can be closed (as built, 2026-12-27)
+
+Maintainer, 2026-12-27: someone who wants one app and no sync should not read the strip on every
+screen for good.
+
+- *Saved on this iPhone only* has a close button. Closed, that app does not show it again
+  (`RealmStorageSurface.dismissStandaloneNotice`, the app's own `UserDefaults`): each app says it
+  once, and deleting the app forgets the answer.
+- ⚠⚠ **Only this strip.** It is a notice about a phone that works. *No plan* with Control
+  installed, *Storage full*, *locked* and the rest are problems with sync and cannot be closed
+  (`stripCopy`, pinned by `RealmStorageStripTest`). Installing Control turns a closed notice into
+  *no plan* at the next foreground, as §9.7 has it.
+- Closed is silence, not *no plan*: that strip's button opens a Control that is not there.
+- What needs sync still says so where it is used (§9.11), closed or not.
+- ⚠ Only Drive's Settings repeats the fact (*Connection: Saved on this iPhone*). In the other apps a
+  closed notice leaves no place that says the data is on this phone only; the maintainer left a
+  Settings line for them out (2026-12-27).
+- The sync capsule yields to the strip only while the strip shows: it reads the same
+  `observeStrip(controlInstalled:)` decision, so a closed notice leaves the capsule free.
+- The close button is drawn at 28 pt and tappable at 44 pt, so the bar keeps its height.
+- ⚠ Not run on a device or the simulator.
+
 ## 10. Review log
 
 - **v0.2 (2026-12-10)** — an independent code-checked review (Codex was quota-limited) found: the

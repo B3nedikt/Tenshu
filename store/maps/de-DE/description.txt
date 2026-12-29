@@ -1,17 +1,20 @@
-Tenshu Maps zeigt deine Orte auf einer Karte, die auf deinem Gerät gezeichnet wird, aus Kartenregionen, die du herunterlädst und behältst. Maps nutzt nie deinen Standort.
+Tenshu Maps führt eine Liste deiner Orte und zeigt jeden auf einer Karte, die auf deinem Gerät gezeichnet wird. Maps nutzt nie deinen Standort.
 
 FUNKTIONIERT FÜR SICH ALLEIN
-Öffne Maps und leg los. Maps richtet deine Schlüssel für die Verschlüsselung in wenigen Sekunden auf diesem iPhone ein, und alles bleibt hier Ende-zu-Ende-verschlüsselt.
-Deine Orte kommen aus Tenshu Timeline: Installiere Timeline auch auf diesem iPhone, dann erscheinen die Orte, die es aufzeichnet, in Maps. Beide Apps nutzen dieselben Schlüssel, egal welche du zuerst öffnest.
+Öffne Maps und leg los. Maps richtet deine Schlüssel für die Verschlüsselung in wenigen Sekunden auf diesem iPhone ein, und alles bleibt hier Ende-zu-Ende-verschlüsselt. Du brauchst kein Konto und keine andere App.
 
 WAS DU TUN KANNST
-- Deine Orte in einer Liste sehen und einen öffnen, um ihn auf der Karte zu sehen.
-- Die Karte einer Region herunterladen, um sie auf deinem Gerät zu behalten, und sie löschen, wenn du sie nicht mehr brauchst. Maps zeigt die Karte nur dort, wo du eine Region heruntergeladen hast.
-- Stattdessen Apple Maps verwenden, wenn du möchtest. Es ist aus, bis du es einschaltest.
+- Einen Ort hinzufügen: Bewege die Karte, bis die Markierung auf der Stelle liegt, und gib dem Ort einen Namen.
+- Deine Orte in einer Liste sehen, einen öffnen, um ihn auf der Karte zu sehen, und ihn umbenennen.
+- Die Karte einer Region herunterladen, um sie auf deinem Gerät zu behalten, und sie löschen, wenn du sie nicht mehr brauchst. Maps zeichnet die Karte aus einem kleinen integrierten Gebiet (Florenz, Italien) und aus den Regionen, die du heruntergeladen hast. Die Karte wird nicht nachgeladen, während du sie bewegst, deshalb kannst du Orte nur in diesen Gebieten hinzufügen.
+- Stattdessen Apple Maps verwenden, um einen Ort zu zeigen, wenn du möchtest. Es ist aus, bis du es einschaltest.
+
+MIT TENSHU TIMELINE
+Tenshu Timeline ist eine eigene App, die die Orte aufzeichnet, die du besuchst. Mit Timeline auf diesem iPhone erscheinen die Orte, die es aufzeichnet, in derselben Liste in Maps, ohne Synchronisierung. Beide Apps nutzen dieselben Schlüssel, egal welche du zuerst öffnest.
 
 SYNCHRONISIEREN MIT TENSHU CONTROL
 Tenshu Control ist eine kostenlose, optionale App, die deine Geräte verbindet. Installiere sie, wann du möchtest: Sie übernimmt, was Maps eingerichtet hat, und nichts muss verschoben oder neu eingerichtet werden. Wenn du die Synchronisierung in Control einschaltest, kannst du außerdem:
-- Die Orte sehen, die Timeline auf deinen anderen Geräten aufgezeichnet hat.
+- Die Orte, die du hinzugefügt hast oder die Timeline aufgezeichnet hat, auf deinen anderen Geräten sehen.
 - Maps auf deinen anderen Geräten öffnen und dort deine Orte finden.
 
 WIE MAPS DEINE ORTE PRIVAT HÄLT
@@ -23,7 +26,6 @@ WIE MAPS DEINE ORTE PRIVAT HÄLT
 
 VORAUSSETZUNGEN
 - iOS 16 oder neuer, auf iPhone oder iPad.
-- Tenshu Timeline, um die Orte aufzuzeichnen, die Maps zeigt.
 - Zum Synchronisieren zwischen Geräten: Tenshu Control auf diesem Gerät und ein Speicherplan. Der kostenlose Plan hat 5 GB.
 
 Hilfe und häufige Probleme: tenshu.app/apps/maps/support/ios/de

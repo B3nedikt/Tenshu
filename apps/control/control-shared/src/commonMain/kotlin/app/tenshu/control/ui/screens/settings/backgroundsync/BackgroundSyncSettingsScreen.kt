@@ -1,5 +1,6 @@
 package app.tenshu.control.ui.screens.settings.backgroundsync
 
+import app.tenshu.ui.chrome.AppSwitchListItem
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,7 +13,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -22,7 +22,6 @@ import app.tenshu.control.shared.resources.Res
 import app.tenshu.control.shared.resources.background_sync_title
 import app.tenshu.control.shared.resources.background_sync_wifi_only_headline
 import app.tenshu.control.shared.resources.background_sync_wifi_only_support
-import app.tenshu.ui.chrome.AppListItem
 import app.tenshu.ui.chrome.AppTopAppBar
 import app.tenshu.ui.layout.appContentWidth
 import org.jetbrains.compose.resources.stringResource
@@ -65,17 +64,12 @@ fun BackgroundSyncSettingsScreenContent(
                     .appContentWidth()
                     .verticalScroll(rememberScrollState())
             ) {
-                AppListItem(
+                AppSwitchListItem(
                     headline = stringResource(Res.string.background_sync_wifi_only_headline),
                     supportingText = stringResource(Res.string.background_sync_wifi_only_support),
                     leadingContent = { Icon(Icons.Default.Wifi, contentDescription = null) },
-                    trailingContent = {
-                        Switch(
-                            checked = uiState.wifiOnly,
-                            onCheckedChange = onWifiOnlyChange
-                        )
-                    },
-                    onClick = { onWifiOnlyChange(!uiState.wifiOnly) }
+                    checked = uiState.wifiOnly,
+                    onCheckedChange = onWifiOnlyChange,
                 )
             }
         }

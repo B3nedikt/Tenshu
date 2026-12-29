@@ -16,7 +16,10 @@
 # Options:
 #   --android|--desktop|--ios  pick platforms (default: all three)
 #   --apps "<keys>"        restrict to these app keys (default: every app; iOS
-#                          takes the first three, see the cap below)
+#                          takes the first three, see the cap below). A dev-only
+#                          app (TENSHU_DEV_APP_KEYS: mail) is built only by name,
+#                          or on iOS when the phone already carries it, and only
+#                          on the platforms its catalogue row has.
 #   --serial <s>           target one adb device (default: EVERY attached device —
 #                          leaving one stale is how schema lockstep breaks)
 #   --skip-build           install what is already built (no Gradle, no xcodebuild)
@@ -81,7 +84,7 @@ while [[ $# -gt 0 ]]; do
     --no-launch-check)   LAUNCH_CHECK=0; shift ;;
     --list)
       printf '%-9s %-30s %-20s %-22s %s\n' APP ANDROID-PACKAGE DESKTOP-TASK DESKTOP-BUNDLE IOS-SCHEME
-      for a in ${TENSHU_APP_KEYS}; do
+      for a in ${TENSHU_APP_KEYS} ${TENSHU_DEV_APP_KEYS}; do
         printf '%-9s %-30s %-20s %-22s %s\n' "$a" \
           "$(app_field "$a" androidPkg)" "$(app_field "$a" desktopTask)" \
           "$(app_field "$a" desktopBundle)" "$(app_field "$a" iosScheme)"
@@ -101,6 +104,19 @@ fi
 # Gradle build.
 app_catalogue_selftest "$PWD" || { echo "reinstall: app catalogue is inconsistent — fix it first" >&2; exit 2; }
 for a in ${APPS}; do app_spec "$a" >/dev/null || exit 2; done
+
+# The apps each platform builds: a dev-only row says `-` for a platform it has no build on, and a
+# `-` must never reach a Gradle task name or an `adb install` (`app_has_android`).
+ANDROID_APPS=""
+DESKTOP_APPS=""
+for a in ${APPS}; do
+  if app_has_android "$a"; then ANDROID_APPS="${ANDROID_APPS} ${a}"
+  elif [[ $DO_ANDROID -eq 1 ]]; then echo "   skipping ${a} on Android: no Android build (catalogue row says '-')"; fi
+  if app_has_desktop "$a"; then DESKTOP_APPS="${DESKTOP_APPS} ${a}"
+  elif [[ $DO_DESKTOP -eq 1 ]]; then echo "   skipping ${a} on desktop: no desktop build (catalogue row says '-')"; fi
+done
+[[ -n "${ANDROID_APPS// }" ]] || DO_ANDROID=0
+[[ -n "${DESKTOP_APPS// }" ]] || DO_DESKTOP=0
 
 adb_devices() {
   if [[ -n "$SERIAL" ]]; then printf '%s\n' "$SERIAL"; return; fi
@@ -130,7 +146,7 @@ android_task() { echo "$(app_field "$1" androidModule):assembleDebug"; }
 desktop_task() { echo "$(app_field "$1" desktopModule):$(app_field "$1" desktopTask)"; }
 
 echo "About to REBUILD and REINSTALL Tenshu from $(git rev-parse --short HEAD) ($(git rev-parse --abbrev-ref HEAD)):"
-[[ $DO_ANDROID -eq 1 ]] && echo "  android → $(echo "${APPS}" | wc -w | tr -d ' ') apps onto: $(adb_devices | tr '\n' ' ')"
+[[ $DO_ANDROID -eq 1 ]] && echo "  android → $(echo "${ANDROID_APPS}" | wc -w | tr -d ' ') apps onto: $(adb_devices | tr '\n' ' ')"
 [[ $DO_DESKTOP -eq 1 ]] && echo "  desktop → /Applications (the apps being replaced are quit, and reopened if they were running)"
 [[ $DO_IOS     -eq 1 ]] && echo "  ios     → $([[ $APPS_EXPLICIT -eq 1 ]] && echo "${APPS}" || echo "whichever of ${IOS_APP_CAP} apps this device already carries")$([[ $WIPE_IOS_IDENTITY -eq 1 ]] && echo ' + identity wipe')"
 if [[ "${RESET_YES:-0}" != "1" ]]; then
@@ -149,11 +165,11 @@ if [[ $DO_ANDROID -eq 1 ]]; then
   else
     if [[ $SKIP_BUILD -eq 0 ]]; then
       # shellcheck disable=SC2086
-      gradle_batched android_task ${APPS} || fail "android build failed"
+      gradle_batched android_task ${ANDROID_APPS} || fail "android build failed"
     fi
     for serial in $(adb_devices); do
       echo "   --- $serial ---"
-      for app in ${APPS}; do
+      for app in ${ANDROID_APPS}; do
         pkg="$(app_field "$app" androidPkg)"
         dir="$(app_module_dir "$app" androidModule)"
         apk="$(ls -1 "${dir}/build/outputs/apk/debug/"*.apk 2>/dev/null | head -1)"
@@ -167,12 +183,12 @@ if [[ $DO_ANDROID -eq 1 ]]; then
       if [[ $LAUNCH_CHECK -eq 1 ]]; then
         # `Success` from adb install says nothing about startup: DI-wiring and
         # manifest regressions only show on launch.
-        for app in ${APPS}; do
+        for app in ${ANDROID_APPS}; do
           pkg="$(app_field "$app" androidPkg)"
           adb -s "$serial" shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1 || true
         done
         sleep 8
-        for app in ${APPS}; do
+        for app in ${ANDROID_APPS}; do
           pkg="$(app_field "$app" androidPkg)"
           if [[ -n "$(adb -s "$serial" shell pidof "$pkg" 2>/dev/null | tr -d '\r')" ]]; then
             echo "       alive     $pkg"
@@ -194,7 +210,7 @@ if [[ $DO_DESKTOP -eq 1 ]]; then
   else
     if [[ $SKIP_BUILD -eq 0 ]]; then
       # shellcheck disable=SC2086
-      gradle_batched desktop_task ${APPS} || fail "desktop packaging failed"
+      gradle_batched desktop_task ${DESKTOP_APPS} || fail "desktop packaging failed"
     fi
     # Quit first: copying over a running bundle leaves a process on deleted code,
     # and the tray agent keeps a stale binary alive.
@@ -203,7 +219,7 @@ if [[ $DO_DESKTOP -eq 1 ]]; then
     # when it was in the set — so `--apps photos` took down Control, its tray and Drive and
     # brought none of them back (2026-10-13: "Control is no longer installed").
     was_running=""
-    for app in ${APPS}; do
+    for app in ${DESKTOP_APPS}; do
       bundle="$(app_field "$app" desktopBundle)"
       if pgrep -f "/Applications/${bundle}/Contents/MacOS/" >/dev/null 2>&1; then
         was_running="${was_running} ${app}"
@@ -211,7 +227,7 @@ if [[ $DO_DESKTOP -eq 1 ]]; then
       pkill -f "/Applications/${bundle}/" 2>/dev/null || true
     done
     sleep 2
-    for app in ${APPS}; do
+    for app in ${DESKTOP_APPS}; do
       bundle="$(app_field "$app" desktopBundle)"
       module="$(app_module_dir "$app" desktopModule)"
       src="${module}/build/compose/binaries/main/app/${bundle}"
@@ -255,7 +271,7 @@ if [[ $DO_DESKTOP -eq 1 ]]; then
     done
     # Control first — it is the proxy the others talk to. Reopened when it was replaced and
     # either was running or is about to be checked; left alone when it was not in the set.
-    if echo " ${APPS} " | grep -q " control " &&
+    if echo " ${DESKTOP_APPS} " | grep -q " control " &&
        { [[ $LAUNCH_CHECK -eq 1 ]] || echo " ${was_running} " | grep -q " control "; }; then
       control_bundle="$(app_field control desktopBundle)"
       open -a "/Applications/${control_bundle}" 2>/dev/null || true
@@ -283,7 +299,7 @@ if [[ $DO_DESKTOP -eq 1 ]]; then
     # (`tenshu-domain add` sends signalErrorResolved, and only works when Drive spawns it —
     # FileProviderExtension/README.md) tells it Control is back. So when Finder carries a Tenshu
     # Drive location, Drive is started in the background if this run did not reopen it anyway.
-    if echo " ${APPS} " | grep -Eq " (control|drive) " &&
+    if echo " ${DESKTOP_APPS} " | grep -Eq " (control|drive) " &&
        ! echo " ${was_running} " | grep -q " drive " &&
        compgen -G "${HOME}/Library/CloudStorage/TenshuDrive-*" >/dev/null; then
       drive_bundle="$(app_field drive desktopBundle)"
@@ -328,7 +344,8 @@ if [[ $DO_IOS -eq 1 ]]; then
       # you install onto a phone the apps it never had.
       fail "iOS: could not enumerate installed apps on ${ios_device} — not choosing a trio by guesswork"
     else
-      for app in ${APPS}; do
+      # The dev-only apps count here too: "reinstall what is on this phone" includes Mail if it is.
+      for app in ${APPS} ${TENSHU_DEV_APP_KEYS}; do
         # ⚠ Ask the catalogue first. An app with no iOS module carries `-` as its
         # bundle id, and `grep -qF -` matches every line of the listing — so an
         # unguarded test here would "find" Photos on the phone and then try to

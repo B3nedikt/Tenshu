@@ -7,6 +7,8 @@ import app.tenshu.calendar.data.external.UserDefaultsMirrorDigestStore
 import app.tenshu.calendar.data.NotConnectedCalendarRepository
 import app.tenshu.calendar.model.CalendarHostInput
 import app.tenshu.calendar.ui.CalendarInteropViewModel
+import app.tenshu.calendar.ui.CalendarProblem
+import app.tenshu.calendar.ui.english
 import app.tenshu.calendar.ui.CalendarManagementViewModel
 import app.tenshu.calendar.ui.EventEditorViewModel
 import app.tenshu.calendar.ui.ExternalCopyViewModel
@@ -157,6 +159,17 @@ object CalendarSurface {
         today = CalendarHostInput.today(todayYear, todayMonth, todayDay),
         weekStart = CalendarHostInput.weekStart(weekStartIsoDay),
     )
+
+    /**
+     * [problem] in the SwiftUI shell's words, or null when there is none: what failed, then the
+     * typed error's sentence from [ErrorCopySurface] when the failure was one. So a write the
+     * device refuses says why, where the action's words alone would only say that it failed.
+     */
+    fun problemText(problem: CalendarProblem?): String? {
+        problem ?: return null
+        val detail = (problem as? CalendarProblem.Failed)?.errorKey?.let(ErrorCopySurface::labelForKey)
+        return if (detail == null) problem.english() else "${problem.english()}. $detail"
+    }
 
     /**
      * The calendars screen's view model — the list, its colours, this device's visibility set, the

@@ -12,9 +12,12 @@ import app.tenshu.control.ui.screens.home.OfflineMapsSuggestionViewModel
 import app.tenshu.control.ui.screens.home.QuotaSoftLimitViewModel
 import app.tenshu.control.ui.screens.home.RecoveryAffordanceViewModel
 import app.tenshu.control.ui.screens.home.SchemaFenceBannerViewModel
+import app.tenshu.control.ui.screens.home.SchemaHoldRowViewModel
+import app.tenshu.control.ui.screens.home.SignInEndedViewModel
 import app.tenshu.control.ui.screens.notifications.NotificationsViewModel
 import app.tenshu.control.ui.screens.locked.LockedViewModel
 import app.tenshu.control.ui.screens.newuser.NewUserViewModel
+import app.tenshu.control.ui.screens.newuser.PlanStepViewModel
 import app.tenshu.control.ui.screens.recovery.RecoveryViewModel
 import app.tenshu.control.ui.screens.services.CheckoutViewModel
 import app.tenshu.control.ui.screens.services.AccountDeletionViewModel
@@ -97,6 +100,9 @@ val viewModelsModule = module {
     }
     // The "Update Control to keep syncing" home banner, over the fence row.
     viewModel { SchemaFenceBannerViewModel(get<SyncRepository>().schemaFence()) }
+    // The passive "waiting for a Control update" row, over the hold row and under the fence.
+    viewModel { SchemaHoldRowViewModel(get<SyncRepository>().schemaHold(), get<SyncRepository>().schemaFence()) }
+    viewModel { SignInEndedViewModel(get()) }
     viewModel {
         // maps-region-delivery.md §7: Home's offline-maps discovery card. The
         // "any region installed" probe reuses the Offline-maps repository rather than a second
@@ -175,6 +181,9 @@ val viewModelsModule = module {
             // `drive-content-search.md` §17 — the document pass, read in-process. ⚠ Bound by
             // `ProxyModule` on every platform; one with no text index answers `indexedHere = false`.
             documentIndex = getOrNull<app.tenshu.control.inference.DocumentIndexSource>(),
+            // OB-1: bound `true` by Android's proxy module, whose transport holds a download to Wi-Fi.
+            cellularChoice = getOrNull<Boolean>(named(app.tenshu.control.ui.screens.models.MODELS_CELLULAR_CHOICE)) ?: false,
+            unmeteredNetwork = getOrNull<kotlinx.coroutines.flow.Flow<Boolean?>>(named(app.tenshu.control.ui.screens.models.MODELS_UNMETERED_NETWORK)),
         ) }
     viewModel { OfflineMapsViewModel(get()) }
     viewModel { ModelsViewModel(get()) }
@@ -201,8 +210,10 @@ val viewModelsModule = module {
             biometricDelegate = get(),
             // Funded storage, not the session: see the parameter.
             syncFunded = storageStatusModelFlow().map { it?.hasStorage == true },
+            offerPlans = true,
         )
     }
+    viewModel { PlanStepViewModel(publisherClient = get(), rail = app.tenshu.control.ui.billingRail) }
     viewModel { RecoveryViewModel(get()) }
     viewModel { LockedViewModel(syncRepository = get(), biometricDelegate = get()) }
     viewModel { SetupUnlockViewModel(syncRepository = get(), biometricDelegate = get()) }

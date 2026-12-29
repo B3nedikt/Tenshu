@@ -317,11 +317,15 @@ Ordered by whether they block a first release.
   conflating durable content with the delivery log was the relay's time-based blob-GC data-loss bug.
 - **PH-G11 — sharing a photo or an album out.** Folder link sharing (`drive-folder-link-sharing.md`)
   is design-only and ⚖️ counsel-gated; shared realms share *folders*, and an album is not a folder.
-  v1 ships OS-level share of the bytes and nothing more.
+  v1 ships OS-level share of the bytes and nothing more. ⚠ *Save to device* (§45) is not this: it
+  hands the photo to nobody.
 - **PH-G12 — editing, and the formats a phone actually produces.** No crop/rotate/markup. No model
   for Live Photos / motion photos (an image + a video that are one asset), bursts, or RAW+JPEG
   pairs — each arrives as unrelated files in a flat feed, which is visibly wrong in the way §Photos
-  warns about.
+  warns about. ⚠ Since camera raw became an `Image` (2026-12-18, `desktop-windows-port.md` §3.13), a
+  RAW+JPEG pair shows **twice** in the feed on every platform, and backup folders upload both halves
+  (`drive-synced-folders.md` §4.1) — accepted by the maintainer
+  (2026-12-23) until this gap is closed.
 - **PH-G14 — iOS preview parity.** `drive-content-preview.md` still owes iOS viewers; a photos app
   is the least forgiving consumer of that gap.
 - **PH-G16 — the shipped scan ops do not know about `/Trash`.** `photosCapturedBetween` and
@@ -2856,6 +2860,33 @@ is clean only if it read every section and the watch's revision is the one it **
 `refresh()` itself is unchanged. ⚠ `MockPhotosRepository.watch` is `null` unless a test sets it, so
 every existing test of this view model runs the old behaviour.
 
+**Amended 2026-12-21 — an open tab follows the library on Android and desktop.** During a first sync
+on the maintainer's phone the open tab said *"No people found yet."* and *"250 photos"* for more than a
+minute while people and photographs arrived; a tap away and back showed them. Those shells have no
+watch, and `indexChanges` speaks only of passes on this device.
+
+`PhotosRepository.libraryChanges()` is the missing signal: the feed's own reload hook and the edit
+index's observer for the files, and one observer each for albums, album entries, flags, places and
+labels (which carry people's names).
+
+- **Followed only while a surface is shown** (`setShown`; visible, not focused: a desktop window loses
+  RESUMED with its focus), and 5 s beyond. ⚠⚠ Not for the life of the
+  process, as iOS keeps its watch: Control evaluates every observed list on each change, and the labels
+  are thousands of rows. ⚠ The 5 s keep a turned phone from costing a walk, and end before Android
+  freezes a cached app — a timer due in a frozen app can take Control down (`core-client-push-freezer.md`).
+- **Coming back on screen walks once**, unless a walk begun since is already running (the nav
+  item's own `refresh()`): what changed unfollowed is unknown. So returning from an album or the viewer after 5 s
+  is a walk too. ⚠ A change that lands between the tap's read and the observers' subscribe waits for the next change or return.
+- **At most one walk per 5 s, spaced by four times the last walk's length, 30 s at most.** A walk takes
+  0.8–4.5 s during a sync, and Control is doing that sync. The last change of a burst is always walked for.
+- **A refresh nobody asked for leaves read sections as they are** until their new answer lands, on every
+  platform; otherwise an empty People swaps its words for a placeholder at each one.
+- ⚠ An edit made on the open tab walks twice: at once for the edit, and once for the signal its own
+  write causes.
+
+Guards: `CollectionsFollowsTheLibraryTest`, `CollectionsFollowWiringTest`,
+`RealRepositoryReadTest.libraryChangesEmitsForAPhotographAndForAName_withoutAWatchScope`.
+
 ## 37. Measured — why the feed takes ~8 s to show photographs after a cold start (2026-10-01)
 
 **Symptom.** On the maintainer's phone the *Photos* tab sits on a spinner for ~10 s after Photos is
@@ -3665,3 +3696,83 @@ duplicates or hidden surface (`App.test.tsx` pins the absence).
   own trash and restore, and from the Refresh button. Albums, favourites and the trash are pushed.
   An open album refetches its photographs when the pushed count moves.
 
+
+## 45. Save to device — a copy back into the device's own library (2026-12-28)
+
+A photograph in the realm could not be put back onto the phone it is viewed on: the native apps
+had no export of any kind, and web had a per-photo Download only. *Save to device* is the first
+half of closing that, and it is deliberately **not** PH-G11: it copies into this device's own
+library and hands nothing to another person, so it needs no link, no recipient and no counsel.
+
+**What it does.** In the viewer's ⋯ menu and in the feed's selection bar, on Android and iOS.
+Each photograph is fetched whole and added to the device library: `Pictures/Tenshu` and
+`Movies/Tenshu` through MediaStore on Android, the photo library on iOS. The bulk form is the
+existing bulk action (§27): one at a time, both numbers reported, the failures left selected.
+
+**The three rules.**
+
+- ⚠⚠ **The capture date is written explicitly** — MediaStore `DATE_TAKEN`, the asset's
+  `creationDate` — from `Photo.capturedAtMs`. A device library dates an item from its embedded
+  metadata and, finding none, from the moment it was added. That is the complaint users make of
+  other services ("saving to the gallery loses the date"), and it is what happens to every
+  screenshot, messenger image and re-encoded file when the date is left to the library.
+- ⚠⚠ **An edited photo hands out its rendition, never its original** (`photos-editing.md` §12.4),
+  under the photograph's own name with the rendition's extension. A rendition that is not on this
+  device and cannot be fetched is *not saved* — there is no falling back to the original.
+- ⚠ **An unedited file is copied byte for byte**, so its own EXIF, GPS included, travels with it.
+
+⚠⚠ **On Android, writing `DATE_TAKEN` is not enough, measured 2026-12-28** (OnePlus, Android 16).
+The scan that runs when `IS_PENDING` clears overwrites the column from the file's metadata and
+writes **NULL** when there is none: a saved PNG came back `datetaken=NULL` with `date_modified` =
+the save, so the gallery filed it under today. `AndroidDeviceGallery.keepCaptureDate` reads the
+column back and, **only when it is empty**, sets the file's modification time to the capture
+date, waits for a rescan, and writes `DATE_TAKEN` again. The modification time is the half that
+lasts: it is what a gallery sorts by when `DATE_TAKEN` is empty and what any later rescan reads.
+After the fix the same kind of file read back with both columns on its capture day.
+
+**Where it is absent, and why absent rather than disabled** (§27.1's rule):
+
+- **Android 9 and earlier.** Adding to MediaStore there needs `WRITE_EXTERNAL_STORAGE`, which the
+  app does not hold. `DeviceGallery.available` is `false` and no button is drawn.
+- **Desktop.** No `DeviceGallery` is bound. A desktop has no gallery; its answer is a save dialog
+  or the OS file manager, which is Drive's surface.
+- **Albums, search results and the trash** have no selection bar of their own yet, so the bulk
+  form is the feed's only. An album is saved by selecting its photographs in the feed.
+
+**Limits as built.**
+
+- ⚠ The whole file is in memory for the copy (`originalBytes`), so a video too large for that read
+  is reported as not saved. A streamed copy over `openOriginalStream` is the fix.
+- ⚠ **Re-ingest.** A saved copy is a new item in the device library, and backup may offer it to
+  the realm again. The content-hash gate (§40) skips it, because the realm holds those bytes —
+  the original's, or the rendition's. With that skip switched off in Settings, it uploads as a
+  second file.
+- Saving twice saves two copies. The library is not asked what it already holds.
+- The original of an edited photo as an explicit, warned choice (`photos-editing.md` §12.4) is
+  not offered yet.
+- iOS asks for add-only library access on the first save (`NSPhotoLibraryAddUsageDescription`).
+  ⚠ A refusal reads as an ordinary failure: nothing points the user to Settings yet.
+- The viewer raises `PhotoViewerUiState.saving` beside `writing` and both shells draw a spinner
+  for it: a save runs as long as the fetch does, and the other actions wait meanwhile.
+- A photograph with no capture date (`capturedAtMs` ≤ 0) is saved with none, so the library files
+  it under the day it was saved rather than under 1970.
+
+**Code.** `SaveToDevice` / `DeviceGallery` (`photos-shared-logic`, `export/`),
+`AndroidDeviceGallery`, `DeviceLibrary.swift`; pinned by `SaveToDeviceTest`.
+
+**Verified on a device (Android only, 2026-12-28).** Viewer save of a HEIC; bulk save of a HEIC
+and two videos from the feed, the report reading "3 photos saved to this device" and the selection
+emptying; a PNG with no metadata before and after the fix above. All read back from MediaStore.
+
+**Not verified.** The iOS half on a device or simulator. Android versions other than the one
+phone. How a specific gallery app sorts the saved items (only the MediaStore columns were read).
+
+## 46. Web: download a selection (2026-12-28)
+
+The selection's toolbar on web has Download. One photograph saves as itself (§42.2's
+`downloadOriginal`); several save as one zip, `Tenshu Photos.zip`, each under its capture date.
+⚠⚠ An edited photo goes in as its rendition, never its original (`photos-editing.md` §12.4).
+The selection stays selected: a download changes nothing in the library.
+
+The archive, its rules and its limits (about 4 GiB, held in memory in the hosted flow) are
+`drive-web-download.md`. ⚠ Not run in a browser.

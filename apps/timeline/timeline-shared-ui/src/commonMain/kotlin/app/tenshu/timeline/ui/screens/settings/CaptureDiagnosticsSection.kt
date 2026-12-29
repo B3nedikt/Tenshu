@@ -1,5 +1,7 @@
 package app.tenshu.timeline.ui.screens.settings
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -64,7 +66,17 @@ fun CaptureDiagnosticsSection(
     var status by remember { mutableStateOf(journal.status()) }
 
     Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .toggleable(
+                value = enabled,
+                role = Role.Switch,
+                onValueChange = {
+                    control.setEnabled(it)
+                    status = journal.status()
+                },
+            )
+            .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -80,13 +92,7 @@ fun CaptureDiagnosticsSection(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Switch(
-            checked = enabled,
-            onCheckedChange = {
-                control.setEnabled(it)
-                status = journal.status()
-            },
-        )
+        Switch(checked = enabled, onCheckedChange = null)
     }
 
     // ⚠ Shown whenever a corpus exists, NOT only while recording is on — withdrawing consent must

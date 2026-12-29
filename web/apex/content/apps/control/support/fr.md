@@ -112,23 +112,24 @@ Tenshu Drive, ont besoin que Control soit configuré sur le même appareil.
 ::: web
 1. **Ouvrez [tenshu.app/start](/start)** dans votre navigateur. Dans le navigateur, Tenshu Control
    fait partie du site web : il n’y a rien à installer.
-   ![La page « Welcome to Tenshu » (Bienvenue sur Tenshu), avec « Sign up free », « I have Tenshu already » et « Just try it locally »](shot:01-welcome)
-2. **Créez votre realm.** Choisissez **Sign up free** (Inscription gratuite). **Just try it
-   locally** (Essayer en local) fonctionne aussi, mais vos données ne vivent alors que dans ce
-   navigateur.
+   ![La page « Welcome to Tenshu » (Bienvenue sur Tenshu), avec « Create an account », « I already use Tenshu » et « Use without an account »](shot:01-welcome)
+2. **Créez votre realm.** Choisissez **Create an account** (Créer un compte) et configurez une clé
+   d’accès pour ce navigateur. **Use without an account** (Utiliser sans compte) fonctionne aussi,
+   mais vos données ne vivent alors que dans ce navigateur.
+3. **Choisissez une offre.** Free suffit pour commencer. Votre offre est le stockage chiffré par
+   lequel vos appareils se synchronisent : elle vient donc avant vos autres appareils.
    ![La page d’inscription](shot:11-sign-up)
-3. **Conservez votre phrase de récupération.** Notez les 24 mots sur papier ou gardez-les dans un
-   gestionnaire de mots de passe. Ne faites pas de capture d’écran : la sauvegarde de vos photos
-   peut être visible par d’autres. Tenshu vérifie ensuite que vous l’avez bien conservée.
-   ![La page « Save your recovery phrase » (Conservez votre phrase de récupération) avec 24 mots numérotés](shot:03-recovery-phrase)
-4. **Activez la synchronisation.** Si vous n’avez pas encore choisi d’offre, ouvrez **Services**
-   et choisissez-en une.
-   ![La page « Services » avec les offres Free, Basic et Premium](shot:10-services)
-5. **Ajoutez votre autre appareil.** Installez-y Tenshu Control et choisissez **I have Tenshu on
-   another device** (J’ai Tenshu sur un autre appareil). Dans le navigateur, ouvrez **Devices**
-   (Appareils) → **Pair a new device** (Associer un nouvel appareil). Le code d’association expire
-   au bout de 5 minutes. Vérifiez que les deux appareils affichent le même code de confirmation.
-   ![La boîte de dialogue « Pair a new device » avec un code d’association](shot:09-add-device)
+4. **Ajoutez votre autre appareil.** Une fois votre offre active, Tenshu vous demande quel appareil
+   ajouter et vous guide. Installez-y Tenshu Control, choisissez **I have Tenshu on another
+   device** (J’ai Tenshu sur un autre appareil), puis scannez ou collez le code. Vérifiez que les
+   deux appareils affichent le même code avant de confirmer. Plus tard, passez par **Devices**
+   (Appareils) → **Add a device** (Ajouter un appareil).
+   ![La page « Add a device » avec un code d’association](shot:09-add-device)
+5. **Conservez votre phrase de récupération.** Ouvrez [Recovery](/control/settings/recovery)
+   (Récupération) et choisissez **Set up recovery** (Configurer la récupération). Notez les 24 mots
+   sur papier ou gardez-les dans un gestionnaire de mots de passe. Ne faites pas de capture
+   d’écran : la sauvegarde de vos photos peut être visible par d’autres.
+   ![La page de la phrase de récupération avec 24 mots numérotés](shot:03-recovery-phrase)
 :::
 
 ## Comment Tenshu Control protège la confidentialité de vos données {#privacy}
@@ -208,7 +209,7 @@ sous **Paramètres** → **Applications** → **Démarrage**.
 
 Tenshu conserve les clés de ce navigateur dans les données du site. Si vous les effacez, ce
 navigateur ne fait plus partie de votre realm. Vos autres appareils ont toujours vos données.
-Choisissez **I have Tenshu already** (J’ai déjà Tenshu) sur [tenshu.app/start](/start) pour
+Choisissez **I already use Tenshu** (J’utilise déjà Tenshu) sur [tenshu.app/start](/start) pour
 ajouter de nouveau ce navigateur, ou restaurez avec votre phrase de récupération.
 :::
 

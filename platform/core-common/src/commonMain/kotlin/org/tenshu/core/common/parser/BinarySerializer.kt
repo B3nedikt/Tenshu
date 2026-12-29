@@ -6,7 +6,7 @@ import org.tenshu.core.TBoolean
 import org.tenshu.core.TByteArray
 import org.tenshu.core.TString
 import org.tenshu.core.TValue
-import org.tenshu.core.common.util.idToUuid
+import org.tenshu.core.common.util.idToUuidShared
 import org.tenshu.core.common.util.toByteArray
 import org.tenshu.core.core.SchemaProvider
 import org.tenshu.core.number.TInteger
@@ -69,7 +69,7 @@ class BinarySerializer(
         tokens.forEach { token ->
             when (token) {
                 is Token.ReferenceToken -> {
-                    append(idToUuid(token.value))
+                    append(idToUuidShared(token.value))
                 }
 
                 is Token.StringToken -> {

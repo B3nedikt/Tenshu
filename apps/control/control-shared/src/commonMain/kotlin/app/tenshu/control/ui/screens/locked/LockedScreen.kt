@@ -1,14 +1,11 @@
 package app.tenshu.control.ui.screens.locked
 
-import androidx.compose.foundation.layout.Arrangement
+import app.tenshu.ui.layout.AppScrollingPage
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
@@ -105,67 +102,60 @@ fun LockedScreen(
         }
     }
 
-    Box(
-        modifier = Modifier.fillMaxSize().padding(24.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (state.initializing) {
-            // Hold a neutral spinner until the biometric probe resolves so the
-            // passphrase fallback doesn't flash before biometric is known.
+    if (state.initializing) {
+        // Hold a neutral spinner until the biometric probe resolves so the
+        // passphrase fallback doesn't flash before biometric is known.
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             CircularProgressIndicator()
-            return@Box
         }
-        Column(
-            modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            Text(
-                text = stringResource(Res.string.locked_welcome_back),
-                style = MaterialTheme.typography.headlineMedium,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(modifier = Modifier.height(16.dp))
+        return
+    }
+    AppScrollingPage(maxWidth = 480.dp) {
+        Text(
+            text = stringResource(Res.string.locked_welcome_back),
+            style = MaterialTheme.typography.headlineMedium,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(modifier = Modifier.height(16.dp))
 
-            if (activeHost != null && !state.passphraseExpanded) {
-                BiometricPrimary(
-                    busy = state.biometricInFlight,
-                    onUnlockBiometric = { viewModel.onUnlockBiometric(activeHost, promptCopy) },
-                    onUsePassphrase = viewModel::onUsePassphrase,
-                )
-            } else {
-                PassphraseEntry(
-                    passphrase = state.passphrase,
-                    isLoading = state.isLoading,
-                    error = state.error?.label(),
-                    onPassphraseChanged = viewModel::onPassphraseChanged,
-                    onUnlock = viewModel::onUnlock,
-                    onRecover = onRecover,
-                )
-                // The way back to biometric. `passphraseExpanded` is otherwise a one-way latch:
-                // a *cancelled* prompt sets it with no error copy, and backgrounding the app while
-                // the sheet is up counts as a cancel — so an accidental dismissal stranded the
-                // whole session on the passphrase field with the fingerprint reader silently
-                // unavailable, recoverable only by killing Control. Shown only when the device can
-                // actually satisfy a prompt (`activeHost != null` already encodes
-                // available + enrolled), so it never offers a dead affordance — in particular it
-                // stays hidden after `KeyInvalidated`/`NotAvailable`, which clear `biometricEnrolled`.
-                if (activeHost != null && !state.isLoading) {
-                    TextButton(onClick = viewModel::onUseBiometric) {
-                        Text(stringResource(Res.string.locked_use_biometric_instead))
-                    }
+        if (activeHost != null && !state.passphraseExpanded) {
+            BiometricPrimary(
+                busy = state.biometricInFlight,
+                onUnlockBiometric = { viewModel.onUnlockBiometric(activeHost, promptCopy) },
+                onUsePassphrase = viewModel::onUsePassphrase,
+            )
+        } else {
+            PassphraseEntry(
+                passphrase = state.passphrase,
+                isLoading = state.isLoading,
+                error = state.error?.label(),
+                onPassphraseChanged = viewModel::onPassphraseChanged,
+                onUnlock = viewModel::onUnlock,
+                onRecover = onRecover,
+            )
+            // The way back to biometric. `passphraseExpanded` is otherwise a one-way latch:
+            // a *cancelled* prompt sets it with no error copy, and backgrounding the app while
+            // the sheet is up counts as a cancel — so an accidental dismissal stranded the
+            // whole session on the passphrase field with the fingerprint reader silently
+            // unavailable, recoverable only by killing Control. Shown only when the device can
+            // actually satisfy a prompt (`activeHost != null` already encodes
+            // available + enrolled), so it never offers a dead affordance — in particular it
+            // stays hidden after `KeyInvalidated`/`NotAvailable`, which clear `biometricEnrolled`.
+            if (activeHost != null && !state.isLoading) {
+                TextButton(onClick = viewModel::onUseBiometric) {
+                    Text(stringResource(Res.string.locked_use_biometric_instead))
                 }
             }
+        }
 
-            if (state.failureCount >= MAX_PASSPHRASE_ATTEMPTS) {
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = stringResource(Res.string.locked_too_many_tries),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                )
-            }
+        if (state.failureCount >= MAX_PASSPHRASE_ATTEMPTS) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = stringResource(Res.string.locked_too_many_tries),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
         }
     }
 }

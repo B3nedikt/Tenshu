@@ -273,6 +273,31 @@ The existing `components` entries (`OnDemandResolution`, `ExternalPropertyWriter
 `SyncCryptoManager`, `BackgroundScopeProvider`, `ParcelFileDescriptorCache`,
 `SharedMemoryCache`) stay for now and migrate opportunistically.
 
+### Writers nobody asked for
+
+A device can hold one service (`fenceScope = FenceScope.SERVICE`): another device wrote it at a
+newer version, its new rows wait here for an update, and the proxy refuses every local write of
+it (`ServiceHeldError`). A write the user asked for needs nothing more: it fails and the screen
+says why. A writer that runs unasked (a launch seed, a scheduled refresh, a sweep, a
+notification button) needs two things, because nobody reads its failure and the rows it decides
+from have stopped following the realm.
+
+- **Ask before the run, and skip it.** In the proxy: `sessionContext.proxy.refusesLocalWrite(typeId)`.
+  In an app that talks to Control: `client.syncService.holdsNow(serviceId)`, asked each time.
+  In an iOS route-1 runtime, which is its own proxy: the same gate, through its session. ⚠ Not the flow the
+  banner collects: a writer at launch runs before that flow has a value. A skipped run is not
+  a failure, is not retried in a loop, and leaves no "done" mark.
+- **A missing row of a held service is unknown, not deleted and not "never made".** The skip
+  must come before the read that would find it missing, and before any write to *another*
+  service that the hold does not stop (Calendar's seed writes a preference first).
+
+`SubscriptionRefresher` and `TenshuCalendarRepository.ensureDefaultCalendar` are the two
+shapes. Each has a test that holds the service and fails with the check removed. ⚠ Nothing
+finds such a writer mechanically: the review before a service declares `FenceScope.SERVICE`
+lists them (`core-schema-fence-relaxation.md` §4.10, §8.7). Calendar is the one service that
+declares it; `ServiceFenceEligibilityEnforcementTest` pins the set, so a second one is added there
+by name.
+
 ## 3. Trait Pattern
 
 The platform uses a decoupled trait system to provide cross-cutting concerns (like data
@@ -622,16 +647,16 @@ this section only records the constraints behind it.
       breaks every other target. There is no duplicate-class risk: the JetBrains artifact's
       android variant ships zero files and just depends on the androidx one. The two halves are
       one change — see [Tech Debt](tech-debt.md), *"CMP Version Pin"*.
-* **Kotlin Version**: **2.4.10**, with AGP **9.3.1** and Gradle **9.7.0**. Synchronize Kotlin
+* **Kotlin Version**: **2.5.0**, with AGP **9.5.3** and Gradle **9.9.4**. Synchronize Kotlin
   versions across all modules to prevent `LinkageError` during Koin initialization or Compose
   compiler execution.
     * ⚠ **A Kotlin bump is gated on SKIE**, the Swift/Kotlin bridge applied to every
       `:tenshu-sdk-ios-<app>` framework. It is compiler-version-coupled and the repo pin sits at the top
       of its supported range, so the next Kotlin feature release needs a SKIE release first. See
       [Tech Debt](tech-debt.md), *"SKIE ⨯ Kotlin version pin"*.
-* **Android SDK**: `compileSdk` **37**, `targetSdk` **36**, `minSdk` **24**. The compileSdk bump
-  was forced by `androidx.core` 1.19.0 / `androidx.lifecycle` 2.11.0 declaring a 37 floor in
-  their AAR metadata; without SDK Platform 37 installed, Android modules fail at
+* **Android SDK**: `compileSdk` **37.2** (`release(37) { minorApiLevel = 2 }`), `targetSdk` **37**, `minSdk` **24**.
+  The floor is forced by AAR metadata (`androidx.core` 1.19.0 / `androidx.lifecycle` 2.11.0: 37; Compose 1.13: 37.1;
+  maplibre-compose 0.22: 37.2); without SDK Platform 37.2 installed, Android modules fail at
   `checkDebugAarMetadata` naming a *dependency* rather than the missing platform.
 
 ---

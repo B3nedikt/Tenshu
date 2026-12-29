@@ -252,3 +252,97 @@ matches: BOM `2026.09.00` maps `androidx.compose.{ui,runtime}` to **1.12.1**, an
 `ui` module requires `androidx.compose.runtime:runtime-retain` **1.12.1**. `material3` (1.4.0) and
 `material-icons-extended` (1.7.8) are unchanged in the BOM, so the hand pin and the per-module
 `resolutionStrategy` stay as they are.
+
+---
+
+## 15. Follow-up bump — CMP 1.13.0 + BOM 2026.11.01, with Kotlin 2.5.0 (2026-12-21)
+
+Taken for `maplibre-compose` 0.22.0, which requires Compose 1.13.0 and Kotlin 2.5.0 and is what
+unblocks the Windows desktop map (`desktop-basemap-renderer.md` §10). One PR, whole repo:
+
+| Catalog key | From | To | Why |
+|-------------|------|----|-----|
+| `compose` (`androidx.compose:compose-bom`) | `2026.09.00` | `2026.11.01` | The pair rule |
+| `jetbrains-compose` (`org.jetbrains.compose` plugin) | `1.12.1` | `1.13.0` | maplibre-compose 0.22 |
+| `kotlin`, `kotlin-test` | `2.4.20` | `2.5.0` | maplibre-compose 0.22 (its klibs and `kotlin-stdlib` are 2.5.0) |
+| `skie` | `0.10.15` | `0.10.17` | 0.10.15 stops at Kotlin 2.4.20 |
+| `maplibreCompose` | `0.20.0` | `0.22.0` | The trigger |
+
+**The pair still matches, and the next BOM would not.** BOM `2026.11.01` maps
+`androidx.compose.{ui,runtime,foundation,material}` to **1.13.0**, and CMP **1.13.0**'s `ui` requires
+`androidx.compose.runtime:runtime-retain` **1.13.0**. `2026.12.00` maps them to 1.13.1: do not take it
+until CMP 1.13.1. Both poms were read from the repositories, not inferred.
+
+⚠ **`material3` moved in the BOM** (1.4.0 → 1.5.0 at `2026.11.01`) but the catalog's hand pin
+(`material3 = "1.4.0"`) and the per-app narrow `resolutionStrategy` (docs/agent.md *Material3 Alignment*)
+were left as they are, and still agree: CMP 1.13.0's `compose.material3` is JetBrains `material3` 1.9.0,
+which depends on androidx `material3` 1.4.0 (`dependencyInsight`, `:maps-shared-ui` and `:maps-android`).
+Moving the Material line is a separate, visible UI change.
+
+**SKIE:** 0.10.17's `KotlinCompilerVersion` table (read from its Gradle plugin jar) ends `…, 2.4.20, 2.4.21,
+2.5.0`, so 2.5.0 is again the top of its range. The `ios-about` notice moves with it.
+
+**Other compiler plugins:** none to bump. The Compose compiler and kotlinx-serialization plugins are
+`version.ref = kotlin`; the repo applies no KSP, kapt, detekt or ktlint. Koin 4.2.2 needs no change for
+2.5.0. No module sets `allWarningsAsErrors`, so Kotlin 2.5's new warnings (about 150 "unused return value"
+on `runCatching`, and CMP 1.13 deprecating the `compose.*` Gradle accessors) stay warnings and are left.
+
+**Source drift:** confined to the map, plus one Kotlin 2.5 error. `:ui-map` (Android and iOS) and
+`:ui-map-maplibre` were ported to the 0.22 API (package moves, `moveCamera(…toCameraUpdate())`, gestures in
+`GestureOptions`, `MapUiOptions.None` gone). Kotlin 2.5 makes a non-local `return` inside an expression-bodied
+function without a declared type an error (`RETURN_IN_FUNCTION_WITH_EXPRESSION_BODY_AND_IMPLICIT_TYPE`); one
+function had it (`ModelTransferJobService.watchProgress`, now `: Unit`). The non-mechanical parts — the
+Android backend pinned to OpenGL ES, the Linux backend pinned to OpenGL, and the packaged engine library
+loaded by Tenshu rather than by a library property — are in `ui-map-agent.md` *Render backend* and
+`desktop-basemap-renderer.md` §10.
+
+⚠ **One behaviour change seen in a test.** At 1.13 a press on a clickable that is only partly inside its
+scroll container first scrolls it fully into view, so the release lands off it and the click is dropped
+(`HomeScreenTest.weekCardsAndStatsOpenTheirMetric`, measured: the Steps card moved 754 → 539 px on the press;
+at 1.12.1 the same click opened it). The test now scrolls the whole card into view before tapping, which is
+what it meant. Whether a real mouse click on a half-hidden card now needs a second click was not checked.
+
+**Validation:** see the PR. iOS (compile, SKIE, `scripts/ios-smoke.sh`), macOS and Linux map renders were
+not run: the bump was made on a Windows host.
+
+### 15.1 `compileSdk` 37.2 (resolved in the same PR)
+
+At `compileSdk = 37` (Platform 37.0) `checkDebugAarMetadata` failed in **every** Android app, not only the
+map-bearing ones: Compose 1.13.0 itself (`androidx.compose.{ui,ui-tooling,ui-tooling-data,foundation,
+foundation-layout,animation}-android` 1.13.0) declares `minCompileSdk=37`, `minCompileMinorSdk=1`, and
+`maplibre-compose-android` 0.22.0 and `regional-preferences-android` 0.1.0 declare minor 2. Kotlin compilation
+was unaffected; packaging, the app unit tests and the smoke gate were not.
+
+So every Android module (165 build files) now says `compileSdk { version = release(37) { minorApiLevel = 2 } }`,
+the AGP 9.5 DSL for a minor platform (`CompileSdkSpec.release(Int, CompileSdkReleaseSpec.() -> Unit)`, read from
+`gradle-common-api` 9.5.0; the same block exists on the KMP `android {}` target, which has no `compileSdkMinor`
+property). It is spelled out per module, like the `compileSdk = 37` it replaced, rather than set from the root
+build: a root `subprojects {}` hook would have to reach two different extension types and race each module's
+own value. ⚠ It needs **SDK Platform 37.2** (`platforms;android-37.2`; `scripts/cloud-setup.sh` installs it).
+`minSdk` (24) is unchanged; `targetSdk` moved to 37 with it (§15.2).
+
+### 15.2 `targetSdk` 37 (Android 17)
+
+All eleven apps target 37. The official "apps targeting Android 17" list was read against the code; what
+it leaves behind:
+
+- **Cross-app open.** A target-37 app must stop passing `MODE_BACKGROUND_ACTIVITY_START_ALLOWED`.
+  `fireLaunchTicket` passes `MODE_BACKGROUND_ACTIVITY_START_ALLOW_IF_VISIBLE` from API 36 up: the caller
+  is the visible app acting on a tap, which is the case that mode names.
+- ⚠ **A calendar subscription on the home network no longer loads on Android 17.** A target-37 app needs
+  the `ACCESS_LOCAL_NETWORK` runtime permission to reach a private address, and Control (the only app
+  with `INTERNET`) does not declare it, so a LAN-hosted ICS URL times out. Nothing else on Android talks
+  to the LAN. Declaring the permission means a "nearby devices" prompt in Control; not decided.
+- ⚠⚠ **A dev build pointing Control at `http://10.0.2.2:8080` no longer reaches the host.** The
+  emulator's host alias counts as local network (seen 2026-12-23 on an API 37 image): Control's
+  connect times out while a shell on the same emulator connects, and neither `cmd appops set …
+  ACCESS_LOCAL_NETWORK allow` nor the `RESTRICT_LOCAL_NETWORK` compat switch changes that. What
+  works: build with `TENSHU_RELAY_URL=http://localhost:<port>` (and the commerce and mail origins
+  likewise) and run `adb reverse tcp:<port> tcp:<port>` per emulator. Loopback is not local network,
+  and the network security config already allows cleartext to `localhost`.
+- Certificate Transparency and Encrypted Client Hello are on by default at 37. No trust manager or pin
+  is customised, so no change was made; both have a per-domain opt-out in the network security config.
+- Not affected, each checked by grep: widget bitmap cap, `MessageQueue` reflection, `static final`
+  writes, native libraries loaded from writable files, the Contacts `Data` view, background audio,
+  orientation and resizability opt-outs, RFCOMM, the keystore key cap. ⚠ The JNI inside ONNX Runtime,
+  MediaPipe, MapLibre and bundled SQLite was not audited; a device run is the check.

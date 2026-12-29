@@ -51,7 +51,7 @@ class ClientModelOfferSource(private val client: TenshuClient) : ModelOfferSourc
 }
 
 /**
- * The answer for this app run, held outside any screen ([FeatureOfferState]'s reason: a screen-held
+ * The answer for this app run, held outside any screen (`SetupSheetState`'s reason: a screen-held
  * read would run again on every return to the tab).
  *
  * ⚠ [refresh] reads again only while the answer could still change what is shown: while it is unknown,

@@ -22,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -96,17 +97,22 @@ fun HostPairingApprovalDialog(
             }
         },
         content = {
+            // At large text the decorative icon goes and the code drops a size, so the code
+            // sits near the top of the scrolling body and stays on one line.
+            val largeText = LocalDensity.current.fontScale >= 1.5f
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Icon(
-                    Icons.Default.Devices,
-                    contentDescription = null,
-                    modifier = Modifier.size(64.dp),
-                    tint = MaterialTheme.colorScheme.primary
-                )
-                Spacer(modifier = Modifier.height(16.dp))
+                if (!largeText) {
+                    Icon(
+                        Icons.Default.Devices,
+                        contentDescription = null,
+                        modifier = Modifier.size(64.dp),
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                }
                 Text(
                     stringResource(
                         Res.string.sync_dashboard_join_request,
@@ -131,7 +137,8 @@ fun HostPairingApprovalDialog(
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
                         if (sas.length == 6) "${sas.substring(0, 3)} ${sas.substring(3)}" else sas,
-                        style = MaterialTheme.typography.headlineLarge.copy(
+                        style = (if (largeText) MaterialTheme.typography.headlineSmall
+                        else MaterialTheme.typography.headlineLarge).copy(
                             fontFamily = FontFamily.Monospace,
                         ),
                         textAlign = TextAlign.Center,

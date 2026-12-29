@@ -23,7 +23,7 @@ cet appareil et vos autres appareils. Photos fonctionne
 avec Tenshu Control, qui conserve vos clés et relie vos appareils. Configurez d’abord Control.
 
 ::: ios
-Sur iPhone et iPad, Photos ne sauvegarde rien lui-même : c’est Tenshu Drive qui s’en charge.
+Sur iPhone et iPad, Tenshu Drive sauvegarde vos photos lorsqu’il est installé. Sans Drive, Photos peut les sauvegarder lui-même : **Réglages** → **Sauvegarde**.
 
 1. **Installez Tenshu Control** depuis l’App Store, puis ouvrez-le.
    ![Écran d’accueil de Tenshu Control sur iPhone, avec les boutons « Start fresh on this device », « I have Tenshu on another device » et « Recover from a recovery phrase »](shot:control/01-welcome)
@@ -37,7 +37,8 @@ Sur iPhone et iPad, Photos ne sauvegarde rien lui-même : c’est Tenshu Drive q
    ![Tenshu Control affichant « You're set up » (Tout est prêt), avec un lien « Turn on sync » au-dessus des 24 mots de la phrase de récupération](shot:control/03-recovery-phrase)
 3. **Sauvegardez vos photos avec Tenshu Drive.** Pour mettre les photos de cet iPhone dans votre
    photothèque, installez Tenshu Drive depuis l’App Store et sauvegardez-y vos photos. Drive demande
-   l’accès à votre photothèque. Photos ne le demande jamais. Si vos photos sont déjà sauvegardées
+   l’accès à votre photothèque. Sans Drive, activez plutôt **Back up my photos** (Sauvegarder mes
+   photos) dans les **Réglages** de Photos : Photos ne demande l’accès qu’à ce moment-là. Si vos photos sont déjà sauvegardées
    depuis un autre appareil, vous pouvez passer cette étape.
 4. **Installez Tenshu Photos** depuis l’App Store, puis ouvrez-le. Photos trouve Control tout
    seul. S’il vous demande de configurer Tenshu Control, terminez d’abord l’étape 2. Photos s’ouvre
@@ -132,7 +133,7 @@ Sur iPhone et iPad, Photos ne sauvegarde rien lui-même : c’est Tenshu Drive q
    - **Play videos in the grid** (Lire les vidéos dans la grille) lit les vidéos sans le son dans
      votre photothèque, une à la fois.
 
-   Tant que rien n’est sauvegardé depuis ce téléphone, **Settings** n’affiche que la **Trash** et
+   Tant que rien n’est sauvegardé depuis ce téléphone, **Settings** n’affiche aucun dossier et
    indique de configurer la sauvegarde dans Tenshu Drive.
 10. **Regroupez les photos par personne (facultatif).** Sur Android, Photos peut afficher les
     personnes présentes sur vos photos sous **Collections** → **People** (Personnes). C’est
@@ -191,10 +192,34 @@ photos de ce PC.
     ou `chien`, ouvrez Tenshu Control, allez dans **Settings** → **Models** (Modèles), téléchargez
     le modèle et activez **Search photos by description** (Rechercher des photos par
     description). La recherche se fait alors sur ce PC.
+11. **Regroupez les photos par personne et par animal (facultatif).** Photos peut afficher les
+    personnes présentes sur vos photos sous **Collections** → **People** (Personnes). C’est
+    désactivé tant que vous ne l’activez pas : dans Tenshu Control, ouvrez **Settings** →
+    **Models** (Modèles), téléchargez les modèles de visages et activez **Group photos by
+    people** (Regrouper les photos par personne) pour ce PC. Pour regrouper aussi vos animaux,
+    téléchargez les modèles d’animaux et activez **Recognise your pets** (Reconnaître vos
+    animaux) dans le même écran ;
+    **Collections** affiche alors **People & pets** (Personnes et animaux). Les personnes
+    apparaissent une fois que ce PC a parcouru vos photos : cliquez sur **Index now** (Indexer
+    maintenant) dans le même écran pour commencer tout de suite, et laissez Control tourner.
 
-**Pas encore sous Windows :** **People** (Personnes), qui regroupe vos photos selon les visages.
-Les photos HEIC et RAW ajoutées sur ce PC n’ont pas de miniature, et la recherche par contenu ne
-les trouve pas. Les vidéos n’affichent pas d’image d’aperçu et ne se lisent pas dans la grille.
+**Les photos HEIC**, comme celles d’un iPhone, s’ouvrent sous Windows avec deux extensions du
+Microsoft Store : l’**HEIF Image Extension** (Extension d’image HEIF), gratuite, et les **HEVC
+Video Extensions** (Extensions vidéo HEVC), payantes sur certains PC. Beaucoup de PC ont déjà
+les deux. Avec les deux, les photos HEIC ont une miniature, s’ouvrent dans la visionneuse et sont
+parcourues pour la recherche et **People**. S’il en manque une, Photos affiche **This format
+can't be opened on this PC** (Ce format ne peut pas être ouvert sur ce PC), nomme l’extension à
+installer et propose **Open Microsoft Store** (Ouvrir le Microsoft Store).
+
+**Les photos RAW** d’un appareil photo s’ouvrent sous Windows avec la **Raw Image Extension**
+(Extension d’image RAW) gratuite de Microsoft, dans le Microsoft Store. Avec elle, les photos RAW
+ajoutées sur ce PC ont une miniature, s’ouvrent dans la visionneuse et sont parcourues pour la
+recherche et **People**. Si elle manque, Photos affiche **This format can't be opened on this
+PC** (Ce format ne peut pas être ouvert sur ce PC), nomme l’extension et propose **Open
+Microsoft Store** (Ouvrir le Microsoft Store).
+
+**Pas encore sous Windows :** les vidéos n’affichent pas d’image d’aperçu et ne se lisent pas
+dans la grille.
 :::
 
 ## Comment Tenshu Photos protège vos photos {#privacy}
@@ -214,10 +239,11 @@ les trouve pas. Les vidéos n’affichent pas d’image d’aperçu et ne se lis
   {source: docs/adr/0019-storage-capacity-gating.md | ADR 0019, capacité de stockage : sans abonnement, aucun trafic vers le relais}
 
 ::: ios
-- **Photos ne lit pas la photothèque de votre appareil.** Tenshu Drive sauvegarde les photos que
-  vous choisissez, et Photos les affiche depuis votre photothèque chiffrée.
-  {source: ios/photos-ios/project.yml | Pas de PhotoKit ni de justification d’accès à la photothèque}
-  {source: store/photos/privacy-label.md | « Photos ne lit lui-même aucune photothèque »}
+- **Photos ne lit la photothèque de votre appareil qu’après l’activation de la sauvegarde.** Jusque-là,
+  il ne voit que les photos que vous choisissez. Si Tenshu Drive est installé, c’est Drive qui
+  sauvegarde, et Photos ne lit pas la photothèque.
+  {source: ios/photos-ios/Sources/PhotoBackup.swift | L’interrupteur de la sauvegarde est le seul endroit où Photos demande l’accès à la photothèque}
+  {source: store/photos/privacy-label.md | « Photos ne lit la photothèque qu’après l’activation de Réglages → Sauvegarde par l’utilisateur »}
 - **Le regroupement par personne se fait sur votre iPhone, et seulement une fois activé.** Photos
   trouve et compare les visages sur l’appareil, avec Vision d’Apple et un modèle de visages qu’il
   télécharge depuis Tenshu. Ce qu’il apprend d’un visage ne quitte jamais votre iPhone. Les noms
@@ -247,6 +273,12 @@ les trouve pas. Les vidéos n’affichent pas d’image d’aperçu et ne se lis
   ne sont jamais envoyées à un serveur pour être analysées.
   {source: docs/proposals/inference-service.md | Service d’inférence : modèles sur l’appareil, consentement à deux interrupteurs, l’absence de réponse vaut non}
   {source: store/photos/windows/en-US/description.txt | Fiche Microsoft Store de Photos : les fonctions d’IA tournent sur l’appareil}
+- **Le regroupement par personne et par animal se fait sur votre PC, et seulement une fois que
+  vous l’avez activé.** Tenshu Control trouve les visages ainsi que vos chats et vos chiens sur ce
+  PC. Ce qu’il apprend d’un visage ou d’un animal ne quitte jamais votre PC. Seuls les noms que
+  vous leur donnez sont synchronisés, conservés dans votre photothèque chiffrée comme vos albums.
+  {source: docs/sync/threat-model.md | Modèle de menace A40 : les empreintes de visage restent sur l’appareil ; les noms des personnes sont des données chiffrées du realm}
+  {source: docs/proposals/photos-ai-windows.md | IA de Photos sous Windows : Control trouve les visages et les animaux sur le PC, avec YuNet et AuraFace}
 :::
 
 ## Problèmes courants {#problems}
@@ -387,11 +419,27 @@ La ligne sous la recherche indique pourquoi :
   parcourues sur cet appareil) : laissez Tenshu Control tourner un moment, puis cherchez à
   nouveau.
 
-Les photos HEIC et RAW ajoutées sur ce PC ne sont pas encore trouvées de cette façon.
+Les photos RAW ajoutées sur ce PC sont trouvées de cette façon une fois la **Raw Image
+Extension** de Microsoft installée (voir **Premiers pas**).
 
-### Il n’y a pas de People sous Windows
+### People est vide
 
-Sous Windows, Photos ne regroupe pas encore les photos par visage.
+La ligne sous **People** (Personnes) indique pourquoi :
+
+- **To see people here, turn on "Group photos by people" for this device in Control, under
+  Settings → Models.** (Activez « Regrouper les photos par personne » pour cet appareil.)
+  Ouvrez Tenshu Control, **Settings** → **Models**, et activez-le pour ce PC.
+- **To see people here, download the face models in Control, under Settings → Models.**
+  (Téléchargez les modèles de visages.) Téléchargez-les à cet endroit.
+- **People appear after this device looks through your photos. To start now, choose Index now
+  in Control, under Settings → Models.** (Les personnes apparaissent une fois que cet appareil a
+  parcouru vos photos. Pour commencer tout de suite, choisissez « Indexer maintenant » dans
+  Control, sous Settings → Models.) Cliquez sur **Index now** (Indexer maintenant) dans Tenshu
+  Control, sous **Settings** → **Models**, pour commencer tout de suite, et laissez Control
+  tourner pendant qu’il parcourt vos photos.
+- **Control doesn't offer a face model for this device yet. Update Control, or try again later.**
+  (Control ne propose pas encore de modèle de visages pour cet appareil.) Mettez Tenshu Control à
+  jour depuis le Microsoft Store, ou réessayez plus tard.
 
 ### Plus rien ne se synchronise après un redémarrage
 
@@ -411,7 +459,7 @@ choisissez **Edit** (Modifier).
 ::: ios
 - iOS 16 ou version ultérieure, sur iPhone ou iPad.
 - Tenshu Control, installé et configuré sur le même appareil.
-- Tenshu Drive, pour sauvegarder les photos de cet appareil.
+- Pour sauvegarder les photos de cet appareil : un forfait de stockage. Tenshu Drive est facultatif.
 :::
 
 ::: android

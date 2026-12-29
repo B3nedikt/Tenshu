@@ -31,8 +31,18 @@ kotlin {
         getByName("jvmMain") {
             dependencies {
                 implementation(project(":photos-shared-ui"))
+                implementation(project(":ui-map"))
+                // The live map on macOS, Linux and Windows (`docs/proposals/desktop-basemap-renderer.md` §7, §8, §11).
+                // ⚠ On Linux and in an MSIX its natives (LWJGL, the engine) leave their jars at packaging:
+                // `scripts/linux_stage_natives.py` / `stageWindowsMapNatives` stage them and fail on any they do not know.
+                val buildOs = System.getProperty("os.name").orEmpty()
+                if (listOf("Mac", "Linux", "Windows").any { buildOs.startsWith(it, ignoreCase = true) }) {
+                    runtimeOnly(project(":ui-map-maplibre"))
+                }
                 implementation(project(":ui-core"))
                 implementation(project(":core-common"))
+                // The motion log (MotionTrace -> diagnostics/motion.log): a packaged app has no console.
+                implementation(project(":diagnostics"))
                 implementation(compose.desktop.currentOs)
                 implementation(libs.koinCore)
                 implementation(libs.koinMultiplatform)
@@ -42,7 +52,7 @@ kotlin {
                 implementation(libs.savedstate)
                 implementation(libs.savedstate.compose)
                 implementation(libs.kotlinx.coroutines.swing)
-                implementation("org.slf4j:slf4j-simple:2.0.19")
+                implementation("org.slf4j:slf4j-simple:2.0.20")
             }
         }
     }
@@ -71,6 +81,8 @@ tasks.withType<JavaExec> {
             // Dev run is not a release build: A16 developer mode lets it reach a dev-run Control, an
             // unsigned `java` process (`ControlServerCheck`).
             add("-Dtenshu.release=false")
+            // The map's tile cache per app in a dev run too (`desktopBasemapCacheDir`).
+            add("-Dtenshu.appId=photos-dev")
             // A Skiko UnsatisfiedLinkError fix on macOS only: METAL is not a Windows/Linux renderer.
             if (System.getProperty("os.name").orEmpty().startsWith("Mac", ignoreCase = true)) {
                 add("-Dskiko.renderApi=METAL")
@@ -93,7 +105,7 @@ val ffmRuntime: String? =
                 .get().metadata.installationPath.asFile.absolutePath
         }.getOrNull()
 
-val desktopMarketingVersion = "1.0.7"
+val desktopMarketingVersion = "1.0.8"
 
 // Windows MSIX (desktop-windows-port.md §5.2, W5): `:photos-desktop:packageMsix`; the Store build is
 // docs/how-to/windows-store-submission.md. The identity name is Partner Center's Package/Identity/Name (Store ID
@@ -117,6 +129,10 @@ compose.desktop {
         ffmRuntime?.let { javaHome = it }
         // The packaged twin of the `run` args: see PEER_GATE_JVM_ARGS.
         jvmArgs += PEER_GATE_JVM_ARGS
+        // A trackpad pinch on the map: Compose does not report one (`MacPinchGesture`).
+        if (System.getProperty("os.name").orEmpty().startsWith("Mac", ignoreCase = true)) {
+            jvmArgs += listOf("--add-exports", "java.desktop/com.apple.eawt.event=ALL-UNNAMED")
+        }
         // Linux packages only: no JVM Attach API, which the Linux peer gate cannot see (see drive-desktop).
         if (System.getProperty("os.name").orEmpty().startsWith("Linux", ignoreCase = true)) {
             jvmArgs += "-XX:+DisableAttachMechanism"

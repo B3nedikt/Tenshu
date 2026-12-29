@@ -62,3 +62,14 @@ fun TResult<*>.orThrow(what: String) {
         throw IllegalStateException("$what failed: ${this.error.messageOrNull() ?: this.error.schema.id}")
     }
 }
+
+/**
+ * Throws this result's own error as a [TenshuException] when it is a [TResult.Failure].
+ *
+ * For a write whose caller shows the failure to the user: the exception carries the typed error,
+ * so the screen can name it from its copy catalogue. [orThrow] is for call sites that only log,
+ * and loses the type.
+ */
+fun TResult<*>.orThrowError() {
+    if (this is TResult.Failure) throw TenshuException(error)
+}

@@ -158,17 +158,6 @@
         "other": "Couldn't register a passkey: {message}"
       }
     },
-    "getApps": {
-      "title": "Get Tenshu on your devices",
-      "body": "Install Tenshu on your phone and your data stays in sync with this browser, end-to-end encrypted.",
-      "platform": {
-        "android": "Get it on Google Play",
-        "iphone": "iPhone & iPad",
-        "mac": "Download for Mac"
-      },
-      "comingSoon": "Coming soon",
-      "continue": "Continue"
-    },
     "plan": {
       "title": "Choose a plan",
       "body": "Your plan is the encrypted storage your devices sync through. You can change it any time.",
@@ -177,6 +166,121 @@
     },
     "completing": {
       "title": "Finishing setup…"
+    }
+  },
+  "addDevice": {
+    "stepCount": "Step {step} of {total}",
+    "back": "Back",
+    "checking": "Checking your plan…",
+    "device": {
+      "android": "Android",
+      "iphone": "iPhone or iPad",
+      "mac": "Mac",
+      "windows": "Windows",
+      "linux": "Linux"
+    },
+    "planFirst": {
+      "title": "Choose a plan first",
+      "body": "Your devices sync through your plan's encrypted storage. Without a plan, a new device would stay empty. Free is enough to start."
+    },
+    "planMissing": {
+      "title": "We couldn't load your plan",
+      "body": "You're signed in, but your plan hasn't reached this browser yet. Check your connection and try again.",
+      "retry": "Try again",
+      "manage": "See your plan"
+    },
+    "choose": {
+      "planActive": "Your plan is active",
+      "title": "Add a device",
+      "body": "Connect your phone or computer, and it stays in sync with this browser, end-to-end encrypted. Which one is it?",
+      "phones": "Phone or tablet",
+      "computers": "Computer",
+      "comingSoon": "Coming soon",
+      "later": "I'll do this later"
+    },
+    "install": {
+      "title": {
+        "android": "Get Tenshu Control on your phone",
+        "iphone": "Get Tenshu Control on your iPhone",
+        "mac": "Get Tenshu Control on your Mac",
+        "windows": "Get Tenshu Control on your PC",
+        "linux": "Get Tenshu Control on your computer"
+      },
+      "body": "Tenshu Control holds your keys and connects your apps, so it comes first.",
+      "scan": "Scan this with your phone's camera to open Google Play.",
+      "qrAlt": "QR code for the app's store page",
+      "get": {
+        "android": "Open Google Play",
+        "iphone": "Open the App Store",
+        "mac": "Open the download page",
+        "windows": "Open the Microsoft Store",
+        "linux": "Open the install page"
+      },
+      "otherComputer": "Setting up a different computer? Open this address there:",
+      "installed": "It's installed"
+    },
+    "connect": {
+      "title": {
+        "scan": "Scan this code in Tenshu Control",
+        "paste": "Copy this code into Tenshu Control"
+      },
+      "step": {
+        "open": "Open Tenshu Control on your phone.",
+        "openHere": "Open Tenshu Control.",
+        "existing": "Choose <b>I have Tenshu on another device</b>.",
+        "scan": "Hold the phone up to this code.",
+        "copy": "Copy the code below.",
+        "paste": "Choose <b>Enter code instead</b> and paste the code.",
+        "name": "Give the device a name and choose <b>Continue</b>.",
+        "return": "Come back here to approve it."
+      },
+      "notFresh": "Not “Start fresh on this device”: that would create a second, separate realm.",
+      "code": {
+        "instead": "Can't scan? Copy the code instead",
+        "copy": "Pairing code"
+      },
+      "otherScreen": "Setting up a different device? It can scan this with its camera instead.",
+      "preparing": "Preparing your code…",
+      "waiting": "Waiting for your device…",
+      "keepOpen": "Keep this page open until the device is added.",
+      "afterMismatch": "That device wasn't added. Check that it runs the latest version of Tenshu Control, then use the new code below.",
+      "failedTitle": "We couldn't prepare a code",
+      "failedNetwork": "We can't reach the Tenshu relay. Check your connection and try again.",
+      "failedOther": "Something went wrong. Try again.",
+      "unrecognizedTitle": "This browser needs to be connected again",
+      "unrecognized": "The Tenshu relay no longer recognizes this browser, so it can't add devices. Disconnect it, then connect it again from another device or with your recovery phrase.",
+      "retry": "Try again"
+    },
+    "confirm": {
+      "title": "Does your device show this code?",
+      "titleNoCode": "Is this your device?",
+      "wantsToJoin": "“{device}” wants to join your realm.",
+      "noCode": "There is no code to compare. Add it only if you are setting up this device right now.",
+      "versionHint": "If the codes don't match, don't continue. Make sure both devices are on the latest version of Tenshu.",
+      "match": "The codes match, add it",
+      "noMatch": "They don't match",
+      "add": "Add this device",
+      "notMine": "That's not my device",
+      "adding": "Adding…",
+      "error": {
+        "network": "We can't reach the Tenshu relay. Check your connection and try again.",
+        "deviceRemoved": "That device was removed from your realm before, so it can't rejoin as the same device. Choose “Forget this device” on it, then add it again.",
+        "approverRevoked": "This browser can no longer add devices. Remove it and pair it again from another device.",
+        "other": "The device couldn't be added. Try again."
+      }
+    },
+    "done": {
+      "title": "{device} is connected",
+      "body": "Finish the last steps in Tenshu Control there. Your data arrives over the next few minutes.",
+      "driveTitle": "Next, get Tenshu Drive there",
+      "driveBody": "Control connects the device. Drive is the app that shows your files.",
+      "finish": "Go to Tenshu",
+      "another": "Add another device"
+    },
+    "card": {
+      "title": "Add your phone or computer",
+      "body": "This browser is your only device so far. A second one keeps your data if this browser is cleared.",
+      "cta": "Add a device"
     }
   },
   "locked": {

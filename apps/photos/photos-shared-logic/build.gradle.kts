@@ -17,7 +17,7 @@ kotlin {
 
     android {
         namespace = "app.tenshu.photos.logic"
-        compileSdk = 37
+        compileSdk { version = release(37) { minorApiLevel = 2 } }
         minSdk = 24
     }
 
@@ -34,6 +34,8 @@ kotlin {
         getByName("commonMain") {
             dependencies {
                 api(project(":file-service"))
+                // `StreamingContentHandle`: the range stream the viewer plays a video from.
+                api(project(":sync-service"))
                 api(project(":file-service-common"))
                 api(project(":file-service-client"))
                 api(project(":core-common"))
@@ -59,8 +61,16 @@ kotlin {
                 // device, and writes nothing to the contact (`photos-people-and-pets.md` F6c.10).
                 api(project(":contact-service"))
                 api(project(":contact-service-client"))
+                // PS-2: which country a photo was taken in, offline (`photos-places-map.md` §3.2).
+                // `api`: `PhotosRepository.photosInCountries` and the search copy name its types.
+                // ⚠ It carries the border table as a string constant (≈0.7 MB in an APK, more on iOS).
+                api(project(":country-lookup"))
                 // PH-4: the shared ingest-source registry behind the Settings tab.
                 api(project(":app-ingest"))
+                // OB-6/OB-6b: *Find places by name online* asks Control's `forwardGeocode` (`photos-feature-onboarding.md` §19).
+                // Here, not in photos-shared-ui, so the iOS app (SwiftUI, no Compose) reaches it too.
+                implementation(project(":map-region-service"))
+                implementation(project(":map-region-service-client"))
                 // K-4: the feed's keyset pager. `api`, not `implementation`, because the view
                 // model's `Flow<PagingData<…>>` is paging-common's type in the public surface —
                 // the same reason `:drive-shared-logic` exposes it.

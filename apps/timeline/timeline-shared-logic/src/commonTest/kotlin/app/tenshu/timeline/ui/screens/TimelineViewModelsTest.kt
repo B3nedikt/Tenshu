@@ -55,15 +55,19 @@ class TimelineViewModelsTest {
     }
 
     @Test
-    fun home_seedsAllTabs() = vmTest { vms ->
+    fun home_seedsItsTabs_placesOnFirstShow() = vmTest { vms ->
         val vm = vms.own(TimelineHomeViewModel(repo))
         val s = vm.uiState.value
         assertEquals(HomeTab.Home, s.tab)
         assertEquals(3, s.days.size)
         assertEquals("Hamburg", s.suggestion?.title)
         assertEquals(listOf("Lisbon"), s.boundTrips.map { it.title })
-        assertEquals(8, s.places.size)
+        // Places waits for its tab: it reads the whole history, which Home must not wait behind.
+        assertEquals(emptyList(), s.places)
+        assertEquals(false, s.placesLoaded)
         assertEquals(6, s.activities.size)
+        vm.selectTab(HomeTab.Places)
+        assertEquals(8, vm.uiState.value.places.size)
         assertEquals(0.7f, s.personalisationStrength)
     }
 

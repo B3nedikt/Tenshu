@@ -1,5 +1,7 @@
 package app.tenshu.drive.data
 
+import org.tenshu.sync.StreamingContentHandle
+
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals

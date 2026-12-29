@@ -31,6 +31,8 @@ class SqliteAccountWitnessStore(private val db: RelayDatabase) : AccountWitnessR
         stored += row
     }
 
+    override fun isKnown(ownerId: String, witness: String, deviceId: String): Boolean = Row(ownerId, witness, deviceId) in stored
+
     override fun devices(ownerId: String, witness: String): Set<String> = db.withConnection { conn ->
         conn.prepareStatement("SELECT device_id FROM account_witness WHERE owner_id = ? AND witness = ?").use { ps ->
             ps.setString(1, ownerId)

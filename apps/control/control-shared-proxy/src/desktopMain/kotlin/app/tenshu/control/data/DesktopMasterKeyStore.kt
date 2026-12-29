@@ -3,8 +3,12 @@ package app.tenshu.control.data
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.nio.channels.FileChannel
+import java.nio.file.AccessDeniedException
 import java.nio.file.Files
+import java.nio.file.Path
 import java.nio.file.StandardCopyOption
+import java.nio.file.StandardOpenOption
 import java.security.SecureRandom
 import java.util.Base64
 import java.util.Properties
@@ -196,39 +200,7 @@ class DesktopMasterKeyStore(
         val props = Properties().apply { secrets.forEach { (k, v) -> setProperty(k, v) } }
         val plain = ByteArrayOutputStream().also { props.store(it, null) }.toByteArray()
         val blob = encrypt(key, plain)
-        // Atomic replace so a crash mid-write can't leave a truncated blob.
-        // ⚠⚠ The temp name is unique PER WRITE. `@Synchronized` only orders writers inside one
-        // instance; two processes (or two instances) over the same directory each own a lock of
-        // their own, and with one fixed `secrets.enc.tmp` the first rename took the other's temp
-        // file away and the second threw NoSuchFileException. Same directory, so the move stays
-        // a same-filesystem atomic rename; last writer wins, never a torn blob.
-        val tmp = Files.createTempFile(file.parentFile.toPath(), file.name + ".", ".tmp")
-        try {
-            Files.write(tmp, blob)
-            replaceAtomically(tmp, file.toPath())
-        } finally {
-            Files.deleteIfExists(tmp)
-        }
-    }
-
-    /**
-     * The atomic rename of [persist]. ⚠ On Windows `MoveFileEx(REPLACE_EXISTING)` fails with
-     * `ERROR_ACCESS_DENIED` while another writer's replace of the same target is still in flight —
-     * the very race the unique temp name above is for (measured: `concurrentWritersOnOneDirectory_
-     * neverCollideOnTheTempFile` red on Windows without this). It clears within milliseconds, so the
-     * move is retried briefly there; last writer still wins. Elsewhere access denied is real and thrown.
-     */
-    private fun replaceAtomically(tmp: java.nio.file.Path, target: java.nio.file.Path) {
-        var attempt = 0
-        while (true) {
-            try {
-                Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
-                return
-            } catch (e: java.nio.file.AccessDeniedException) {
-                if (!IS_WINDOWS || ++attempt >= WINDOWS_REPLACE_ATTEMPTS) throw e
-                Thread.sleep(WINDOWS_REPLACE_BACKOFF_MS)
-            }
-        }
+        replaceFile(file, blob)
     }
 
     private fun encrypt(key: ByteArray, plaintext: ByteArray): ByteArray {
@@ -250,9 +222,6 @@ class DesktopMasterKeyStore(
     }
 
     private companion object {
-        val IS_WINDOWS = System.getProperty("os.name").orEmpty().startsWith("Windows", ignoreCase = true)
-        const val WINDOWS_REPLACE_ATTEMPTS = 50
-        const val WINDOWS_REPLACE_BACKOFF_MS = 10L
         const val TRANSFORMATION = "AES/GCM/NoPadding"
         const val NONCE_LEN = 12
         const val GCM_TAG_BITS = 128
@@ -465,10 +434,51 @@ class DpapiWrappingKeyStore(
  * Moves an unreadable secrets file aside as `<name>.unreadable-<epochMillis>` and returns where, or null when it
  * could not be moved (it is then left where it is).
  */
-internal fun keepAside(file: File): File? {
+fun keepAside(file: File): File? {
     val aside = File(file.parentFile, "${file.name}.unreadable-${System.currentTimeMillis()}")
     return runCatching { Files.move(file.toPath(), aside.toPath()) }.map { aside }.getOrNull()
 }
+
+/**
+ * Puts [bytes] in the place of [file]: after a crash or a power cut there is the old content or the new, never a part of it.
+ *
+ * ⚠⚠ The temp name is unique per write. Two processes over the same directory each have locks of their own, and with one
+ * fixed name the first rename took the other's temp file away. Same directory, so the move stays a rename; the last writer wins.
+ * ⚠ The bytes are on disk before the rename: the other way round a power cut leaves an empty file, and an empty
+ * `secrets.enc` reads as a device that was never set up.
+ */
+internal fun replaceFile(file: File, bytes: ByteArray) {
+    val tmp = Files.createTempFile(file.absoluteFile.parentFile.toPath(), file.name + ".", ".tmp")
+    try {
+        Files.write(tmp, bytes)
+        FileChannel.open(tmp, StandardOpenOption.WRITE).use { it.force(true) }
+        replaceAtomically(tmp, file.toPath())
+    } finally {
+        Files.deleteIfExists(tmp)
+    }
+}
+
+/**
+ * ⚠ On Windows `MoveFileEx(REPLACE_EXISTING)` fails with `ERROR_ACCESS_DENIED` while another writer's replace of the same
+ * target is still in flight (`concurrentWritersOnOneDirectory_neverCollideOnTheTempFile`). It clears within milliseconds,
+ * so the move is retried briefly there. Elsewhere access denied is real and thrown.
+ */
+private fun replaceAtomically(tmp: Path, target: Path) {
+    var attempt = 0
+    while (true) {
+        try {
+            Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+            return
+        } catch (e: AccessDeniedException) {
+            if (!IS_WINDOWS || ++attempt >= WINDOWS_REPLACE_ATTEMPTS) throw e
+            Thread.sleep(WINDOWS_REPLACE_BACKOFF_MS)
+        }
+    }
+}
+
+private val IS_WINDOWS = System.getProperty("os.name").orEmpty().startsWith("Windows", ignoreCase = true)
+private const val WINDOWS_REPLACE_ATTEMPTS = 50
+private const val WINDOWS_REPLACE_BACKOFF_MS = 10L
 
 /** [WrappingKeyStore] that never persists — forces [DesktopMasterKeyStore] into its in-memory fallback. */
 object NoWrappingKeyStore : WrappingKeyStore {

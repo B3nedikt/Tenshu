@@ -177,6 +177,27 @@ class DefaultRegionDownloaderTest {
     }
 
     @Test
+    fun refusesTheWholeWorldRegionBeforeFetchingAByte() = runTest {
+        // ⚠⚠ ~70 GB: streamed by every device, downloaded by none (maps-region-delivery.md §6.1). The
+        // client serves the path, so a download that went ahead would land it: the refusal must come first.
+        val bundle = "PLANET".encodeToByteArray()
+        val world = entryFor(bundle).copy(regionId = "global", coverage = "-180,-90,180,90")
+        val store = FakeRegionStore()
+        val downloader = DefaultRegionDownloader(
+            httpClient = mockClientServing("/${world.path}", bundle),
+            baseUrl = "https://tiles.test",
+            scope = backgroundScope,
+            liveness = BackgroundLiveness(),
+            progress = RegionDownloadProgressHolder(),
+            catalogSource = FakeRegionCatalogSource(RegionCatalogData(1, "2026-07", listOf(world))),
+            store = store,
+        )
+        assertFailsWith<WholeWorldRegionNotDownloadableException> { downloader.download("global") }
+        assertTrue(store.installed().isEmpty())
+        assertFalse(store.hasStaged("global"))
+    }
+
+    @Test
     fun downloadSurvivesItsCallerBeingCancelled_andLivenessReleasesWhenDone() =
         runTest(timeout = SURVIVE_TIMEOUT) {
             // The whole point of running the fetch on a process-lifetime scope + BackgroundLiveness: when the

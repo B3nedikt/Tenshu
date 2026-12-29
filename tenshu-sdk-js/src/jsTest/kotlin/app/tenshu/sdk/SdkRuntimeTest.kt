@@ -1,6 +1,9 @@
 package app.tenshu.sdk
 
+import app.tenshu.sdk.internal.JsRuntime
+import kotlinx.coroutines.await
 import kotlin.test.BeforeTest
+import kotlin.test.assertTrue
 
 // Unreachable relay sink for the in-process runtime tests. Port 9 is the RFC 863
 // Discard service — unbound on CI, so any background relay request fails fast
@@ -33,5 +36,22 @@ abstract class SdkRuntimeTest {
     @BeforeTest
     fun configureRelaySink() {
         TenshuSdk.configure(TEST_RELAY_SINK_URL)
+    }
+
+    /**
+     * Runs [body] in a realm, as a signed-in browser has one. `Realm.create` answers `ok: false`
+     * against the sink but has enabled sync locally first. Locked again afterwards, so suites that
+     * expect no realm keep that state.
+     */
+    protected suspend fun inARealm(body: suspend () -> Unit) {
+        JsRuntime.awaitReady()
+        val created = !JsRuntime.syncManager.isEnabled()
+        if (created) Realm.create(Bip39.generateMnemonic(), "sdk-runtime-test-device").await()
+        try {
+            assertTrue(JsRuntime.syncManager.isEnabled(), "precondition: the runtime holds a realm")
+            body()
+        } finally {
+            if (created) JsRuntime.syncManager.lock()
+        }
     }
 }

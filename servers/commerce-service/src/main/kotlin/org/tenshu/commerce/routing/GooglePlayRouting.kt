@@ -6,6 +6,8 @@ import io.ktor.server.request.receiveText
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.post
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -15,6 +17,7 @@ import kotlinx.serialization.json.jsonObject
 import org.slf4j.LoggerFactory
 import org.tenshu.commerce.BillingRules
 import org.tenshu.commerce.PurchaseRail
+import org.tenshu.commerce.RateLimiter
 import org.tenshu.commerce.SessionTokens
 import org.tenshu.commerce.constantTimeEquals
 import org.tenshu.commerce.play.GooglePlayClient
@@ -26,6 +29,7 @@ import org.tenshu.commerce.store.CommerceStore
 import org.tenshu.commerce.store.EntitlementHistory
 import org.tenshu.commerce.store.EntitlementSource
 import org.tenshu.commerce.store.Rail
+import org.tenshu.commerce.stripe.StripeClient
 import java.util.Base64
 
 private val log = LoggerFactory.getLogger("org.tenshu.commerce.routing.GooglePlayRouting")
@@ -59,6 +63,11 @@ fun Route.configureGooglePlayRouting(
     stripe: StripeSupport?,
     store: CommerceStore,
     now: () -> Long = System::currentTimeMillis,
+    /**
+     * What one account may have checked per hour: every request costs a call on our Play quota, which all customers share, and
+     * with it their purchases and Play's notifications.
+     */
+    checksPerAccount: RateLimiter = RateLimiter(limit = PLAY_CHECKS_PER_HOUR, windowMs = AccountRateLimits.HOUR_MS),
 ) {
     post("/commerce/iap/google/verify") {
         if (play == null) {
@@ -82,6 +91,12 @@ fun Route.configureGooglePlayRouting(
             call.respond(HttpStatusCode.Forbidden, mapOf("error" to "account_closed"))
             return@post
         }
+        if (!checksPerAccount.tryAcquire("google:${account.id}", nowMs)) {
+            // ⚠⚠ Never a 4xx, `429` included: the app takes one as commerce's last word on the purchase and stops trying,
+            // and Play refunds a paid plan that nobody acknowledges.
+            call.respond(HttpStatusCode.ServiceUnavailable, mapOf("error" to "rate_limited"))
+            return@post
+        }
         val subscription = when (val lookup = play.client.subscription(request.purchaseToken)) {
             PlayLookup.Failed -> {
                 call.respond(HttpStatusCode.BadGateway, mapOf("error" to "google_error"))
@@ -93,9 +108,9 @@ fun Route.configureGooglePlayRouting(
             }
             is PlayLookup.Found -> lookup.subscription
         }
-        // ⚠⚠ The purchase must name THIS account. Without the check, a token from one account's
+        // ⚠⚠ The purchase must belong to THIS account. Without the check, a token from one account's
         // purchase could be replayed by another session to get the plan for free.
-        if (subscription.obfuscatedAccountId != account.id) {
+        if (store.accountOf(request.purchaseToken, subscription)?.id != account.id) {
             call.respond(HttpStatusCode.Forbidden, mapOf("error" to "account_mismatch"))
             return@post
         }
@@ -108,56 +123,17 @@ fun Route.configureGooglePlayRouting(
             call.respond(HttpStatusCode.Conflict, mapOf("error" to "not_active"))
             return@post
         }
-        // ⚠⚠ Never a second Google subscription beside the one this account already holds. The
-        // app replaces it (a subscription replacement, whose new token links back to the old
-        // one); a new token that does not link to the one we hold while that one still entitles
-        // is a second subscription billing in parallel. Refused ⇒ not acknowledged ⇒ refunded.
-        val held = account.iapOriginalTxnId?.takeIf { account.rail == Rail.IapGoogle }
-        if (held != null && held != request.purchaseToken && subscription.linkedPurchaseToken != held) {
-            when (val previous = play.client.subscription(held)) {
-                PlayLookup.Failed -> {
-                    call.respond(HttpStatusCode.BadGateway, mapOf("error" to "google_error"))
-                    return@post
-                }
-                PlayLookup.NotFound -> Unit
-                // ⚠ On hold or paused counts as held: Play may still recover the payment and renew
-                // it, yet queryPurchases does not return it, so the app bought without replacing.
-                is PlayLookup.Found -> if (previous.subscription.stillHeldAt(nowMs)) {
-                    call.respond(HttpStatusCode.Conflict, mapOf("error" to "google_subscription_not_replaced"))
-                    return@post
-                }
-            }
-        }
-        // Never pay twice (D6), across every account of the realm — the rule `/billing` offers by.
-        // Refused ⇒ not acknowledged ⇒ Play refunds it. Another rail's plan on THIS account is
-        // stopped below instead.
-        val reason = BillingRules.realmRefusal(
-            store.realmPlans(store.realmAccountIds(account.id), nowMs), account.id, productId, PurchaseRail.Google,
-        )
-        if (reason != null) {
-            call.respond(HttpStatusCode.Conflict, mapOf("error" to reason))
-            return@post
-        }
-
-        recordGoogleGrant(store, account.id, productId, subscription, nowMs)
-        store.setStoreRail(account.id, Rail.IapGoogle, request.purchaseToken)
-        if (!subscription.acknowledged &&
-            !play.client.acknowledge(subscription.productId!!, request.purchaseToken)
-        ) {
-            // Retryable: the grant is idempotent, and an unacknowledged purchase stays refundable.
-            call.respond(HttpStatusCode.BadGateway, mapOf("error" to "google_error"))
-            return@post
-        }
-        // A Stripe plan on this account moves here (D6): refund its unused time and cancel it.
-        val customerId = account.stripeCustomerId?.takeIf { it.isNotBlank() }
-        if (customerId != null && stripe != null) {
-            val billing = stripe.client.billingSubscriptions(customerId)
-            if (billing == null || (billing.isNotEmpty() && stripe.client.refundUnusedAndCancel(customerId, nowMs) == null)) {
-                // Retryable: verify is idempotent and the Stripe refund carries an idempotency key.
-                call.respond(HttpStatusCode.BadGateway, mapOf("error" to "previous_plan_not_stopped"))
+        when (val booking = bookGooglePurchase(play, stripe, store, account.id, request.purchaseToken, subscription, productId, nowMs)) {
+            Booking.Done -> Unit
+            // Not acknowledged ⇒ Play refunds it.
+            is Booking.Refused -> {
+                call.respond(HttpStatusCode.Conflict, mapOf("error" to booking.reason))
                 return@post
             }
-            store.endEntitlements(account.id, EntitlementSource.Stripe, nowMs)
+            is Booking.Retry -> {
+                call.respond(HttpStatusCode.BadGateway, mapOf("error" to booking.error))
+                return@post
+            }
         }
         call.respond(
             HttpStatusCode.OK,
@@ -193,54 +169,12 @@ fun Route.configureGooglePlayRouting(
             PlayLookup.NotFound -> null
             is PlayLookup.Found -> lookup.subscription
         }
-        val account = subscription?.obfuscatedAccountId?.let(store::findAccountById)
+        val account = subscription?.let { store.accountOf(notification.purchaseToken, it) }
         if (subscription == null || account == null) {
             call.respond(HttpStatusCode.OK, mapOf("status" to "ignored"))
             return@post
         }
         val productId = subscription.productId?.let(play.products::get)
-        if (account.iapOriginalTxnId != notification.purchaseToken) {
-            // ⚠⚠ Only the account's CURRENT token may change its grants. An upgrade inside Play
-            // replaces the purchase with a new token, and the old one then reports EXPIRED —
-            // ending the account's Google grants on that would take away the plan it upgraded to.
-            // The new token is adopted instead (Google's own guidance): it names this account
-            // (found by its obfuscatedAccountId) and links back to the token we hold.
-            val linksToHeld = account.iapOriginalTxnId != null &&
-                subscription.linkedPurchaseToken == account.iapOriginalTxnId &&
-                account.rail == Rail.IapGoogle
-            if (!linksToHeld) {
-                call.respond(HttpStatusCode.OK, mapOf("status" to "ignored"))
-                return@post
-            }
-            if (account.status == AccountStatus.Closed) {
-                // A re-signup in Play's subscription centre (it links back too) on a closed account:
-                // stopped like any renewal of one, below — never adopted.
-                if (!cancelForClosedAccount(play, subscription, notification.purchaseToken)) {
-                    call.respond(HttpStatusCode.ServiceUnavailable, mapOf("error" to "google_error"))
-                    return@post
-                }
-                call.respond(HttpStatusCode.OK, mapOf("status" to "closed"))
-                return@post
-            }
-            if (productId == null || !subscription.entitlesAt(nowMs)) {
-                call.respond(HttpStatusCode.OK, mapOf("status" to "ignored"))
-                return@post
-            }
-            // ⚠⚠ The realm rule, as verify applies it. A linked token is not only an in-app
-            // upgrade: a re-signup of a cancelled-but-running subscription in Play's subscription
-            // centre links back too, without our app and without /billing. Adopting it over a plan
-            // another account of the realm pays for would bill twice. Refused ⇒ ignored and left
-            // unacknowledged ⇒ Play refunds it — the same net verify relies on.
-            val reason = BillingRules.realmRefusal(
-                store.realmPlans(store.realmAccountIds(account.id), nowMs), account.id, productId, PurchaseRail.Google,
-            )
-            if (reason != null) {
-                log.warn("RTDN: not adopting a linked Google purchase ({}); Play refunds it unacknowledged", reason)
-                call.respond(HttpStatusCode.OK, mapOf("status" to "ignored"))
-                return@post
-            }
-            store.setStoreRail(account.id, Rail.IapGoogle, notification.purchaseToken)
-        }
         if (account.status == AccountStatus.Closed) {
             // A closed account is never granted (CE-5). Closing cancelled its renewals; a renewal
             // arriving anyway (the user restored it, or the close-time call failed) cancels again,
@@ -250,6 +184,29 @@ fun Route.configureGooglePlayRouting(
                 return@post
             }
             call.respond(HttpStatusCode.OK, mapOf("status" to "closed"))
+            return@post
+        }
+        if (account.iapOriginalTxnId != notification.purchaseToken) {
+            // ⚠⚠ Only the account's CURRENT token may end its grants. An upgrade inside Play
+            // replaces the purchase with a new token, and the old one then reports EXPIRED —
+            // ending the account's Google grants on that would take away the plan it upgraded to.
+            // ⚠ One that was cancelled before anybody booked it is left to Play's refund: it may be one that was refused
+            // here, and whoever still opens the app gets it through verify.
+            if (productId == null || !subscription.renewsAt(nowMs)) {
+                call.respond(HttpStatusCode.OK, mapOf("status" to "ignored"))
+                return@post
+            }
+            // ⚠⚠ A purchase the app has not handed over, or never will: it was closed while Play charged, or the user
+            // resubscribed in the Play Store. Nobody else acknowledges it, and Play takes the plan away again after three
+            // days. Held to the same rules as one that comes through verify.
+            when (val booking = bookGooglePurchase(play, stripe, store, account.id, notification.purchaseToken, subscription, productId, nowMs)) {
+                Booking.Done -> call.respond(HttpStatusCode.OK, mapOf("status" to "ok"))
+                is Booking.Refused -> {
+                    log.warn("RTDN: not booking a Google purchase ({}); Play refunds it unacknowledged", booking.reason)
+                    call.respond(HttpStatusCode.OK, mapOf("status" to "ignored"))
+                }
+                is Booking.Retry -> call.respond(HttpStatusCode.ServiceUnavailable, mapOf("error" to booking.error))
+            }
             return@post
         }
         // ⚠ The re-read state alone decides. A voided-purchase notification can be a refund of one
@@ -272,13 +229,98 @@ fun Route.configureGooglePlayRouting(
     }
 }
 
+/**
+ * Above what one person causes in an hour. ⚠ Not only purchases count: the app sends the plan it already holds each time
+ * its Services screen comes up, on every device. Past it a new purchase waits, and that screen tries again.
+ */
+internal const val PLAY_CHECKS_PER_HOUR = 30
+
+/**
+ * Whose purchase [token] is: the account the app named when it launched it. ⚠ Play names none for one the user made in the
+ * Play Store's own subscription screen; that one belongs to whoever held the subscription it continues.
+ */
+private fun CommerceStore.accountOf(token: String, subscription: PlaySubscription): Account? {
+    subscription.obfuscatedAccountId?.let { return findAccountById(it) }
+    return subscription.lapsedAccountId?.let(::findAccountById)
+        ?: listOfNotNull(token, subscription.linkedPurchaseToken, subscription.lapsedPurchaseToken)
+            .firstNotNullOfOrNull(::findAccountByStoreRef)
+}
+
+private sealed interface Booking {
+    data object Done : Booking
+
+    /** Never acknowledged, so Play gives the money back. */
+    class Refused(val reason: String) : Booking
+
+    /** What was done stays done, and doing it again is harmless. */
+    class Retry(val error: String) : Booking
+}
+
+/** ⚠ The app and Play report one purchase within the same second. One account at a time, or both book it. */
+private val bookings = List(64) { Mutex() }
+
+/** Book a running [subscription] that [accountId] has bought, acknowledge it, and stop the Stripe plan it replaces. */
+private suspend fun bookGooglePurchase(
+    play: GooglePlaySupport,
+    stripe: StripeSupport?,
+    store: CommerceStore,
+    accountId: String,
+    token: String,
+    subscription: PlaySubscription,
+    productId: String,
+    nowMs: Long,
+): Booking = bookings[accountId.hashCode().mod(bookings.size)].withLock {
+    val account = store.findAccountById(accountId) ?: return Booking.Refused("unknown_account")
+    // ⚠⚠ Never a second Google subscription beside the one this account already holds. The
+    // app replaces it (a subscription replacement, whose new token links back to the old
+    // one); a new token that does not link to the one we hold while that one still entitles
+    // is a second subscription billing in parallel.
+    val held = account.iapOriginalTxnId?.takeIf { account.rail == Rail.IapGoogle }
+    if (held != null && held != token && subscription.linkedPurchaseToken != held) {
+        when (val previous = play.client.subscription(held)) {
+            PlayLookup.Failed -> return Booking.Retry("google_error")
+            PlayLookup.NotFound -> Unit
+            // ⚠ On hold or paused counts as held: Play may still recover the payment and renew
+            // it, yet queryPurchases does not return it, so the app bought without replacing.
+            is PlayLookup.Found -> if (previous.subscription.stillHeldAt(nowMs)) {
+                return Booking.Refused("google_subscription_not_replaced")
+            }
+        }
+    }
+    // ⚠⚠ Asked again: the account can have been closed while Play answered. Acknowledged, its money would be gone for nothing.
+    suspend fun closedSince(): Booking? = when {
+        store.findAccountById(accountId)?.status != AccountStatus.Closed -> null
+        cancelForClosedAccount(play, subscription, token) -> Booking.Refused("account_closed")
+        else -> Booking.Retry("google_error")
+    }
+    closedSince()?.let { return it }
+    // Never pay twice (D6), across every account of the realm — the rule `/billing` offers by.
+    // Another rail's plan on THIS account is stopped below instead.
+    BillingRules.realmRefusal(
+        store.realmPlans(store.realmAccountIds(account.id), nowMs), account.id, productId, PurchaseRail.Google,
+    )?.let { return Booking.Refused(it) }
+
+    recordGoogleGrant(store, account.id, productId, subscription, nowMs)
+    store.setStoreRail(account.id, Rail.IapGoogle, token)
+    // ⚠ Once more, now that the token is on the account: a closure from here on finds it and stops it itself.
+    closedSince()?.let { return it }
+    if (!subscription.acknowledged && !play.client.acknowledge(subscription.productId!!, token)) {
+        return Booking.Retry("google_error")
+    }
+    // A Stripe plan on this account moves here (D6): refund its unused time and cancel it. Not only this is tried again when
+    // it fails: `SubscriptionCanceller` finds the two plans side by side.
+    if (stripe != null && !stopStripeForGooglePlan(stripe.client, store, account, nowMs)) {
+        return Booking.Retry("previous_plan_not_stopped")
+    }
+    Booking.Done
+}
+
 /** Stop [subscription] renewing because its account is closed. True when nothing will renew. */
 private suspend fun cancelForClosedAccount(play: GooglePlaySupport, subscription: PlaySubscription, token: String): Boolean =
     subscription.state in PlaySubscription.ENDED_STATES || play.client.cancelRenewals(token)
 
 /**
  * Book [subscription]'s paid period as a Google grant, once: a renewal extends the expiry and so
-
  * appends a new row, while a re-delivered verify or notification for the same period adds nothing.
  */
 private fun recordGoogleGrant(
@@ -309,6 +351,21 @@ private fun recordGoogleGrant(
 }
 
 /**
+ * Stop the Stripe plan of an account that bills through Google now (D6): refund its unused time and cancel it. True when
+ * nothing is left billing there. Safe to repeat, as the refund is ([StripeClient.refundUnusedAndCancel]).
+ */
+internal suspend fun stopStripeForGooglePlan(stripe: StripeClient, store: CommerceStore, account: Account, nowMs: Long): Boolean {
+    val customerId = account.stripeCustomerId?.takeIf { it.isNotBlank() } ?: return true
+    val billing = stripe.billingSubscriptions(customerId) ?: return false
+    if (billing.isNotEmpty() && stripe.refundUnusedAndCancel(customerId, nowMs) == null) return false
+    store.endEntitlements(account.id, EntitlementSource.Stripe, nowMs)
+    return true
+}
+
+/** Whether [stopGoogleForStripePurchase] would have a subscription to look at. */
+internal fun Account.hasGooglePlan(): Boolean = status != AccountStatus.Closed && rail == Rail.IapGoogle && iapOriginalTxnId != null
+
+/**
  * Stop a Google subscription because the account just paid for a plan on Stripe (D6, the
  * Google → Stripe direction). True when nothing is left billing on Google.
  *
@@ -327,7 +384,7 @@ internal suspend fun stopGoogleForStripePurchase(
     // A closed account is granted nothing (the webhook refuses it), and closing already stopped
     // its Google renewals (SubscriptionCanceller): nothing to revoke on its behalf here.
     if (account.status == AccountStatus.Closed) return true
-    val token = account.iapOriginalTxnId?.takeIf { account.rail == Rail.IapGoogle } ?: return true
+    val token = account.iapOriginalTxnId?.takeIf { account.hasGooglePlan() } ?: return true
     if (play == null) {
         val running = store.listEntitlementHistory(account.id).any {
             it.source == EntitlementSource.IapGoogle && it.validUntil >= nowMs

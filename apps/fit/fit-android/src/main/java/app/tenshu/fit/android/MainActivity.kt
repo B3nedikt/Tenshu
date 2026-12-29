@@ -1,5 +1,6 @@
 package app.tenshu.fit.android
 
+import app.tenshu.fit.model.ImportStatus
 import org.tenshu.core.common.app.OpenTargetIntents
 import org.tenshu.core.common.app.OpenTargetInbox
 import android.content.Intent
@@ -40,7 +41,7 @@ private const val TAG = "TenshuFit"
 
 // Fit Android entry point (docs/proposals/fit-app.md). ComponentActivity provides
 // ViewModelStore / SavedState / Lifecycle owners for free, so the shell is just
-// TenshuTheme { App(openTargets = this@MainActivity.openTargets.targets) }.
+// TenshuTheme { App(openTargets = this@MainActivity.openTargets.unhandledTargets) }.
 //
 // P5.2: on launch, if Health Connect is available we ensure the read permissions and pull real
 // data through the import seam (repository.startImport → HealthConnectImporter → HealthImportWriter).
@@ -139,10 +140,14 @@ class MainActivity : ComponentActivity() {
         filePicker.attach(this) { pickHealthFile.launch(arrayOf("*/*")) }
         setContent {
             TenshuTheme {
-                App()
+                // ⚠⚠ The whole receiving half: without it a cross-app open is delivered, the app comes
+                // forward, and nothing navigates (`control-cross-app-open.md` §5l.3, §5n). ⚠ Not
+                // `targets`: a rotation re-collects, and a replayed target would replace the stack again.
+                App(openTargets = this@MainActivity.openTargets.unhandledTargets)
             }
         }
-        ensureHealthConnect()
+        // Asked on a launch only: a rotation recreates this Activity, and would ask again each time.
+        ensureHealthConnect(mayPrompt = savedInstanceState == null)
         maybeOpenRecording(intent)
     }
 
@@ -239,7 +244,7 @@ class MainActivity : ComponentActivity() {
      * one here raced it — two concurrent imports writing the same rows, with the loser's stale
      * outcome free to overwrite the winner's status.
      */
-    private fun ensureHealthConnect() {
+    private fun ensureHealthConnect(mayPrompt: Boolean) {
         Log.i(TAG, "ensureHealthConnect: sdkStatus=${healthImporter.statusDescription()}")
         if (!healthImporter.isHealthConnectAvailable()) {
             Log.w(TAG, "ensureHealthConnect: Health Connect unavailable → no live import on this device")
@@ -251,6 +256,13 @@ class MainActivity : ComponentActivity() {
             repository.refreshHistoryAccess()
             if (healthImporter.hasAllPermissions()) {
                 Log.i(TAG, "ensureHealthConnect: permissions in place — the first-run import covers it")
+            } else if (!mayPrompt) {
+                // Nothing to read, but the attempt is what puts up the banner that says why. Only
+                // after a process death: otherwise the status already says what last happened.
+                if (repository.importStatus().value is ImportStatus.Idle) {
+                    runCatching { repository.startImport(CategoryId.entries.toSet(), automatic = true) }
+                        .onFailure { Log.e(TAG, "ensureHealthConnect: could not refresh the import status", it) }
+                }
             } else {
                 Log.i(TAG, "ensureHealthConnect: requesting Health Connect permissions")
                 promptForHealthPermissions()

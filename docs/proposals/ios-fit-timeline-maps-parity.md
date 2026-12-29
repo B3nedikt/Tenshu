@@ -70,6 +70,10 @@ All three units of B-3 landed together; as built in §3.3.1. Places (four tabs),
 real MapLibre point hero) and the region picker render on the simulator, and `MapsLocalRuntime`
 closes `ios-first-party-route-1-migration.md` **P4**.
 
+⚠ **Changed 2026-12-21:** Places is one list on iOS with a real *Add a place*, and the other three
+tabs are out of the shell until they work ([`maps-app.md`](maps-app.md) §7.2). *Add a place* pans a
+MapLibre map and never MapKit, whatever the election (D1).
+
 ⚠⚠ **D6 was stale and is now corrected.** It said Maps' iOS shell is sequenced *after* its real
 `:place-service` because Maps is "also mock-backed on Android". That stopped being true when
 `apps/maps/maps-shared-ui/.../MapsModules.kt` bound `PlaceProjectionRepository` over the real `TenshuClient`

@@ -33,6 +33,7 @@ import org.junit.Assume.assumeTrue
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -292,11 +293,11 @@ class JvmGetPreviewImplementationThumbnailFallbackTest {
 
     @Test
     fun videoFileWithLocalBytes_resolvesToStoredPosterNotADecode() {
-        // A video whose bytes ARE local (the uploading-device shape) but the JVM has
-        // no codec to decode a frame. The guard must short-circuit to the stored
+        // A video whose bytes ARE local (the uploading-device shape) on a platform with no
+        // frame decoder (macOS, Linux). The guard must short-circuit to the stored
         // poster (synced from a device that could render it) rather than running the
         // image decode — which on the (non-image) video bytes would yield null.
-        val impl = JvmGetPreviewImplementation(NoOpPreviewCache)
+        val impl = JvmGetPreviewImplementation(NoOpPreviewCache, videoPoster = JvmVideoPosterExtractor.Unavailable)
         val poster = byteArrayOf(7, 7, 7, 7)
         val file = seedClassesFile("/clip.mp4", list = poster, large = null)
 
@@ -381,12 +382,41 @@ class JvmGetPreviewImplementationThumbnailFallbackTest {
 
     @Test
     fun videoFileWithLocalBytes_onAGenerationCall_resolvesToNull_notTheStoredPoster() {
-        val impl = JvmGetPreviewImplementation(NoOpPreviewCache)
+        val impl = JvmGetPreviewImplementation(NoOpPreviewCache, videoPoster = JvmVideoPosterExtractor.Unavailable)
         val file = seedClassesFile("/clip-fresh.mp4", list = null, large = byteArrayOf(7, 7, 7, 7))
 
         val preview = invokePreviewWithBytes(impl, file, 1024, 1024, bytes = byteArrayOf(0, 1, 2, 3), generateFresh = true)
 
-        assertNull(preview, "the JVM cannot render a video, so a generation call has nothing to return")
+        assertNull(preview, "a platform with no frame decoder cannot render a video, so a generation call has nothing to return")
+    }
+
+    /**
+     * ⚠⚠ An upload is streamed into the store at any size, and every decoder here takes an array.
+     * A file over the budget is not read: a read shows what was stored for it, a mint fails.
+     */
+    @Test
+    fun aFileOverTheDecodeBudget_isNotRead() {
+        val picture = java.io.ByteArrayOutputStream().also {
+            javax.imageio.ImageIO.write(java.awt.image.BufferedImage(64, 48, java.awt.image.BufferedImage.TYPE_INT_RGB), "png", it)
+        }.toByteArray()
+        val file = seedClassesFile("/huge.png", list = listBytes, large = largeBytes)
+        testProxy.fileDatabase.writeRawByteArray("/huge.png", picture)
+        val over = JvmGetPreviewImplementation(
+            NoOpPreviewCache, fileDatabase = testProxy.fileDatabase, maxDecodeBytes = picture.size - 1L,
+        )
+        val within = JvmGetPreviewImplementation(
+            NoOpPreviewCache, fileDatabase = testProxy.fileDatabase, maxDecodeBytes = picture.size.toLong(),
+        )
+
+        // ⚠⚠ Failed, not declined: whoever asked records a decline for good, and this file is
+        // only too large to render this way.
+        assertFailsWith<IllegalStateException> { invokePreview(over, file, 1024, 1024, generateFresh = true) }
+        assertContentEquals(
+            largeBytes, invokePreview(over, file, 1024, 1024)?.get(),
+            "a read shows the largest class stored for it",
+        )
+        // The same file at the budget is read and rendered: the refusal above is the budget's.
+        assertNotNull(invokePreview(within, file, 1024, 1024, generateFresh = true))
     }
 
     @Test
@@ -414,9 +444,9 @@ class JvmGetPreviewImplementationThumbnailFallbackTest {
 
     @Test
     fun videoFileWithLocalBytesButNoPoster_resolvesToNull() {
-        // Video bytes present, no stored poster (e.g. uploaded on desktop, which can't
-        // generate one) → null, so the row shows the video glyph.
-        val impl = JvmGetPreviewImplementation(NoOpPreviewCache)
+        // Video bytes present, no stored poster (e.g. uploaded from a desktop with no
+        // frame decoder) → null, so the row shows the video glyph.
+        val impl = JvmGetPreviewImplementation(NoOpPreviewCache, videoPoster = JvmVideoPosterExtractor.Unavailable)
         val file = seedClassesFile("/clip2.mp4", list = null, large = null)
 
         assertNull(
@@ -512,6 +542,46 @@ class JvmGetPreviewImplementationThumbnailFallbackTest {
         // at its own size — proof the decode really produced the source image.
         assertTrue(image.width == 16, "preview width was ${image.width}")
         assertTrue(image.height == 16, "preview height was ${image.height}")
+    }
+
+    /**
+     * A camera raw is an image now, so a list read with no stored class still computes from its local bytes
+     * — and the decoder is told its NAME, by which a raw skips `javax.imageio` (`JvmImageDecoder`).
+     */
+    @Test
+    fun cameraRawWithLocalBytes_reachesTheDecoderWithItsName() {
+        val names = mutableListOf<String>()
+        val decoder = object : JvmImageDecoder {
+            override fun decode(bytes: ByteArray, fileName: String): java.awt.image.BufferedImage {
+                names += fileName
+                return java.awt.image.BufferedImage(40, 30, java.awt.image.BufferedImage.TYPE_INT_RGB)
+            }
+        }
+        val impl = JvmGetPreviewImplementation(NoOpPreviewCache, decoder = decoder)
+        testProxy.fileDatabase.writeRawByteArray("/IMG_0001.CR3", byteArrayOf(1, 2, 3, 4))
+        val file = File.create(testProxy.tContext, "/IMG_0001.CR3")
+
+        val preview = assertNotNull(invokePreview(impl, file, 100, 100), "a raw with local bytes is rendered")
+        assertEquals(listOf("IMG_0001.CR3"), names)
+        assertEquals(40, assertNotNull(ImageIO.read(ByteArrayInputStream(preview.get()))).width)
+    }
+
+    /**
+     * On a machine with no raw codec (Linux; Windows without the Raw Image Extension) a raw's bytes are never
+     * read for a list row: decrypting and hashing a 25–60 MB file per bind, only to fail, is what the list
+     * branch exists to avoid.
+     */
+    @Test
+    fun cameraRawWithNoCodecHere_isNotDecoded() {
+        val decoder = object : JvmImageDecoder {
+            override fun decode(bytes: ByteArray, fileName: String): java.awt.image.BufferedImage = error("never decoded")
+            override fun decodesCameraRaw() = false
+        }
+        val impl = JvmGetPreviewImplementation(NoOpPreviewCache, decoder = decoder)
+        testProxy.fileDatabase.writeRawByteArray("/DSC_0001.NEF", byteArrayOf(1, 2, 3, 4))
+        val file = File.create(testProxy.tContext, "/DSC_0001.NEF")
+
+        assertNull(invokePreview(impl, file, 100, 100))
     }
 
     @Test

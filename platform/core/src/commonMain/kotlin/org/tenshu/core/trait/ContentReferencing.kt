@@ -50,10 +50,20 @@ interface ContentReferencing : Trait {
          */
         const val CONTENT_ID = "$ID/contentId"
 
+        /**
+         * Requirement id for the byte length of the row's primary content (`File.Size`). Optional:
+         * a type binds it only if its primary content can outgrow one content object, and it is
+         * then stored as segments (`file-large-file-segments.md`). ⚠ The number of segments, and so
+         * the row's edges, follow from this value: a type that binds it must write it with the
+         * content id, on every row.
+         */
+        const val CONTENT_SIZE = "$ID/contentSize"
+
         val Schema: TraitSchema = trait(
             id = ID,
             traitRequirements = listOf(
                 valueTraitRequirement(CONTENT_ID),
+                valueTraitRequirement(CONTENT_SIZE),
             ),
         )
     }

@@ -22,6 +22,7 @@ import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
 import org.tenshu.core.core.TComponent
 import org.tenshu.core.core.TContext
 import org.tenshu.core.core.schemaProvider
+import org.tenshu.core.common.schema.requireGenericSlotsWithinBounds
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.entity.DataIdProvider
 import org.tenshu.core.entity.Entity
@@ -39,6 +40,9 @@ import kotlinx.coroutines.launch
 import org.tenshu.core.collection.list.toList
 import org.tenshu.core.schema.isSubtypeOf
 import org.tenshu.core.trait.isBackground
+import kotlin.time.Duration
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 /**
  * SessionContext is the core of the Platform logic on the proxy side.
@@ -700,6 +704,13 @@ class SessionContext(
         // ⭐ A bare composite never clears content (CR-2 §10.12 Q5). A peer's row is applied as written.
         val toSave = if (origin == WriteOrigin.SYNC_INGEST) data else
             storedContentReferences?.keptAcross(data, ::getDataId) ?: data
+        // A row authored here keeps its `genericData` slots within their declared sets, which is
+        // what bounds the data a peer can be sent. A peer's row is applied as written: it may come
+        // from a build whose slot holds more, and the realm fence answers that.
+        if (origin != WriteOrigin.SYNC_INGEST) schemaProvider.requireGenericSlotsWithinBounds(toSave)
+        if (origin != WriteOrigin.SYNC_INGEST) {
+            proxy.localWriteGate?.invoke((toSave as? Entity<*>)?.type?.get() ?: toSave.id)
+        }
         // Explicit lane id wins; else the request's own (withTask, TS-3). ⚠⚠ Decided BEFORE the write:
         // a lane-aware observer may refuse the lane because of the row this save replaces, which is
         // unreadable once it lands (CR-2 §10.12 Q7).
@@ -757,6 +768,7 @@ class SessionContext(
      * replica's `HOLD_MAX`.
      */
     fun deleteData(dataId: DataId, origin: WriteOrigin = WriteOrigin.USER) {
+        if (origin != WriteOrigin.SYNC_INGEST) proxy.localWriteGate?.invoke(dataId.type.get())
         database.transaction {
             // ⭐ CR-2 B4 (§2.3): the row is still readable here and nowhere after.
             // All inside this one transaction.
@@ -767,8 +779,41 @@ class SessionContext(
     }
 
     /**
+     * [deleteData] of every one of [dataIds], in order, in **one** transaction, with each relation
+     * array they sit in rewritten once rather than once per row.
+     *
+     * A [BatchDeleteAwareDataObserver] (the relation maintainer) hears the batch once, as soon as its
+     * rows are gone; then every other observer hears each row, in order. The same rows go, by the same rules, with the same tombstones.
+     *
+     * ⚠ For many rows of one owner that share their relations: a file's history is the case. The
+     * batch is one transaction, so it is no way to bound a hold; [drainDeleteCascade] is.
+     */
+    fun deleteAllData(dataIds: List<DataId>, origin: WriteOrigin = WriteOrigin.USER) {
+        if (dataIds.isEmpty()) return
+        if (origin != WriteOrigin.SYNC_INGEST) {
+            // Before the first row goes: a batch is refused whole.
+            proxy.localWriteGate?.let { gate -> dataIds.forEach { gate(it.type.get()) } }
+        }
+        database.transaction {
+            for (dataId in dataIds) {
+                observers.beforeDataDeleted(dataId, origin)
+                database.deleteData(dataId)
+            }
+            // ⚠⚠ The arrays before any other observer, as a single delete dispatches them. A store that does
+            // not roll back keeps what was written: rows gone and still listed would stay listed for good.
+            observers.onDataDeletedBatch(dataIds, origin)
+            dataIds.forEach { observers.onDataDeletedInBatch(it, origin) }
+        }
+    }
+
+    /**
      * Runs every [StagedDeleteCascade]'s cascade for [dataId] **ahead of its delete**, each slice
-     * of at most [sliceRows] rows in its own transaction, and leaves [dataId] itself in place.
+     * of at most [sliceRows] rows and about [sliceTime] in its own transaction, and leaves [dataId]
+     * itself in place.
+     *
+     * ⚠⚠ The time is the bound that matters: a row's own fanout is not counted in [sliceRows], and
+     * a slice that outruns `HOLD_MAX` is rolled back, so its retry would fence the same way, for good.
+     * [timeSource] is for tests.
      *
      * ⚠⚠ For a delete whose cascade may be big. [deleteData]'s single transaction is right for
      * the row and its bookkeeping, but not for a folder of thousands of files: on the iOS replica
@@ -782,9 +827,12 @@ class SessionContext(
         dataId: DataId,
         origin: WriteOrigin = WriteOrigin.USER,
         sliceRows: Int = DELETE_CASCADE_SLICE_ROWS,
+        sliceTime: Duration = DELETE_CASCADE_SLICE_TIME,
+        timeSource: TimeSource = TimeSource.Monotonic,
     ) {
         stagedDeleteCascades().forEach { cascade ->
-            while (database.transaction { cascade.drainAhead(dataId, origin, sliceRows) } >= sliceRows) Unit
+            // The deadline starts inside the transaction: waiting for the lock is not holding it.
+            while (database.transaction { cascade.drainAhead(dataId, origin, sliceRows, timeSource.markNow() + sliceTime) } >= sliceRows) Unit
         }
     }
 
@@ -795,13 +843,14 @@ class SessionContext(
      * For a caller that is itself working in bounded slices and must spend one budget on both its own
      * rows and the cascades they set off (a superseded folder's reap deleting an old subfolder).
      *
-     * @return how many rows it deleted. Fewer than [maxRows] means the cascade is drained.
+     * @return how many rows it deleted. Fewer than [maxRows] means the cascade is drained; past
+     *   [deadline] it returns what was left of [maxRows], as [StagedDeleteCascade.drainAhead] does.
      */
-    fun drainDeleteCascadeSlice(dataId: DataId, origin: WriteOrigin, maxRows: Int): Int {
+    fun drainDeleteCascadeSlice(dataId: DataId, origin: WriteOrigin, maxRows: Int, deadline: TimeMark? = null): Int {
         var used = 0
         for (cascade in stagedDeleteCascades()) {
             if (used >= maxRows) break
-            used += cascade.drainAhead(dataId, origin, maxRows - used)
+            used += cascade.drainAhead(dataId, origin, maxRows - used, deadline)
         }
         return used
     }

@@ -25,13 +25,16 @@ import kotlin.js.Date
  *    sent from the browser is queued in the outbox, which syncs, and one of the user's other
  *    devices delivers it;
  *  - **`initMailService`**: `installRelationMaintainer()`, a data observer that starts no job.
+ *    ⚠ Without the thread index (`threadIndex = false`): its maintainer builds the index at start,
+ *    which is background work a tab does not run (`NoBackgroundWorkInATabTest`). The index is
+ *    local and never synced, so `MailService.views` and `viewTotals` are empty in a tab.
  *
  * ⚠⚠ **No transport and no attachments, by construction.** The components carry no mail server
  * and no file store, so in the browser `SyncMail` reports `not-configured`, attaching a file is
  * refused, and nothing here opens a connection: the mail server is a host the apex page's
  * `connect-src` does not name, and the browser has no share-plane client. A tab also runs no
  * sync-cycle hook for mail. Giving the browser a transport is a change of its own, with a CSP
- * change in it.
+ * change in it, and it takes away what the Mail entry in `WebVersionCaps` rests on.
  *
  * `MailPluginTest` holds the plugin to that.
  */
@@ -59,6 +62,7 @@ internal object MailPlugin : JsRuntimePlugin {
 
     override fun initialize(sessionContext: SessionContext, runtime: RuntimeContext) {
         // No file store for mail on the web (`attachments = null`), so nothing to note or sweep.
-        sessionContext.initMailService(attachmentFiles = null)
+        // No thread index either: see the class KDoc.
+        sessionContext.initMailService(attachmentFiles = null, threadIndex = false)
     }
 }

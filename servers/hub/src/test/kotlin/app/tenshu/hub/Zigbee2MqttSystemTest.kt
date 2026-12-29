@@ -74,6 +74,7 @@ class Zigbee2MqttSystemTest {
             broker.retained[topics.bridgeState] = Zigbee2MqttFixtures.BRIDGE_ONLINE
             val bridge = Zigbee2MqttBridge(
                 client = broker,
+                hubDeviceId = runtime.syncManager.currentDeviceId!!,
                 backoff = Zigbee2MqttBridge.Backoff(initialMs = 20, maxMs = 50),
                 log = {},
             )
@@ -98,7 +99,7 @@ class Zigbee2MqttSystemTest {
 
             // The bridge itself is a row too — that is what "Add device" aims at.
             val bridgeRow = phone.tenshuClient.homeDeviceService.getHomeDevices()
-                .first { it.deviceId.get() == HomeDevice.BRIDGE_ZIGBEE2MQTT }
+                .first { it.deviceId.get() == bridge.bridgeId }
             assertEquals(HomeDevice.KIND_BRIDGE, bridgeRow.kind.get())
             assertTrue(bridgeRow.capabilities().contains(HomeDevice.CAP_PERMIT_JOIN))
 
@@ -160,7 +161,7 @@ class Zigbee2MqttSystemTest {
             //    and is clamped hub-side however much is asked for.
             assertTrue(
                 phone.tenshuClient.homeDeviceService.openPairingWindow(
-                    bridgeId = HomeDevice.BRIDGE_ZIGBEE2MQTT,
+                    bridgeId = bridge.bridgeId,
                     seconds = DeviceCommand.PERMIT_JOIN_MAX_SECONDS * 10,
                     commandId = "hd2-permit-1",
                 ) is TResult.Success,
@@ -213,6 +214,7 @@ class Zigbee2MqttSystemTest {
             broker.retained[topics.devices] = Zigbee2MqttFixtures.BRIDGE_DEVICES
             val bridge = Zigbee2MqttBridge(
                 client = broker,
+                hubDeviceId = runtime.syncManager.currentDeviceId!!,
                 backoff = Zigbee2MqttBridge.Backoff(initialMs = 20, maxMs = 50),
                 log = {},
             )
@@ -229,11 +231,11 @@ class Zigbee2MqttSystemTest {
 
             system.advanceUntil(timeout = 30.seconds, pollInterval = 200.milliseconds) {
                 phone.tenshuClient.homeDeviceService.getHomeDevices()
-                    .any { it.deviceId.get() == HomeDevice.BRIDGE_ZIGBEE2MQTT }
+                    .any { it.deviceId.get() == bridge.bridgeId }
             }
             assertTrue(
                 phone.tenshuClient.homeDeviceService.openPairingWindow(
-                    bridgeId = HomeDevice.BRIDGE_ZIGBEE2MQTT,
+                    bridgeId = bridge.bridgeId,
                     seconds = 60,
                     commandId = "hd2-stale-permit",
                 ) is TResult.Success,

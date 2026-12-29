@@ -31,7 +31,12 @@ import kotlin.test.assertTrue
 /**
  * A stream subscribed again must not be handed the **previous** subscription's elements.
  *
- * Stream ids are callstack hashes, so the same chain subscribed twice in a row reuses one id; and
+ * ⚠ Since ids are minted per subscription (`mintStreamId`, `IdenticalObserversStreamIdTest`) the two
+ * reads below have different ids, so this now pins the outcome rather than the receipt filter; the
+ * filter's own guard is `StreamResubscribeOverlapTest`'s IPC cases, which reuse one id on purpose —
+ * as a replay after a proxy restart does. What follows is the case as it was found.
+ *
+ * Stream ids were callstack hashes, so the same chain subscribed twice in a row reused one id; and
  * in process the proxy's elements reach the client through one queue (`forwardStreamElementsInOrder`),
  * drained by a consumer that can fall behind. A subscription that ended with its snapshot still
  * queued left that snapshot behind under the id — and the next subscription of the same chain

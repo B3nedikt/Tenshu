@@ -475,6 +475,21 @@ class FileContentManifestEmitTest {
         )
     }
 
+    /** Content held while locked is the wiped store's after a forget: the next unlock must not upload it. */
+    @Test
+    fun contentHeldWhileLocked_isDroppedWithTheHeldWork() = runTest {
+        val path = "/held-then-forgotten.jpg"
+        fileDatabase.writeRawByteArray(path, ByteArray(10) { it.toByte() })
+        syncManager.lock()
+        observer.emitFileContent(fileEntityId(path), "tenshu/file/file/data", path)
+
+        assertEquals(1, observer.discardHeldWork(), "the held content emit is dropped")
+        syncManager.initialize("mock phrase")
+        observer.reemitPendingLockedWork()
+
+        assertEquals(0, pendingBlocks().size, "nothing held is replayed on the next enable")
+    }
+
     /**
      * ⚠⚠ The replay drain absorbs a *failure* so one held item cannot abort the rest — but a
      * **cancellation** is not one of those, and a bare `runCatching` caught it too.

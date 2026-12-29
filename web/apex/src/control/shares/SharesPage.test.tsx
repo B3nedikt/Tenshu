@@ -101,4 +101,17 @@ describe('SharesPage', () => {
     expect(screen.queryByText('Revoke link?')).not.toBeInTheDocument()
     expect(revokeMock).not.toHaveBeenCalled()
   })
+
+  it('keeps the dialog open and says the link may still work when the revoke fails', async () => {
+    listMock.mockResolvedValue([share({ shareId: 'share-42', fileName: 'doc.pdf' })])
+    revokeMock.mockResolvedValue(false)
+    const user = userEvent.setup()
+
+    renderPage()
+    await user.click(await screen.findByRole('button', { name: 'Revoke' }))
+    await user.click(screen.getByRole('button', { name: 'Yes, revoke' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/may still work/i)
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+  })
 })

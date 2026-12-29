@@ -1,5 +1,7 @@
 package app.tenshu.control.ui.screens.services
 
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -113,7 +115,7 @@ fun AccountDeletionScreenContent(
     )
     Scaffold(topBar = { AppTopAppBar(title = stringResource(Res.string.account_deletion_title)) }) { padding ->
         Box(
-            modifier = Modifier.fillMaxSize().padding(padding),
+            modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding(),
             contentAlignment = Alignment.TopCenter,
         ) {
             Column(

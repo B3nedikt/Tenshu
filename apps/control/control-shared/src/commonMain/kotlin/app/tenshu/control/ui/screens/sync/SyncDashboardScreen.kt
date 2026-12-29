@@ -1,5 +1,6 @@
 package app.tenshu.control.ui.screens.sync
 
+import app.tenshu.ui.chrome.AppDialog
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -61,14 +62,11 @@ import app.tenshu.control.shared.resources.sync_dashboard_removed_header
 import app.tenshu.control.shared.resources.sync_dashboard_no_phrase_note
 import androidx.compose.ui.tooling.preview.Preview
 import org.koin.compose.viewmodel.koinViewModel
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.tenshu.control.shared.resources.device_revoke_dialog_acknowledge
 import app.tenshu.control.shared.resources.device_revoke_dialog_body
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.rememberScrollState
 import app.tenshu.control.shared.resources.device_revoke_dialog_unlisted
 import app.tenshu.control.shared.resources.device_revoke_dialog_keep_admittee
 import app.tenshu.control.shared.resources.device_revoke_dialog_admittees_intro
@@ -419,12 +417,11 @@ private fun RevokeDeviceConfirmDialog(
     // `SyncDashboardScreenTest.anAdmitteeArrivingWhileTheDialogIsOpen_isKept_notRemoved`.
     var deselected by remember { mutableStateOf(emptySet<String>()) }
 
-    AlertDialog(
+    AppDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(Res.string.device_revoke_dialog_title)) },
-        text = {
+        title = stringResource(Res.string.device_revoke_dialog_title),
+        content = {
             Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Text(stringResource(Res.string.device_revoke_dialog_body, deviceName))

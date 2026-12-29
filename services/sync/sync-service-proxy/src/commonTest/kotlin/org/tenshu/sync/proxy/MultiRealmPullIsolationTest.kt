@@ -211,10 +211,12 @@ class MultiRealmPullIsolationTest {
         val oldId = fixture.syncManager.currentDeviceId
 
         ForgetThisDeviceImplementation(
+            whileSyncIsQuiet = { it() },
             syncManager = fixture.syncManager,
             revokeDevice = { _ -> NoOpRevoke() },
             nowMs = { 0L },
             realmRegistry = fixture.components.realmRegistry,
+            discardHeldWork = { 0 },
         ).execute<Data?>(fixture.proxy.sessionContext, null, fixture.proxy.sessionContext.implementationFactory, null, null)
         fixture.components.scheduler.tickOnce()
 
@@ -244,6 +246,7 @@ class MultiRealmPullIsolationTest {
         var registeredDuringForget: Boolean? = null
 
         ForgetThisDeviceImplementation(
+            whileSyncIsQuiet = { it() },
             syncManager = fixture.syncManager,
             // Runs inside the forget, where `SharedRealmJoinObserver` would fire on a pulled row.
             revokeDevice = { _ ->
@@ -264,6 +267,7 @@ class MultiRealmPullIsolationTest {
             },
             nowMs = { 0L },
             realmRegistry = registry,
+            discardHeldWork = { 0 },
         ).execute<Data?>(fixture.proxy.sessionContext, null, fixture.proxy.sessionContext.implementationFactory, null, null)
 
         assertEquals(false, registeredDuringForget, "registration is refused while a forget runs")

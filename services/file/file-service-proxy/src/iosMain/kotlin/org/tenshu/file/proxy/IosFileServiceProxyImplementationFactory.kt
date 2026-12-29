@@ -6,9 +6,7 @@ import org.tenshu.core.common.proxy.PreviewCache
 import org.tenshu.core.common.proxy.executor.OperationImplementation
 import org.tenshu.core.file.GetPreview
 import org.tenshu.core.file.system.ReplaceSourceFile
-import org.tenshu.core.file.system.ReplaceSourceFileBg
 import org.tenshu.core.file.system.UploadSourceFile
-import org.tenshu.core.file.system.UploadSourceFileBg
 import org.tenshu.file.proxy.ios.IosGetPreviewImplementation
 import org.tenshu.file.proxy.ios.IosReplaceSourceFileImplementation
 import org.tenshu.file.proxy.ios.IosUploadSourceFileImplementation
@@ -47,13 +45,13 @@ fun iosFileServiceProxyImplementationFactory(
         )
 
     return when (id) {
-        GetPreview.ID -> IosGetPreviewImplementation(previewCache)
+        GetPreview.ID -> IosGetPreviewImplementation(previewCache, fileDatabase)
 
-        UploadSourceFile.ID, UploadSourceFileBg.ID -> IosUploadSourceFileImplementation(
+        UploadSourceFile.ID -> IosUploadSourceFileImplementation(
             fileDatabase, reader(), syncBlockEmitterHolder, deviceId, storageCapacityHolder,
         )
 
-        ReplaceSourceFile.ID, ReplaceSourceFileBg.ID -> IosReplaceSourceFileImplementation(
+        ReplaceSourceFile.ID -> IosReplaceSourceFileImplementation(
             fileDatabase, reader(), syncBlockEmitterHolder, deviceId, storageCapacityHolder,
         )
 

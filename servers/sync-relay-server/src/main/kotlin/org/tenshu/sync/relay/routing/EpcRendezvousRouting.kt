@@ -1,6 +1,8 @@
 package org.tenshu.sync.relay.routing
 
+import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
+import io.ktor.server.plugins.origin
 import io.ktor.server.request.receive
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
@@ -9,8 +11,10 @@ import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.route
 import java.util.Base64
+import kotlinx.serialization.json.Json
 import org.tenshu.sync.relay.RelayConfig
 import org.tenshu.sync.relay.auth.JwtAuthenticator
+import org.tenshu.sync.relay.auth.clientNetworkKey
 import org.tenshu.sync.relay.mailbox.RendezvousRegistry
 
 /**
@@ -23,7 +27,7 @@ import org.tenshu.sync.relay.mailbox.RendezvousRegistry
  *  - `POST   /sync/epc/{sessionId}`             — proxy provisions a session.   *JWT-required (the admission gate)*
  *  - `DELETE /sync/epc/{sessionId}`             — proxy tears it down.          *JWT-required, owner-scoped*
  *  - `POST   /sync/epc/{sessionId}/{direction}` — append a sealed frame.        *Anonymous — sessionId is the capability*
- *  - `GET    /sync/epc/{sessionId}/{direction}` — fetch frames after a cursor.  *Anonymous — sessionId is the capability*
+ *  - `GET    /sync/epc/{sessionId}/{direction}` — a page of frames after a cursor. *Anonymous — sessionId is the capability*
  *
  * Admission (§5): a session can only be **provisioned by a realm device** under
  * its device-key JWT, binding it to an `ownerId` and bounding it per owner
@@ -42,8 +46,12 @@ fun Route.configureEpcRendezvousRouting(
     config: RelayConfig,
     jwtAuthenticator: JwtAuthenticator,
     rendezvousStore: RendezvousRegistry,
+    diskFloor: org.tenshu.sync.relay.storage.DiskFloor? = null,
     nowEpochMillis: () -> Long = { System.currentTimeMillis() },
 ) {
+    // ⚠⚠ One for the relay, so it is made here and not per request.
+    val pages = BodySlots(MAX_FRAME_PAGES_PER_CLIENT, MAX_FRAME_PAGES, waitMs = 0)
+
     route("/sync/epc/{sessionId}") {
         // Provision (or refresh) a session — the JWT-gated admission point.
         post {
@@ -53,6 +61,7 @@ fun Route.configureEpcRendezvousRouting(
                 call.respond(HttpStatusCode.BadRequest, "Invalid session id")
                 return@post
             }
+            if (refuseUnderDiskFloor(call, diskFloor)) return@post
             val now = nowEpochMillis()
             when (
                 rendezvousStore.provision(
@@ -115,6 +124,8 @@ fun Route.configureEpcRendezvousRouting(
                 call.respond(HttpStatusCode.PayloadTooLarge, "frame exceeds $MAX_RENDEZVOUS_FRAME_BYTES bytes")
                 return@post
             }
+            // ⚠ Frames are in `relay.db` too, and one realm may keep as many as the whole floor holds.
+            if (refuseUnderDiskFloor(call, diskFloor)) return@post
             when (
                 rendezvousStore.append(
                     sessionId = sessionId!!,
@@ -141,21 +152,24 @@ fun Route.configureEpcRendezvousRouting(
                 return@get
             }
             val since = call.request.queryParameters["since"]?.toLongOrNull() ?: 0L
-            when (val fetch = rendezvousStore.fetch(sessionId!!, direction, since, nowEpochMillis())) {
-                is RendezvousRegistry.Fetch.Frames -> {
-                    // Empty response leaves the cursor at `since` (the cursor-advancement contract).
-                    val nextSince = fetch.frames.lastOrNull()?.seq ?: since
-                    call.respond(
-                        HttpStatusCode.OK,
-                        FetchFramesResponse(
+            val served = pages.withSlot(clientNetworkKey(call.request.origin.remoteAddress)) {
+                when (val fetch = rendezvousStore.fetch(sessionId!!, direction, since, nowEpochMillis())) {
+                    is RendezvousRegistry.Fetch.Frames -> {
+                        // Empty response leaves the cursor at `since` (the cursor-advancement contract).
+                        val nextSince = fetch.frames.lastOrNull()?.seq ?: since
+                        val page = FetchFramesResponse(
                             frames = fetch.frames.map { FrameDto(seq = it.seq, frame = b64encode(it.payload)) },
                             nextSince = nextSince,
-                        ),
-                    )
+                        )
+                        respondHeld(call, ContentType.Application.Json, Json.encodeToString(page).encodeToByteArray())
+                    }
+                    RendezvousRegistry.Fetch.NoSession ->
+                        call.respond(HttpStatusCode.NotFound, "No such session")
                 }
-                RendezvousRegistry.Fetch.NoSession ->
-                    call.respond(HttpStatusCode.NotFound, "No such session")
             }
+            // ⚠⚠ "Nothing yet", never an error: released proxies end a pairing for good on any status but 200. Every
+            // reader asks again within milliseconds, so it does not wait here either and keeps no connection busy.
+            if (!served) call.respond(FetchFramesResponse(frames = emptyList(), nextSince = since))
         }
     }
 }
@@ -186,6 +200,12 @@ internal const val MAX_RENDEZVOUS_FRAME_BYTES: Int = 64 * 1024
  * (idempotent) to keep a long-lived pairing alive across the window.
  */
 internal const val RENDEZVOUS_TTL_MS: Long = 15L * 60L * 1_000L
+
+/** Far above what the devices behind one address have under way at once: a read ends as soon as it is answered. */
+internal const val MAX_FRAME_PAGES_PER_CLIENT: Int = 16
+
+/** A page is in memory about four times while it is answered, so this is under 100 MiB. */
+internal const val MAX_FRAME_PAGES: Int = 64
 
 /** Body of `POST /sync/epc/{sessionId}/{direction}`; `frame` is base64. */
 @kotlinx.serialization.Serializable

@@ -5,6 +5,10 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import app.tenshu.timeline.data.TimelineRepository
 import app.tenshu.timeline.model.ActivityRollup
 import app.tenshu.timeline.model.Day
@@ -79,19 +83,24 @@ class TimelineEmptyStateRenderTest {
     private fun render(
         repo: TimelineRepository,
         tab: HomeTab = HomeTab.Home,
+        width: Int = 420,
+        height: Int = 900,
+        fontScale: Float = 1f,
         assertions: ComposeUiTest.() -> Unit,
     ) {
         startKoin { }
-        desktopComposeVmTest(width = 420, height = 900) { vms ->
+        desktopComposeVmTest(width = width, height = height) { vms ->
             setContent {
                 TenshuTheme {
-                    TimelineHomeScreen(
-                        viewModel = vms.own(TimelineHomeViewModel(repo)),
-                        tab = tab,
-                        onOpenMoment = {},
-                        onOpenTrip = {},
-                        onOpenPlace = {},
-                    )
+                    CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
+                        TimelineHomeScreen(
+                            viewModel = vms.own(TimelineHomeViewModel(repo)),
+                            tab = tab,
+                            onOpenMoment = {},
+                            onOpenTrip = {},
+                            onOpenPlace = {},
+                        )
+                    }
                 }
             }
             assertions()
@@ -114,6 +123,15 @@ class TimelineEmptyStateRenderTest {
         onNodeWithText("Or turn on capture in Settings to record where you go from now on.")
             .assertIsDisplayed()
     }
+
+    /** A phone on its side at twice the text size: the last line is reached by scrolling. */
+    @Test
+    fun atLargeTextInLandscape_theLastLineCanBeReached() =
+        render(Repo(days = flowOf(emptyList())), width = 640, height = 360, fontScale = 2f) {
+            onNodeWithText("Or turn on capture in Settings to record where you go from now on.")
+                .performScrollTo()
+                .assertIsDisplayed()
+        }
 
     @Test
     fun aStoreThatHasNotAnsweredShowsNothingAtAll() = render(Repo(days = emptyFlow())) {

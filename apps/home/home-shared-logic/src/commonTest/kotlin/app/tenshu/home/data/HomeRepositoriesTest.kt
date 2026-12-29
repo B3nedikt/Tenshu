@@ -217,4 +217,80 @@ class HomeRepositoriesTest {
         assertFailsWith<HomeReadOnlyException> { automations.updateAutomation(automation().copy(id = "r1")) }
         assertFailsWith<HomeReadOnlyException> { ReadOnlyRoutineControlSource.runNow("r1") }
     }
+
+    // ---------------------------------------------------------------- automation authoring
+
+    private class RecordingControl : RoutineControlSource {
+        val saved = mutableListOf<Triple<String, String, String>>()
+        val enabled = mutableListOf<Pair<String, Boolean>>()
+        val deleted = mutableListOf<String>()
+
+        override suspend fun save(
+            routineId: String,
+            name: String,
+            timeZoneId: String,
+            programJson: String,
+            programVersion: Long,
+            homeLatE5: Long,
+            homeLonE5: Long,
+        ) {
+            saved += Triple(routineId, name, timeZoneId)
+        }
+
+        override suspend fun delete(routineId: String) {
+            deleted += routineId
+        }
+
+        override suspend fun setEnabled(routineId: String, enabled: Boolean) {
+            this.enabled += routineId to enabled
+        }
+
+        override suspend fun runNow(routineId: String) = error("not offered")
+    }
+
+    private fun authoring(control: RoutineControlSource, routines: RoutineSource = FakeRoutines()) =
+        automationAuthoringHomeRepositories(
+            hubStatus = FakeHub(),
+            devices = FakeDevices(listOf(lamp())),
+            routines = routines,
+            routineControl = control,
+            timeZoneId = { "Europe/Berlin" },
+            newId = { "new-1" },
+        )
+
+    /** The iPhone's composition writes routines, with the authoring zone and a fresh id. */
+    @Test
+    fun authoring_savesSwitchesAndDeletesThroughTheControlSource() = runTest {
+        val control = RecordingControl()
+        val automations = authoring(control).automations
+
+        assertEquals("new-1", automations.addAutomation(automation()))
+        assertEquals(listOf(Triple("new-1", "New", "Europe/Berlin")), control.saved)
+
+        automations.setEnabled("new-1", false)
+        assertEquals(listOf("new-1" to false), control.enabled)
+
+        automations.removeAutomation("new-1")
+        assertEquals(listOf("new-1"), control.deleted)
+    }
+
+    /** ⚠ The same reads as the read-only composition: authoring adds writes, not content. */
+    @Test
+    fun authoring_readsTheRealmExactlyAsTheReadOnlyCompositionDoes() = runTest {
+        val home = authoring(RecordingControl(), FakeRoutines(listOf(routine()), listOf(run())))
+
+        assertEquals(listOf("Desk lamp"), home.devices.devices().first { it.isNotEmpty() }.map { it.name })
+        assertEquals("Evening", home.automations.automations().first().single().name)
+        assertEquals("Ran", home.activity.events().first().single().detail)
+    }
+
+    /** ⚠ An action no engine runs is refused before the control source is reached. */
+    @Test
+    fun authoring_refusesAnActionNothingCanRun() = runTest {
+        val control = RecordingControl()
+        val notify = automation().copy(actions = listOf(Action.Notify("hello")))
+
+        assertFailsWith<IllegalArgumentException> { authoring(control).automations.addAutomation(notify) }
+        assertTrue(control.saved.isEmpty())
+    }
 }

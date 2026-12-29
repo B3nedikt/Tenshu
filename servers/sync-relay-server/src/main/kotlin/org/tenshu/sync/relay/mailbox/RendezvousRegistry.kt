@@ -70,7 +70,7 @@ interface RendezvousRegistry : OwnerScopedStore {
 
     /** Outcome of `GET /sync/epc/{sessionId}/{direction}?since=…`. */
     sealed interface Fetch {
-        /** Frames with `seq > since`, in order (possibly empty) — 200. */
+        /** The next page of frames with `seq > since`, in order (possibly empty) — 200. */
         data class Frames(val frames: List<Frame>) : Fetch
 
         /** No live session at this id — 404. */
@@ -106,7 +106,10 @@ interface RendezvousRegistry : OwnerScopedStore {
         maxFramesPerDirection: Int,
     ): AppendResult
 
-    /** Fetch frames of [direction] with `seq > sinceSeq`, in order. */
+    /**
+     * The frames of [direction] with `seq > sinceSeq`, in order, up to [MAX_RENDEZVOUS_PAGE_BYTES] and always at least one.
+     * The reader asks again from the last one's `seq`.
+     */
     fun fetch(
         sessionId: String,
         direction: Direction,
@@ -127,3 +130,9 @@ interface RendezvousRegistry : OwnerScopedStore {
     /** Number of live sessions (test/diagnostics hook). */
     fun sessionCount(): Int
 }
+
+/**
+ * Where a page of frames ends. ⚠⚠ Nobody who reads a page is asked who they are, and a direction holds 16 MiB: without
+ * this, each request would put all of it on the heap.
+ */
+internal const val MAX_RENDEZVOUS_PAGE_BYTES: Int = 256 * 1024

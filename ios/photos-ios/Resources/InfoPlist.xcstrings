@@ -1,0 +1,24 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "NSPhotoLibraryUsageDescription" : {
+      "comment" : "The photo-library question, asked by Settings, Backup",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tenshu Photos sichert deine Fotos, und Videos, wenn du sie einschaltest, Ende-zu-Ende-verschlüsselt, nachdem du die Sicherung in den Einstellungen eingeschaltet hast."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tenshu Photos backs up your photos, and videos if you turn them on, end-to-end encrypted, after you turn on backup in Settings."
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

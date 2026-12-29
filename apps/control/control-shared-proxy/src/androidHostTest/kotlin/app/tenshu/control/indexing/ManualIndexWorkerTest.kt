@@ -14,6 +14,8 @@ import org.robolectric.annotation.Config
 import org.tenshu.inference.proxy.IndexProgressSnapshot
 import java.util.Locale
 import java.util.UUID
+import androidx.work.WorkManager
+import kotlinx.coroutines.runBlocking
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 
@@ -57,6 +59,20 @@ class ManualIndexWorkerTest {
         assertNotNull(stop, "one action: Stop")
         assertEquals("Stop", stop.title.toString())
         assertNotNull(stop.actionIntent, "Stop cancels this work through WorkManager's cancel intent")
+    }
+
+    /** What tells a setup a pass the system stopped from one the user stopped (*Stop* cancels the work). */
+    @Test
+    fun theQueueHoldsTheJobUntilItIsCancelled() = runBlocking {
+        val queue = ManualIndexWorker.queue(context)
+        assertEquals(false, queue.isQueued(), "nothing asked for")
+
+        // ⚠ Its battery constraint is not met here, so it stays queued.
+        ManualIndexWorker.launcher(context).launch()
+        assertEquals(true, queue.isQueued())
+
+        WorkManager.getInstance(context).cancelUniqueWork(ManualIndexWorker.UNIQUE_WORK_NAME)
+        assertEquals(false, queue.isQueued(), "stopped by the user")
     }
 
     @Test

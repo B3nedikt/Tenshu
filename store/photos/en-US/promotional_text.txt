@@ -1,1 +1,1 @@
-Your photo library, encrypted, from the photos you keep in Tenshu Drive. Works on its own; add Tenshu Control to back up and see it on every device.
+Your photo library, end-to-end encrypted. Add photos on this iPhone and it works on its own; add Tenshu Control to see it on every device.

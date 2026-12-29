@@ -55,6 +55,8 @@ import app.tenshu.photos.ui.components.PhotoTile
 import app.tenshu.photos.ui.components.PreviewLoader
 import app.tenshu.photos.ui.screens.feed.FeedError
 import app.tenshu.photos.ui.screens.collections.photoCount
+import app.tenshu.ui.input.focusedOnOpen
+import app.tenshu.ui.input.rememberOpenSelection
 
 /**
  * One album's photos (`photos-app.md` S5), and the Favourites smart album, which is the same
@@ -581,12 +583,17 @@ private fun NameDialog(
         title = { Text(title) },
         text = {
             Column {
+                // ⚠ Bounded at the field, because the name is repeated in EVERY call the
+                // write is split into: an unbounded one makes every chunk over-budget and
+                // every call fail beneath the typed-error layer, where nothing explains it.
+                val field = rememberOpenSelection(
+                    text,
+                    { if (it.length <= PersonPageCopy.NAME_MAX_LENGTH) text = it },
+                )
                 OutlinedTextField(
-                    value = text,
-                    // ⚠ Bounded at the field, because the name is repeated in EVERY call the
-                    // write is split into: an unbounded one makes every chunk over-budget and
-                    // every call fail beneath the typed-error layer, where nothing explains it.
-                    onValueChange = { if (it.length <= PersonPageCopy.NAME_MAX_LENGTH) text = it },
+                    value = field.value,
+                    onValueChange = field.onValueChange,
+                    modifier = Modifier.focusedOnOpen(),
                     singleLine = true,
                     label = { Text(PersonPageCopy.NAME_FIELD) },
                 )

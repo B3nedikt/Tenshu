@@ -48,6 +48,11 @@ internal data class ExifTags(
     val whiteBalance: Int? = null,
     /** IFD0's `Software` — what wrote the file, which is how an edited photo admits it was edited. */
     val software: String? = null,
+    /**
+     * IFD0's `ImageDescription`, verbatim. ⚠ Often camera boilerplate rather than a caption:
+     * `exifDescriptionOrNull` is what decides (`photos-embedded-captions.md` CAP-D2).
+     */
+    val imageDescription: String? = null,
 )
 
 /**
@@ -87,6 +92,7 @@ internal fun readExifTags(bytes: ByteArray, tiff: Int): ExifTags? {
             ?.takeIf { it > 0 },
         // ⚠ IFD0's, not the sub-IFD's — `Software` is the one photographic-ish tag that lives up here.
         software = tagAscii(bytes, ifd0, tiff, littleEndian, TAG_SOFTWARE),
+        imageDescription = tagText(bytes, ifd0, tiff, littleEndian, TAG_IMAGE_DESCRIPTION),
         dateTimeOriginal = exifIfd?.let { tagAscii(bytes, it, tiff, littleEndian, TAG_DATE_TIME_ORIGINAL) },
         // ⚠ `> 0` throughout: a camera that wrote a zero exposure or a zero focal length is saying
         // nothing, and a zero rendered as "0 s · f/0" asserts something no lens ever did.
@@ -199,7 +205,8 @@ private fun tagAscii(
     val count = bytes.u32(entry + 4, littleEndian).toInt()
     if (count <= 1 || count > MAX_ASCII_TAG_BYTES) return null
     val at = if (count <= 4) entry + 8 else tiff + bytes.u32(entry + 8, littleEndian).toInt()
-    if (at < 0 || at + count > bytes.size) return null
+    // ⚠ In Long: an offset near Int.MAX plus the count wraps negative as an Int and passes.
+    if (at < 0 || at.toLong() + count > bytes.size) return null
     // ⚠ The count includes the terminating NUL, and some cameras pad with more of them or with
     // spaces. Stop at the first NUL and trim, rather than trusting the count; refuse a value that
     // turns out to be only padding.
@@ -211,6 +218,33 @@ private fun tagAscii(
         }
     }.trim()
     return text.ifEmpty { null }
+}
+
+/**
+ * An ASCII tag that holds free text a person may have written, decoded as such.
+ *
+ * ⚠ Not [tagAscii]: that one reads a byte as a character and caps at a camera name's length. A
+ * caption is longer, and phones write UTF-8 into a field the spec calls ASCII, so the bytes go
+ * through [decodeLegacyText] and the cap is IIM's caption limit, in bytes, times four.
+ */
+private fun tagText(
+    bytes: ByteArray,
+    ifd: Int,
+    tiff: Int,
+    littleEndian: Boolean,
+    tag: Int,
+): String? {
+    val entry = entryOf(bytes, ifd, littleEndian, tag) ?: return null
+    if (bytes.u16(entry + 2, littleEndian) != TYPE_ASCII) return null
+    val count = bytes.u32(entry + 4, littleEndian)
+    if (count <= 1 || count > MAX_CAPTION_CHARS * 4L) return null
+    val length = count.toInt()
+    val at = if (length <= 4) entry + 8 else tiff + bytes.u32(entry + 8, littleEndian).toInt()
+    // ⚠ In Long, as in [tagAscii].
+    if (at < 0 || at.toLong() + length > bytes.size) return null
+    var end = at
+    while (end < at + length && bytes[end] != 0.toByte()) end++
+    return cleanCaption(decodeLegacyText(bytes.copyOfRange(at, end)))
 }
 
 /** The four GPS tags, folded to a coordinate. `null` unless all four are present and sane. */
@@ -298,6 +332,7 @@ private const val TYPE_RATIONAL = 5
 private const val TYPE_SRATIONAL = 10
 
 private const val TAG_SOFTWARE = 0x0131
+private const val TAG_IMAGE_DESCRIPTION = 0x010E
 private const val TAG_MAKE = 0x010F
 private const val TAG_MODEL = 0x0110
 private const val TAG_ORIENTATION = 0x0112

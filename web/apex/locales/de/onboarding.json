@@ -158,17 +158,6 @@
         "other": "Passkey konnte nicht registriert werden: {message}"
       }
     },
-    "getApps": {
-      "title": "Tenshu auf deine Geräte holen",
-      "body": "Installiere Tenshu auf deinem Handy, und deine Daten bleiben mit diesem Browser synchron, Ende-zu-Ende-verschlüsselt.",
-      "platform": {
-        "android": "Jetzt bei Google Play",
-        "iphone": "iPhone & iPad",
-        "mac": "Für Mac herunterladen"
-      },
-      "comingSoon": "Demnächst",
-      "continue": "Weiter"
-    },
     "plan": {
       "title": "Wähle einen Tarif",
       "body": "Dein Tarif ist der verschlüsselte Speicher, über den deine Geräte synchronisieren. Du kannst ihn jederzeit ändern.",
@@ -177,6 +166,121 @@
     },
     "completing": {
       "title": "Einrichtung wird abgeschlossen…"
+    }
+  },
+  "addDevice": {
+    "stepCount": "Schritt {step} von {total}",
+    "back": "Zurück",
+    "checking": "Dein Tarif wird geprüft…",
+    "device": {
+      "android": "Android",
+      "iphone": "iPhone oder iPad",
+      "mac": "Mac",
+      "windows": "Windows",
+      "linux": "Linux"
+    },
+    "planFirst": {
+      "title": "Wähle zuerst einen Tarif",
+      "body": "Deine Geräte synchronisieren über den verschlüsselten Speicher deines Tarifs. Ohne Tarif bliebe ein neues Gerät leer. Für den Anfang reicht Free."
+    },
+    "planMissing": {
+      "title": "Dein Tarif konnte nicht geladen werden",
+      "body": "Du bist angemeldet, aber dein Tarif ist in diesem Browser noch nicht angekommen. Prüfe deine Verbindung und versuch es erneut.",
+      "retry": "Erneut versuchen",
+      "manage": "Deinen Tarif ansehen"
+    },
+    "choose": {
+      "planActive": "Dein Tarif ist aktiv",
+      "title": "Gerät hinzufügen",
+      "body": "Verbinde dein Handy oder deinen Computer, und das Gerät bleibt mit diesem Browser synchron, Ende-zu-Ende-verschlüsselt. Welches ist es?",
+      "phones": "Handy oder Tablet",
+      "computers": "Computer",
+      "comingSoon": "Demnächst",
+      "later": "Das mache ich später"
+    },
+    "install": {
+      "title": {
+        "android": "Hol dir Tenshu Control auf dein Handy",
+        "iphone": "Hol dir Tenshu Control auf dein iPhone",
+        "mac": "Hol dir Tenshu Control auf deinen Mac",
+        "windows": "Hol dir Tenshu Control auf deinen PC",
+        "linux": "Hol dir Tenshu Control auf deinen Computer"
+      },
+      "body": "Tenshu Control verwahrt deine Schlüssel und verbindet deine Apps, deshalb kommt es zuerst.",
+      "scan": "Scanne das mit der Kamera deines Handys, um Google Play zu öffnen.",
+      "qrAlt": "QR-Code für die Store-Seite der App",
+      "get": {
+        "android": "Google Play öffnen",
+        "iphone": "App Store öffnen",
+        "mac": "Download-Seite öffnen",
+        "windows": "Microsoft Store öffnen",
+        "linux": "Installationsseite öffnen"
+      },
+      "otherComputer": "Du richtest einen anderen Computer ein? Öffne dort diese Adresse:",
+      "installed": "Ist installiert"
+    },
+    "connect": {
+      "title": {
+        "scan": "Scanne diesen Code in Tenshu Control",
+        "paste": "Kopiere diesen Code in Tenshu Control"
+      },
+      "step": {
+        "open": "Öffne Tenshu Control auf deinem Handy.",
+        "openHere": "Öffne Tenshu Control.",
+        "existing": "Wähle <b>Ich habe Tenshu auf einem anderen Gerät</b>.",
+        "scan": "Halte das Handy vor diesen Code.",
+        "copy": "Kopiere den Code unten.",
+        "paste": "Wähle <b>Stattdessen Code eingeben</b> und füge den Code ein.",
+        "name": "Gib dem Gerät einen Namen und wähle <b>Weiter</b>.",
+        "return": "Komm hierher zurück, um es zu bestätigen."
+      },
+      "notFresh": "Nicht „Auf diesem Gerät neu beginnen“: Damit entstünde ein zweiter, getrennter Realm.",
+      "code": {
+        "instead": "Scannen geht nicht? Kopiere den Code",
+        "copy": "Kopplungscode"
+      },
+      "otherScreen": "Du richtest ein anderes Gerät ein? Es kann diesen Code auch mit der Kamera scannen.",
+      "preparing": "Dein Code wird vorbereitet…",
+      "waiting": "Warte auf dein Gerät…",
+      "keepOpen": "Lass diese Seite offen, bis das Gerät hinzugefügt ist.",
+      "afterMismatch": "Das Gerät wurde nicht hinzugefügt. Prüfe, ob dort die neueste Version von Tenshu Control läuft, und nimm dann den neuen Code unten.",
+      "failedTitle": "Der Code konnte nicht vorbereitet werden",
+      "failedNetwork": "Das Tenshu-Relay ist nicht erreichbar. Prüfe deine Verbindung und versuch es erneut.",
+      "failedOther": "Etwas ist schiefgelaufen. Versuch es erneut.",
+      "unrecognizedTitle": "Dieser Browser muss neu verbunden werden",
+      "unrecognized": "Das Tenshu-Relay erkennt diesen Browser nicht mehr, deshalb kann er keine Geräte hinzufügen. Trenne ihn und verbinde ihn dann von einem anderen Gerät aus oder mit deiner Wiederherstellungsphrase neu.",
+      "retry": "Erneut versuchen"
+    },
+    "confirm": {
+      "title": "Zeigt dein Gerät diesen Code?",
+      "titleNoCode": "Ist das dein Gerät?",
+      "wantsToJoin": "„{device}“ möchte deinem Realm beitreten.",
+      "noCode": "Es gibt keinen Code zum Vergleichen. Füge es nur hinzu, wenn du dieses Gerät gerade einrichtest.",
+      "versionHint": "Wenn die Codes nicht übereinstimmen, fahre nicht fort. Stelle sicher, dass auf beiden Geräten die neueste Tenshu-Version läuft.",
+      "match": "Codes stimmen überein, hinzufügen",
+      "noMatch": "Sie stimmen nicht überein",
+      "add": "Dieses Gerät hinzufügen",
+      "notMine": "Das ist nicht mein Gerät",
+      "adding": "Wird hinzugefügt…",
+      "error": {
+        "network": "Das Tenshu-Relay ist nicht erreichbar. Prüfe deine Verbindung und versuch es erneut.",
+        "deviceRemoved": "Das Gerät wurde schon einmal aus deinem Realm entfernt und kann nicht als dasselbe Gerät zurückkehren. Wähle dort „Dieses Gerät vergessen“ und füge es dann erneut hinzu.",
+        "approverRevoked": "Dieser Browser kann keine Geräte mehr hinzufügen. Entferne ihn und kopple ihn von einem anderen Gerät aus neu.",
+        "other": "Das Gerät konnte nicht hinzugefügt werden. Versuch es erneut."
+      }
+    },
+    "done": {
+      "title": "{device} ist verbunden",
+      "body": "Schließe dort die letzten Schritte in Tenshu Control ab. Deine Daten kommen in den nächsten Minuten an.",
+      "driveTitle": "Hol dir dort als Nächstes Tenshu Drive",
+      "driveBody": "Control verbindet das Gerät. Drive ist die App, die deine Dateien zeigt.",
+      "finish": "Zu Tenshu",
+      "another": "Weiteres Gerät hinzufügen"
+    },
+    "card": {
+      "title": "Füge dein Handy oder deinen Computer hinzu",
+      "body": "Bisher ist dieser Browser dein einziges Gerät. Ein zweites bewahrt deine Daten, falls dieser Browser geleert wird.",
+      "cta": "Gerät hinzufügen"
     }
   },
   "locked": {

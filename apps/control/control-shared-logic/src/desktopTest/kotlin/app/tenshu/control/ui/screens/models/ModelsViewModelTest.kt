@@ -976,6 +976,8 @@ class ModelsViewModelTest {
     fun aRemovalConfirmedOverARowThatHasSinceStartedFetchingRemovesNothing() = vmTest { vms ->
         val gate = CompletableDeferred<Unit>()
         val repo = FakeRepo(listOf(model(installed = true).copy(updateAvailable = true)), gate = gate)
+        // ⚠ Where a download cannot be ended first: where it can, a fetching row offers removal.
+        repo.capabilities = ControlModelsCapabilities.copy(cancel = false)
         val vm = vms.own(ModelsViewModel(repo))
         advanceUntilIdle()
 
@@ -2105,5 +2107,81 @@ class ModelsViewModelTest {
 
         assertFalse(vm.uiState.value.startingIndex)
         assertEquals(ModelsMessage.IndexFailed, vm.uiState.value.message)
+    }
+
+    /**
+     * ⚠⚠ `photos-feature-onboarding.md` OB-0: one press on a feature's page writes both answers in
+     * their order (realm, then this device) and fetches every model the feature needs here, and
+     * nothing another feature needs. Without the download a switched-on feature did nothing.
+     */
+    @Test
+    fun turnOnAndDownloadWritesBothAnswersAndFetchesOnlyThatFeaturesModels() = vmTest { vms ->
+        val pets = InferenceCapability.PET_RECOGNITION
+        val repo = FakeRepo(
+            listOf(
+                model("siglip", capabilityIds = listOf(search.id)),
+                model("rfdetr", capabilityIds = listOf(InferenceCapability.FACE_CLUSTERING.id, pets.id)),
+                model("dinov2", capabilityIds = listOf(pets.id)),
+            ),
+            consentsInitially = listOf(CapabilityConsent(pets)),
+        )
+        val vm = vms.own(ModelsViewModel(repo, forTheModelsScreen = false))
+        vm.refresh()
+        advanceUntilIdle()
+        assertEquals(listOf("rfdetr", "dinov2"), vm.uiState.value.toDownloadFor(pets).map { it.modelId })
+        assertEquals(2 * 401_604_608L, vm.uiState.value.downloadBytesFor(pets))
+
+        vm.turnOnAndDownload(pets)
+        advanceUntilIdle()
+
+        assertEquals(listOf(pets to true), repo.realmWrites)
+        assertEquals(listOf(pets to true), repo.deviceWrites)
+        assertEquals(setOf("rfdetr", "dinov2"), repo.downloads.toSet())
+        assertTrue(vm.uiState.value.consents.single { it.capability == pets }.let { it.realm && it.device })
+        // Both landed: nothing is left to offer.
+        assertEquals(emptyList(), vm.uiState.value.toDownloadFor(pets))
+    }
+
+    /**
+     * ⚠⚠ OB-0: a download pressed on a feature's page that ends badly is said on that page, where the
+     * press was; one the Models screen pressed is not ([openingReadsAgainAndTheFeatureScreensInstanceTakesNoModelNews]).
+     */
+    @Test
+    fun aFeaturePagesOwnDownloadThatFailsIsSaidThere() = vmTest { vms ->
+        val gate = CompletableDeferred<Unit>()
+        val repo = FakeRepo(
+            listOf(model(capabilityIds = listOf(search.id))),
+            outcome = ModelDownloadOutcome.TransportFailed,
+            refusedAtThePress = false,
+            gate = gate,
+            consentsInitially = listOf(CapabilityConsent(search)),
+        )
+        val feature = vms.own(ModelsViewModel(repo, forTheModelsScreen = false))
+        feature.refresh()
+        advanceUntilIdle()
+
+        feature.turnOnAndDownload(search)
+        advanceUntilIdle()
+        assertNull(feature.uiState.value.message, "accepted: nothing to say yet")
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals(ModelsMessage.DownloadFailed, feature.uiState.value.message)
+        assertNull(feature.uiState.value.featureOffer)
+    }
+
+    /** ⚠ Over the seed nothing is written or fetched: an answer that was not read is not *off*. */
+    @Test
+    fun turnOnAndDownloadDoesNothingBeforeTheAnswersWereRead() = vmTest { vms ->
+        val repo = FakeRepo(listOf(model(capabilityIds = listOf(search.id))), consentsInitially = null)
+        val vm = vms.own(ModelsViewModel(repo, forTheModelsScreen = false))
+        vm.refresh()
+        advanceUntilIdle()
+
+        vm.turnOnAndDownload(search)
+        advanceUntilIdle()
+
+        assertEquals(emptyList(), repo.realmWrites)
+        assertEquals(emptyList<String>(), repo.downloads)
     }
 }

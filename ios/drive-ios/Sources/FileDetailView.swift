@@ -77,6 +77,14 @@ struct FileDetailView: View {
                         systemImage: model.actions.isAvailableOffline ? "icloud.slash" : "arrow.down.circle"
                     )
                 }
+                if DriveExportSurface.shared.available {
+                    Button {
+                        DeviceExportModel.shared.start(path: path, isFolder: isFolder)
+                    } label: {
+                        Label("Save to Device", systemImage: "square.and.arrow.down")
+                    }
+                    .accessibilityIdentifier("detail-save-to-device")
+                }
                 Button { showingRename = true } label: {
                     Label("Rename", systemImage: "pencil")
                 }

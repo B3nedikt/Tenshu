@@ -198,4 +198,17 @@ class RelayConfigTest {
             }
         }
     }
+
+    @Test
+    fun fromEnv_freeDiskFloor_isMiB_defaultsWhenUnset_andIsRefusedWhenMistyped() {
+        assertEquals(512L * 1024 * 1024, RelayConfig.fromEnv { null }.minFreeDiskBytes)
+        assertEquals(512L * 1024 * 1024, RelayConfig.fromEnv { if (it == "MIN_FREE_DISK_MIB") "" else null }.minFreeDiskBytes)
+        assertEquals(2L * 1024 * 1024, RelayConfig.fromEnv { if (it == "MIN_FREE_DISK_MIB") " 2 " else null }.minFreeDiskBytes)
+        assertEquals(0L, RelayConfig.fromEnv { if (it == "MIN_FREE_DISK_MIB") "0" else null }.minFreeDiskBytes)
+        for (bad in listOf("512M", "-1", "1.5", Long.MAX_VALUE.toString())) {
+            assertFailsWith<InvalidRelayConfigException>(bad) {
+                RelayConfig.fromEnv { if (it == "MIN_FREE_DISK_MIB") bad else null }
+            }
+        }
+    }
 }

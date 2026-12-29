@@ -1,9 +1,11 @@
 package org.tenshu.mapregion.proxy
 
+import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.executor.OperationImplementation
 import org.tenshu.core.mapregion.Catalog
 import org.tenshu.core.mapregion.DeleteRegion
 import org.tenshu.core.mapregion.DownloadRegion
+import org.tenshu.core.mapregion.ForwardGeocode
 import org.tenshu.core.mapregion.Installed
 import org.tenshu.core.mapregion.ReadRegionRange
 import org.tenshu.core.mapregion.DownloadProgress
@@ -16,6 +18,7 @@ import org.tenshu.core.mapregion.StreamRegionRange
 import org.tenshu.mapregion.proxy.executor.CatalogImplementation
 import org.tenshu.mapregion.proxy.executor.DeleteRegionImplementation
 import org.tenshu.mapregion.proxy.executor.DownloadRegionImplementation
+import org.tenshu.mapregion.proxy.executor.ForwardGeocodeImplementation
 import org.tenshu.mapregion.proxy.executor.InstalledImplementation
 import org.tenshu.mapregion.proxy.executor.ReadRegionRangeImplementation
 import org.tenshu.mapregion.proxy.executor.DownloadProgressImplementation
@@ -62,6 +65,12 @@ fun mapRegionServiceProxyImplementationFactory(
      */
     transitLines: TransitLineOverlays? = null,
     overlayFetcher: RegionRangeFetcher? = null,
+    /**
+     * Whether this caller may send place words to the geocoder (`forwardGeocode`,
+     * `photos-feature-onboarding.md` §19.3). `null` refuses every caller, so a DI site that wires
+     * nothing never sends. ⚠ Appended last for the positional call sites described above.
+     */
+    placeSearchAllowed: (suspend (SessionContext) -> Boolean)? = null,
 ): OperationImplementation? {
     return when (id) {
         Catalog.ID -> CatalogImplementation(catalogSource)
@@ -83,6 +92,7 @@ fun mapRegionServiceProxyImplementationFactory(
             overlays = transitLines ?: CatalogTransitLineOverlays(catalogSource, overlayFetcher),
         )
         ReverseGeocodeCandidates.ID -> ReverseGeocodeCandidatesImplementation(reverseGeocoder)
+        ForwardGeocode.ID -> ForwardGeocodeImplementation(reverseGeocoder, placeSearchAllowed)
         RailLinesIn.ID -> RailLinesInImplementation(catalogSource, streamingSource, tileDecompressor)
         else -> null
     }

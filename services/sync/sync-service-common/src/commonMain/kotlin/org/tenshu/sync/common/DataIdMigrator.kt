@@ -223,7 +223,21 @@ class DataIdMigrator(
             // a path recreated by *another* process still be tombstoned here. The SQLite shared
             // replica holds no rows in memory: the read goes to the store inside the access's own
             // transaction (`ios-shared-store-sqlite.md` §2.5). ⚠ Not verified against this race.
-            val emitted = sessionContext.database.transaction {
+            // ⚠ One marker's refusal must not stop the rest: the emitter refuses a type whose
+            // service is held on this device, and that marker stays owed until the update.
+            val emitted = runCatching { emitOwed(marker) }.getOrElse { refused ->
+                println("DataIdMigrator -> owed tombstone ${marker.markerKey.get()} stays owed: ${refused.message}")
+                return@forEach
+            }
+            // ⚠ Two different reasons to clear, and both are terminal for this marker: the retry
+            // went out, or the key it names is alive again and must never be tombstoned.
+            val recreated = sessionContext.database.getData(marker.oldDataId) != null
+            if (emitted != null || recreated) clearMarker(owedTombstonesRef!!, marker.markerKey.get())
+        }
+    }
+
+    private fun emitOwed(marker: RekeyMigrationMarker): String? =
+            sessionContext.database.transaction {
                 if (sessionContext.database.getData(marker.oldDataId) != null) {
                     println(
                         "DataIdMigrator -> abandoning owed tombstone ${marker.markerKey.get()}: the " +
@@ -236,12 +250,6 @@ class DataIdMigrator(
                     targetEntityType = marker.entityType.get(),
                 )
             }
-            // ⚠ Two different reasons to clear, and both are terminal for this marker: the retry
-            // went out, or the key it names is alive again and must never be tombstoned.
-            val recreated = sessionContext.database.getData(marker.oldDataId) != null
-            if (emitted != null || recreated) clearMarker(owedTombstonesRef!!, marker.markerKey.get())
-        }
-    }
 
     /**
      * Drop every owed tombstone without emitting it — for an **owner transition**, where the

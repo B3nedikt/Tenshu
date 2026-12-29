@@ -5,6 +5,8 @@ import org.tenshu.mail.MailLabel
 import org.tenshu.mail.MailBodyFormat
 import org.tenshu.mail.MailDocument
 import org.tenshu.mail.MailHtml
+import org.tenshu.mail.MailRowMessage
+import org.tenshu.mail.MailRowParty
 
 /**
  * A folder of the mailbox, as the sidebar lists it. [id] is a `MailFolder` value or a user
@@ -30,31 +32,31 @@ data class MailLabelInfo(
 /** One party of a message, ready to show. */
 data class MailPerson(
     /** The contact key fingerprint, or `""` for an internet address. */
-    val fingerprint: String,
+    override val fingerprint: String,
     /** The internet address, or `""` for a contact. */
-    val address: String,
+    override val address: String,
     /** The best name there is: the contact's, else what the message said, else `""`. */
     val name: String,
-)
+) : MailRowParty
 
 /** One message as a listing shows it. No body: a listing never reads one. */
 data class MailMessageSummary(
-    val messageId: String,
-    val threadId: String,
-    val own: Boolean,
-    val sender: MailPerson?,
-    val recipients: List<MailPerson>,
+    override val messageId: String,
+    override val threadId: String,
+    override val own: Boolean,
+    override val sender: MailPerson?,
+    override val recipients: List<MailPerson>,
     val subject: String,
     val preview: String,
     /** When to sort and show it by: sent for own mail, received otherwise, last edit for a draft. */
-    val atEpochMs: Long,
-    val folder: String,
-    val read: Boolean,
+    override val atEpochMs: Long,
+    override val folder: String,
+    override val read: Boolean,
     val draft: Boolean,
-    val attachmentCount: Int,
+    override val attachmentCount: Int,
     /** The labels the message carries, `MailLabel.STARRED` included. */
-    val labels: Set<String> = emptySet(),
-)
+    override val labels: Set<String> = emptySet(),
+) : MailRowMessage<MailPerson>
 
 /** One row of a folder listing: a conversation, as far as that folder shows it. */
 data class MailConversation(
@@ -76,6 +78,22 @@ data class MailConversation(
 ) {
     val starred: Boolean get() = MailLabel.STARRED in labels
 }
+
+/**
+ * One view's numbers, as Control's thread index keeps them (`MailViewTotals`,
+ * `mail-mailbox-thread-index.md` §5.1): what the sidebar and "Mark all as read" show without reading
+ * the mail. ⚠ A view with no rows has no totals at all: absence is zero.
+ */
+data class MailViewTotal(
+    /** `true` for a label view (a label, or Starred), `false` for a folder. */
+    val label: Boolean,
+    /** The folder as `MailFolder.listedAs` gives it, or the label id. */
+    val viewId: String,
+    /** Unread **messages** the view counts, not rows. */
+    val unread: Int,
+    /** How many rows the view lists. */
+    val rows: Int,
+)
 
 /** One attachment of a message. */
 data class MailAttachmentInfo(
@@ -115,7 +133,63 @@ data class MailMessageDetail(
      * search reads.
      */
     val document: MailDocument? = null,
+    /** What the mail edge found about the sender; [SenderCheck.NONE] for mail that did not come through it. */
+    val senderCheck: SenderCheck = SenderCheck.NONE,
+    /** The edge's results by check (`spf`, `dkim`, `dmarc`, `arc`); empty for mail that did not come through it. */
+    val senderResults: Map<String, String> = emptyMap(),
 )
+
+/**
+ * What the edge's authentication results say about a received message's sender
+ * (`mail-private-email-service.md` §3.10 *Spam and sender trust*).
+ */
+enum class SenderCheck {
+    /** Not internet mail: a contact's, the user's own, or imported. */
+    NONE,
+
+    /** ⚠⚠ An aligned DMARC pass, and nothing less. */
+    VERIFIED,
+
+    /** No check failed, but none confirmed the sender: `From` is the sender's claim. */
+    NOT_VERIFIED,
+
+    /** DMARC failed, or, with no DMARC verdict, SPF failed and DKIM did not pass. */
+    FAILED,
+    ;
+
+    companion object {
+        /** The check for a message's stored `security` value. */
+        fun of(results: Map<String, String>): SenderCheck = when {
+            results.isEmpty() -> NONE
+            results["dmarc"] == "pass" -> VERIFIED
+            results["dmarc"] == "fail" -> FAILED
+            results["dmarc"] in NO_VERDICT && results["spf"] == "fail" && results["dkim"] != "pass" -> FAILED
+            else -> NOT_VERIFIED
+        }
+
+        private val NO_VERDICT = setOf(null, "none", "neutral", "temperror", "permerror")
+    }
+}
+
+/**
+ * The sender check as a screen says it.
+ *
+ * @property names what the sentence names: the sender's domain when verified, its address when the check failed.
+ *   ⚠⚠ Never the display name, which is the sender's own words and nothing vouches for, and no format character: a
+ *   bidi override could reorder the sentence around it.
+ */
+class SenderCheckLine(val check: SenderCheck, val names: String)
+
+fun MailMessageDetail.senderCheckLine(): SenderCheckLine {
+    val address = summary.sender?.address.orEmpty().filter { it.category != CharCategory.FORMAT }
+    // DMARC vouches for the domain, not for what stands before the `@`.
+    val domain = address.substringAfterLast('@', "")
+    return when (senderCheck) {
+        SenderCheck.VERIFIED -> if (domain.isEmpty()) SenderCheckLine(SenderCheck.NOT_VERIFIED, "") else SenderCheckLine(SenderCheck.VERIFIED, domain)
+        SenderCheck.FAILED -> SenderCheckLine(SenderCheck.FAILED, address)
+        SenderCheck.NOT_VERIFIED, SenderCheck.NONE -> SenderCheckLine(senderCheck, "")
+    }
+}
 
 /**
  * The bytes of a full body as text to show: plain text as it is, HTML through
@@ -144,3 +218,61 @@ sealed interface MailResult<out T> {
     data class Success<T>(val value: T) : MailResult<T>
     data class Failure(val key: ErrorCopyKey, val reason: String? = null) : MailResult<Nothing>
 }
+
+/**
+ * How registering an address to receive internet mail at, releasing one, or rotating the inbox key
+ * ended (`RegisterMailAddress.Outcome`, `ReleaseMailAddress.Outcome`, `RotateMailInboxKey.Outcome`,
+ * and the refusals they throw). The UI writes the sentence.
+ */
+enum class AddressRegistration {
+    /** Mail to the address now reaches the user's inbox. */
+    REGISTERED,
+
+    /** The address is off the registry: new mail to it is no longer taken for the user. */
+    RELEASED,
+
+    /** A new inbox key is current, and every receiving address names it. */
+    ROTATED,
+
+    /** As [ROTATED], but the registry does not have one of the receiving addresses as this account's, and it was left out. */
+    ROTATED_SOME_TAKEN,
+
+    /** Another account holds the address, or it was given up before and cannot be taken back any more. */
+    TAKEN,
+
+    /** This account already holds an address ([AddressAnswer.heldAddress]); an account has one for now. */
+    LIMIT,
+
+    /** This account has registered as many new addresses as it may in a year. */
+    YEARLY_LIMIT,
+
+    /** A reserved name, which nobody may register. */
+    RESERVED,
+
+    /** The mail server does not hand out this address (its domain or its name). */
+    NOT_ALLOWED,
+
+    /** The mail server could not be reached. */
+    OFFLINE,
+
+    /** The mail server refused this device's credential. */
+    NOT_ENTITLED,
+
+    /** This device has no credential to present. */
+    NOT_SIGNED_IN,
+
+    /** Not one address. */
+    BAD_ADDRESS,
+
+    /** No mail server is set up on this device. */
+    NO_MAIL_SERVER,
+
+    /** Anything else: the request did not complete. */
+    FAILED,
+}
+
+/**
+ * How registering an address ended. [heldAddress] with [AddressRegistration.LIMIT]: the address the account holds,
+ * which may not be one this realm knows of.
+ */
+data class AddressAnswer(val outcome: AddressRegistration, val heldAddress: String? = null)

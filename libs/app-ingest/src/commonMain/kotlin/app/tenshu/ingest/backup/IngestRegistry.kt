@@ -21,8 +21,8 @@ import org.tenshu.core.ingest.updateSourceStatus
  * Calls flow **app→Control** over the existing IPC (the registry ops execute in
  * Control's proxy) — no new IPC direction, consistent with the "Control is a pull
  * authority, never a push driver" model (§1). Mirrors [TenshuBackupPreferences]:
- * the registry rows are device-scoped, so `deviceId` is resolved once via the
- * sync identity and cached.
+ * the registry rows are device-scoped, so `deviceId` comes from the sync
+ * identity ([DeviceIdentity]).
  */
 interface IngestRegistry {
     /** Idempotent upsert of this device's descriptor for [sourceId] (§3.3). */

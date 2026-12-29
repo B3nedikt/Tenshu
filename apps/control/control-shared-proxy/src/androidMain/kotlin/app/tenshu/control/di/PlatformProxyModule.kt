@@ -1,6 +1,7 @@
 package app.tenshu.control.di
 
 import app.tenshu.control.inference.installNewArrivalsIndexing
+import org.tenshu.core.common.security.MailAccountKey
 import org.tenshu.core.entity.getDataIdHash
 import org.tenshu.file.proxy.declarableContent
 import org.tenshu.file.proxy.readBackfillComplete
@@ -22,6 +23,7 @@ import app.tenshu.control.data.ConstraintSyncGate
 import app.tenshu.control.data.EntitlementMinterSelection
 import app.tenshu.control.data.CommercePublisherClient
 import app.tenshu.control.data.EntitlementTokenClient
+import app.tenshu.control.data.MailAddressTokenProvider
 import app.tenshu.control.data.MockPublisherClient
 import app.tenshu.control.data.PublisherAccount
 import app.tenshu.control.data.PublisherClient
@@ -134,6 +136,7 @@ import org.tenshu.home.device.proxy.homeDeviceServiceProxyImplementationFactory
 import org.tenshu.home.device.proxy.initHomeDeviceService
 import org.tenshu.routine.proxy.RoutineExecution
 import org.tenshu.routine.proxy.initRoutineService
+import org.tenshu.routine.proxy.startRoutineClock
 import org.tenshu.routine.proxy.routineServiceProxyImplementationFactory
 import org.tenshu.hub.management.proxy.hubManagementServiceProxyImplementationFactory
 import org.tenshu.hub.management.proxy.initHubManagementService
@@ -150,6 +153,9 @@ import app.tenshu.notify.AndroidNotificationPresenter
 import app.tenshu.notify.NotificationPresenter
 import kotlinx.datetime.TimeZone
 import org.tenshu.calendar.proxy.calendarServiceProxyImplementationFactory
+import org.tenshu.calendar.proxy.ReminderDeliveryLedger
+import org.tenshu.calendar.proxy.ReminderHolderState
+import org.tenshu.calendar.proxy.ReminderPlanSignal
 import org.tenshu.calendar.proxy.CalendarReminderActionHolder
 import org.tenshu.calendar.proxy.initCalendarService
 import org.tenshu.photo.proxy.initPhotoService
@@ -455,6 +461,7 @@ val platformProxyModule = module {
                 get(),
                 get<BuildVariant>().isRelease,
                 sessionTokenProvider = { publisherClient.currentSessionToken() },
+                onSessionRefused = publisherClient::onSessionRefused,
             ),
             ownerIdProvider = { syncManager.currentOwnerId },
             emailProvider = {
@@ -464,6 +471,22 @@ val platformProxyModule = module {
             // The tier the SYNCED record reports, so an upgrade invalidates a cached
             // token that still says the old one (it would otherwise stand for 72 h).
             recordTierProvider = { get<EntitlementRecordCredentialProvider>().currentTier },
+        )
+    }
+
+    // ⚠⚠ Apart from the provider above: this token names the account, and the relay must never see it.
+    single {
+        val syncManager: SyncManager = get()
+        val publisherClient: PublisherClient = get()
+        MailAddressTokenProvider(
+            client = androidEntitlementTokenClient(
+                get(),
+                get<BuildVariant>().isRelease,
+                sessionTokenProvider = { publisherClient.currentSessionToken() },
+                onSessionRefused = publisherClient::onSessionRefused,
+                purpose = MailAccountKey.TOKEN_PURPOSE,
+            ),
+            ownerIdProvider = { syncManager.currentOwnerId },
         )
     }
 
@@ -483,6 +506,7 @@ val platformProxyModule = module {
                     cryptoManager = get(),
                     sessionTokenProvider = { publisherClient.currentSessionToken() },
                     nowMs = { System.currentTimeMillis() },
+                    onSessionRefused = publisherClient::onSessionRefused,
                 )
             },
             nowMs = { System.currentTimeMillis() },
@@ -732,8 +756,65 @@ val platformProxyModule = module {
     single<Set<String>>(named("supportedModelRuntimes")) {
         SUPPORTED_RUNTIMES + FaceModel.RUNTIME + org.tenshu.inference.proxy.onnx.TextRecognitionModel.RUNTIME
     }
+    // OB-1 (`photos-feature-onboarding.md`): a model downloads in WorkManager jobs, one per artifact,
+    // held to Wi-Fi by the job's constraint unless the user let it use mobile data, and resumed from
+    // its partial file after a stop, a kill or a reboot. ⚠⚠ Binding the factory is what retires the
+    // in-process `DefaultModelDownloader` here: absent, `modelDeliveryComponents` falls back to it.
+    single { org.tenshu.inference.proxy.catalog.CurrentModelDownloader() }
+    // ⚠ What makes the Models screen offer *Wi-Fi only* and *mobile data too*: only here is it enforced.
+    single(named(app.tenshu.control.ui.screens.models.MODELS_CELLULAR_CHOICE)) { true }
+    // §12.4: what lets the Models row say *Waiting for Wi-Fi* while a Wi-Fi-only download is held back.
+    single<kotlinx.coroutines.flow.Flow<Boolean?>>(named(app.tenshu.control.ui.screens.models.MODELS_UNMETERED_NETWORK)) {
+        app.tenshu.control.data.AndroidNetworkStateProvider(androidContext()).unmeteredChanges()
+    }
+    single { org.tenshu.inference.proxy.catalog.ModelTransferRunner(get(), get(named(INFERENCE_FILE_DATABASE))) }
+    single {
+        val current = get<org.tenshu.inference.proxy.catalog.CurrentModelDownloader>()
+        org.tenshu.inference.proxy.catalog.ModelTransferAttempts(get(), { current.current })
+    }
+    single { org.tenshu.inference.proxy.catalog.ModelTransferLiveness(get<org.tenshu.core.common.proxy.BackgroundLiveness>()) }
+    // ⚠ API 34+: a user-initiated job while Control is in front, this WorkManager job otherwise
+    // (§12.4): the OS refuses a user-initiated job to an app the user cannot see.
+    single<org.tenshu.inference.proxy.catalog.ModelTransferPort> {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val work = app.tenshu.control.inference.WorkManagerModelTransferPort(
+            context = androidContext(),
+            attempts = get(),
+            runner = get(),
+            scope = scope,
+        )
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            app.tenshu.control.inference.UserInitiatedModelTransferPort(
+                context = androidContext(),
+                attempts = get(),
+                runner = get(),
+                fallback = work,
+                scope = scope,
+            )
+        } else {
+            work
+        }
+    }
+    single<org.tenshu.inference.proxy.catalog.ModelDownloaderFactory> {
+        val koin = getKoin()
+        val files: FileDatabase = get(named(INFERENCE_FILE_DATABASE))
+        val downloads = (files as? AndroidFileDatabase)?.contentRootLocation()
+            ?.let { java.io.File(it, org.tenshu.inference.proxy.catalog.BackgroundModelDownloader.DEFAULT_DOWNLOADS_DIR) }
+        org.tenshu.inference.proxy.catalog.backgroundModelDownloaderFactory(
+            files = files,
+            current = get(),
+            transport = { koin.getOrNull<org.tenshu.inference.proxy.catalog.ModelTransferPort>() },
+            deliveredRefs = {
+                downloads?.let { dir ->
+                    org.tenshu.inference.proxy.catalog.deliveredRefsAmong(if (dir.exists()) dir.list()?.toList() else emptyList())
+                }
+            },
+        )
+    }
     // §32 — charging, battery not low, screen off. Without it the pass never runs (ProxyModule).
     single<IndexingConditions>(named("indexingConditions")) { AndroidIndexingConditions(androidContext()) }
+    // Lets a setup tell a pass Android stopped, and runs again, from one the user stopped.
+    single<org.tenshu.inference.proxy.ManualIndexQueue> { app.tenshu.control.indexing.ManualIndexWorker.queue(androidContext()) }
     // Whether the index pass may pull a photo's preview from the relay — never on a
     // metered connection. ⚠ The same test the view-mint gate uses (`meteredNetwork` below).
     // SS-D12 (`suite-sync-status.md` §14.5): the index pass pulls no preview until the LARGE
@@ -901,6 +982,8 @@ val platformProxyModule = module {
     // that delivers an alert when Control is *closed* (the only scheduled wake of a
     // dead process). Both share one notifier so the stable per-request id dedupes.
     single { app.tenshu.control.notifications.AndroidPendingRequestNotifier(androidContext()) }
+    // OB-D6: the notice when an app turned features on (`photos-feature-onboarding.md` §5).
+    single<org.tenshu.inference.proxy.FeatureSetupNotifier> { app.tenshu.control.notifications.AndroidFeatureSetupNotifier(androidContext()) }
 
     // ⚠ The icon is Control's, not Calendar's: Control is the process that owns
     // the alarm and therefore posts — a consequence of "Control is the proxy".
@@ -920,6 +1003,13 @@ val platformProxyModule = module {
     // there is an `SessionContext` to write through.
     single { CalendarReminderActionHolder() }
     single<AlertActionHandler> { get<CalendarReminderActionHolder>() }
+    // Which reminder firings were coming and which were shown. Persisted: Control's process is restarted between a
+    // reminder and the next calendar change often enough that a memory-only record forgets.
+    single<ReminderDeliveryLedger> { SharedPreferencesReminderDeliveryLedger(androidContext()) }
+    // The Calendar app may hold alerts and show them itself. ⚠ Until it does, it confirms
+    // nothing, so nothing is left to it and the signal reaches no receiver.
+    single<ReminderHolderState> { AndroidCalendarHolderState(androidContext()) }
+    single<ReminderPlanSignal> { AndroidReminderPlanSignal(androidContext()) }
     single<org.tenshu.sync.proxy.PostDrainHook> {
         app.tenshu.control.notifications.PendingRequestPostDrainHook(get(), get())
     }
@@ -931,7 +1021,7 @@ val platformProxyModule = module {
         // One registered component, fanned out per service (the dispatcher's
         // single stable lookup point): file bytes + workout stream blobs.
         org.tenshu.core.common.proxy.DelegatingExternalPropertyWriter(
-            org.tenshu.file.proxy.FileBytesPropertyWriter(fileDatabase = get()),
+            org.tenshu.file.proxy.FileBytesPropertyWriter(fileDatabase = get(), emitterHolder = get()),
             org.tenshu.health.proxy.WorkoutStreamsPropertyWriter(fileDatabase = get()),
             // Mail content pieces (`mail-private-email-service.md` §3.8): bodies and attachments.
             org.tenshu.mail.proxy.MailAttachmentBytesPropertyWriter(fileDatabase = get()),
@@ -975,7 +1065,12 @@ val platformProxyModule = module {
             val realmRegistryHolder = get<org.tenshu.sync.proxy.RealmRegistryHolder>()
             val syncSchedulerHolder = get<org.tenshu.sync.proxy.SyncSchedulerHolder>()
             val scheduledOpDispatcherHolder = get<org.tenshu.sync.proxy.ScheduledOpDispatcherHolder>()
-            val orphanedFileSweeper = initFileService(emitterHolder, get<FileDatabase>(), get<ObjectStore>())
+            val orphanedFileSweeper = initFileService(
+                emitterHolder,
+                get<FileDatabase>(),
+                get<ObjectStore>(),
+                replacedCopies = org.tenshu.file.proxy.ReplacedCopiesWiring(blockEmitterHolder) { syncManager.currentDeviceId },
+            )
             get<org.tenshu.file.proxy.RootFolderSeed>().bind(this)
             // Offline keeper (drive-offline-online.md §3.2): periodic KEEP_OFFLINE
             // download reconcile — dispatched by ScheduleDrainLoop in-process and by
@@ -1023,6 +1118,12 @@ val platformProxyModule = module {
             initHubManagementService()
             initHomeDeviceService()
             initRoutineService()
+            startRoutineClock(
+                implementationFactory = implementationFactory,
+                nowEpochMs = { System.currentTimeMillis() },
+                thisDeviceId = { syncManager.currentOwnerId?.let { syncManager.currentDeviceId } },
+                lastSyncedAtEpochMs = { get<SyncHealthHolder>().caughtUpAtMillis },
+            )
             initContactService { get<FileDatabase>() }
             initMailService { get<FileDatabase>() }
             // `contacts-app.md` §9.10: the daily sweep of superseded photo blobs. ⚠ Best-effort like its
@@ -1084,6 +1185,7 @@ val platformProxyModule = module {
                     get(),
                     get<BuildVariant>().isRelease,
                     sessionTokenProvider = { publisherClient.currentSessionToken() },
+                    onSessionRefused = publisherClient::onSessionRefused,
                 ),
                 // commerce-accounts-and-sessions.md §2.3: persist redeemed (commerce-signed) grants
                 // — no session to mint through.
@@ -1298,6 +1400,14 @@ val platformProxyModule = module {
             // too, rather than leaving it running detached with no job and no network (§5.6).
             scheduledOpDispatcherHolder.install(this)
             get<app.tenshu.control.indexing.ManualIndexContextHolder>().sessionContext = this
+            // OB-1 (`photos-feature-onboarding.md`): the downloads the journal names start again,
+            // each from its partial; what it no longer names is cancelled and swept.
+            sessionScope.launch {
+                runCatching {
+                    (get<org.tenshu.inference.proxy.catalog.ModelDeliveryComponents>().downloader
+                        as? org.tenshu.inference.proxy.catalog.BackgroundModelDownloader)?.resume()
+                }.onFailure { println("Model downloads -> resume failed: $it") }
+            }
             // bgproc-scheduling-roles.md §6: register the head-less `DrainSync` op as a
             // single dedup-keyed periodic ScheduleItem reconciled with the realm's
             // WifiOnly/MaxMonthlyDataMb ConstraintSpec. App-closed sync runs on the generic
@@ -1412,6 +1522,17 @@ val platformProxyModule = module {
             }
 
         val mapRegionComps: org.tenshu.mapregion.proxy.MapRegionProxyComponents = get()
+        // ⚠ ONE per Control, like `miaActions`: it holds the transit-stop memo, the running lookups
+        // and the saved names (`timeline-home-load-performance.md` §6). Per lookup it would forget
+        // every answer and re-send every leg's endpoints on every re-projection.
+        val transitStops = org.tenshu.timeline.proxy.transit.TransitStopResolver(store = org.tenshu.timeline.proxy.transit.TransitStopNameStore(
+            app.tenshu.outbox.FileOutboxStore(java.io.File(androidContext().filesDir, "transit-stop-names")).let { files ->
+                object : org.tenshu.timeline.proxy.transit.TransitStopNameBackend {
+                    override fun payloads() = files.entries().map { it.payload }
+                    override fun put(id: String, payload: String) = files.append(id, payload)
+                }
+            },
+        ))
         // ⚠ Resolved ONCE here, like `miaActions` below and for the same reason: the factory lambda
         // runs on every operation lookup, and a per-lookup instance would forget every run the
         // moment it was recorded.
@@ -1512,7 +1633,7 @@ val platformProxyModule = module {
                     ),
                 )
                 ?: notificationServiceProxyImplementationFactory(operationType)
-                ?: timelineServiceProxyImplementationFactory(operationType)
+                ?: timelineServiceProxyImplementationFactory(operationType, transitStops)
                 ?: healthServiceProxyImplementationFactory(
                     operationType,
                     // Content-plane Workout.Streams (read-scaling option B): the blob
@@ -1541,6 +1662,12 @@ val platformProxyModule = module {
                     // `timeline-movement-capture.md` §33.3 — without this the `linesServing` op
                     // exists and always answers "".
                     transitLines = mapRegionComps.transitLines,
+                    // `photos-feature-onboarding.md` §19.3: `forwardGeocode` answers only Photos,
+                    // and only while this device's *Find places by name online* row is on.
+                    placeSearchAllowed = photosPlaceSearchSwitch(
+                        identity = { get<org.tenshu.core.app.AppIdentityResolver>() },
+                        currentDeviceId = { syncManager.currentDeviceId },
+                    ),
                 )
                 // The run registry is what lets ProxyService's notification stand down while an app
                 // is narrating its own ingest run (`drive-upload-progress.md` §14.1).
@@ -1605,6 +1732,8 @@ val platformProxyModule = module {
                     contentSearch = contentSearchIfIndexedHere(),
                     // The scheduled document pass (`drive-content-search.md` §14), over the same index.
                     documentPass = documentPassIfIndexedHere(),
+                    // OB-2: an app's *Turn on* (`photos-feature-onboarding.md` §5).
+                    featureSetup = get(),
                 )
                 // Cross-app open (control-cross-app-open.md). Control pushes the
                 // request straight in when the handler is connected, and otherwise hands the
@@ -1634,6 +1763,8 @@ val platformProxyModule = module {
                     execution = RoutineExecution.EXECUTES,
                     // Without it a routine delete never leaves this device (`SyncObserver.onDataDeleted` is a no-op).
                     tombstoneEmitter = emitterHolder.emitter,
+                    lastSyncedAtEpochMs = { get<SyncHealthHolder>().caughtUpAtMillis },
+                    syncNow = { get<org.tenshu.sync.proxy.SyncSchedulerHolder>().scheduler?.drainNow() },
                 )
                 ?: contactServiceProxyImplementationFactory(operationType, contactComponents)
                 ?: mailServiceProxyImplementationFactory(operationType) {
@@ -1646,6 +1777,7 @@ val platformProxyModule = module {
                         cryptoManager = cryptoManager,
                         identityKeyPair = { syncManager.getRealmEncryptionKeyPair() },
                         entitlementTokenProvider = { get<CachingEntitlementTokenProvider>().token() },
+                        addressTokenProvider = { get<MailAddressTokenProvider>().token() },
                         fileDatabase = get<FileDatabase>(),
                         // Attachments travel over the relay's share plane (§3.8).
                         shareRelayClient = shareRelayClient,
@@ -1670,6 +1802,9 @@ val platformProxyModule = module {
                     // `SchedulingNotificationPresenter` (`PendingAlertSchedule`), iOS a
                     // `NotificationPresenter` under route-1 ownership.
                     presenter = get(),
+                    reminderDeliveryLedger = get(),
+                    reminderHolderState = get(),
+                    reminderPlanSignal = get(),
                     nowEpochMs = { System.currentTimeMillis() },
                     zoneId = { TimeZone.currentSystemDefault().id },
                     // ⚠⚠ *Stop syncing*'s tombstone. Without it the stop is device-local and the
@@ -1697,6 +1832,7 @@ private fun androidEntitlementMintClient(
     httpClient: HttpClient,
     isRelease: Boolean,
     sessionTokenProvider: () -> String?,
+    onSessionRefused: suspend (String) -> Unit,
 ): EntitlementMintClient {
     val billingMock = System.getenv("TENSHU_BILLING_MOCK")?.toBooleanStrictOrNull()
         ?: System.getProperty("tenshu.billingMock")?.toBooleanStrictOrNull()
@@ -1716,6 +1852,7 @@ private fun androidEntitlementMintClient(
         baseUrl = commerceUrl,
         httpClient = httpClient,
         sessionTokenProvider = sessionTokenProvider,
+        onSessionRefused = onSessionRefused,
     )
 }
 
@@ -1758,6 +1895,8 @@ private fun androidEntitlementTokenClient(
     httpClient: HttpClient,
     isRelease: Boolean,
     sessionTokenProvider: () -> String?,
+    onSessionRefused: suspend (String) -> Unit,
+    purpose: String? = null,
 ): EntitlementTokenClient? {
     val commerceUrl = androidCommerceUrl(isRelease) ?: return null
     // [sessionTokenProvider] is the bound account's commerce session (PublisherClient).
@@ -1765,6 +1904,8 @@ private fun androidEntitlementTokenClient(
         baseUrl = commerceUrl,
         httpClient = httpClient,
         sessionTokenProvider = sessionTokenProvider,
+        onSessionRefused = onSessionRefused,
+        purpose = purpose,
     )
 }
 

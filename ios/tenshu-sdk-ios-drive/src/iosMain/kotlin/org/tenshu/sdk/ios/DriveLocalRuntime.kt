@@ -2,6 +2,7 @@
 
 package org.tenshu.sdk.ios
 
+import org.tenshu.core.file.FileService
 import org.tenshu.file.proxy.ios.IosUploadSourceReader
 import org.tenshu.storage.proxy.EntitlementRecordCredentialProvider
 import app.tenshu.control.data.CachingEntitlementTokenProvider
@@ -73,11 +74,13 @@ object DriveLocalRuntime {
         FirstPartyLocalRuntime.Config(
             clientId = DRIVE_CLIENT_ID,
             secureStorageService = SECURE_STORAGE_SERVICE,
+            heldServicesShown = listOf(FileService.ID),
         ),
     )
 
     /** The Swift-registered background-upload transport (P3b); null until the app installs it. */
     private var backgroundUploadBridge: BackgroundUploadBridge? = null
+
 
     // Wall-clock through the one sanctioned wrapper (the NoDirectClockAccess audit) — for the
     // device-JWT + entitlement-proof headers the background uploader re-mints per enqueue.
@@ -137,62 +140,17 @@ object DriveLocalRuntime {
         val appOverrides = module {
             // §21: Drive owns the document text index on iOS, in its own container.
             includes(app.tenshu.control.di.ownedTextIndexModule())
-            // D6 (`ios-per-app-frameworks.md`): the base binds the `file://`-only reader, because
-            // the base is in every app's framework. Drive is the app whose uploads carry
-            // `phasset://` sources, so Drive binds the PhotoKit-capable reader over it.
-            single<IosUploadSourceReader> { IosPhotoUploadSource }
-            // P3b (ios-drive-parity.md): route the personal-realm content-plane WRITE through a
-            // background URLSession so a bulk upload survives app suspension/termination (O3-B).
-            // `getChunk` stays foreground (on-demand reads are interactive). This last-wins
-            // override replaces the platform module's plain `RestContentBlobStore` binding for
-            // Drive's runtime only; Control-on-iOS keeps the foreground store (on iOS route-1
-            // Drive is the background syncer). `emitFileContent` is untouched — it still calls
-            // `putChunk`, behind the staging decorator.
-            single<BackgroundUploadJournal> {
-                BackgroundUploadJournal(filePath = "${sharedReplicaDirectory("upload-staging")}/journal")
-            }
-            single<ContentBlobStore>(named("p3bForegroundContentBlobStore")) {
-                val syncManager: SyncManager = get()
-                val cryptoManager: SyncCryptoManager = get()
-                RestContentBlobStore(
-                    baseUrl = get(named("syncRelayUrl")),
-                    httpClient = get(),
-                    context = get(),
-                    authTokenProvider = org.tenshu.sync.proxy.deviceJwtTokenProvider(
-                        syncManager = syncManager,
-                        cryptoManager = cryptoManager,
-                        nowEpochSec = { nowEpochSeconds() },
-                    ),
-                    entitlementTokenProvider = { get<CachingEntitlementTokenProvider>().token() },
-                    entitlementProofProvider = { get<EntitlementRecordCredentialProvider>().proofHeader(nowMillis()) },
-                )
-            }
-            single<BackgroundUploadManager> {
-                val syncManager: SyncManager = get()
-                val cryptoManager: SyncCryptoManager = get()
-                BackgroundUploadManager(
-                    stagingDir = sharedReplicaDirectory("upload-staging"),
-                    journal = get(),
-                    baseUrl = get(named("syncRelayUrl")),
-                    foreground = get(named("p3bForegroundContentBlobStore")),
-                    authTokenProvider = org.tenshu.sync.proxy.deviceJwtTokenProvider(
-                        syncManager = syncManager,
-                        cryptoManager = cryptoManager,
-                        nowEpochSec = { nowEpochSeconds() },
-                    ),
-                    entitlementTokenProvider = { get<CachingEntitlementTokenProvider>().token() },
-                    entitlementProofProvider = { get<EntitlementRecordCredentialProvider>().proofHeader(nowMillis()) },
-                    bridgeProvider = { backgroundUploadBridge },
+            // The PhotoKit-capable source reader, and the content-plane write through a background
+            // `URLSession` so a bulk upload survives suspension (P3b, `ios-drive-parity.md`).
+            // Control-on-iOS keeps the foreground store.
+            includes(
+                photoBackupUploadModule(
+                    stagingDir = { sharedReplicaDirectory(DRIVE_UPLOAD_STAGING) },
+                    bridge = { backgroundUploadBridge },
                     scope = uploadScope,
-                    context = get(),
-                )
-            }
-            single<ContentBlobStore> {
-                BackgroundUrlSessionContentBlobStore(
-                    foreground = get(named("p3bForegroundContentBlobStore")),
-                    manager = get(),
-                )
-            }
+                    nowMillis = ::nowMillis,
+                ),
+            )
         }
         // The app-agnostic substrate assembles the production graph over the shared replica and,
         // when Control has handed off keys, adopts Control's ONE device identity (joiner path, no
@@ -213,12 +171,12 @@ object DriveLocalRuntime {
             // §21: the pass runs in the runner's own scope, so it is stopped by name.
             app.tenshu.control.di.OwnedTextIndex.stopPass(base.koin)
             uploadScope.cancel()
-            DriveBackupSurface.detachIfOver(client)
+            PhotoBackupSurface.detachIfOver(client)
         }
         // B.16 (244): given up with no rebuild to follow, its realm's kept answers go with it.
-        runtime.onCurrentGraphAbandoned { DriveBackupSurface.dropKeptAnswers() }
+        runtime.onCurrentGraphAbandoned { PhotoBackupSurface.dropKeptAnswers() }
         // B.17 (265): a kept answer is replayed at each foreground while this graph serves.
-        runtime.onCurrentGraphForeground { DriveBackupSurface.replayKeptAnswers() }
+        runtime.onCurrentGraphForeground { PhotoBackupSurface.replayKeptAnswers() }
         // §21: a document pass each time Drive comes to the front. ⚠ Never at assembly: a launch is
         // not active yet (the runner refuses), and an ask left running from an assembly reaches
         // into that graph after the next one is installed.
@@ -343,13 +301,19 @@ object DriveLocalRuntime {
         // P6b: start the Synced-Folders (photo auto-backup) loop over the shared engine + the iOS
         // PhotoKit source. Gates on the `enabled` pref (default off) — inert until the user turns
         // it on in Settings.
-        DriveBackupSurface.start(assembly.client.tenshuClient, assembly.client.filesRepository)
+        PhotoBackupSurface.start(
+            assembly.client.tenshuClient,
+            assembly.client.filesRepository,
+            // Photos on this iPhone can drain too, while Drive is not installed: one at a time
+            // (`photos-ios-standalone-library.md` §6.4). ⚠ A new lease per engine.
+            drainRight = appGroupDrainLease(app.tenshu.ingest.backup.BackupDrainer.DRIVE),
+        )
         // The capsule's upload half (`ios-sync-activity-indicator.md` §6a.1): the run's count and
         // the chunks still with the background session. Both live in this process and nowhere
         // else, which is why only Drive installs them.
         SyncActivitySurface.installUploads(
             combine(
-                DriveBackupSurface.observeUploadRun(),
+                PhotoBackupSurface.observeUploadRun(),
                 assembly.koin.get<BackgroundUploadManager>().inFlight.count,
             ) { run, transfersInFlight -> UploadInput(run, transfersInFlight) },
         )
@@ -428,7 +392,7 @@ object DriveLocalRuntime {
             // P6b: an OS wake also nudges a photo-backup catch-up (best-effort; gates on the enabled
             // pref + storage/network). Drive is the iOS background syncer, so this is where a
             // background wake picks up new photos — the P6a-task-drives-backup path.
-            runCatching { DriveBackupSurface.backupNow() }
+            runCatching { PhotoBackupSurface.backupNow() }
             kotlinx.coroutines.delay(maxWaitSeconds * 1000L)
             "bg-refresh: drain window (${maxWaitSeconds}s) elapsed"
         } ?: "bg-refresh: no protected time, or it expired (S0b B.15)"

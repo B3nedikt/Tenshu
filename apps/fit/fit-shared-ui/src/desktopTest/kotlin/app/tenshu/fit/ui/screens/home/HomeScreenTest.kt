@@ -20,6 +20,8 @@ import app.tenshu.fit.ui.screens.category.CategoryMetric
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
 import kotlin.test.assertTrue
 import app.tenshu.fit.composeVmTest
 
@@ -125,7 +127,9 @@ class HomeScreenTest {
         for ((title, metric) in titles.zip(listOf(
             CategoryMetric.ActiveEnergy, CategoryMetric.Steps, CategoryMetric.ActiveMinutes, CategoryMetric.Distance,
         ))) {
-            val node = onAllNodesWithText(title, useUnmergedTree = true).onLast()
+            // ⚠ The whole CARD into view, not just its title: since Compose 1.13 a press on a card that is
+            // only partly visible first scrolls it into view, and the release then misses it.
+            val node = onAllNodes(hasText(title) and hasClickAction()).onLast()
             node.performScrollTo()
             node.performClick()
             waitForIdle()

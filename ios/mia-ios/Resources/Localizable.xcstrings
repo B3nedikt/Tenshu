@@ -34,17 +34,6 @@
         }
       }
     },
-    "Ask me about your photos, files, places, workouts and calendar, and I'll show you what I found." : {
-      "comment" : "Chat empty state",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Frag mich nach deinen Fotos, Dateien, Orten, Trainings und deinem Kalender – ich zeige dir, was ich gefunden habe."
-          }
-        }
-      }
-    },
     "Back" : {
       "comment" : "Button",
       "localizations" : {
@@ -78,17 +67,6 @@
         }
       }
     },
-    "Coming soon" : {
-      "comment" : "Badge",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Demnächst"
-          }
-        }
-      }
-    },
     "Copyright 2022 The Noto Project Authors" : {
       "comment" : "Open-source licences (ios-about, docs/oss-licences.md)",
       "localizations" : {
@@ -107,6 +85,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Daten und Schriften"
+          }
+        }
+      }
+    },
+    "Dismiss" : {
+      "comment" : "Sync strip: closes the 'Saved on this iPhone only' notice (accessibility label)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schließen"
           }
         }
       }
@@ -228,17 +217,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Weiter"
-          }
-        }
-      }
-    },
-    "No conversations yet." : {
-      "comment" : "Empty state",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Noch keine Unterhaltungen."
           }
         }
       }
@@ -650,17 +628,6 @@
         }
       }
     },
-    "answer questions about your own files, photos, places and calendar" : {
-      "comment" : "Set-up screen: completes “%@ uses Tenshu Control to …”. German: an infinitive clause ending in “zu …”, completing “…, um”",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Fragen zu deinen eigenen Dateien, Fotos, Orten und deinem Kalender zu beantworten"
-          }
-        }
-      }
-    },
     "Welcome to %@" : {
       "comment" : "Onboarding: first-run chooser title; the app's name",
       "localizations" : {
@@ -756,6 +723,226 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nur auf diesem iPhone gespeichert. Wenn du die Tenshu-Apps löschst, sind die Daten weg. Mit Tenshu Control kannst du sie synchronisieren und sichern."
+          }
+        }
+      }
+    },
+    "No conversations yet. Ask a question in Chat and it is listed here until you close Mia." : {
+      "comment" : "History empty state",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noch keine Unterhaltungen. Stell im Chat eine Frage, dann steht sie hier, bis du Mia schließt."
+          }
+        }
+      }
+    },
+    "Speaking to Mia" : {
+      "comment" : "Settings row title",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mit Mia sprechen"
+          }
+        }
+      }
+    },
+    "What Mia reads" : {
+      "comment" : "Settings row title",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Was Mia liest"
+          }
+        }
+      }
+    },
+    "Your words are turned into text on this device. Nothing is recorded and no audio is sent anywhere." : {
+      "comment" : "Settings: speech recognition runs on the device",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine Worte werden auf diesem Gerät in Text umgewandelt. Nichts wird aufgezeichnet, und kein Audio wird irgendwohin gesendet."
+          }
+        }
+      }
+    },
+    "This device can't recognise speech without sending the audio away, so the microphone is switched off. Typing works exactly the same." : {
+      "comment" : "Settings, and the alert behind the switched-off microphone in Chat",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses Gerät kann Sprache nicht erkennen, ohne das Audio wegzuschicken. Deshalb ist das Mikrofon ausgeschaltet. Tippen funktioniert genauso."
+          }
+        }
+      }
+    },
+    "Mia keeps no data of its own. It answers from what your other Tenshu apps keep on this device, such as Tenshu Calendar. With none of them installed, there is nothing for Mia to find yet." : {
+      "comment" : "Intro page 2 and Settings: Mia needs another Tenshu app",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mia speichert keine eigenen Daten. Mia antwortet aus dem, was deine anderen Tenshu-Apps auf diesem Gerät speichern, zum Beispiel Tenshu Calendar. Ist keine davon installiert, gibt es für Mia noch nichts zu finden."
+          }
+        }
+      }
+    },
+    "Speaking isn't available on this device" : {
+      "comment" : "Alert title and accessibility label of the switched-off microphone",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sprechen ist auf diesem Gerät nicht verfügbar"
+          }
+        }
+      }
+    },
+    "OK" : {
+      "comment" : "Button",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OK"
+          }
+        }
+      }
+    },
+    "Speak" : {
+      "comment" : "Accessibility label: microphone button",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sprechen"
+          }
+        }
+      }
+    },
+    "Stop listening" : {
+      "comment" : "Accessibility label: microphone button while listening",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zuhören beenden"
+          }
+        }
+      }
+    },
+    "Meet Mia" : {
+      "comment" : "Intro page 1 title",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das ist Mia"
+          }
+        }
+      }
+    },
+    "Mia reads your Tenshu apps" : {
+      "comment" : "Intro page 2 title",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mia liest deine Tenshu-Apps"
+          }
+        }
+      }
+    },
+    "All set" : {
+      "comment" : "Intro page 3 title",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alles bereit"
+          }
+        }
+      }
+    },
+    "Ask a question about your own data, and Mia shows you what it found. Mia only reads. It never changes anything." : {
+      "comment" : "Intro page 1 body",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stell eine Frage zu deinen eigenen Daten, und Mia zeigt dir, was es gefunden hat. Mia liest nur und ändert nie etwas."
+          }
+        }
+      }
+    },
+    "Type your question in Chat. It is answered on this device and is not sent to a server or an AI service." : {
+      "comment" : "Intro page 3 body",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tipp deine Frage in den Chat. Sie wird auf diesem Gerät beantwortet und geht an keinen Server und keinen KI-Dienst."
+          }
+        }
+      }
+    },
+    "Ask me about what your other Tenshu apps keep on this device, such as Tenshu Calendar, and I'll show you what I found." : {
+      "comment" : "Chat empty state",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Frag mich nach dem, was deine anderen Tenshu-Apps auf diesem Gerät speichern, zum Beispiel Tenshu Calendar. Ich zeige dir, was ich gefunden habe."
+          }
+        }
+      }
+    },
+    "I keep no data of my own. With no other Tenshu app installed, there is nothing for me to find yet." : {
+      "comment" : "Chat empty state, second line",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ich speichere keine eigenen Daten. Ist keine andere Tenshu-App installiert, gibt es für mich noch nichts zu finden."
+          }
+        }
+      }
+    },
+    "answer questions about what your Tenshu apps keep" : {
+      "comment" : "Set-up screen: completes “%@ uses Tenshu Control to …”. German: an infinitive clause ending in “zu …”, completing “…, um”",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fragen zu dem zu beantworten, was deine Tenshu-Apps speichern"
+          }
+        }
+      }
+    },
+    "Update this app to get everything. Some new changes from your other devices will appear after the update, and that data can't be changed on this device until then. Everything already here is safe." : {
+      "comment" : "Sync strip (ios-storage RealmStorageBanner)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktualisiere diese App, um alles zu erhalten. Einige neue Änderungen von deinen anderen Geräten erscheinen nach dem Update, und bis dahin lassen sich diese Daten auf diesem Gerät nicht ändern. Alles, was bereits hier ist, ist sicher."
+          }
+        }
+      }
+    },
+    "Update this app to keep syncing. Your other devices use a newer version of Tenshu, so their latest changes aren't arriving on this device. Everything already here is safe." : {
+      "comment" : "Sync strip (ios-storage RealmStorageBanner)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktualisiere diese App, um weiter zu synchronisieren. Deine anderen Geräte nutzen eine neuere Version von Tenshu, daher kommen ihre neuesten Änderungen auf diesem Gerät nicht an. Alles, was bereits hier ist, ist sicher."
           }
         }
       }

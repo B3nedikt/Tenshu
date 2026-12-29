@@ -14,7 +14,8 @@ import org.tenshu.core.TResult
 import org.tenshu.core.TenshuException
 import org.tenshu.core.file.system.AlreadyExistsError
 import org.tenshu.core.file.system.createFolder
-import org.tenshu.core.file.system.uploadFile
+import org.tenshu.core.file.system.uploadSourceFile
+import org.tenshu.file.proxy.OfferedSourceFiles
 import org.tenshu.core.getOrNull
 import org.tenshu.core.ingest.IngestSource
 import org.tenshu.core.ingest.SecurityScopedFolderGrant
@@ -31,6 +32,8 @@ import org.tenshu.storage.client.storageService
 import org.tenshu.sync.client.syncService
 import org.tenshu.sync.getSyncStatus
 import java.io.File
+import java.nio.file.Files
+import java.util.UUID
 
 /**
  * Control's in-process desktop ingester (`drive-synced-folders-phase2.md`
@@ -78,7 +81,8 @@ class FolderWatcher internal constructor(
         client: TenshuClient,
         manager: BackgroundIngestManager,
         grants: SecurityScopedGrantStore = SecurityScopedGrantStore(),
-    ) : this(ClientFolderWatcherIo(client), manager, grants)
+        offered: OfferedSourceFiles,
+    ) : this(ClientFolderWatcherIo(client, offered), manager, grants)
 
     private var started = false
     /** Per source, the files this run has backed up, by path and modification time. */
@@ -294,7 +298,11 @@ internal interface FolderWatcherIo {
     suspend fun reportStatus(sourceId: String, deviceId: String, status: String, pendingCount: Long)
 }
 
-internal class ClientFolderWatcherIo(private val client: TenshuClient) : FolderWatcherIo {
+internal class ClientFolderWatcherIo(
+    private val client: TenshuClient,
+    /** This process's proxy's: the watched file is offered to it by name and read by range. */
+    private val offered: OfferedSourceFiles,
+) : FolderWatcherIo {
     private var cachedDeviceId: String? = null
 
     override suspend fun deviceId(): String? =
@@ -324,11 +332,12 @@ internal class ClientFolderWatcherIo(private val client: TenshuClient) : FolderW
             current = "$current/$segment"
             files.createFolder(current).requireDoneOrAlreadyThere()
         }
-        files.uploadFile(
-            parentPath = parentPath,
-            fileName = fileName,
-            data = file.readBytes(),
-        ).requireDoneOrAlreadyThere()
+        // ⚠ Never the file's bytes: a watched folder holds videos. This process may read the file
+        // (the watch's own grant), so it is offered where it lies, with no copy staged.
+        val name = UUID.randomUUID().toString()
+        offered.offering(name, { Files.newByteChannel(file.toPath()) }) {
+            files.uploadSourceFile(parentPath = parentPath, fileName = fileName, uri = name)
+        }.requireDoneOrAlreadyThere()
     }
 
     private fun TResult<*>.requireDoneOrAlreadyThere() {

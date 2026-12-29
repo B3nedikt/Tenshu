@@ -41,7 +41,11 @@ interface MailOutboxEntry : Composite {
 
     val messageId: TString get() = getField(Field.MESSAGE_ID)
 
-    /** The recipient's contact key fingerprint. */
+    /**
+     * The recipient's contact key fingerprint; or, for mail sent from one of the user's accounts at
+     * another provider, [forAccount] of that account: one entry for every recipient, since the
+     * account's SMTP server takes them all in one transaction (§3.11 *Sending from an account*).
+     */
     val recipientFingerprint: TString get() = getField(Field.RECIPIENT_FINGERPRINT)
 
     val queuedAtEpochMs: TInteger get() = getField(Field.QUEUED_AT_EPOCH_MS)
@@ -71,6 +75,17 @@ interface MailOutboxEntry : Composite {
 
         /** ⚠ A fingerprint is hex and cannot contain the separator, so the split is unambiguous. */
         fun idFor(messageId: String, recipientFingerprint: String): String = "$recipientFingerprint|$messageId"
+
+        /**
+         * What [recipientFingerprint] holds for mail sent from the account [accountId]: the device
+         * holding that account's login sends it. ⚠ Never hex, so never a contact's fingerprint.
+         */
+        fun forAccount(accountId: String): String = "$ACCOUNT_PREFIX$accountId"
+
+        /** The account [recipient] names, or `null` for a contact's fingerprint. */
+        fun accountIdOf(recipient: String): String? = recipient.removePrefix(ACCOUNT_PREFIX).takeIf { recipient.startsWith(ACCOUNT_PREFIX) }
+
+        private const val ACCOUNT_PREFIX = "ACCOUNT;"
 
         fun create(
             context: TContext,
@@ -116,6 +131,21 @@ interface MailOutboxEntry : Composite {
 
         /** The mail server refused the message as too large. */
         const val TOO_LARGE = "too-large"
+
+        /** The account's SMTP server refused the sender, a recipient or the message, for good. */
+        const val REFUSED = "refused"
+
+        /** The account it was to be sent from was removed, or cannot send. */
+        const val NO_ACCOUNT = "no-account"
+
+        /** The account's SMTP server did not take it after several tries. */
+        const val GAVE_UP = "gave-up"
+
+        /**
+         * The session with the account's SMTP server broke after the message was handed over: it
+         * may have been delivered, and is not sent again on its own.
+         */
+        const val UNKNOWN = "unknown"
     }
 }
 

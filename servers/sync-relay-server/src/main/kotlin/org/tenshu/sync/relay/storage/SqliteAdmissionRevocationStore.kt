@@ -15,8 +15,29 @@ class SqliteAdmissionRevocationStore(private val db: RelayDatabase) : AdmissionR
 
     override fun eraseOwner(ownerId: String): Int = db.deleteOwnerRows(ownerId, "admission_revocation" to "owner_id")
 
-    override fun appendRevocation(record: AdmissionRevocationRegistry.RevocationRecord) =
-        db.withConnection { conn ->
+    override fun appendRevocation(record: AdmissionRevocationRegistry.RevocationRecord, maxOnRecord: Int) =
+        db.inTransaction { conn ->
+            val newestKept = conn.prepareStatement(
+                """
+                SELECT MAX(revoked_at) FROM admission_revocation
+                WHERE owner_id = ? AND device_id = ? AND device_a33_public_key = ?
+                """.trimIndent(),
+            ).use { ps ->
+                ps.setString(1, record.ownerId)
+                ps.setString(2, record.deviceId)
+                ps.setBytes(3, record.deviceA33PublicKey)
+                ps.executeQuery().use { rs -> if (rs.next()) rs.getLong(1).takeUnless { rs.wasNull() } else null }
+            }
+            if (newestKept != null && newestKept >= record.revokedAt) return@inTransaction true
+            if (newestKept == null && countOf(conn, record.ownerId) >= maxOnRecord) return@inTransaction false
+            conn.prepareStatement(
+                "DELETE FROM admission_revocation WHERE owner_id = ? AND device_id = ? AND device_a33_public_key = ?",
+            ).use { ps ->
+                ps.setString(1, record.ownerId)
+                ps.setString(2, record.deviceId)
+                ps.setBytes(3, record.deviceA33PublicKey)
+                ps.executeUpdate()
+            }
             conn.prepareStatement(
                 """
                 INSERT INTO admission_revocation(
@@ -33,18 +54,30 @@ class SqliteAdmissionRevocationStore(private val db: RelayDatabase) : AdmissionR
                 ps.setBytes(6, record.deviceA33PublicKey)
                 ps.executeUpdate()
             }
-            Unit
+            true
         }
 
-    override fun revocations(ownerId: String): List<AdmissionRevocationRegistry.RevocationRecord> =
+    private fun countOf(conn: java.sql.Connection, ownerId: String): Int =
+        conn.prepareStatement("SELECT COUNT(*) FROM admission_revocation WHERE owner_id = ?").use { ps ->
+            ps.setString(1, ownerId)
+            ps.executeQuery().use { rs -> if (rs.next()) rs.getInt(1) else 0 }
+        }
+
+    override fun revocations(ownerId: String): List<AdmissionRevocationRegistry.RevocationRecord> = select(ownerId, deviceId = null)
+
+    override fun revocationsOf(ownerId: String, deviceId: String): List<AdmissionRevocationRegistry.RevocationRecord> =
+        select(ownerId, deviceId)
+
+    private fun select(ownerId: String, deviceId: String?): List<AdmissionRevocationRegistry.RevocationRecord> =
         db.withConnection { conn ->
             conn.prepareStatement(
                 """
                 SELECT device_id, epoch, revoked_at, signature, device_a33_public_key
-                FROM admission_revocation WHERE owner_id = ?
+                FROM admission_revocation WHERE owner_id = ?${if (deviceId == null) "" else " AND device_id = ?"}
                 """.trimIndent()
             ).use { ps ->
                 ps.setString(1, ownerId)
+                if (deviceId != null) ps.setString(2, deviceId)
                 ps.executeQuery().use { rs ->
                     buildList {
                         while (rs.next()) {

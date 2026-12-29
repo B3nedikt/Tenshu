@@ -1,5 +1,6 @@
 package org.tenshu.mail.common
 
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -332,6 +333,49 @@ class MailMimeTest {
         assertEquals("This paragraph was wrapped by the sender's client.\nFrom a space-stuffed line.\n\n-- \nAna", message.textBody)
     }
 
+    @Test
+    fun flowedText_lineByLine() {
+        fun flowed(body: String, deleteSpace: Boolean = false) = MailMime.read(
+            "Content-Type: text/plain; format=flowed${if (deleteSpace) "; delsp=yes" else ""}\n\n$body".encodeToByteArray(),
+        ).textBody
+        assertEquals("\n\n", flowed("\n\n"))
+        assertEquals("a b\n", flowed("a \nb\n"))
+        assertEquals("ab", flowed("a \nb", deleteSpace = true))
+        assertEquals("a ", flowed("a "))
+        assertEquals("-- \nb", flowed(" -- \nb"), "a signature line is never joined")
+
+        // The rule, spelled out on lists: every text of these pieces reads the same.
+        fun byTheRule(body: String, deleteSpace: Boolean) = body.split('\n').map { it.removePrefix(" ") }.joinToString("") {
+            if (it.endsWith(' ') && it != "-- ") (if (deleteSpace) it.dropLast(1) else it) else it + "\n"
+        }.removeSuffix("\n")
+        val random = Random(7)
+        repeat(2_000) {
+            val body = "x" + List(random.nextInt(12)) { listOf("\n", " ", "-- ", "a")[random.nextInt(4)] }.joinToString("")
+            for (deleteSpace in listOf(false, true)) assertEquals(byTheRule(body, deleteSpace), flowed(body, deleteSpace), "of '$body'")
+        }
+    }
+
+    /** ⚠⚠ From a stranger, 25 MiB of empty lines: a string for each one would take the process down with it. */
+    @Test
+    fun aMessageOfEmptyLines_costsNoMoreThanItsSize() {
+        val lines = 8 * 1024 * 1024
+        val raw = "Content-Type: text/plain; format=flowed\n\n".encodeToByteArray() + ByteArray(lines) { '\n'.code.toByte() }
+        assertEquals(lines, MailMime.read(raw).textBody?.length)
+    }
+
+    /** ⚠⚠ The mail edge asks for the headers of every stranger's message, one that never ends them included. */
+    @Test
+    fun readingTheHeaders_readsNoBody() {
+        val message = "From: Bob <bob@internet.example>\nSubject: Hi\n"
+        val noEnd = (message + "X: ${"y".repeat(60)}\n".repeat(10_000)).encodeToByteArray()
+        for (raw in listOf(message, "$message\nbody", "$message\r\nbody").map { it.encodeToByteArray() } + noEnd) {
+            val headers = MailMime.readHeaders(raw)
+            assertEquals("bob@internet.example", headers.from.single().address)
+            assertEquals("Hi", headers.subject)
+            assertNull(headers.textBody)
+        }
+    }
+
     /** A forwarded message is an attachment, unread: its headers are not this message's. */
     @Test
     fun aForwardedMessageIsAnAttachmentNotABody() {
@@ -449,6 +493,32 @@ class MailMimeTest {
     }
 
     /** A quoted-printable `text/plain` body labelled [charset], read; asserts nothing was reported. */
+    /** ⚠ The mail edge refuses a message on the count and the device holds it on the reading: they must agree. */
+    @Test
+    fun attachmentCountIsWhatReadingFinds() {
+        val pieces = listOf(
+            "--a", "--a--", "--b", "--b--", "--a ", "-- ", "", "", "x", " folded", "\tfolded; name=f", "no colon here", ": empty name", "na me: x",
+            "Content-Type: multipart/mixed; boundary=a", "Content-Type: multipart/alternative; boundary=\"b\"", "Content-Type: multipart/mixed",
+            "Content-Type: text/html", "content-type: text/plain; name=\"n.txt\"", "Content-Type: text/plain; name=\" \"", "Content-Type: image/png",
+            "Content-Type: text/plain; charset=utf-8; format=flowed", "Content-Type:", "Content-Disposition: attachment", "Content-Disposition: inline; filename*=utf-8''%C3%A4",
+            "Content-Transfer-Encoding: base64", "Content-Id: <c>", "Subject: s\u00e4", "From a@x Mon", "Content-Type: message/rfc822",
+        ).map { it.encodeToByteArray() } + listOf("Content-Type: image/\u0000".encodeToByteArray().also { it[it.size - 1] = 0xFF.toByte() })
+        val random = kotlin.random.Random(7)
+        var several = 0
+        repeat(5_000) {
+            var raw = "Content-Type: multipart/mixed; boundary=a\r\n\r\n--a\r\n".encodeToByteArray()
+            repeat(random.nextInt(25)) {
+                raw += pieces[random.nextInt(pieces.size)] + (if (random.nextBoolean()) "\r\n" else "\n").encodeToByteArray()
+            }
+            val read = MailMime.read(raw).attachments.size
+            if (read > 1) several++
+            assertEquals(read, MailMime.attachmentCount(raw), raw.decodeToString())
+        }
+        assertTrue(several > 100, "the messages made here have attachments: $several")
+        val many = "Content-Type: multipart/mixed; boundary=a\r\n\r\n" + "--a\r\nContent-Type: image/png\r\n\r\nx\r\n".repeat(MailMime.MAX_PARTS + 50) + "--a--"
+        assertEquals(MailMime.read(many.encodeToByteArray()).attachments.size, MailMime.attachmentCount(many.encodeToByteArray()))
+    }
+
     private fun body(charset: String, quoted: String): String? {
         val message = read("Content-Type: text/plain; charset=$charset", "Content-Transfer-Encoding: quoted-printable", "", quoted)
         assertEquals(emptySet(), message.problems, charset)

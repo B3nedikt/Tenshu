@@ -31,6 +31,8 @@ internal class SearchAllImplementation : SyncOperationImplementation {
         val accumulated = mutableListOf<Data>()
 
         for (element in allItems) {
+            if (!predicateAppliesTo(element, predicateCallstack, sessionContext)) continue
+
             val elementWithContext = if (element is Entity<*>) {
                 val dataId = sessionContext.getDataId(element)
                 if (dataId != null) {

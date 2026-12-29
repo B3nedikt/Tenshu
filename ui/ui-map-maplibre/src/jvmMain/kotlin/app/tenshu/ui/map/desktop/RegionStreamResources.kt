@@ -4,14 +4,21 @@ import app.tenshu.ui.map.RegionStreamSource
 import java.io.ByteArrayOutputStream
 import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
-import org.maplibre.compose.resource.MapResourceError
-import org.maplibre.compose.resource.MapResourceLoad
-import org.maplibre.compose.resource.MapResourceLoadRequest
-import org.maplibre.compose.resource.MapResourceProvider
-import org.maplibre.compose.resource.MapResourceRequest
+import org.maplibre.compose.network.MapResourceError
+import org.maplibre.compose.network.MapResourceLoad
+import org.maplibre.compose.network.MapResourceLoadRequest
+import org.maplibre.compose.network.MapResourceProvider
+import org.maplibre.compose.network.MapResourceRequest
 
 /**
- * Serves a streamed region to the engine one byte range at a time, through Control's proxy.
+ * Serves a streamed region to the engine one byte range at a time, through Control's proxy, and an installed
+ * region the same way: the desktop reads a downloaded region in place rather than copying it into the app
+ * (`maps-region-delivery.md` §7.2).
+ *
+ * ⚠ No cache here, measured: a read is under a millisecond over the local socket, and the engine keeps its own
+ * directories and tiles, so one cut reads by a quarter and saved no frame time (§7.2.3). ⚠ A range that failed
+ * (Control gone) is not asked for again while its tile stays in the engine's cache: the map shows that area blank
+ * until it reopens (§7.2.2 IP-D5).
  *
  * ⚠⚠ This is why a streamed map can pan: the engine asks for whichever tile the camera reaches, where
  * a sparse file prefetched for the first camera would leave holes everywhere else. The map app itself

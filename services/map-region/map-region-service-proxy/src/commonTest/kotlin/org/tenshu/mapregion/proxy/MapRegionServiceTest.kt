@@ -294,6 +294,44 @@ class MapRegionServiceTest {
     }
 
     @Test
+    fun twoDownloadsInFlightEachStreamOnlyTheirOwnProgress() = runTest(timeout = STREAM_TIMEOUT) {
+        // Regression: the stream id of an op called straight on a service was the hash of the empty
+        // chain before it, so every `downloadProgress(regionId)` got id 1 whatever the region, and
+        // the client handed the second subscription the first one's interactor. The second never
+        // reached the proxy at all and saw the first region's ticks; on Android the first holder
+        // of id 1 in Photos was the People & pets revision, a TInteger, and the download's flow
+        // failed on its first element with a ClassCastException.
+        val holder = RegionDownloadProgressHolder()
+        val client = clientOf(createMapRegionProxy(progressHolder = holder, coroutineScope = backgroundScope))
+
+        val atSeen = MutableStateFlow(emptyList<Pair<String, Long>>())
+        val chSeen = MutableStateFlow(emptyList<Pair<String, Long>>())
+        backgroundScope.launch(Dispatchers.Default) {
+            client.mapRegionService.downloadProgress("at")
+                .collect { atSeen.value = atSeen.value + (it.regionId.get() to it.writtenBytes.get()) }
+        }
+        backgroundScope.launch(Dispatchers.Default) {
+            client.mapRegionService.downloadProgress("ch")
+                .collect { chSeen.value = chSeen.value + (it.regionId.get() to it.writtenBytes.get()) }
+        }
+
+        // No settle wait: the final ticks are the holder's current state, which a subscriber that
+        // registers late still receives first.
+        holder.start("at", totalBytes = 4_000L)
+        holder.start("ch", totalBytes = 9_000L)
+        holder.update("at", 4_000L)
+        holder.update("ch", 9_000L)
+        withContext(Dispatchers.Default) {
+            withTimeout(WAIT_MS) {
+                while (("at" to 4_000L) !in atSeen.value || ("ch" to 9_000L) !in chSeen.value) delay(POLL_MS)
+            }
+        }
+
+        assertTrue(atSeen.value.all { it.first == "at" }, "the at stream saw only at: ${atSeen.value}")
+        assertTrue(chSeen.value.all { it.first == "ch" }, "the ch stream saw only ch: ${chSeen.value}")
+    }
+
+    @Test
     fun downloadProgressEndsWhenNoDownloadIsInFlight() = runTest(timeout = STREAM_TIMEOUT) {
         // Regression (`core-client-resubscription.md` R3 audit). The holder is in-memory in the proxy,
         // so after a proxy restart it is empty — and a resubscribing client used to fall into the

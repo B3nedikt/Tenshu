@@ -1,6 +1,7 @@
 package app.tenshu.ingest
 
 import org.tenshu.preference.BooleanAdapter
+import org.tenshu.preference.LongAdapter
 import org.tenshu.preference.StringListAdapter
 import org.tenshu.preference.Preference
 import org.tenshu.preference.PreferenceScope
@@ -144,10 +145,55 @@ object IngestPreferences {
     )
 
 
-    /** Also back up videos. Defaults **OFF**: video is a bandwidth/quota cost
-     *  choice, not a stability one (open-Q4 — images default-on, video opt-in). */
+    /** Also back up videos. Defaults **OFF**: on iPhone a video is still read whole into
+     *  memory, and video is the largest part of a plan (`drive-synced-folders.md` open-Q4). */
     val BackupVideos = Preference(
         id = "drive.backup.videos",
+        scope = PreferenceScope.DEVICE,
+        default = false,
+        adapter = BooleanAdapter,
+    )
+
+    /**
+     * Whether this device's videos have watermarks of their own (`VideoWatermarks`). Written
+     * `true` whenever videos are turned on; absent on a device that turned them on before the
+     * two watermarks existed, whose next drain copies the shared one over and writes `true`.
+     */
+    /**
+     * The videos switch on iPhone, in a row of its own. ⚠⚠ An iPhone build from before the
+     * size limit reads [BackupVideos] and holds a whole video in memory, twice, with no ceiling
+     * ([app.tenshu.ingest.backup.BackupSource.maxVideoBytes]); Drive and Photos share these rows
+     * and update separately. Under this id such a build never sees the switch on.
+     */
+    val BackupVideosSizeLimited = Preference(
+        id = "drive.backup.videos.sizeLimited",
+        scope = PreferenceScope.DEVICE,
+        default = false,
+        adapter = BooleanAdapter,
+    )
+
+    /**
+     * The video size limit up to which this device's left-out videos were offered again
+     * ([app.tenshu.ingest.backup.BackupSource.formerMaxVideoBytes]). ⚠ Zero, the default, until that has
+     * happened: a reader takes it as "no lower than the old limit".
+     */
+    val BackupVideoLimitOffered = Preference(
+        id = "drive.backup.videoLimitOffered",
+        scope = PreferenceScope.DEVICE,
+        default = 0L,
+        adapter = LongAdapter,
+    )
+
+    /** The left-out videos already dealt with while others are still owed their offer; empty once all are. */
+    val BackupVideosOfferedAgain = Preference(
+        id = "drive.backup.videosOfferedAgain",
+        scope = PreferenceScope.DEVICE,
+        default = emptyList<String>(),
+        adapter = StringListAdapter,
+    )
+
+    val BackupVideoWatermarks = Preference(
+        id = "drive.backup.videoWatermarks",
         scope = PreferenceScope.DEVICE,
         default = false,
         adapter = BooleanAdapter,

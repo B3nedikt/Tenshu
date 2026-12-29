@@ -3,12 +3,8 @@ package app.tenshu.hub
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.jsonObject
 import org.tenshu.core.common.proxy.ClientRegistry
 import org.tenshu.routine.proxy.MutableLocalDeviceEventSource
-import org.tenshu.routine.proxy.ObservedStateChange
 import org.tenshu.routine.proxy.RoutineEventHost
 import java.io.File
 import java.util.concurrent.CountDownLatch
@@ -35,6 +31,9 @@ import kotlinx.coroutines.withTimeoutOrNull
  *    fresh signed offer on timeout/denial) and continue once approved.
  *  - `pair`: interactive first-run pairing; exits 0 once paired (then start the service),
  *    1 on denial/timeout. No-ops if already paired.
+ *  - `matter pair`: commission one Matter device into the local controller
+ *    ([MatterPairingCli]). Touches neither the data dir nor the realm, so it runs beside a
+ *    running hub.
  *  - `provision`: H2 factory-provisioning stand-in — mint (or re-print) the device
  *    identity, static signing key, and pairing secret, and emit the printable label
  *    (`pairing-uri.txt` + `pairing-qr.png` + ASCII QR to the terminal). Idempotent;
@@ -58,6 +57,9 @@ import kotlinx.coroutines.withTimeoutOrNull
  */
 const val EXIT_RESTART = 10
 
+/** The hub's keys cannot be opened ([HubKeysUnusable]). The unit keeps trying: a disk that comes up late cures it. */
+const val EXIT_KEYS_UNUSABLE = 11
+
 fun main(args: Array<String>) {
     val options = HubOptions.parse(args) ?: run {
         System.err.println(HubOptions.USAGE)
@@ -68,16 +70,29 @@ fun main(args: Array<String>) {
     // TENSHU_RELAY_URL / -Dtenshu.relayUrl (PlatformProxyModule "syncRelayUrl").
     options.relayUrl?.let { System.setProperty("tenshu.relayUrl", it) }
 
+    // Before the runtime: the running service holds the data dir, and this needs none of it.
+    if (options.command == HubCliCommand.MATTER_PAIR) {
+        val paired = runBlocking {
+            MatterPairingCli(JdkMatterServerClient(options.matterUrl)).run(setWifi = options.setWifi)
+        }
+        exitProcess(if (paired) 0 else 1)
+    }
+
     // HD-D2 v1: with bridged devices present, default the sync cadence to the
     // fast poll so a phone-issued DeviceCommand lands within ~one interval
     // (explicit --sync-interval-ms always wins; relay long-poll = HD-4).
     val effectiveSyncIntervalMs = options.syncIntervalMs
         ?: DeviceBridgeHost.DEVICE_FAST_POLL_INTERVAL_MS.takeIf { options.hasBridges }
 
-    val runtime = HubRuntime.assemble(
-        dataRoot = options.dataDir,
-        syncIntervalMs = effectiveSyncIntervalMs,
-    )
+    val runtime = try {
+        HubRuntime.assemble(
+            dataRoot = options.dataDir,
+            syncIntervalMs = effectiveSyncIntervalMs,
+        )
+    } catch (e: HubKeysUnusable) {
+        System.err.println("[error] ${e.message}")
+        exitProcess(EXIT_KEYS_UNUSABLE)
+    }
 
     if (options.command == HubCliCommand.PROVISION) {
         runProvision(runtime, options)
@@ -187,29 +202,7 @@ fun main(args: Array<String>) {
         ).also { it.start() }
 
         fun emitRoutineEvent(state: BridgeDeviceState, causedByCommandId: String) {
-            routineEvents.emit(
-                ObservedStateChange(
-                    deviceId = state.deviceId,
-                    fields = buildMap {
-                        put("online", state.online.toString())
-                        state.powerOn?.let { put("power", if (it) "on" else "off") }
-                        state.levelPercent?.let { put("levelPercent", it.toString()) }
-                        state.temperatureDeciC?.let { put("temperatureDeciC", it.toString()) }
-                        state.humidityPercent?.let { put("humidityPercent", it.toString()) }
-                        state.batteryPercent?.let { put("batteryPercent", it.toString()) }
-                        // ⚠ Sensor semantics the typed fields do not model
-                        // (occupancy, contact) ride the bridge's extras; a
-                        // motion routine reads them by name.
-                        // zigbee2mqtt reports occupancy/contact/action in the
-                        // extras object rather than a typed field, and those are
-                        // exactly what a motion routine keys on — so the fast
-                        // path reads them by name.
-                        putAll(flattenExtras(state.extras))
-                    },
-                    freshAsOfEpochMs = System.currentTimeMillis(),
-                    lastCommandId = causedByCommandId,
-                ),
-            )
+            routineEvents.emit(state.toRoutineEvent(causedByCommandId, nowMs = System.currentTimeMillis()))
         }
 
         if (options.simulatedDevices) {
@@ -230,9 +223,10 @@ fun main(args: Array<String>) {
         // client against the local mosquitto that fronts the zigbee2mqtt
         // sidecar. Outbound-only, no listener; see docs/how-to/hub-pi-deploy.md.
         if (options.zigbee2mqtt) {
+            val hubDeviceId = checkNotNull(runtime.syncManager.currentDeviceId) { "a paired hub has a device id" }
             val mqtt = PahoMqttClient(
                 serverUri = options.mqttUrl,
-                clientId = PahoMqttClient.clientIdFor(options.deviceName),
+                clientId = PahoMqttClient.clientIdFor(hubDeviceId),
                 // Credentials ride the environment, never argv: /proc/<pid>/cmdline
                 // is world-readable on Linux.
                 username = System.getenv("TENSHU_MQTT_USERNAME")?.takeIf { it.isNotBlank() },
@@ -240,7 +234,11 @@ fun main(args: Array<String>) {
             )
             val host = DeviceBridgeHost(
                 runtime = runtime,
-                bridge = Zigbee2MqttBridge(client = mqtt, baseTopic = options.mqttBaseTopic),
+                bridge = Zigbee2MqttBridge(
+                    client = mqtt,
+                    hubDeviceId = hubDeviceId,
+                    baseTopic = options.mqttBaseTopic,
+                ),
                 journalFile = File(options.dataDir, "consumed-zigbee-commands.log"),
                 onDeviceEvent = ::emitRoutineEvent,
             )
@@ -249,6 +247,27 @@ fun main(args: Array<String>) {
             println(
                 "[devices] zigbee2mqtt bridge up (broker ${options.mqttUrl}, " +
                     "base topic ${options.mqttBaseTopic}, fast poll " +
+                    "${effectiveSyncIntervalMs ?: "default"} ms).",
+            )
+        }
+        // Matter (home-device-matter.md): a WebSocket client of the local
+        // matter.js server. The controller, not this process, is what talks
+        // to devices on the home network.
+        if (options.matter) {
+            val hubDeviceId = checkNotNull(runtime.syncManager.currentDeviceId) { "a paired hub has a device id" }
+            val host = DeviceBridgeHost(
+                runtime = runtime,
+                bridge = MatterBridge(
+                    client = JdkMatterServerClient(options.matterUrl),
+                    hubDeviceId = hubDeviceId,
+                ),
+                journalFile = File(options.dataDir, "consumed-matter-commands.log"),
+                onDeviceEvent = ::emitRoutineEvent,
+            )
+            host.start()
+            deviceHosts += host
+            println(
+                "[devices] Matter bridge up (controller ${options.matterUrl}, fast poll " +
                     "${effectiveSyncIntervalMs ?: "default"} ms).",
             )
         }
@@ -320,7 +339,7 @@ private fun describeRelay(): String =
         ?: System.getProperty("tenshu.relayUrl")?.takeIf { it.isNotBlank() }
         ?: "https://relay.tenshu.app (default)"
 
-internal enum class HubCliCommand { RUN, PAIR, PROVISION }
+internal enum class HubCliCommand { RUN, PAIR, PROVISION, MATTER_PAIR }
 
 internal data class HubOptions(
     val command: HubCliCommand,
@@ -336,15 +355,19 @@ internal data class HubOptions(
     val zigbee2mqtt: Boolean,
     val mqttUrl: String,
     val mqttBaseTopic: String,
+    val matter: Boolean = false,
+    val matterUrl: String = MatterServerClient.DEFAULT_URL,
+    /** `matter pair --set-wifi`: ask for the Wi-Fi details even when the controller has some. */
+    val setWifi: Boolean = false,
     /** `--simulated-device-name role=Name`, by role (SimulatedDeviceBridge.NAME_KEYS). */
     val simulatedDeviceNames: Map<String, String> = emptyMap(),
 ) {
     /** Whether any [DeviceBridge] is enabled (drives the HD-D2 fast-poll default). */
-    val hasBridges: Boolean get() = simulatedDevices || zigbee2mqtt
+    val hasBridges: Boolean get() = simulatedDevices || zigbee2mqtt || matter
 
     companion object {
         val USAGE = """
-            usage: tenshu-hub [run|pair|provision] [options]
+            usage: tenshu-hub [run|pair|provision|matter pair] [options]
               --data-dir DIR          durable state directory
                                       (default: ${'$'}TENSHU_HUB_DATA_DIR or ~/.local/share/tenshu-hub)
               --relay-url URL         sync relay origin (default: ${'$'}TENSHU_RELAY_URL or production)
@@ -365,6 +388,13 @@ internal data class HubOptions(
               --mqtt-base-topic T     zigbee2mqtt base topic (default: ${'$'}TENSHU_MQTT_BASE_TOPIC or zigbee2mqtt)
                                       Broker credentials, if any, ride ${'$'}TENSHU_MQTT_USERNAME /
                                       ${'$'}TENSHU_MQTT_PASSWORD — never argv (/proc is world-readable).
+              --matter                bridge Matter devices via a local matter.js server
+                                      (OFF by default — see docs/how-to/hub-pi-deploy.md)
+              --matter-url URL        the server's WebSocket
+                                      (default: ${'$'}TENSHU_MATTER_URL or ws://127.0.0.1:5580/ws)
+              --set-wifi              (matter pair) ask for the Wi-Fi name and password again
+            matter pair asks for a device's setup code at the terminal and commissions it into
+            the local server. It needs no data dir and runs beside a running hub.
         """.trimIndent()
 
         /**
@@ -401,6 +431,9 @@ internal data class HubOptions(
             var zigbee2mqtt = false
             var mqttUrl: String? = null
             var mqttBaseTopic: String? = null
+            var matter = false
+            var matterUrl: String? = null
+            var setWifi = false
             val simulatedDeviceNames = mutableMapOf<String, String>()
 
             var i = 0
@@ -409,6 +442,13 @@ internal data class HubOptions(
                     "run" -> command = HubCliCommand.RUN
                     "pair" -> command = HubCliCommand.PAIR
                     "provision" -> command = HubCliCommand.PROVISION
+                    "matter" -> {
+                        if (args.getOrNull(++i) != "pair") {
+                            System.err.println("matter takes one subcommand: pair")
+                            return null
+                        }
+                        command = HubCliCommand.MATTER_PAIR
+                    }
                     "--data-dir" -> dataDir = args.getOrNull(++i) ?: return null
                     "--relay-url" -> relayUrl = args.getOrNull(++i) ?: return null
                     "--name" -> deviceName = args.getOrNull(++i) ?: return null
@@ -436,6 +476,9 @@ internal data class HubOptions(
                     }
                     "--mqtt-url" -> mqttUrl = args.getOrNull(++i) ?: return null
                     "--mqtt-base-topic" -> mqttBaseTopic = args.getOrNull(++i) ?: return null
+                    "--matter" -> matter = true
+                    "--matter-url" -> matterUrl = args.getOrNull(++i) ?: return null
+                    "--set-wifi" -> setWifi = true
                     "--help", "-h" -> return null
                     else -> {
                         System.err.println("unknown argument: $arg")
@@ -446,6 +489,10 @@ internal data class HubOptions(
             }
             if (simulatedDeviceNames.isNotEmpty() && !simulatedDevices) {
                 System.err.println("--simulated-device-name needs --simulated-devices")
+                return null
+            }
+            if (setWifi && command != HubCliCommand.MATTER_PAIR) {
+                System.err.println("--set-wifi only applies to matter pair")
                 return null
             }
             if (rotate && command != HubCliCommand.PROVISION) {
@@ -475,6 +522,11 @@ internal data class HubOptions(
                 mqttBaseTopic = mqttBaseTopic
                     ?: System.getenv("TENSHU_MQTT_BASE_TOPIC")?.takeIf { it.isNotBlank() }
                     ?: Zigbee2Mqtt.DEFAULT_BASE_TOPIC,
+                matter = matter,
+                matterUrl = matterUrl
+                    ?: System.getenv("TENSHU_MATTER_URL")?.takeIf { it.isNotBlank() }
+                    ?: MatterServerClient.DEFAULT_URL,
+                setWifi = setWifi,
                 simulatedDeviceNames = simulatedDeviceNames.toMap(),
             )
         }
@@ -484,17 +536,3 @@ internal data class HubOptions(
 /** The hub's own session context — the same accessor `DeviceBridgeHost` uses. */
 private fun hubSessionContext(runtime: HubRuntime) =
     runtime.koin.get<ClientRegistry>().getSessionContext(HubRuntime.PACKAGE_NAME)
-
-/**
- * Flattens a bridge's compact extras object into the flat string map the engine
- * matches against. ⚠ Values are stringified as they appear (`true`, `42`), which
- * is what `StateMatch` compares — a quoted JSON string would never equal `true`.
- */
-private fun flattenExtras(extras: String): Map<String, String> {
-    if (extras.isBlank()) return emptyMap()
-    return runCatching {
-        Json.parseToJsonElement(extras).jsonObject.mapValues { (_, value) ->
-            (value as? JsonPrimitive)?.content ?: value.toString()
-        }
-    }.getOrElse { emptyMap() }
-}

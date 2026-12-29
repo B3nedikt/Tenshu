@@ -22,6 +22,13 @@ interface MailImportSource {
      * Thunderbird showed read (§3.9 *Importing mail*).
      */
     suspend fun readIndex(): ByteArray? = null
+
+    /**
+     * The file is Thunderbird's offline copy of a folder on an IMAP server, not a folder of its
+     * own: a message its index no longer lists was deleted or moved on the server, and is left
+     * out (`MailImportSummary.notOnServer`). Thunderbird keeps IMAP accounts under `ImapMail`.
+     */
+    val isServerCopy: Boolean get() = false
 }
 
 /** What an import did. */
@@ -34,6 +41,11 @@ data class MailImportSummary(
     val failed: Int,
     /** Messages left out because the exporting program had marked them deleted. */
     val deleted: Int = 0,
+    /**
+     * Copies left out of an IMAP account's offline store because Thunderbird's index no longer
+     * lists them: deleted or moved on the server (`MailImportSource.isServerCopy`).
+     */
+    val notOnServer: Int = 0,
 )
 
 /** What [MailImporter.scan] read from the start of a file, before importing it. */
@@ -74,12 +86,19 @@ class MailImporter(private val importMessage: suspend (ByteArray, thunderbirdFla
         var summary = MailImportSummary(0, 0, 0)
         // An index that cannot be read is no index: the messages import as if there were none.
         val index = source.readIndex()?.let(ThunderbirdIndex::read)
+        // ⚠⚠ Only an index that lists messages leaves any out: an empty one, as Thunderbird
+        // leaves while it rebuilds a folder's index, would leave out the whole folder.
+        val leavesOut = source.isServerCopy && index != null && index.size > 0
         messagesOf(source) { message, offset ->
-            val flags = if (index != null && message != null && offset != null) {
-                index.flagsOf(offset, MailMime.readHeaders(message).messageId)
-            } else {
-                null
+            val messageId = if (index != null && message != null) MailMime.readHeaders(message).messageId else ""
+            // ⚠ Left out only when the index surely no longer describes it (`isGone`): never one
+            // with no id, nor one the index names by id or place, nor one stored after the index.
+            if (leavesOut && offset != null && index!!.isGone(offset, messageId)) {
+                summary = summary.copy(notOnServer = summary.notOnServer + 1)
+                onProgress(summary)
+                return@messagesOf
             }
+            val flags = if (index != null && message != null && offset != null) index.flagsOf(offset, messageId) else null
             val result = message?.let { importMessage(it, flags) }
             summary = when {
                 message == null -> summary.copy(tooLarge = summary.tooLarge + 1)

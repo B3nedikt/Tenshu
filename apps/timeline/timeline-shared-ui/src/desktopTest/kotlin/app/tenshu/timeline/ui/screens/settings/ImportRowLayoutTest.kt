@@ -1,5 +1,12 @@
 package app.tenshu.timeline.ui.screens.settings
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getBoundsInRoot
@@ -114,6 +121,15 @@ class ImportRowLayoutTest {
         // text in the first place.
         onNodeWithText("Import from Google Takeout").assertIsDisplayed()
         onNodeWithText("Choose file…").assertIsDisplayed()
+    }
+
+    /** The photos switch is one control named by its row, not a bare switch beside a sentence. */
+    @Test
+    fun thePhotosSwitchIsNamedByItsRow() = render(width = 360) {
+        onNode(
+            isToggleable() and hasText("Also bring in the photos") and
+                SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch),
+        ).performScrollTo().assertIsOff()
     }
 
     @Test

@@ -1,5 +1,7 @@
 package app.tenshu.drive.ui.screens.settings
 
+import androidx.compose.material3.ListItem
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -98,15 +100,15 @@ fun SyncPreferencesScreen(
                 onClick = onSyncedFolders,
             )
             HorizontalDivider()
-            AppListItem(
-                headline = stringResource(Res.string.sync_preferences_keep_offline_title),
-                supportingText = stringResource(Res.string.sync_preferences_keep_offline_body),
-                trailingContent = {
-                    Switch(
-                        checked = uiState.keepOfflineByDefault,
-                        onCheckedChange = viewModel::setKeepOfflineByDefault
-                    )
-                }
+            ListItem(
+                headlineContent = { Text(stringResource(Res.string.sync_preferences_keep_offline_title)) },
+                supportingContent = { Text(stringResource(Res.string.sync_preferences_keep_offline_body)) },
+                trailingContent = { Switch(checked = uiState.keepOfflineByDefault, onCheckedChange = null) },
+                modifier = Modifier.toggleable(
+                    value = uiState.keepOfflineByDefault,
+                    role = Role.Switch,
+                    onValueChange = viewModel::setKeepOfflineByDefault,
+                ),
             )
             HorizontalDivider()
             // The local-cache ceiling (retention-quota-model.md Face B / D6). ⚠ The copy

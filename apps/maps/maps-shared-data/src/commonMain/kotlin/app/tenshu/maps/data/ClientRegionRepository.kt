@@ -1,5 +1,6 @@
 package app.tenshu.maps.data
 
+import app.tenshu.mapregion.app.GeoBounds
 import app.tenshu.mapregion.app.LatLng
 import app.tenshu.mapregion.app.RegionBundleStager
 import app.tenshu.mapregion.app.RegionTerminus
@@ -15,6 +16,7 @@ import org.tenshu.core.mapregion.catalog
 import org.tenshu.core.mapregion.deleteRegion
 import org.tenshu.core.mapregion.downloadRegion
 import org.tenshu.core.mapregion.installed
+import org.tenshu.core.mapregion.isWholeWorld
 import org.tenshu.mapregion.client.mapRegionService
 
 /**
@@ -63,7 +65,9 @@ class ClientRegionRepository(
         ) ?: return RegionsRead.Unavailable("the region catalogue could not be read")
 
         return RegionsRead.Regions(
-            catalog.regions.toList().map { entry ->
+            // ⚠⚠ The whole-world region (~70 GB) streams and is never offered to download
+            // (maps-region-delivery.md §6.1); a copy already resident still lists, so it can be deleted.
+            catalog.regions.toList().filter { !it.isWholeWorld || it.regionId.get() in installedIds }.map { entry ->
                 RegionItem(
                     regionId = entry.regionId.get(),
                     name = entry.name.get(),
@@ -119,6 +123,9 @@ class ClientRegionRepository(
     override suspend fun renderableRegionPath(location: GeoPoint?): String? =
         RegionTerminus(client, stager).renderableRegionPathFor(location?.toLatLng())
 
+    override suspend fun heldAreaPath(regionId: String): String? =
+        RegionTerminus(client, stager).renderableRegionPathOf(regionId)
+
     /**
      * The D10 streamed default, over the same shared [RegionTerminus] (`:map-region-app`) Timeline and
      * Fit already use: resolves the catalog region **covering [location]** and returns a lazy
@@ -129,7 +136,8 @@ class ClientRegionRepository(
      * This used to take **the first catalog region**, which was invisible while one region existed and
      * wrong as soon as two did (a Firenze place could stream a Bayern bundle). It also duplicated the
      * terminus's catalog/read plumbing; delegating keeps one resolution rule for all three `:ui-map`
-     * consumers. Returns `null` when the catalog is empty or unreachable, so the snippet falls back to
+     * consumers. Returns `null` when the catalog is empty or unreachable (on the desktop, which stages nothing,
+     * the installed region read in place instead, `maps-region-delivery.md` §7.2), so the snippet falls back to
      * [renderableRegionPath] then the bundled demo.
      */
     override suspend fun renderableStream(location: GeoPoint?): RegionStreamHandle? {
@@ -157,6 +165,37 @@ class ClientRegionRepository(
             byteSize = offer.byteSize,
             installed = offer.installed,
         )
+    }
+
+    /**
+     * Catalogue × install state, keeping the installed rows that state a coverage box. A failed
+     * read of either answers empty and marks nothing: this backs a chooser, and the catalogue can
+     * be unreadable with Control healthy (see [reach]).
+     */
+    override suspend fun heldAreas(): List<HeldMapArea> = try {
+        val installedIds = client.mapRegionService.installed().getOrNull()
+            ?.toList()?.map { it.regionId.get() }?.toSet().orEmpty()
+        if (installedIds.isEmpty()) {
+            emptyList()
+        } else {
+            client.mapRegionService.catalog().getOrNull()?.regions?.toList().orEmpty().mapNotNull { entry ->
+                val id = entry.regionId.get()
+                if (id !in installedIds) return@mapNotNull null
+                val box = GeoBounds.parseBbox(entry.coverage.get()) ?: return@mapNotNull null
+                HeldMapArea(
+                    regionId = id,
+                    name = entry.name.get(),
+                    minLatitude = box.minLat,
+                    minLongitude = box.minLng,
+                    maxLatitude = box.maxLat,
+                    maxLongitude = box.maxLng,
+                )
+            }
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        emptyList()
     }
 
 }

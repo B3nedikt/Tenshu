@@ -21,11 +21,11 @@
 
 settings:
   base:
-    # The Tenshu Control App Store product id (digits only, no `id` prefix). Empty until
-    # Control ships to the Store — `Control.appStoreURL` then resolves to nil and every
-    # "Get Tenshu Control" is left out rather than a button that opens a broken page. ⚠ Override per-configuration or via `xcodegen` env, NOT by
-    # editing this default back to a placeholder number.
-    TENSHU_CONTROL_APP_STORE_ID: ""
+    # The Tenshu Control App Store product id (digits only, no `id` prefix): Control's Apple ID
+    # in App Store Connect. Empty, `Control.appStoreURL` resolves to nil and every
+    # "Get Tenshu Control" is left out rather than a button that opens a broken page.
+    # ⚠ Never a placeholder number.
+    TENSHU_CONTROL_APP_STORE_ID: "6822740989"
     # The including app's OWN App Store product id, same rules: the skew fence's Update button
     # (core-schema-skew-surface.md §8.5) opens it when this app is the stale one.
     # ⚠⚠ Set it in each app's project.yml (or per configuration), NEVER here: every app includes

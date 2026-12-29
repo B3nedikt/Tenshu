@@ -1,0 +1,11 @@
+
+# --- postfix-test only (servers/mail-edge/postfix-test) ------------------------------------------
+# The names and the relay domain the spike's run-spike.sh set; no TLS (the spike proved STARTTLS,
+# and M1b-4 owns the certificate); IPv4 inside the container network.
+myhostname = mx.tenshu.example
+relay_domains = tenshu.example
+inet_protocols = ipv4
+smtpd_tls_security_level = none
+# Postfix's own relay check answers 554 5.7.1 for another domain, before the edge is asked.
+# ⚠ Owed to M1b-4's main.cf as well: the default (defer_unauth_destination) answers 454.
+smtpd_relay_restrictions = reject_unauth_destination

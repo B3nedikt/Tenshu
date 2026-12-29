@@ -1,5 +1,6 @@
 package app.tenshu.contacts.ui.screens.profile
 
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -93,6 +94,7 @@ fun ProfileScreen(
             modifier = Modifier
                 .appContentWidth()
                 .fillMaxSize()
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(vertical = MaterialTheme.spacing.l),
             horizontalAlignment = Alignment.CenterHorizontally,

@@ -28,6 +28,8 @@ struct ControlIosApp: App {
         let args = ProcessInfo.processInfo.arguments
         let screenshotRoute = args.contains("-pairingStep")
             || args.contains("-settingsHome")
+            || args.contains("-storePlans")
+            || args.contains("-deleteAccount")
             || args.contains("-onboardingRoute")
             || args.contains("-epcAppPairing")
             // NT-1 / SH-1 captures run over the Mock backends — a real runtime would render
@@ -63,6 +65,9 @@ struct ControlIosApp: App {
         // happen here — including on the screenshot routes, where it registers a handler that
         // simply never fires (the OS schedules nothing for a route that arms nothing).
         ControlBackgroundRefresh.register()
+
+        // Renewals and purchases that complete outside Apple's sheet reach commerce from here.
+        StoreTransactions.observe()
     }
 
     var body: some Scene {
@@ -161,6 +166,12 @@ struct ControlRootView: View {
             NavigationStack { SharesView() }
         } else if ProcessInfo.processInfo.arguments.contains("-settingsHome") {
             SettingsView()
+        } else if ProcessInfo.processInfo.arguments.contains("-storePlans") {
+            StorePlansPreviewScreen()
+        } else if let at = ProcessInfo.processInfo.arguments.firstIndex(of: "-deleteAccount") {
+            // The Delete account screen at a fixed step (explain | code | deleted); touches no account.
+            let args = ProcessInfo.processInfo.arguments
+            NavigationStack { AccountDeletionView(previewStep: at + 1 < args.count ? args[at + 1] : "explain") }
         } else if ProcessInfo.processInfo.arguments.contains("-epcAppPairing") {
             // The Control EPC app-pairing host screen over the relay-free sample host (no real
             // runtime installed for this route), so the waiting/QR state is capturable on the sim.
@@ -212,6 +223,7 @@ struct ControlRootView: View {
                 // published the route-1 material: Drive showed "Set Up Tenshu Control" until Control's main UI was opened
                 // once on a later launch. Idempotent with the handoff's call.
                 OnboardingView(onComplete: {
+                    OnboardingFlow.holdsTheScreen = false
                     ensureCoResidentProvisioning()
                     phase = .ready
                 })
@@ -347,6 +359,11 @@ struct ControlRootView: View {
 
         switch key {
         case "active":
+            // ⚠⚠ Start fresh has made the realm and is still showing its last pages (the plan step, "You're set
+            // up" with the recovery phrase): it ends through its own `onComplete`. Without this, anything that
+            // took the app out of the foreground for a moment, Apple's purchase sheet included, came back to Home
+            // with those pages gone.
+            if phase == .onboarding && OnboardingFlow.holdsTheScreen { return }
             phase = .ready
             // Unlocked without passing through LockedView (no unlock wrapper) — the unlock hook
             // never fires here, so ensure the co-resident provisioning on this path too.
@@ -483,6 +500,8 @@ struct GenesisAutoCompleteView: View {
                     status = "Genesis error: \(err)"
                     break
                 }
+                // The plan step is passed, as "Not now" would.
+                if ControlSurface.shared.genesisStepKey(state: s) == "plan" { vm.onSkipPlan() }
                 if ControlSurface.shared.genesisStepKey(state: s) == "set_up" {
                     status = "Realm created + persisted.\nRelaunch (no args) to verify the durable probe."
                     break

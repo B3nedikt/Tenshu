@@ -6,6 +6,7 @@ import org.tenshu.core.asTaskInteractor
 import org.tenshu.core.core.findOperation
 import org.tenshu.core.request.RequestObject
 import org.tenshu.core.schema.OperationSchema
+import org.tenshu.core.schema.boolean
 import org.tenshu.core.schema.operation
 import org.tenshu.core.schema.string
 import org.tenshu.core.schema.toType
@@ -27,10 +28,15 @@ import org.tenshu.core.trait.TerminalOperation
  *
  * ⚠ Failures are typed [ModelUnavailable]: `NO_CATALOG`, `UNKNOWN_MODEL`, `TRANSPORT_FAILED` and
  * `INTEGRITY_FAILED` need four different sentences and two different buttons.
+ *
+ * ⚠⚠ [allowsCellular] (`photos-feature-onboarding.md` OB-1, OB-D2): `false` holds the download to a
+ * network that is not metered, **enforced by the transport**, so the call waits while the device is on
+ * mobile data. Where downloads outlive the process (Android, iOS) the download goes on after the
+ * call ends; [ModelDownloads] lists it and [CancelModelDownload] ends it.
  */
-suspend fun InferenceService.downloadModel(modelId: String): TResult<InstalledModel> =
+suspend fun InferenceService.downloadModel(modelId: String, allowsCellular: Boolean = false): TResult<InstalledModel> =
     findOperation<DownloadModel>(DownloadModel.ID)
-        .downloadModel(modelId)
+        .downloadModel(modelId, allowsCellular)
         .asTaskInteractor<InstalledModel>()
         .execute()
 
@@ -38,7 +44,7 @@ interface DownloadModel : Operation {
 
     override val schema: OperationSchema get() = Schema
 
-    fun downloadModel(modelId: String): RequestObject
+    fun downloadModel(modelId: String, allowsCellular: Boolean): RequestObject
 
     companion object {
         const val ID = "${InferenceService.ID}/downloadModel"
@@ -48,6 +54,7 @@ interface DownloadModel : Operation {
             receiver = InferenceService.Schema.toType(),
             params = {
                 string(Params.MODEL_ID)
+                boolean(Params.ALLOWS_CELLULAR)
             },
             returnType = InstalledModel.Schema.toType(),
             traits = listOf(IoOperation.Schema, TerminalOperation.Schema),
@@ -56,5 +63,6 @@ interface DownloadModel : Operation {
 
     object Params {
         const val MODEL_ID = "$ID/modelId"
+        const val ALLOWS_CELLULAR = "$ID/allowsCellular"
     }
 }

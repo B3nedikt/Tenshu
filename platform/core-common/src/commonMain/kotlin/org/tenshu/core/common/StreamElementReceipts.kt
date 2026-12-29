@@ -11,11 +11,13 @@ import kotlin.coroutines.CoroutineContext
  * element of the subscription it routes to from one an earlier subscription of the same id left
  * queued.
  *
- * ⚠⚠ Stream ids are callstack hashes, so the same chain subscribed again reuses the id, and every
+ * ⚠⚠ An id can be registered again after a subscription under it ended — a replay after a proxy
+ * restart re-sends the same start, and so does one request object subscribed twice (ids were
+ * callstack hashes until 2026-12, when every re-subscribe of a chain reused its id) — and every
  * delivery path queues elements in front of one consumer that can lag
  * (`forwardStreamElementsInOrder` in process, `RemoteBinaryTaskExecutor`'s push lane over IPC). A
  * subscription that ended with its snapshot still queued left it addressed to the id, and the next
- * subscription of the chain was handed it ahead of its own: a stale first emission, and — since
+ * subscription of the id was handed it ahead of its own: a stale first emission, and — since
  * `TList.flow` merges — a row deleted in between that stayed for good.
  *
  * The rule is causal, so it needs no generation on the wire: an interactor's own elements can only

@@ -19,7 +19,10 @@ import org.tenshu.core.common.request.LocalRequestChain
 import org.tenshu.core.entity.Entity
 import org.tenshu.core.fold
 import org.tenshu.core.orThrow
+import org.tenshu.core.place.LabelSource
+import org.tenshu.core.place.Place as SvcPlace
 import org.tenshu.core.place.PlaceRole
+import org.tenshu.core.time.UnixInstant
 import org.tenshu.core.place.PlaceRoles
 import org.tenshu.core.place.RoleSource
 import org.tenshu.core.place.recordPlaceRole
@@ -30,7 +33,9 @@ import org.tenshu.place.proxy.initPlaceService
 import org.tenshu.place.proxy.placeServiceProxyImplementationFactory
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.tenshu.sync.common.SemanticMergerRegistry
 
@@ -72,6 +77,114 @@ class MapsPlacePipelineIntegrationTest {
         MapsPlaceSeeder(client, proxy.tContext).seed()
         assertEquals(MapsMockData.places.size, repo.places().first().size)
     }
+
+    /**
+     * A place made in Maps: `addPlace` → `recordPlace` → the relation → the same read the list
+     * observes. The row carries a user label, so no later lookup may rename it.
+     */
+    @Test
+    fun aPlaceAddedInMapsIsStoredAndListedWithItsPin() = runTest {
+        val proxy = stackProxy(this)
+        val client = clientOf(proxy)
+        val repo = repository(client, now = { 5_000L })
+
+        val id = repo.addPlace("  Ponte Vecchio ", latitude = 43.7679, longitude = 11.2531)
+
+        assertEquals("pin:437679000,112531000", id)
+        val listed = repo.places().first().single()
+        assertEquals("Ponte Vecchio", listed.name)
+        assertEquals(43.7679, listed.location!!.latitude, 1e-7)
+        assertEquals(11.2531, listed.location!!.longitude, 1e-7)
+        assertEquals("Ponte Vecchio", repo.place(id!!)?.name)
+        assertEquals(listOf(Triple("Ponte Vecchio", LabelSource.USER, 5_000L)), readLabels(client))
+
+        // The same pin under the same name is the same place: nothing is written again.
+        val later = repository(client, now = { 9_000L })
+        assertEquals(id, later.addPlace("Ponte Vecchio", latitude = 43.7679, longitude = 11.2531))
+        assertEquals(listOf(Triple("Ponte Vecchio", LabelSource.USER, 5_000L)), readLabels(client))
+    }
+
+    /**
+     * Save is live before the map has been moved, so a second place can land on the spot of the
+     * first. It must be a second place: writing it under the first one's id would rename that one
+     * and show nothing for it.
+     */
+    @Test
+    fun aSecondNameOnATakenSpotIsASecondPlace() = runTest {
+        val proxy = stackProxy(this)
+        val client = clientOf(proxy)
+        val repo = repository(client, now = { 5_000L })
+
+        val first = repo.addPlace("Ponte Vecchio", latitude = 43.7679, longitude = 11.2531)
+        val second = repo.addPlace("Gelateria", latitude = 43.7679, longitude = 11.2531)
+        val third = repo.addPlace("Kiosk", latitude = 43.7679, longitude = 11.2531)
+
+        assertEquals("pin:437679000,112531000", first)
+        assertEquals("pin:437679000,112531000#2", second)
+        assertEquals("pin:437679000,112531000#3", third)
+        assertEquals(
+            setOf("Ponte Vecchio", "Gelateria", "Kiosk"),
+            readLabels(client).map { it.first }.toSet(),
+        )
+        assertEquals("Ponte Vecchio", repo.place(first!!)?.name)
+    }
+
+    @Test
+    fun nothingIsStoredForADraftThatCannotBeAPlace() = runTest {
+        val proxy = stackProxy(this)
+        val client = clientOf(proxy)
+        val repo = repository(client)
+
+        assertNull(repo.addPlace("   ", latitude = 43.77, longitude = 11.25))
+        assertNull(repo.addPlace("Null Island", latitude = 0.0, longitude = 0.0))
+        assertNull(repo.addPlace("Off the globe", latitude = 91.0, longitude = 11.25))
+        assertTrue(repo.places().first().isEmpty())
+    }
+
+    /** Renaming keeps the pin: the row is written again whole, so a dropped field would move it. */
+    @Test
+    fun renamingAPlaceKeepsItsCoordinate() = runTest {
+        val proxy = stackProxy(this)
+        val client = clientOf(proxy)
+        MapsPlaceSeeder(client, proxy.tContext).seed()
+        val repo = repository(client)
+        val before = repo.place("aurora")!!
+
+        assertTrue(repo.renamePlace("aurora", " Aurora "))
+
+        val after = repo.place("aurora")!!
+        assertEquals("Aurora", after.name)
+        assertEquals(before.location, after.location)
+        assertEquals(MapsMockData.places.size, repo.places().first().size)
+
+        assertFalse(repo.renamePlace("aurora", "  "))
+        assertFalse(repo.renamePlace("no-such-place", "Somewhere"))
+        assertEquals("Aurora", repo.place("aurora")?.name)
+    }
+
+    private fun repository(client: TenshuClient, now: () -> Long = { 1L }) = PlaceProjectionRepository(
+        client,
+        reach = mapsControlReachability(client, probeScope = null, controlHasRealm = app.tenshu.reachability.RealmProbe.None("test: no realm probe")),
+        now = now,
+    )
+
+    /** `(label, labelSource, capturedAt ms)` for every stored place row. */
+    private suspend fun readLabels(client: TenshuClient): List<Triple<String, String, Long>> =
+        client.placeService.places
+            .select { fields(SvcPlace.Fields.LABEL, SvcPlace.Fields.LABEL_SOURCE, SvcPlace.Fields.CAPTURED_AT) }
+            .getAll()
+            .fold(
+                onSuccess = { rows ->
+                    rows.toList().map { row: Entity<out SvcPlace> ->
+                        Triple(
+                            row.getFieldValue<TString>(SvcPlace.Fields.LABEL).get(),
+                            row.getFieldValue<TString>(SvcPlace.Fields.LABEL_SOURCE).get(),
+                            row.getFieldValue<UnixInstant>(SvcPlace.Fields.CAPTURED_AT).toEpochMilliseconds(),
+                        )
+                    }
+                },
+                onFailure = { error("reading PlaceService.places failed: ${it.schema.id}") },
+            )
 
     /**
      * `PlaceRole` through the same stack: `recordPlaceRole` → proxy implementation → relation

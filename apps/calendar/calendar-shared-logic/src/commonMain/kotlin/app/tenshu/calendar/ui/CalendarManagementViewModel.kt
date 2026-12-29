@@ -405,10 +405,12 @@ class CalendarManagementViewModel(
 
     fun setSubscriptionEnabled(subscriptionId: String, enabled: Boolean) {
         viewModelScope.launch {
-            bestEffort("CalendarManagement -> enabling or disabling a subscription") {
-                repository.setSubscriptionEnabled(subscriptionId, enabled)
-            }
-            refresh()
+            runCatchingCancellable { repository.setSubscriptionEnabled(subscriptionId, enabled) }.fold(
+                onSuccess = { refresh() },
+                onFailure = { error ->
+                    _uiState.update { it.copy(problem = CalendarProblem.failure(CalendarAction.SAVE, error)) }
+                },
+            )
         }
     }
 
@@ -424,10 +426,18 @@ class CalendarManagementViewModel(
         }
     }
 
+    /**
+     * ⚠ A refresh that could not start says so (a held Calendar, no connection to the proxy): the
+     * user tapped it and would otherwise see nothing. A feed that failed to fetch is still silent.
+     */
     fun refreshSubscriptionsNow() {
         viewModelScope.launch {
-            bestEffort("CalendarManagement -> refreshing the subscriptions") { repository.refreshSubscriptions() }
-            refresh()
+            runCatchingCancellable { repository.refreshSubscriptions() }.fold(
+                onSuccess = { refresh() },
+                onFailure = { error ->
+                    _uiState.update { it.copy(problem = CalendarProblem.failure(CalendarAction.REFRESH, error)) }
+                },
+            )
         }
     }
 

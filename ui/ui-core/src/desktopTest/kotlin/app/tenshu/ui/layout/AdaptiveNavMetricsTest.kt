@@ -50,10 +50,11 @@ class AdaptiveNavMetricsTest {
     private fun measureBody(
         windowWidthPx: Int,
         labels: List<String>,
+        windowHeightPx: Int = 900,
     ): Body {
         var density = 0f
         var body = Body(-1f, -1f)
-        runDesktopComposeUiTest(width = windowWidthPx, height = 900, effectContext = NoMotion) {
+        runDesktopComposeUiTest(width = windowWidthPx, height = windowHeightPx, effectContext = NoMotion) {
             setContent {
                 TenshuTheme {
                     density = LocalDensity.current.density
@@ -105,6 +106,32 @@ class AdaptiveNavMetricsTest {
                         "with labels $labels",
                 )
             }
+        }
+    }
+
+    @Test
+    fun aShortWindow_keepsTheBottomBarAndTheWholeWidth_atEveryWidth() {
+        // A phone held sideways: 845 x 384 dp is the maintainer's phone in landscape, 932 x 430 a
+        // large one. Placed by width alone, this got a tablet's 96 dp rail and 24 dp margin
+        // (2026-12-16). 479 is the last height Material calls compact.
+        listOf(845 to 384, 932 to 430, 1280 to 479).forEach { (width, height) ->
+            assertEquals(
+                Body(0f, width.toFloat()),
+                measureBody(width, shortLabels, windowHeightPx = height),
+                "a ${width}x$height window must keep the bottom bar and the whole width",
+            )
+        }
+    }
+
+    @Test
+    fun aWideWindowTallEnough_keepsTheRail() {
+        // A tablet in landscape and a short desktop window: 480 dp is Material's first medium height.
+        listOf(1024 to 700, 1280 to 480).forEach { (width, height) ->
+            assertEquals(
+                RAIL_COLLAPSED + MARGIN,
+                measureBody(width, shortLabels, windowHeightPx = height).left,
+                "a ${width}x$height window must keep the rail",
+            )
         }
     }
 

@@ -54,9 +54,12 @@ internal fun AppleLiveRouteMap(
     val scene = remember(route, rgb) {
         AppleMapScene(route.map { it.latitude }, route.map { it.longitude }, rgb)
     }
-    val controller = remember { AppleLiveMapController(MacAppleMapViewPort) }
+    val controller = remember {
+        AppleLiveMapController(MacAppleMapViewPort, onLoadFailure = { reportAppleMapLoadFailure("route", it) })
+    }
     var frame by remember { mutableStateOf<AppleMapFrame?>(null) }
     var failed by remember { mutableStateOf(window == null) }
+    var retrying by remember { mutableStateOf(false) }
     val covered by remember(window) {
         derivedStateOf { window != null && hasComposeLayerAbove(window.semanticsOwners.size) }
     }
@@ -75,6 +78,7 @@ internal fun AppleLiveRouteMap(
         SideEffect {
             controller.sync(latest())
             failed = controller.failed
+            retrying = controller.retrying
         }
         // The window handle and a native failure both arrive outside composition.
         LaunchedEffect(controller) {
@@ -82,6 +86,7 @@ internal fun AppleLiveRouteMap(
                 delay(STATUS_POLL_MS)
                 controller.sync(latest())
                 failed = controller.failed
+                retrying = controller.retrying
             }
         }
     }
@@ -104,6 +109,7 @@ internal fun AppleLiveRouteMap(
             modifier = Modifier,
             height = null,
             data = if (failed) BasemapData.NotAvailable else BasemapData.Pending,
+            loading = retrying,
         ) {
             RoutePolyline(route)
             content()

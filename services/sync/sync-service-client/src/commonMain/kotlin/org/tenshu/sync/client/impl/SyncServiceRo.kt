@@ -9,6 +9,7 @@ import org.tenshu.sync.ContentTransferStatus
 import org.tenshu.sync.ContentUploadProgress
 import org.tenshu.sync.RuntimeIdentity
 import org.tenshu.sync.SchemaFenceStatus
+import org.tenshu.sync.SchemaHoldStatus
 import org.tenshu.sync.SyncCatchUpHeartbeat
 import org.tenshu.sync.SyncCatchUpStatus
 import org.tenshu.sync.SyncHealthStatus
@@ -30,6 +31,9 @@ class SyncServiceRo(
     /** Schema pull-fence signal (`core-schema-evolution.md` §7.3) — mirror of [syncHealthStatuses]. */
     override val schemaFenceStatuses: TList<SchemaFenceStatus>
         get() = serviceRelation(SyncService.Relations.SCHEMA_FENCE, SchemaFenceStatus.Schema)
+
+    override val schemaHoldStatuses: TList<SchemaHoldStatus>
+        get() = serviceRelation(SyncService.Relations.SCHEMA_HOLD, SchemaHoldStatus.Schema)
 
     /** Deferred-content signal (`sync-metered-plane-split.md` §8) — mirror of [syncHealthStatuses]. */
     override val contentTransferStatuses: TList<ContentTransferStatus>

@@ -226,7 +226,9 @@ framework in; it only says the set did not grow.
 
 Two entries deserve a note:
 
-- **Photos (the app)** links no PhotoKit once D6 lands. Read: `ios/photos-ios/project.yml` says PIO-1
+- **Photos (the app)** linked no PhotoKit once D6 landed. ⚠ It links PhotoKit again since it runs the
+  photo backup while Drive is absent (`photos-ios-standalone-library.md` §6.9), through
+  `:tenshu-sdk-ios-backup`; `allowed_sensitive_for` says so. What follows is the reading at D6. Read: `ios/photos-ios/project.yml` says PIO-1
   never touches PhotoKit, and `PhotosLocalRuntime` does not reference `IosPhotoLibrary`.
 - **Timeline** loses HealthKit. Read: `timeline-shared-data` depends on `:health-service*` (the
   synced store), not on `:fit-shared-data`, and `ios/timeline-ios/Timeline.entitlements` has no

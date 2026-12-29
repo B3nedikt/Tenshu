@@ -10,7 +10,7 @@ kotlin {
 
     android {
         namespace = "org.tenshu.calendar.proxy"
-        compileSdk = 37
+        compileSdk { version = release(37) { minorApiLevel = 2 } }
         minSdk = 24
     }
 
@@ -52,6 +52,8 @@ kotlin {
                 // the preference rows, so it needs their schema.
                 api(project(":preference-service"))
                 implementation(libs.kotlinx.datetime)
+                // `InMemoryReminderDeliveryLedger`'s lock: the lock primitives only, no plugin.
+                implementation(libs.kotlinx.atomicfu)
             }
         }
         getByName("commonTest") {

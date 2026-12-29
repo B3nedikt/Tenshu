@@ -9,7 +9,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runComposeUiTest
 import app.tenshu.photos.data.MockPhotosRepository
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeRight
 import app.tenshu.photos.edit.AdjustTool
@@ -162,6 +164,45 @@ class PhotoEditorScreenTest {
         onNodeWithTag(VIEWER_EDIT_TAG).assertIsNotEnabled()
         onNodeWithText("Add to").assertIsNotEnabled()
         onNodeWithText("Bin").assertIsNotEnabled()
+    }
+
+    /** ⚠ The light theme: its own disabled colours are near-black, and the editor is black in both. */
+    @Test
+    fun saveCanBeSeenInTheLightThemeBeforeAnythingChanged() = runComposeUiTest(effectContext = NoMotion) {
+        val repo = MockPhotosRepository(photos = listOf(photo)).apply { originals[photo.path] = ROTATED_EXIF_6_JPEG }
+        val vm = PhotoEditorViewModel(repo, photo, ComposePhotoEditRenderer())
+        setContent {
+            TenshuTheme(useDarkTheme = false) { PhotoEditorRoute(vm, onClose = {}, onSaved = { _, _ -> }) }
+        }
+        waitUntil(timeoutMillis = 5_000) { vm.state.value.sourceKnown }
+        onNodeWithTag(EDITOR_SAVE_TAG).assertIsNotEnabled()
+
+        val drawn = onNodeWithTag(EDITOR_SAVE_TAG).captureToImage().toPixelMap()
+        var brightest = 0f
+        for (y in 0 until drawn.height) for (x in 0 until drawn.width) brightest = maxOf(brightest, drawn[x, y].luminance())
+        val button = drawn[drawn.width / 2, drawn.height / 8].luminance()
+        val contrast = (brightest + 0.05f) / (button + 0.05f)
+        assertTrue(contrast >= 4.5f, "the word on its button is $contrast:1")
+        assertTrue(button > 0.005f, "the button stands out from the black: $button")
+    }
+
+    /** ⚠ As with *Save*. No original here, so the ratios stay disabled. */
+    @Test
+    fun theRatiosCanBeSeenInTheLightThemeBeforeThePictureIsHere() = runComposeUiTest(effectContext = NoMotion) {
+        val vm = PhotoEditorViewModel(MockPhotosRepository(photos = listOf(photo)), photo, ComposePhotoEditRenderer())
+        setContent {
+            TenshuTheme(useDarkTheme = false) { PhotoEditorRoute(vm, onClose = {}, onSaved = { _, _ -> }) }
+        }
+        onNodeWithText("Square").assertIsNotEnabled()
+
+        val drawn = onNodeWithText("Square").captureToImage().toPixelMap()
+        // The word, in the middle; the outline, on the left edge.
+        val word = (drawn.width / 4 until drawn.width * 3 / 4).maxOf { x ->
+            (drawn.height / 4 until drawn.height * 3 / 4).maxOf { y -> drawn[x, y].luminance() }
+        }
+        val outline = (0 until drawn.width / 8).maxOf { x -> drawn[x, drawn.height / 2].luminance() }
+        assertTrue((word + 0.05f) / 0.05f >= 4.5f, "the word on black: $word")
+        assertTrue(outline > 0.05f, "the outline on black: $outline")
     }
 
     @Test

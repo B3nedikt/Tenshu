@@ -10,7 +10,7 @@ package org.tenshu.core.common.security
 //   - JVM (desktop + Android): BouncyCastle. Android's standard provider
 //     only has Ed25519 from API 33+; minSdk is 24, so BC is the portable
 //     choice. Same library on desktop for behavioural uniformity.
-//   - JS: `@noble/curves/ed25519`. ~30 KB minified, audited, sync API.
+//   - JS: `@noble/curves/ed25519.js`. ~30 KB minified, audited, sync API.
 //   - iOS: libsodium via cinterop (`CryptoBackendsModule.ios.kt`).
 //     Deliberately NOT CryptoKit: it is Swift-only and unreachable from
 //     Kotlin/Native's Objective-C interop.
@@ -29,8 +29,10 @@ interface Ed25519Backend {
     fun sign(privateKeySeed: ByteArray, message: ByteArray): ByteArray
 
     /**
-     * Verify [signature] over [message] under [publicKey]. Returns false
-     * on any length mismatch (no exception).
+     * Verify [signature] over [message] under [publicKey]. Returns false,
+     * never an exception, on a length mismatch and for a [publicKey] that is
+     * no curve point, is not canonically encoded or is of small order. Callers
+     * pass keys a peer chose: a throw here would end whatever batch holds one.
      */
     fun verify(publicKey: ByteArray, message: ByteArray, signature: ByteArray): Boolean
 

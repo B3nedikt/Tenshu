@@ -105,16 +105,18 @@ class PhotoSearchLayoutTest {
         ).body
 
         assertEquals(Body.CouldNotLook(some), body(noBackend, PhotoHitSource.NAME), "tags were looked through")
+        // CAP-6: the user's captions answering is looking, with names and tags both failed.
+        assertEquals(Body.CouldNotLook(some), body(noBackend, PhotoHitSource.NAME, PhotoHitSource.LABEL))
         // ⚠⚠ A refusal is not looking: with names and tags both failed beside a source that is OFF,
         // nothing at all was searched — "nothing turned up" would be a claim about a search not made.
-        assertEquals(Body.CouldNotLook(none), body(noBackend, PhotoHitSource.NAME, PhotoHitSource.LABEL))
+        assertEquals(Body.CouldNotLook(none), body(noBackend, PhotoHitSource.NAME, PhotoHitSource.CAPTION, PhotoHitSource.LABEL))
         assertEquals(
             Body.CouldNotLook(none),
-            body(SemanticSearchStatus.NotBuiltHere("iPhone"), PhotoHitSource.NAME, PhotoHitSource.LABEL),
+            body(SemanticSearchStatus.NotBuiltHere("iPhone"), PhotoHitSource.NAME, PhotoHitSource.CAPTION, PhotoHitSource.LABEL),
         )
         assertEquals(
             Body.CouldNotLook(none),
-            body(SemanticSearchStatus.Failed, PhotoHitSource.NAME, PhotoHitSource.LABEL, PhotoHitSource.SEMANTIC),
+            body(SemanticSearchStatus.Failed, PhotoHitSource.NAME, PhotoHitSource.CAPTION, PhotoHitSource.LABEL, PhotoHitSource.SEMANTIC),
         )
         assertEquals(
             Body.CouldNotLook(some),

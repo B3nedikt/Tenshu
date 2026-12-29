@@ -46,11 +46,8 @@ import org.tenshu.core.common.proxy.executor.implementationFactory
 import org.tenshu.core.common.transport.TaskTransport
 import org.tenshu.core.core.dataFactory
 import org.tenshu.core.file.GetPreview
-import org.tenshu.core.TaskHandle
 import org.tenshu.core.file.system.replaceFile
-import org.tenshu.core.file.system.replaceFileBackground
 import org.tenshu.core.file.system.uploadFile
-import org.tenshu.core.file.system.uploadFileBackground
 import org.tenshu.core.security.SyncCryptoManager
 import org.tenshu.file.client.fileService
 import org.tenshu.file.proxy.fileServiceProxyImplementationFactory
@@ -110,7 +107,7 @@ class FakeFilesRepositoryPlatformDelegate : FilesRepositoryPlatformDelegate {
         )
     }
 
-    /** ⚠ The same bytes [uploadPlatformFileCancellable] would send, so the hash is honest. */
+    /** ⚠ The same bytes [uploadPlatformFile] would send, so the hash is honest. */
     override suspend fun contentHashOf(uriString: String): String? {
         val bytes = mockPngBytesForUri(uriString)
         var offset = 0
@@ -124,32 +121,6 @@ class FakeFilesRepositoryPlatformDelegate : FilesRepositoryPlatformDelegate {
                 n
             }
         }
-    }
-
-    override suspend fun uploadPlatformFileCancellable(
-        client: TenshuClient,
-        parentPath: String,
-        fileName: String,
-        uriString: String
-    ): TaskHandle<Data?> {
-        return client.fileService.defaultFileSystem.uploadFileBackground(
-            parentPath = parentPath,
-            fileName = fileName,
-            data = mockPngBytesForUri(uriString)
-        )
-    }
-
-    override suspend fun replacePlatformFileCancellable(
-        client: TenshuClient,
-        parentPath: String,
-        fileName: String,
-        uriString: String
-    ): TaskHandle<Data?> {
-        return client.fileService.defaultFileSystem.replaceFileBackground(
-            parentPath = parentPath,
-            fileName = fileName,
-            data = mockPngBytesForUri(uriString)
-        )
     }
 }
 
@@ -250,6 +221,13 @@ private fun appIntegrationModules(
         // run would write test content into the developer's actual app data
         // directory and leak state between runs.
         single<FileDatabase> { InMemoryFileDatabase() }
+        // As the desktop proxy module: what the Finder bridge offers a staged upload through.
+        single {
+            org.tenshu.core.common.storage.AppUploadStaging(
+                java.nio.file.Files.createTempDirectory("upload-staging").toFile().apply { deleteOnExit() },
+            )
+        }
+        single { org.tenshu.file.proxy.OfferedSourceFiles(staged = get<org.tenshu.core.common.storage.AppUploadStaging>()) }
 
         // ⚠ And for the wrapping key on Linux: the platform module would ask the session bus's
         // Secret Service, which on a developer's desktop is their own login keyring (a test item
@@ -320,6 +298,20 @@ private fun appIntegrationModules(
                             },
                         ),
                     )
+                    // The desktop's upload by name (`file-streaming-upload.md` D5), with what this harness gives its other uploads.
+                    ?: (if (operationType in setOf(
+                            org.tenshu.core.file.system.UploadSourceFile.ID,
+                            org.tenshu.core.file.system.ReplaceSourceFile.ID,
+                        )
+                    ) {
+                        jvmFileServiceProxyImplementationFactory(
+                            operationType, fileDatabase,
+                            offeredSourceFiles = get<org.tenshu.file.proxy.OfferedSourceFiles>(),
+                            deviceId = get(named("platformDeviceId")),
+                        )
+                    } else {
+                        null
+                    })
                     // The desktop's own renderer, for the tests that look at what a thumbnail IS.
                     ?: (if (realPreviews) jvmFileServiceProxyImplementationFactory(operationType, fileDatabase) else null)
                     ?: (if (operationType == GetPreview.ID) object :

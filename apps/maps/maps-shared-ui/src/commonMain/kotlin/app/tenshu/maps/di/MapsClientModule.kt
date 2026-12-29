@@ -1,5 +1,6 @@
 package app.tenshu.maps.di
 
+import org.tenshu.core.place.PlaceService
 import org.koin.core.qualifier.named
 import org.koin.dsl.module
 import org.tenshu.core.common.app.OpenTargetInbox
@@ -12,6 +13,7 @@ import kotlinx.coroutines.Dispatchers
 import app.tenshu.reachability.MutableSchemaSkewSource
 import kotlinx.coroutines.flow.map
 import org.tenshu.sync.client.runtimeIdentity
+import org.tenshu.sync.client.heldServices
 import org.tenshu.sync.client.schemaFence
 import org.tenshu.sync.client.syncService
 import org.tenshu.sync.fencedServices
@@ -131,6 +133,11 @@ val mapsClientModule = module {
             )
             get<MutableSchemaSkewSource>().bindFence(
                 client.syncService.schemaFence().map { it?.fencedServices() ?: emptyList() },
+                get<CoroutineScope>(),
+            )
+            get<MutableSchemaSkewSource>().bindHold(
+                // The services this app's banner speaks for, not every one it reads.
+                client.syncService.heldServices(listOf(PlaceService.ID)),
                 get<CoroutineScope>(),
             )
         }

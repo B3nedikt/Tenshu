@@ -173,6 +173,7 @@ paths:
             deletion. `contentIds` lists every offending id of the request, deduplicated, in request order
             (a client must not depend on the order). Nothing was written. Not sent before B5 frees anything.
           content: { application/json: { schema: { $ref: '#/components/schemas/FreedRefusal' } } }
+        '507': { description: '`relay_disk_floor`: the relay''s own disk is nearly full. Keep the block and retry.' }
         '426': { $ref: '#/components/responses/UpgradeRequired' }
         '401': { $ref: '#/components/responses/Unauthorized' }
 
@@ -186,6 +187,7 @@ paths:
         '204': { description: 'It would be accepted.' }
         '402': { $ref: '#/components/responses/EntitlementRequired' }
         '403': { $ref: '#/components/responses/EntitlementOwnerMismatch' }
+        '507': { description: '`relay_disk_floor`: the relay''s own disk is nearly full. Keep the block and retry.' }
         '401': { $ref: '#/components/responses/Unauthorized' }
 
   /sync/push-tombstone:
@@ -195,7 +197,7 @@ paths:
       x-b3: changed
       description: |
         Since B3 the body is a `CascadedTombstonePush`. At `T = block.hlc`, for the target and for every
-        name in `cascade`: the holder watermark becomes `max(watermark, T)`, and every register with a
+        name in `cascade` (the first 20 000; the client sends every name as a reap too, and a `T` from the future is bounded for these names as it is there): the holder watermark becomes `max(watermark, T)`, and every register with a
         stamp ≤ T becomes none (wire spec §2 rule 2). A `tenshu/identity/device` tombstone with a
         `revokedDeviceId` also revokes that device, unless the tombstone predates its admission.
         Not entitlement-gated.
@@ -217,6 +219,7 @@ paths:
         '400': { description: '`malformed request body`, or `tombstone.authTag missing or not 32 bytes`.' }
         '403': { description: '`tombstone.ownerId does not match authenticated owner`.' }
         '426': { $ref: '#/components/responses/UpgradeRequired' }
+        '507': { description: '`relay_disk_floor`: the relay''s own disk is nearly full. Keep the block and retry.' }
         '401': { $ref: '#/components/responses/Unauthorized' }
 
   /sync/changes:
@@ -397,6 +400,7 @@ paths:
         content: { application/json: { schema: { $ref: '#/components/schemas/ContentDeclareRequest' } } }
       x-limits: { contents: 512, refsPerContent: 4096, refsPerRequest: 8192 }
       responses:
+        '507': { description: '`relay_disk_floor`: the relay''s own disk is nearly full. Retry later.' }
         '200': { description: 'Described.', content: { application/json: { schema: { $ref: '#/components/schemas/ContentDeclareResponse' } } } }
         '400': { description: '`Malformed declare body: …`, `contents` empty, more than 512 contents, `Malformed description for content ''…''`, or more than 8192 refs.' }
         '409':
@@ -413,12 +417,16 @@ paths:
         For each entry, at T: the holder watermark becomes `max(watermark, T)`, and every register with a
         stamp ≤ T becomes none (wire spec §2 rule 2). Idempotent: every device that reaps sends the same
         `(holder, T)`, where T is the deleted folder's tombstone HLC. Not entitlement-gated.
+        A `T` more than 5 minutes past the relay's clock acts at that bound, or at the holder's newest register
+        it covers if that is later (threat model, CR-2 B3 amendment, with what that does to a retry); the answer
+        is the same `200`.
       security: [{ relayJwt: [] }, { devOwner: [] }]
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: '#/components/schemas/ReapRequest' } } }
       x-limits: { removals: 1000 }
       responses:
+        '507': { description: '`relay_disk_floor`: the relay''s own disk is nearly full. Retry later.' }
         '200':
           description: 'Applied. `removals` counts every well-formed entry, no-ops included; `edgesCleared` counts registers that went from an edge to none (0 on a retry).'
           content: { application/json: { schema: { type: object, required: [removals, edgesCleared], properties: { removals: { type: integer }, edgesCleared: { type: integer } } } } }
@@ -443,7 +451,7 @@ paths:
         Never 402. `limitBytes` is null without a verifier or a valid matching entitlement header.
         When the relay's sweep is armed (CR-2 B5 D5), `usedBytes` is the CHARGED figure: it leaves out the
         bytes of refs held only by content that is unreferenced (waiting out T) or freed and queued for
-        deletion, which are reported as `heldBytes`. A ref shared with live content stays charged. In the
+        deletion (at most one quota's worth of them), which are reported as `heldBytes`. A ref shared with live content stays charged. In the
         other modes `heldBytes` is 0 and everything is charged. The PUT quota check uses the same figure.
       security: [{ relayJwt: [] }, { devOwner: [] }]
       parameters:
@@ -452,7 +460,7 @@ paths:
       responses:
         '200':
           description: Usage.
-          content: { application/json: { schema: { type: object, required: [usedBytes], properties: { usedBytes: { type: integer, format: int64 }, limitBytes: { type: [integer, 'null'], format: int64 }, heldBytes: { type: integer, format: int64, minimum: 0, default: 0, description: 'CR-2 B5 D5, diagnostics: stored but not charged. 0 unless armed.' } } } } }
+          content: { application/json: { schema: { type: object, required: [usedBytes], properties: { usedBytes: { type: integer, format: int64 }, limitBytes: { type: [integer, 'null'], format: int64 }, heldBytes: { type: integer, format: int64, minimum: 0, default: 0, description: 'CR-2 B5 D5, diagnostics: stored and held; past one quota it is charged all the same. 0 unless armed.' } } } } }
         '401': { $ref: '#/components/responses/Unauthorized' }
 
   # ─────────────────────────────── realm ───────────────────────────────
@@ -491,6 +499,7 @@ paths:
         '409': { description: '`Realm already exists for this ownerId`.' }
         '426': { $ref: '#/components/responses/UpgradeRequired' }
         '429': { description: 'Genesis rate limit.' }
+        '507': { description: '`relay_disk_floor`: the relay''s own disk is so full that it takes no new realm. Retry later.' }
 
   /sync/admit-device:
     post:
@@ -516,6 +525,8 @@ paths:
         '200': { description: 'Registered.', content: { text/plain: { schema: { const: OK } } } }
         '400': { description: 'Malformed JSON, a missing field, bad base64, a non-integer epoch, or a `newDevicePublicKey` that is not 32 bytes / a malformed `newDeviceId` (registration input rules).' }
         '401': { description: '`Invalid master delegation`.' }
+        '429': { description: '`too_many_devices`: the realm already has 1 000 owner devices and this one is new to it.' }
+        '507': { description: '`relay_disk_floor`: the relay''s own disk is so full that it takes no device it does not know yet. Retry later.' }
         '404': { description: '`Realm not found`.' }
         '409': { description: '`Device is bound to a member of this realm` — `newDeviceId` was bound by a shared-realm member (T-GR-08). Revoking that member clears it.' }
 
@@ -650,6 +661,9 @@ paths:
         '401': { description: '`Invalid master delegation`, or a JWT error.' }
         '403': { description: '`admission-revoked: …` / `device-removed: …`. Also refused: an approver (the chain''s leaf) in the removal ledger, whatever its keys. ⚠ A removed *ancestor* link is not refused (§7j retired S1''s ancestor rule). The chain''s approver (`chain[0]`) must be the authenticated poster (401 otherwise) and registered now (403 `admission-revoked` otherwise) — §7j.9.' }
         '404': { description: '`Realm not found`.' }
+        '413': { description: '`encryptedMasterKey` or `admissionCertChain` over 16 KiB decoded.' }
+        '429': { description: '`too_many_devices`: the realm already has 1 000 owner devices and this one is new to it.' }
+        '507': { description: '`relay_disk_floor`: the relay''s own disk is so full that it takes no device it does not know yet. Retry later.' }
         '409': { description: '`pairing-response-consumed: pairingSecretHash already consumed` (acked within the last 24 h). The `RelayRefusal` token is first, so a host retrying a post whose reply it lost reads it as delivered.' }
 
   /sync/pairing/response/peek:
@@ -709,7 +723,7 @@ paths:
               properties:
                 ownerId: { type: string }
                 responderDeviceId: { type: string }
-                pairingSecretHash: { type: string, description: 'Hex SHA-256 of the secret, by convention; not validated.' }
+                pairingSecretHash: { type: string, description: 'SHA-256 of the secret, 64 lower-case hex characters.' }
                 status: { type: string, enum: [approved, denied, scanned] }
                 publicKeyA: { $ref: '#/components/schemas/Base64' }
                 payload: { $ref: '#/components/schemas/Base64', description: 'Present if and only if status = approved (nonce ‖ AEAD ciphertext).' }
@@ -723,10 +737,13 @@ paths:
       x-limits: { ttl: 7 min, consumedRetention: 24 h }
       responses:
         '200': { description: 'Stored.', content: { text/plain: { schema: { const: OK } } } }
-        '400': { description: 'A missing field, a bad status, payload not present iff approved, bad base64, an invalid chain, or (approved) an `offererSigningKey` that is not 32 bytes / a malformed `offererDeviceId` (registration input rules; both refusals in one body).' }
+        '400': { description: 'A missing field, a bad status, payload not present iff approved, bad base64, a hash that is not 64 lower-case hex, a `publicKeyA` that is not 32 bytes, an invalid chain, or (approved) an `offererSigningKey` that is not 32 bytes / a malformed `offererDeviceId` (registration input rules; both refusals in one body).' }
         '401': { description: '`Unknown responder device` / `Invalid offer-response signature` / `Invalid master delegation`.' }
         '403': { description: '`admission-revoked` / `device-removed`. Also refused: an approver (the chain''s leaf) in the removal ledger, whatever its keys. ⚠ A removed *ancestor* link is not refused (§7j retired S1''s ancestor rule). The chain''s approver (`chain[0]`) must be the authenticated poster (401 otherwise) and registered now (403 `admission-revoked` otherwise) — §7j.9.' }
         '404': { description: '`Realm not found`.' }
+        '413': { description: '`payload` or `admissionCertChain` over 16 KiB decoded.' }
+        '429': { description: '`too_many_devices` (as on `/sync/admit-device`), or 256 offers of this realm are already stored (each stays for a day).' }
+        '507': { description: '`relay_disk_floor`: the relay''s own disk is so full that it keeps no sealed key (`approved` only). Retry later.' }
         '409': { description: '`pairingSecretHash already consumed`, or (scanned only) `already announced`.' }
     get:
       tags: [pairing]
@@ -841,9 +858,11 @@ paths:
                 deviceA33PublicKey: { $ref: '#/components/schemas/Base64', description: 'The revoked A33 key, exactly 32 bytes.' }
       responses:
         '204': { description: 'Appended.' }
-        '400': { description: 'Malformed JSON (including a missing `deviceA33PublicKey`), bad base64, or `deviceA33PublicKey: public keys must be exactly 32 bytes`.' }
+        '400': { description: 'Malformed JSON (including a missing `deviceA33PublicKey`), bad base64, or `deviceA33PublicKey: public keys must be exactly 32 bytes`, or a `deviceId` no device could have.' }
         '401': { description: '`Invalid revocation signature`.' }
         '404': { description: '`Realm not found`.' }
+        '429': { description: '`{"error":"too_many_revocations"}`: the realm has 10 000 admission revocations of other keys on record.' }
+        '507': { description: '`relay_disk_floor`: the relay''s own disk is so full that it takes no further revocation of a key it does not know from this realm. Retry later.' }
 
   /sync/device-access/revoke:
     post:
@@ -887,6 +906,7 @@ paths:
         '400': { description: 'Malformed JSON, empty `ownerId`, malformed `deviceId`, missing/malformed `authoredAt`, unknown `authority`, or bad base64.' }
         '401': { description: '`Invalid revocation signature`, or `Unknown device` (self form naming an unregistered or already-revoked device).' }
         '404': { description: '`Realm not found` (master form).' }
+        '507': { description: '`relay_disk_floor`: the relay''s own disk is so full that it takes no further removal of a device it does not know from this realm. Retry later.' }
 
   /sync/realm-member/admit:
     post:
@@ -928,6 +948,8 @@ paths:
         '400': { description: 'Malformed JSON, bad base64, a `memberAuthorityPublicKey` or `perRealmDevicePublicKey` that is not 32 bytes, or a malformed `deviceBinding.deviceId` (registration input rules).' }
         '401': { description: '`Invalid membership capability chain`.' }
         '403': { description: '`Membership has been revoked`.' }
+        '429': { description: '`too_many_devices`: this member already has 100 registered devices in the realm and this one is new.' }
+        '507': { description: '`relay_disk_floor`: the relay''s own disk is so full that it takes no device it does not know yet. Retry later.' }
         '404': { description: '`Realm not found`.' }
 
   /sync/realm-member/revoke:
@@ -951,9 +973,11 @@ paths:
                 signature: { $ref: '#/components/schemas/Base64' }
       responses:
         '204': { description: 'Revoked.' }
-        '400': { description: 'Malformed JSON, or bad base64.' }
+        '400': { description: 'Malformed JSON, bad base64, or `memberAuthorityPublicKey: public keys must be exactly 32 bytes`.' }
         '401': { description: '`Invalid revocation signature`.' }
         '404': { description: '`Realm not found`.' }
+        '429': { description: '`{"error":"too_many_revocations"}`: the realm has 10 000 revocations of other member authorities on record, and this one has no device admitted.' }
+        '507': { description: '`relay_disk_floor`: the relay''s own disk is so full that it takes no further revocation of a key it does not know from this realm. Retry later.' }
 
   /sync/realm-member/standing:
     post:
@@ -1074,6 +1098,7 @@ paths:
         '413': { description: '`sealed grant exceeds 8192 bytes`.' }
         '429': { description: '`open-grant cap reached`.' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '507': { description: '`relay_disk_floor`: the relay''s own disk is so full that it takes no new grant. Retry later.' }
     get:
       tags: [membership]
       summary: Pick up a sealed grant (single pickup; deleted on read).
@@ -1106,8 +1131,9 @@ paths:
           description: Registered.
           content: { application/json: { schema: { type: object, properties: { inviteId: { type: string }, expiresAtMillis: { type: integer, format: int64 } } } } }
         '400': { description: 'Malformed JSON, an invalid inviteId, or an expiry in the past.' }
-        '409': { description: '`inviteId already in use` / `open-invite cap reached`.' }
+        '409': { description: '`inviteId already in use` / `open-invite cap reached` (too many open, or ten times as many stored in any state).' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '507': { description: '`relay_disk_floor`: the relay''s own disk is so full that it takes no new invitation. Retry later.' }
 
   /sync/invite/{inviteId}:
     delete:
@@ -1138,6 +1164,7 @@ paths:
         '409': { description: '`Invite already responded`.' }
         '410': { description: '`Invite expired or revoked`.' }
         '413': { description: '`sealed blob exceeds 4096 bytes`.' }
+        '507': { description: '`relay_disk_floor`: the relay''s own disk is so full that it keeps no sealed blob. Retry later.' }
 
   /sync/invite/responses:
     get:
@@ -1165,6 +1192,7 @@ paths:
         '404': { description: '`Invite not found`.' }
         '409': { description: '`Invite has no pending response`.' }
         '413': { description: '`sealed blob exceeds 4096 bytes`.' }
+        '507': { description: '`relay_disk_floor`: the relay''s own disk is so full that it keeps no sealed blob. Retry later.' }
         '401': { $ref: '#/components/responses/Unauthorized' }
     get:
       tags: [invite]
@@ -1205,6 +1233,7 @@ paths:
         '400': { description: '`Invalid session id`.' }
         '409': { description: '`session id already in use` (another owner).' }
         '429': { description: '`open-session cap reached`.' }
+        '507': { description: '`relay_disk_floor`: the relay''s own disk is nearly full. Retry later.' }
         '401': { $ref: '#/components/responses/Unauthorized' }
     delete:
       tags: [epc]
@@ -1235,6 +1264,7 @@ paths:
         '404': { description: '`No such session`.' }
         '413': { description: '`frame exceeds 65536 bytes`.' }
         '429': { description: '`direction frame cap reached`.' }
+        '507': { description: '`relay_disk_floor`: the relay''s own disk is nearly full. Retry later.' }
     get:
       tags: [epc]
       summary: Read the frames after `since` (non-destructive).
@@ -1243,7 +1273,9 @@ paths:
         - { name: since, in: query, schema: { type: integer, format: int64, default: 0 } }
       responses:
         '200':
-          description: Frames.
+          description: >-
+            A page of at most 256 KiB of frames and one more; ask again from `nextSince`. Empty when there is nothing yet, and
+            when too many reads are under way (16 per client address, 64 in all).
           content:
             application/json:
               schema:
@@ -1312,6 +1344,7 @@ paths:
                   expiresAtMillis: { type: [integer, 'null'], format: int64 }
                   opensRemaining: { type: [integer, 'null'], description: 'null = no cap.' }
         '400': { description: '`Missing shareId`.' }
+        '429': { description: 'Past the per-IP budget this route shares with its chunks (`SHARE_READ_RATE_LIMIT_PER_MINUTE`). `Retry-After` is set.' }
         '410': { description: '`Share is no longer available`.' }
     delete:
       tags: [share]
@@ -1349,6 +1382,8 @@ paths:
         '200': { description: 'Ciphertext.', content: { application/octet-stream: { schema: { type: string, format: binary } } } }
         '400': { description: '`Invalid chunk address`.' }
         '410': { description: '`Chunk is no longer available`.' }
+        '429': { description: 'Past the per-IP budget shared with the descriptor route. `Retry-After` is set.' }
+        '503': { description: '`Too many downloads in progress`: no slot for another chunk body came free in 20 s (8 per IP, 32 in all). `Retry-After` is set.' }
 
   # ─────────────────────────────── ops ───────────────────────────────
 
@@ -1413,7 +1448,7 @@ paths:
   /ops/content-reclaim/enqueue:
     post:
       tags: [ops]
-      summary: Enqueue the planned reclaim (refused unless the digest still matches).
+      summary: Enqueue the planned reclaim (refused unless the digest still matches, and on a restored database).
       security: [{ operatorToken: [] }]
       x-loopback-only: true
       parameters:
@@ -1429,7 +1464,7 @@ paths:
   /ops/content-reclaim/drain:
     post:
       tags: [ops]
-      summary: Drain queued deletes.
+      summary: Drain queued deletes (on a restored database, only those an erased owner left).
       security: [{ operatorToken: [] }]
       x-loopback-only: true
       parameters:
@@ -1447,6 +1482,7 @@ paths:
       description: |
         Mode (`off` | `dry_run` | `armed`), T (`graceMs`), the cadence, whether the drain is durable, when the
         arming seed ran, the current count of unreferenced contents, the last run's report and running totals.
+        `restoredFromSnapshotAtMs` is set on a relay whose database is a restored backup: the mode is then never `armed`.
         Registered with `RELAY_OPERATOR_TOKEN` set, durable store or not.
       security: [{ operatorToken: [] }]
       x-loopback-only: true
@@ -1571,6 +1607,8 @@ components:
         drainedBytes: { type: integer, format: int64 }
         remainingQueued: { type: integer }
         error: { type: [string, 'null'] }
+        failedDrains: { type: integer, description: 'Owners whose drain threw; retried next run.' }
+        skippedDrains: { type: integer, description: 'Owners not tried, because two drains in a row had thrown.' }
     ContentSweepStatus:
       type: object
       required: [mode, graceMs, intervalMs, durableDrain, unreferenced, totals]
@@ -1579,6 +1617,7 @@ components:
         graceMs: { type: integer, format: int64 }
         intervalMs: { type: integer, format: int64 }
         durableDrain: { type: boolean, description: 'False on an in-memory relay: frees are logical only.' }
+        restoredFromSnapshotAtMs: { type: [integer, 'null'], format: int64 }
         seededAtMs: { type: [integer, 'null'], format: int64 }
         unreferenced: { type: integer }
         lastRun: { oneOf: [{ $ref: '#/components/schemas/ContentSweepRun' }, { type: 'null' }] }
@@ -1591,6 +1630,7 @@ components:
             drainedBlobs: { type: integer, format: int64 }
             drainedBytes: { type: integer, format: int64 }
             failedRuns: { type: integer, format: int64 }
+            failedDrains: { type: integer, format: int64 }
     Health: { type: object, required: [status, durable], properties: { status: { type: string, enum: [ok, degraded] }, durable: { type: boolean } } }
 
     # ── JSON ──

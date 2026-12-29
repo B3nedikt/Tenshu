@@ -1,5 +1,6 @@
 package app.tenshu.drive.di
 
+import org.tenshu.core.file.FileService
 import org.koin.core.qualifier.named
 import org.koin.dsl.module
 import org.tenshu.core.common.app.OpenTargetInbox
@@ -36,6 +37,8 @@ import org.tenshu.preference.client.preferenceServiceClientModule
 import org.tenshu.preference.common.preferenceServiceCommonModule
 import org.tenshu.storage.client.storageServiceClientModule
 import org.tenshu.storage.common.storageServiceCommonModule
+import org.tenshu.sync.client.heldServices
+import org.tenshu.sync.client.syncService
 import org.tenshu.sync.client.syncServiceClientModule
 import org.tenshu.sync.common.syncServiceCommonModule
 
@@ -131,6 +134,11 @@ val tenshuClientModule = module {
             // `null` guards to no banner at all: an empty file list with nothing to explain it, in
             // the app whose whole job is showing you your files.
             get<MutableSchemaSkewSource>().bind(announcer, get<CoroutineScope>())
+            get<MutableSchemaSkewSource>().bindHold(
+                // Files only: the banner says files wait, and it outranks the transfer states.
+                client.syncService.heldServices(listOf(FileService.ID)),
+                get<CoroutineScope>(),
+            )
         }
     }
 

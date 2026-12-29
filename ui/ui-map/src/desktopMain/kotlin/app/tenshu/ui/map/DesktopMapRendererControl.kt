@@ -70,16 +70,25 @@ object DesktopMapRendererControl {
     }
 
     /**
-     * The app this JVM is: the launcher's own name for a packaged bundle, else the main class's
-     * package tail for a dev run. ⚠ Not a constant — `:ui-map` is compiled into every desktop shell,
+     * The app this JVM is: the launcher's own name for a packaged bundle, else the `tenshu.appId`
+     * property a dev run sets. It keys the map cache, the renderer election and the diagnostics log. ⚠ Not a constant — `:ui-map` is compiled into every desktop shell,
      * so a shared key would silently make one election serve them all, which is the "per device"
      * claim D9 rejects.
      */
-    fun appId(): String {
-        val launcher = ProcessHandle.current().info().command().orElse(null)
+    fun appId(): String = appIdOf(ProcessHandle.current().info().command().orElse(null), System.getProperty("tenshu.appId"))
+
+    /**
+     * ⚠ A Windows launcher is `C:\…\TenshuFit.exe` and a dev run's `…\bin\java.exe`: split on either
+     * separator and drop `.exe`, or a packaged app is named after its whole install path and a dev run
+     * never falls through to `tenshu.appId`.
+     */
+    internal fun appIdOf(command: String?, property: String?): String {
+        val launcher = command
             ?.substringAfterLast('/')
-            ?.takeIf { it.isNotBlank() && !it.startsWith("java") }
-        return (launcher ?: System.getProperty("tenshu.appId") ?: "desktop")
+            ?.substringAfterLast('\\')
+            ?.let { if (it.endsWith(".exe", ignoreCase = true)) it.dropLast(4) else it }
+            ?.takeIf { it.isNotBlank() && !it.startsWith("java", ignoreCase = true) }
+        return (launcher ?: property ?: "desktop")
             .replace(Regex("[^A-Za-z0-9_-]"), "")
             .ifBlank { "desktop" }
     }

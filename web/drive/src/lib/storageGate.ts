@@ -13,7 +13,8 @@ export type StorageGateDecision = 'allow' | 'needs-storage' | 'full'
 
 export function evaluateStorageGate(status: StorageStatus | null): StorageGateDecision {
   if (!status) return 'allow' // unknown ⇒ optimistic; Tier 2 backstops
-  if (!status.hasStorage) return 'needs-storage'
+  // ⚠ `provisional` is a new realm's own stand-in: the relay refuses every write under it.
+  if (!status.hasStorage || status.provisional === true) return 'needs-storage'
   if (status.usedBytes >= status.limitBytes) return 'full'
   return 'allow'
 }

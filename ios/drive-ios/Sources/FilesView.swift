@@ -605,6 +605,15 @@ struct FilesView: View {
             }
         }
 
+        // A copy onto the device itself, for a file and for a whole folder alike.
+        if DriveExportSurface.shared.available {
+            Button {
+                DeviceExportModel.shared.start(path: file.path, isFolder: file.isFolder)
+            } label: {
+                Label("Save to Device", systemImage: "square.and.arrow.down")
+            }
+        }
+
         Button {
             rowSheet = .rename(path: file.path, name: file.name)
         } label: {

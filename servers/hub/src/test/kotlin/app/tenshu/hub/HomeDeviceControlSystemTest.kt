@@ -7,16 +7,19 @@ import app.tenshu.home.ui.screens.devices.DeviceCommandStatus
 import app.tenshu.home.ui.screens.devices.DevicesViewModel
 import io.ktor.client.HttpClient
 import java.io.File as JavaFile
+import java.io.IOException
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -35,10 +38,13 @@ import org.tenshu.core.TResult
 import org.tenshu.core.collection.list.getAll
 import org.tenshu.core.collection.list.toList
 import org.tenshu.core.getOrNull
+import org.tenshu.core.common.proxy.ClientRegistry
+import org.tenshu.home.device.DeviceCommand
 import org.tenshu.home.device.DeviceState
 import org.tenshu.home.device.client.getDeviceState
 import org.tenshu.home.device.client.homeDeviceService
 import org.tenshu.home.device.client.setDevicePower
+import org.tenshu.home.device.client.toggleDevice
 import org.tenshu.sync.approvePairingOffer
 import org.tenshu.sync.client.syncService
 import org.tenshu.sync.respondToPairingOffer
@@ -95,7 +101,7 @@ class HomeDeviceControlSystemTest {
             pairViaOfferFlow(phone, runtime)
 
             // Drift disabled: the sensor is not this test's subject.
-            val bridge = SimulatedDeviceBridge(sensorTickMs = 60L * 60 * 1000)
+            val bridge = SimulatedDeviceBridge(sensorTickMs = 60L * 60 * 1000, colour = true)
             val host = DeviceBridgeHost(
                 runtime = runtime,
                 bridge = bridge,
@@ -176,6 +182,43 @@ class HomeDeviceControlSystemTest {
                 val c = model.uiState.value.controls[SimulatedDeviceBridge.LIGHT_ID]
                 c?.status == DeviceCommandStatus.Idle && c.levelPercent == 45
             }
+
+            // 6. The light's colour. The state row has no field for one: it
+            //    travels in the row's extras, and what the tab then renders
+            //    was read back out of them.
+            val before = model.uiState.value.controls.getValue(SimulatedDeviceBridge.LIGHT_ID)
+            assertTrue(before.canSetColorTemp && before.canSetColor)
+            assertEquals(false, before.showsColor, "the simulated light starts on its white")
+            assertEquals(
+                SimulatedDeviceBridge.COOLEST_MIREDS..SimulatedDeviceBridge.WARMEST_MIREDS,
+                before.colorTempRangeMireds,
+                "the range the light announced, not the default",
+            )
+            model.setDeviceColor(SimulatedDeviceBridge.LIGHT_ID, hue = 210, saturation = 80)
+            system.awaitStep("the hub sets the simulated light's colour", describe) {
+                bridge.currentLight().let { it.colorHue == 210 && it.colorSaturation == 80 }
+            }
+            assertEquals(3L, host.executedCommandCount)
+            system.awaitStep("the echoed outcome carries the colour back", describe) {
+                val c = model.uiState.value.controls[SimulatedDeviceBridge.LIGHT_ID]
+                c?.status == DeviceCommandStatus.Idle && c.showsColor && c.colorHue == 210 && c.colorSaturation == 80
+            }
+            assertEquals(45, model.uiState.value.controls.getValue(SimulatedDeviceBridge.LIGHT_ID).levelPercent)
+
+            // 7. Back to a white, of another tone. The colour stays held.
+            model.setDeviceColorTemp(SimulatedDeviceBridge.LIGHT_ID, 250)
+            system.awaitStep("the hub sets the simulated light's white tone", describe) {
+                bridge.currentLight().colorTempMireds == 250
+            }
+            system.awaitStep("the echoed outcome carries the white tone back", describe) {
+                val c = model.uiState.value.controls[SimulatedDeviceBridge.LIGHT_ID]
+                c?.status == DeviceCommandStatus.Idle && !c.showsColor && c.colorTempMireds == 250
+            }
+            assertEquals(
+                210 to 80,
+                model.uiState.value.controls.getValue(SimulatedDeviceBridge.LIGHT_ID)
+                    .let { it.colorHue to it.colorSaturation },
+            )
         }
     }
 
@@ -332,6 +375,141 @@ class HomeDeviceControlSystemTest {
                 row?.lastCommandId?.get() to row?.lastCommandOutcome?.get(),
                 "the state report erased the outcome the issuer is waiting for",
             )
+        }
+    }
+
+    /** What the routines on the hub are told, through the host itself. Never started: this test is its two streams. */
+    @Test
+    fun theRoutinesAreToldOncePerChange_withTheCommandThatCausedIt() = runBlocking {
+        val system = TestSystem.builder().build()
+        val dataRoot = createTempDirectory("hub-device-events-test").toFile()
+        var startedRuntime: HubRuntime? = null
+        withBoundedTeardown({
+            step("shutting the hub runtime down") { startedRuntime?.shutdown() }
+            step("shutting the test system down") { system.shutdown() }
+            step("deleting the hub's data root") { dataRoot.deleteRecursively() }
+        }) {
+            val phone = system.client("phone", TestClientRole.RealmHost, pollingIntervalMs = 200)
+            bounded("bootstrapping the phone as realm host") {
+                assertTrue(phone.bootstrapAsHost(deviceName = "Phone") is TResult.Success)
+            }
+            val runtime = assembleHub(system, dataRoot)
+            startedRuntime = runtime
+            bounded("starting the hub runtime") { runtime.start() }
+            pairViaOfferFlow(phone, runtime)
+
+            val lightId = SimulatedDeviceBridge.LIGHT_ID
+            lateinit var host: DeviceBridgeHost
+            val permitted = mutableListOf<Int>()
+            var elapsedMs = 0L
+            // Reports the new state from inside `execute`, as a radio that answers at once does.
+            val bridge = object : DeviceBridge by SimulatedDeviceBridge(sensorTickMs = 60L * 60 * 1000) {
+                override suspend fun execute(deviceId: String, verb: String, argValue: String): BridgeCommandResult {
+                    host.onBridgeState(BridgeDeviceState(deviceId = deviceId, powerOn = true))
+                    return BridgeCommandResult(DeviceState.OUTCOME_OK)
+                }
+
+                override suspend fun setPermitJoin(seconds: Int): BridgeCommandResult {
+                    permitted += seconds
+                    return BridgeCommandResult(DeviceState.OUTCOME_OK)
+                }
+            }
+            val events = Collections.synchronizedList(mutableListOf<Pair<Boolean?, String>>())
+            host = DeviceBridgeHost(
+                runtime = runtime,
+                bridge = bridge,
+                publishGate = DeviceStatePublishGate(minIntervalMs = 300),
+                onDeviceEvent = { state, causedBy -> events += state.powerOn to causedBy },
+                eventCauses = DeviceEventCauses(elapsedMs = { elapsedMs }),
+            )
+            host.publishInventory(bridge.devices().first())
+            val hubDevices = runtime.client.homeDeviceService
+            suspend fun command(id: String, issue: suspend () -> TResult<*>): DeviceCommand {
+                assertTrue(issue() is TResult.Success)
+                return hubDevices.deviceCommands.getAll().getOrNull()?.toList().orEmpty().single { it.commandId.get() == id }
+            }
+
+            host.onBridgeState(BridgeDeviceState(deviceId = lightId, powerOn = false))
+            host.handleCommand(command("turn-on") { hubDevices.setDevicePower(lightId, on = true, commandId = "turn-on") })
+            // The bridge says it again whenever another device moves.
+            host.onBridgeState(BridgeDeviceState(deviceId = lightId, powerOn = true))
+            assertEquals(listOf(false to "", true to "turn-on"), events.toList())
+
+            // Switched off by hand a minute later. Held back by the publish gate and written later: still one event.
+            elapsedMs += 60_000
+            host.onBridgeState(BridgeDeviceState(deviceId = lightId, powerOn = false))
+            assertTrue(host.hasPendingFlush())
+            bounded("the held-back state being written") { while (host.hasPendingFlush()) delay(20) }
+            assertEquals(listOf(false to "", true to "turn-on", false to ""), events.toList())
+
+            // Held back, and refused once more when its time seems not to have come: still written, though the bridge
+            // says nothing more.
+            val steppedMs = AtomicLong(System.currentTimeMillis())
+            val clockReads = AtomicInteger()
+            val stepped = DeviceBridgeHost(
+                runtime = runtime,
+                bridge = bridge,
+                publishGate = DeviceStatePublishGate(minIntervalMs = 300),
+                nowMs = { clockReads.incrementAndGet(); steppedMs.get() },
+            )
+            stepped.publishInventory(bridge.devices().first())
+            stepped.onBridgeState(BridgeDeviceState(deviceId = lightId, powerOn = false))
+            stepped.onBridgeState(BridgeDeviceState(deviceId = lightId, powerOn = true))
+            assertEquals(1L, stepped.publishedStateCount)
+            steppedMs.addAndGet(299)
+            val readsBefore = clockReads.get()
+            bounded("the state being looked at again") { while (clockReads.get() < readsBefore + 10) delay(5) }
+            steppedMs.addAndGet(10)
+            bounded("the held-back state being written") { while (stepped.publishedStateCount < 2L) delay(20) }
+
+            // A command dated far ahead is refused, and stays refused when the clock has caught up.
+            val ahead = DeviceCommand.create(
+                context = runtime.koin.get<ClientRegistry>().getSessionContext(HubRuntime.PACKAGE_NAME).context,
+                commandId = "ahead",
+                targetDeviceId = lightId,
+                verb = DeviceCommand.VERB_SET_POWER,
+                argValue = DeviceCommand.ARG_ON,
+                issuedAtEpochMs = System.currentTimeMillis() + 10 * DeviceCommand.STALE_WINDOW_MS,
+                issuedByDeviceId = "",
+            )
+            host.handleCommand(ahead)
+            assertEquals(HubCommandGate.Decision.FromTheFuture, host.handledCommand("ahead")?.decision)
+            host.handleCommand(ahead)
+            assertEquals(HubCommandGate.Decision.AlreadyConsumed, host.handledCommand("ahead")?.decision)
+
+            // ⚠⚠ No record, no command: a disk that takes no more must not leave one that runs again after a restart.
+            var executed = 0
+            val unrecorded = DeviceBridgeHost(
+                runtime = runtime,
+                bridge = object : DeviceBridge by bridge {
+                    override suspend fun execute(deviceId: String, verb: String, argValue: String): BridgeCommandResult {
+                        executed++
+                        return BridgeCommandResult(DeviceState.OUTCOME_OK)
+                    }
+                },
+                journalFile = dataRoot, // a directory takes no line
+            )
+            unrecorded.publishInventory(bridge.devices().first())
+            val toggle = command("no-room") { hubDevices.toggleDevice(lightId, commandId = "no-room") }
+            assertFailsWith<IOException> { unrecorded.handleCommand(toggle) }
+            assertEquals(0, executed)
+
+            // A pairing window the hub cannot read stays shut.
+            for ((arg, seconds) in listOf("soon" to 0, "" to DeviceCommand.PERMIT_JOIN_DEFAULT_SECONDS, "30" to 30)) {
+                val id = "permit-$seconds"
+                host.handleCommand(
+                    DeviceCommand.create(
+                        context = runtime.koin.get<ClientRegistry>().getSessionContext(HubRuntime.PACKAGE_NAME).context,
+                        commandId = id,
+                        targetDeviceId = bridge.bridgeId,
+                        verb = DeviceCommand.VERB_PERMIT_JOIN,
+                        argValue = arg,
+                        issuedAtEpochMs = System.currentTimeMillis(),
+                        issuedByDeviceId = "",
+                    ),
+                )
+                assertEquals(seconds, permitted.last(), "for '$arg'")
+            }
         }
     }
 

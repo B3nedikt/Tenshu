@@ -36,6 +36,10 @@ class ThumbnailBackfillWiringTest {
                 if (factoryArgs == null) add("$platform: no fileServiceProxyImplementationFactory invocation found — the scan is stale.")
                 else if ("objectStore =" !in factoryArgs) add("$platform: fileServiceProxyImplementationFactory is invoked without `objectStore =`, so the backfill enumerates nothing.")
 
+                if (platform == "desktop" && factoryArgs != null && "videoStills =" !in factoryArgs) {
+                    add("desktop: fileServiceProxyImplementationFactory is invoked without `videoStills =`, so on macOS the backfill asks the relay about every video before its render declines.")
+                }
+
                 if ("registerThumbnailBackfillSchedule()" !in text) add("$platform: registerThumbnailBackfillSchedule() is never called, so the backfill is never dispatched.")
             }
         }

@@ -40,6 +40,7 @@ class ThumbnailClassBackfillTest {
         var maxBytes: Long = Long.MAX_VALUE,
         /** Whether the content plane can take bytes at all right now. */
         var canPublish: Boolean = true,
+        var defaults: Set<String> = emptySet(),
     ) {
         val mints = mutableListOf<Pair<String, String>>()
         val markerWrites = mutableListOf<String>()
@@ -68,9 +69,25 @@ class ThumbnailClassBackfillTest {
             },
             writeMarker = { markerWrites += it },
             canPublish = { canPublish },
+            defaultClasses = defaults,
             maxFilesPerRun = maxFiles,
             maxBytesPerRun = maxBytes,
         )
+    }
+
+    /** The default classes are owed with no device asking, and come before a class one asked for. */
+    @Test
+    fun aMissingDefaultClassIsMintedWithNoDeviceWantingAnything_andFirst() = runTest {
+        val list = GetStoredThumbnail.CLASS_LIST
+        val h = Harness(wanted = emptySet(), files = listOf(photo("a"), photo("b", local = false)), defaults = setOf(list))
+
+        h.pass().run()
+        assertEquals(listOf("/a.jpg" to list), h.mints)
+
+        val both = Harness(wanted = setOf(xlarge), files = listOf(photo("a")), defaults = setOf(list))
+        both.pass().run()
+        assertEquals(listOf("/a.jpg" to list, "/a.jpg" to xlarge), both.mints)
+        assertEquals(ThumbnailClassBackfill.markerFor(setOf(xlarge)), both.marker, "the marker stays the wanted set's")
     }
 
     /**

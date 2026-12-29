@@ -104,6 +104,9 @@ interface CalendarInstance {
   defaultCalendar(): Promise<NativeDefaultCalendarResult>
   observeDefaultCalendar(callback: (r: NativeDefaultCalendarResult) => void, onError: (message: string) => void): () => void
   setDefaultCalendar(calendarId: string): Promise<NativeCalendarOk>
+  // Whether this browser holds Calendar (a newer version saved calendar data): nothing of
+  // Calendar's can be saved here until the page is reloaded onto that version. Current value first.
+  observeHeld(callback: (held: boolean) => void, onError: (message: string) => void): () => void
   // '' calendarId creates (an id derived from the name).
   saveCalendar(calendarId: string, name: string, colorArgb: number, sensitive: boolean): Promise<{ readonly ok: true; readonly calendarId: string } | NativeFailure>
   // ⚠⚠ Deletes every event in it; re-points the default if it was this one.

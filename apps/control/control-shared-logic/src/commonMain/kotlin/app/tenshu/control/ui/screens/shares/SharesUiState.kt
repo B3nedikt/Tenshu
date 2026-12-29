@@ -16,4 +16,6 @@ data class SharesUiState(
     val shares: List<ShareSummary> = emptyList(),
     val sharedFolders: List<SharedFolderSummary> = emptyList(),
     val pendingRevokeShareId: String? = null,
+    /** The relay did not confirm the last revoke, so that link may still work. */
+    val revokeFailed: Boolean = false,
 )

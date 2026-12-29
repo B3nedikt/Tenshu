@@ -3,6 +3,7 @@
 package app.tenshu.sdk
 
 import app.tenshu.sdk.internal.JsRuntime
+import app.tenshu.sdk.internal.deleteWithKeys
 import app.tenshu.sdk.internal.okResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.DelicateCoroutinesApi
@@ -53,7 +54,6 @@ import org.tenshu.core.file.notTrashed
 import org.tenshu.core.file.path
 import org.tenshu.core.file.system.AlreadyExistsError
 import org.tenshu.core.file.system.createFolder
-import org.tenshu.core.file.system.deleteFile
 import org.tenshu.core.file.system.moveFile
 import org.tenshu.core.fold
 import org.tenshu.core.getOrNull
@@ -566,7 +566,7 @@ object Photos {
 
     /** [deleteForever]'s file delete — a seam, so a test can make it fail the way a real store can. */
     internal var deleteFile: suspend (path: String) -> TResult<*> =
-        { path -> client().fileService.defaultFileSystem.deleteFile(path) }
+        { path -> deleteWithKeys(path) }
 
     // ── people (named only) ───────────────────────────────────────────────────────────────────
 

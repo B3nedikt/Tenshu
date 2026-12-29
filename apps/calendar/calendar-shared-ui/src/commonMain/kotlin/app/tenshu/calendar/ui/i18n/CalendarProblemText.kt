@@ -8,6 +8,7 @@ import app.tenshu.calendar.shared.resources.calendar_problem_delete
 import app.tenshu.calendar.shared.resources.calendar_problem_load_calendars
 import app.tenshu.calendar.shared.resources.calendar_problem_name_missing
 import app.tenshu.calendar.shared.resources.calendar_problem_name_taken
+import app.tenshu.calendar.shared.resources.calendar_problem_refresh
 import app.tenshu.calendar.shared.resources.calendar_problem_save
 import app.tenshu.calendar.shared.resources.calendar_problem_stop_syncing
 import app.tenshu.calendar.shared.resources.calendar_problem_subscribe
@@ -36,6 +37,7 @@ fun CalendarProblem.text(): String = when (this) {
                 CalendarAction.DELETE -> Res.string.calendar_problem_delete
                 CalendarAction.SUBSCRIBE -> Res.string.calendar_problem_subscribe
                 CalendarAction.UNSUBSCRIBE -> Res.string.calendar_problem_unsubscribe
+                CalendarAction.REFRESH -> Res.string.calendar_problem_refresh
                 CalendarAction.STOP_SYNCING -> Res.string.calendar_problem_stop_syncing
             },
         )

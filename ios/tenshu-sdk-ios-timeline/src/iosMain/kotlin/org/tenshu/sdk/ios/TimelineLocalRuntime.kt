@@ -1,5 +1,6 @@
 package org.tenshu.sdk.ios
 
+import org.tenshu.core.timeline.TimelineService
 import kotlinx.coroutines.cancel
 import app.tenshu.reachability.MutableSchemaSkewSource
 import kotlinx.coroutines.flow.map
@@ -59,6 +60,7 @@ object TimelineLocalRuntime {
         FirstPartyLocalRuntime.Config(
             clientId = TIMELINE_CLIENT_ID,
             secureStorageService = SECURE_STORAGE_SERVICE,
+            heldServicesShown = listOf(TimelineService.ID),
         ),
     )
 
@@ -168,6 +170,7 @@ object TimelineLocalRuntime {
             base.ownSchemaFence(),
             wifiScope,
         )
+        schemaAlerts.bindHold(base.ownSchemaHold(listOf(TimelineService.ID)), wifiScope)
         val repository = TimelineProjectionRepository(
             client,
             context,
@@ -175,8 +178,10 @@ object TimelineLocalRuntime {
             ownerProfile = TenshuOwnerProfile(client),
             geocodingConsent = geocodingControl,
             schemaFence = schemaAlerts.fence,
+            schemaHold = schemaAlerts.hold,
             proxyHost = schemaAlerts.host,
             controlHasRealm = app.tenshu.reachability.RealmProbe.None("iOS route-1: provisioning is ControlProvisioning's, not this engine's"),
+            proxyInProcess = true,
         )
         return Assembly(
             koin = base.koin,

@@ -16,7 +16,7 @@ kotlin {
 
     android {
         namespace = "app.tenshu.timeline.shared"
-        compileSdk = 37
+        compileSdk { version = release(37) { minorApiLevel = 2 } }
         minSdk = 24
         androidResources {
             enable = true
@@ -84,6 +84,9 @@ kotlin {
                 // `timelineClientModule` — the client half is what makes `File.Preview` resolvable.
                 implementation(project(":file-service-common"))
                 implementation(project(":file-service-client"))
+                // CAP-5b: the Takeout import's caption write (`photos-embedded-captions.md` §14).
+                implementation(project(":photo-service-common"))
+                implementation(project(":photo-service-client"))
                 implementation(project(":health-service-common"))
                 implementation(project(":health-service-client"))
                 implementation(project(":map-region-app"))
@@ -100,6 +103,8 @@ kotlin {
 
                 implementation(libs.koinMultiplatform)
                 implementation(libs.koinComposeViewmodel)
+                // `viewModel { }` for the retained nav state (`navigation/*NavState.kt`).
+                implementation(libs.lifecycle.viewmodel.compose)
                 implementation(libs.kotlinx.coroutines)
                 implementation(libs.kotlinx.datetime)
                 implementation(libs.kotlinx.serialization.core)

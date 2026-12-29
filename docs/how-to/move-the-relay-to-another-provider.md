@@ -82,7 +82,7 @@ for a punishment of an empty realm with nothing in any log.
 - [ ] Record the source figures to compare against afterwards:
       ```bash
       ssh root@<prod> 'stat -c "%s relay.db" /mnt/relay_data/relay.db; du -sh /mnt/relay_data/relay-blobs; ls /mnt/relay_data/relay-blobs | wc -l'
-      ssh root@<prod> 'sqlite3 -readonly /mnt/relay_data/relay.db "SELECT COUNT(*) FROM sync_block; SELECT COUNT(*) FROM content_blob; SELECT COUNT(*) FROM device;"'
+      ssh root@<prod> 'sqlite3 -safe -readonly /mnt/relay_data/relay.db "SELECT COUNT(*) FROM sync_block; SELECT COUNT(*) FROM content_blob; SELECT COUNT(*) FROM device;"'
       ```
 - [ ] Pick a window. ⚠ Same caveat as the blob runbook: **there is no activity data** — the relay has
       no metrics backend. `SELECT strftime('%H', last_referenced_at/1000,'unixepoch'), COUNT(*) FROM
@@ -114,7 +114,10 @@ ssh root@<prod> 'cd /opt/tenshu/repo && docker compose -f servers/sync-relay-ser
   --env-file /opt/tenshu/deploy.env stop relay'
 
 # b. ⚠⚠ CHECKPOINT. Without this you copy an empty database and nothing tells you.
-ssh root@<prod> 'sqlite3 /mnt/relay_data/relay.db "PRAGMA wal_checkpoint(TRUNCATE);" \
+#    ⚠⚠ This open writes, and a crafted journal would have it delete any path it names. A WAL database has none, so stop
+#    and look if there is one.
+ssh root@<prod> 'test ! -e /mnt/relay_data/relay.db-journal \
+  && sqlite3 -safe /mnt/relay_data/relay.db "PRAGMA wal_checkpoint(TRUNCATE);" \
   && ls -la /mnt/relay_data/relay.db*'
 #    Expect: -wal is now 0 bytes and relay.db has grown by roughly the old WAL size.
 
@@ -135,7 +138,7 @@ it reports that *a database is configured and its volume is writable*, which an 
 
 ```bash
 # counts must MATCH the figures recorded before the window
-ssh root@<dest> 'sqlite3 /mnt/relay_data/relay.db "SELECT COUNT(*) FROM sync_block; SELECT COUNT(*) FROM content_blob; SELECT COUNT(*) FROM device;"'
+ssh root@<dest> 'sqlite3 -safe -readonly /mnt/relay_data/relay.db "SELECT COUNT(*) FROM sync_block; SELECT COUNT(*) FROM content_blob; SELECT COUNT(*) FROM device;"'
 ssh root@<dest> 'ls /mnt/relay_data/relay-blobs | wc -l; du -sh /mnt/relay_data/relay-blobs'
 ```
 
@@ -181,7 +184,10 @@ practice.
 
 - **`deploy.env`** — hand-maintained, not Terraform-managed, and holds the entitlement issuer key.
   Copy it deliberately; a destination missing `ENTITLEMENT_ISSUER_PUBKEY` silently stops enforcing
-  quota rather than failing.
+  quota rather than failing. ⚠⚠ Check `CONTENT_SWEEP_MODE` in it: a file without the line falls back to
+  `armed`. That is right for a move of the live database. A database that was restored from a snapshot carries a mark
+  that keeps the relay from cleaning up, and it moves with the file; a snapshot from before December 2026 has none
+  ([why](back-up-the-relay-database.md#why-the-sweep-stays-off-after-a-restore)).
 - **Moving blobs to object storage**, which is a different move with its own runbook:
   [`migrate-relay-blobs-to-s3.md`](migrate-relay-blobs-to-s3.md). ⭐ Doing **that one first** makes
   this one much smaller — the 5.1 G stops being something a provider move has to carry at all.

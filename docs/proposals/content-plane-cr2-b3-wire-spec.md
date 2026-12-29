@@ -291,7 +291,9 @@ What shipped, and where it differs from or adds to the text above.
   - an empty-string `contentId` or target is read as absent, because the binary codec can round-trip an
     absent optional string as `""`;
   - the block is appended even when every edge loses to rule 1: the mailbox is the log.
-- **Tombstone (§3.2).** As specified. The cascade has no count cap; each name is shape-checked.
+- **Tombstone (§3.2).** As specified. Each name is shape-checked. ⚠ The relay applies the first 20 000 names
+  (`MAX_CASCADE_HOLDERS`, 2026-12-15, threat model T-R-19) and never refuses a longer cascade: a client could not get past a
+  refusal, and it sends every name again as a reap at the same T.
 - **Reap (§3.3).** As specified. An empty batch is 400, and an unreadable `hlc` fails the whole batch
   with 400, because a stamp that cannot be ordered cannot be applied safely either way. The whole
   batch is one transaction. The response is `{ removals, edgesCleared }`. The route is registered only

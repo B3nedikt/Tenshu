@@ -12,6 +12,7 @@ import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.read
 import org.tenshu.mail.DeleteMailMessage
+import org.tenshu.mail.MailAccountChange
 import org.tenshu.mail.MailAttachment
 import org.tenshu.mail.MailAttachmentValues
 import org.tenshu.mail.MailBodyFormat
@@ -75,6 +76,8 @@ internal class SaveMailDraftImplementation(
         val body = params.read<TString>(SaveMailDraft.Params.BODY).get()
         val threadId = (params?.get(SaveMailDraft.Params.THREAD_ID) as? TString)?.get()
         val htmlBody = (params?.get(SaveMailDraft.Params.HTML_BODY) as? TString)?.get()
+        val fromAccountId = (params?.get(SaveMailDraft.Params.FROM_ACCOUNT_ID) as? TString)?.get()
+        val replyToMessageId = (params?.get(SaveMailDraft.Params.REPLY_TO_MESSAGE_ID) as? TString)?.get()
 
         if (messageId.isBlank()) {
             throw sessionContext.invalid(SaveMailDraft.Params.MESSAGE_ID, InvalidParameter.Reasons.EMPTY)
@@ -86,6 +89,13 @@ internal class SaveMailDraftImplementation(
             recipients.any { !it.isKnownRole || it.role == MailParty.Role.FROM }
         ) {
             throw sessionContext.invalid(SaveMailDraft.Params.RECIPIENTS, InvalidParameter.Reasons.BAD_FORMAT)
+        }
+
+        // ⚠ An account that can send, or none: a draft is never saved as going from an account it
+        // cannot go from (§3.11 *Sending from an account*).
+        val fromAccount = fromAccountId?.let { id ->
+            sessionContext.mailAccounts().firstOrNull { it.accountId.get() == id && it.canSend }
+                ?: throw sessionContext.invalid(SaveMailDraft.Params.FROM_ACCOUNT_ID, InvalidParameter.Reasons.NOT_READY)
         }
 
         // The whole body, and how it is held.
@@ -115,9 +125,13 @@ internal class SaveMailDraftImplementation(
         val content = sessionContext.draftContent(messageId, existing, format, fullBody)
 
         // ⚠⚠ On an edit only the content and its stamp change; every register is carried across.
+        val answered = if (existing == null) replyToMessageId?.let { sessionContext.mailMessageById(it) } else null
         val base = existing?.values() ?: MailMessageValues(
             messageId = messageId,
             threadId = threadId?.takeIf { it.isNotBlank() } ?: messageId,
+            // What the recipients' mail programs thread an answer by (RFC 5322 §3.6.4).
+            inReplyTo = answered?.internetMessageId?.get().orEmpty(),
+            references = answered?.let(::referencesAnswering).orEmpty(),
             origin = MailOrigin.OWN,
             security = MailSecurity.LOCAL,
             folder = MailFolder.DRAFTS,
@@ -129,7 +143,9 @@ internal class SaveMailDraftImplementation(
             MailMessage.create(
                 sessionContext.context,
                 base.copy(
-                    parties = recipients,
+                    // The sender of a draft from an account is that account; of any other, this user.
+                    identity = fromAccount?.address?.get()?.lowercase().orEmpty(),
+                    parties = listOfNotNull(fromAccount?.let { MailParty(role = MailParty.Role.FROM, address = it.address.get()) }) + recipients,
                     subject = subject,
                     preview = MailMessageValues.previewOf(rowBody),
                     body = rowBody,
@@ -250,9 +266,12 @@ internal class MoveMailMessageImplementation(
         // Moving a message to where it already is changes nothing, and must not advance the stamp:
         // a no-op that outranks another device's real change would undo it.
         if (existing.folder.get() != folder) {
+            val now = nowEpochMs()
             sessionContext.saveData(
-                sessionContext.withFolder(existing, folder = folder, nowEpochMs = nowEpochMs())
+                sessionContext.withFolder(existing, folder = folder, nowEpochMs = now)
             )
+            // An account's message moves on its server too (§3.11 *Mail's changes on the server*).
+            sessionContext.queueAccountChange(listOf(existing), MailAccountChange.Kind.MOVE, now, folder = folder)
         }
         return null as T
     }
@@ -284,12 +303,16 @@ internal class SetMailMessageReadImplementation(
         val read = params.read<TBoolean>(SetMailMessageRead.Params.READ).get()
 
         val now = nowEpochMs()
+        val changed = mutableListOf<MailMessage>()
         for (messageId in messageIds.distinct()) {
             val existing = sessionContext.mailMessageById(messageId) ?: continue
             if (existing.read.get() != read) {
                 sessionContext.saveData(sessionContext.withRead(existing, read = read, nowEpochMs = now))
+                changed += existing
             }
         }
+        // An account's messages change on its server too (§3.11 *Mail's changes on the server*).
+        sessionContext.queueAccountChange(changed, if (read) MailAccountChange.Kind.READ else MailAccountChange.Kind.UNREAD, now)
         return null as T
     }
 }
@@ -315,17 +338,34 @@ internal class DeleteMailMessageImplementation(
         params: Map<String, Data>?,
     ): T {
         val messageId = params.read<TString>(DeleteMailMessage.Params.MESSAGE_ID).get()
-        val dataId = sessionContext.mailMessageDataId(messageId)
-        sessionContext.deleteData(dataId)
-        components.tombstoneEmitter?.emit(targetEntityId = dataId, targetEntityType = MailMessage.ID)
-        // ⚠ Every attachment row of every content version goes with it, each with its own
-        // tombstone, and the bytes this device holds for them.
-        sessionContext.removeAttachmentRowsExcept(messageId, keep = emptyList(), components)
-        // ⚠ And every label row of it, applied or removed, each with its own tombstone.
-        sessionContext.deleteLabelEntries(
-            sessionContext.labelEntryRows().filter { it.messageId.get() == messageId },
-            components.tombstoneEmitter,
-        )
+        // An account's message is deleted on its server too (§3.11 *Mail's changes on the server*).
+        // ⚠ Here, not in [deleteMessageForGood]: the mirror deletes through that what the server deleted.
+        sessionContext.mailMessageById(messageId)?.let { sessionContext.queueAccountChange(listOf(it), MailAccountChange.Kind.DELETE, components.nowEpochMs()) }
+        sessionContext.deleteMessageForGood(messageId, components)
         return null as T
     }
 }
+
+/** Deletes [messageId] for good, on every device: the row, its attachments and its labels. */
+internal fun SessionContext.deleteMessageForGood(messageId: String, components: MailProxyComponents) {
+    val dataId = mailMessageDataId(messageId)
+    deleteData(dataId)
+    components.tombstoneEmitter?.emit(targetEntityId = dataId, targetEntityType = MailMessage.ID)
+    // ⚠ Every attachment row of every content version goes with it, each with its own
+    // tombstone, and the bytes this device holds for them.
+    removeAttachmentRowsExcept(messageId, keep = emptyList(), components)
+    // ⚠ And every label row of it, applied or removed, each with its own tombstone.
+    deleteLabelEntries(labelEntryRows().filter { it.messageId.get() == messageId }, components.tombstoneEmitter)
+}
+
+/**
+ * The `References` of an answer to [answered]: its own references and its id, the newest
+ * [MAX_REFERENCES] (RFC 5322 §3.6.4). `""` for a message with no internet id.
+ */
+internal fun referencesAnswering(answered: MailMessage): String {
+    val id = answered.internetMessageId.get()
+    if (id.isEmpty()) return ""
+    return (answered.references.get().split(' ').filter { it.isNotEmpty() } + id).distinct().takeLast(MAX_REFERENCES).joinToString(" ")
+}
+
+private const val MAX_REFERENCES = 20

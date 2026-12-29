@@ -10,7 +10,7 @@ kotlin {
 
     android {
         namespace = "org.tenshu.routine.proxy"
-        compileSdk = 37
+        compileSdk { version = release(37) { minorApiLevel = 2 } }
         minSdk = 24
     }
 
@@ -53,6 +53,7 @@ kotlin {
                 implementation(libs.kotlinx.coroutines.test)
                 implementation(project(":core-test-utils"))
                 implementation(project(":home-device-service-common"))
+                implementation(project(":identity-service-common"))
             }
         }
         // ⚠⚠ Kotlin/JS ships no time-zone database (`:app-notify`'s build file has the long

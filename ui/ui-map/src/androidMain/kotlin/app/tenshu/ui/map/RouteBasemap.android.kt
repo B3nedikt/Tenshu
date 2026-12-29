@@ -29,11 +29,10 @@ import app.tenshu.ui.theme.spacing
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.maplibre.compose.camera.CameraPosition
-import org.maplibre.compose.interaction.MapInteractions
-import org.maplibre.compose.map.MapUiOptions
+import org.maplibre.compose.interaction.GestureOptions
 import org.maplibre.compose.map.MaplibreMap
-import org.maplibre.compose.map.StyleLoadState
 import org.maplibre.compose.map.rememberMapState
+import org.maplibre.compose.style.StyleLoadState
 import org.maplibre.compose.style.BaseStyle
 import org.maplibre.spatialk.geojson.Position
 
@@ -148,33 +147,26 @@ actual fun RouteBasemap(
         val loadState = mapState.style.loadState
         LaunchedEffect(loadState) { if (loadState is StyleLoadState.Failed) failed = true }
 
-        // Pan and pinch-zoom, but no rotate or tilt — 0.14's `GestureOptions.RotationLocked`,
-        // which is now a builder over `Standard`. A route map is read north-up in every
+        // Pan and pinch-zoom, but no rotate or tilt. A route map is read north-up in every
         // comparable app, and letting a static trace be spun or tilted only loses the reader their
-        // bearings. `MapInteractions.None` is the old `AllDisabled`.
-        val interactions = remember(interactive) {
+        // bearings. ⚠⚠ Since 0.22 the camera gestures are `gestureOptions` alone: `MapInteractions`
+        // now only reports clicks, so passing `MapInteractions.None` there no longer stops a pan.
+        val gestures = remember(interactive) {
             if (interactive) {
-                MapInteractions(MapInteractions.Standard) {
-                    camera {
-                        rotate { enabled = false }
-                        pitch { enabled = false }
-                    }
+                GestureOptions(GestureOptions.Standard) {
+                    rotate { enabled = false }
+                    pitch { enabled = false }
                 }
             } else {
-                MapInteractions.None
+                GestureOptions.None
             }
         }
 
         MaplibreMap(
             modifier = Modifier.matchParentSize(),
             state = mapState,
-            interactions = interactions,
-            // ⚠⚠ The INPUT BINDINGS live here, not on `interactions`: `MapUiOptions.None` is
-            // "no pointer, scroll, key or rotary input reaches the map", so passing it to the
-            // interactive map silently killed pan and pinch-zoom while the rotation lock still
-            // held. `Standard` cannot re-enable what `interactions` disallows — the library
-            // states that — so rotate and tilt stay locked above.
-            uiOptions = if (interactive) MapUiOptions.Standard else MapUiOptions.None,
+            renderOptions = AndroidMapRenderOptions,
+            gestureOptions = gestures,
             overlay = {},
         )
         BasemapLoadingOverlay(phase = loadState.toBasemapLoadPhase(), palette = palette)

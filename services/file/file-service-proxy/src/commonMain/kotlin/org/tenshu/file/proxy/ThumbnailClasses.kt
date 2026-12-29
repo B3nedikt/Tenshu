@@ -26,7 +26,8 @@ import org.tenshu.file.impl.UploadFileImplementation
  * @property maxBytes the cap a render must fit under or be declined (`UploadFileImplementation`).
  * @property backfilled whether the thumbnail backfill mints it for existing files once a device in
  *   the realm declares it (§15.2). ⚠ `LIST` and `LARGE` are not: they are wanted everywhere
- *   implicitly and minted at upload unconditionally, so they are never in a wanted set.
+ *   implicitly and minted at upload unconditionally, so they are never in a wanted set. The
+ *   backfill mints one only where no device has ([ThumbnailClasses.DEFAULTS]).
  */
 internal sealed class ThumbnailClass(
     /** The class's own id — `GetStoredThumbnail.CLASS_*`, the string that crosses every boundary. */
@@ -152,6 +153,12 @@ internal object ThumbnailClasses {
 
     /** The still ladder, smallest edge first. */
     val STILLS: List<ThumbnailClass.Still> = listOf(LIST, LARGE, XLARGE, XXLARGE)
+
+    /**
+     * The classes an upload mints for every file, asked or not. ⚠ The backfill repairs one that is
+     * missing everywhere (`file-streaming-upload.md` D4) and the keeper never evicts one.
+     */
+    val DEFAULTS: List<ThumbnailClass.Still> = STILLS.filterNot { it.backfilled }
 
     /** Every class, stills first. */
     val ALL: List<ThumbnailClass> = STILLS + MOTION

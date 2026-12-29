@@ -30,6 +30,7 @@ import org.tenshu.sync.common.syncServiceCommonModule
 import org.tenshu.sync.relay.mailbox.ContentEdgeRegistry
 import org.tenshu.sync.relay.mailbox.ContentEdgeStore
 import org.tenshu.sync.relay.routing.MAX_REAP_REMOVALS
+import org.tenshu.sync.relay.routing.MAX_REMOVAL_CLOCK_SKEW_MS
 import org.tenshu.sync.relay.storage.RelayBinaryCodec
 import org.tenshu.sync.relay.storage.RelayDatabase
 import org.tenshu.sync.relay.storage.SqliteContentEdgeStore
@@ -67,8 +68,9 @@ class PushEdgesRoutingTest {
         serializer = BinarySerializer(registry)
     }
 
-    private fun hlc(physical: Long) = HybridLogicalClock.create(ctx, physical, 0, "device-a")
-    private fun stamp(physical: Long) = HlcStamp(physical, 0, "device-a")
+    private var clockId = "device-a"
+    private fun hlc(physical: Long) = HybridLogicalClock.create(ctx, physical, 0, clockId)
+    private fun stamp(physical: Long) = HlcStamp(physical, 0, clockId)
 
     private fun block(physical: Long, target: String? = "holder-1", id: String = "b-$target-$physical") =
         SyncBlock.create(
@@ -137,7 +139,7 @@ class PushEdgesRoutingTest {
         testApplication {
             val edges = ContentEdgeStore()
             val mailbox = SyncMailbox()
-            application { testModule(contentEdgeStore = edges, syncMailbox = mailbox) }
+            application { testModule(contentEdgeStore = edges, syncMailbox = mailbox, contentClock = { RELAY_NOW }) }
             body(edges, mailbox)
         }
 
@@ -276,6 +278,36 @@ class PushEdgesRoutingTest {
         for (h in listOf("folder", "child-a", "child-b")) assertEquals(stamp(5_000), edges.watermark(owner, h))
     }
 
+    /**
+     * ⚠⚠ Each name costs a row under the one database lock, and a body has room for millions. The rest is not refused,
+     * which the client could never get past: it sends every name again as a reap.
+     */
+    @Test
+    fun aCascadePastTheCap_isTakenUpToIt_andTheReapsDoTheRest() = harness { edges, mailbox ->
+        val names = List(org.tenshu.sync.relay.routing.MAX_CASCADE_HOLDERS + 1) { "child-$it" }
+        client.push(block(1_000, target = names.last()), edge("file/data", "late"))
+        assertEquals(HttpStatusCode.OK, client.tombstone("folder", 5_000, cascade = names).status)
+        assertEquals(1, mailbox.getTombstones(owner, 0).tombstones.size)
+        assertEquals(stamp(5_000), edges.watermark(owner, names[names.size - 2]))
+        assertEquals(setOf("late"), edges.referencedContentIds(owner))
+        assertEquals(HttpStatusCode.OK, client.reap(reapBody(names.last() to 5_000)).status)
+        assertEquals(emptySet(), edges.referencedContentIds(owner))
+    }
+
+    /** ⚠ The check before a body says nothing about the bodies that were already on their way. */
+    @Test
+    fun roomThatEndsWhileAPushArrives_refusesIt() = testApplication {
+        val mailbox = SyncMailbox()
+        var asked = 0L
+        val floor = org.tenshu.sync.relay.storage.DiskFloor(
+            1, volumeBytes = { if (asked == 1L) Long.MAX_VALUE else 0 }, refreshMs = 1, nowMs = { ++asked },
+        )
+        application { testModule(syncMailbox = mailbox, diskFloor = floor) }
+        assertEquals(HttpStatusCode.InsufficientStorage, client.push(block(1_000)).status)
+        assertEquals(2, asked)
+        assertTrue(mailbox.getChanges(owner, 0).blocks.isEmpty())
+    }
+
     @Test
     fun theWatermarkBeatsALateOlderBlock() = harness { edges, mailbox ->
         client.tombstone("holder-1", 5_000)
@@ -296,6 +328,22 @@ class PushEdgesRoutingTest {
         assertEquals(HttpStatusCode.UpgradeRequired, r.status)
         assertTrue(mailbox.getTombstones(owner, 0).tombstones.isEmpty())
         assertEquals(setOf("c1"), edges.referencedContentIds(owner))
+    }
+
+    /** The sender chooses its clock's id, and a removal stores the whole stamp once for every holder it names. */
+    @Test
+    fun aClockIdLongerThanAnyRealOne_isRefusedWhereverAStampIsStored() = harness { edges, mailbox ->
+        clockId = "d".repeat(257)
+        assertEquals(HttpStatusCode.BadRequest, client.push(block(1_000), edge("file/data", "c1")).status)
+        assertEquals(HttpStatusCode.BadRequest, client.tombstone("holder-1", 2_000).status)
+        assertEquals(HttpStatusCode.BadRequest, client.reap(reapBody("holder-1" to 3_000)).status)
+        assertEquals(null, edges.watermark(owner, "holder-1"))
+        assertTrue(mailbox.getChanges(owner, 0L).blocks.isEmpty())
+
+        clockId = "d".repeat(256)
+        assertEquals(HttpStatusCode.OK, client.push(block(1_000), edge("file/data", "c1")).status)
+        assertEquals(HttpStatusCode.OK, client.tombstone("holder-1", 2_000).status)
+        assertEquals(HttpStatusCode.OK, client.reap(reapBody("holder-1" to 3_000)).status)
     }
 
     // ── /sync/content/reap ───────────────────────────────────────────────────────────────────────
@@ -319,6 +367,34 @@ class PushEdgesRoutingTest {
         // The child a peer pushed before the deleter pulled it: a late older push still loses.
         client.push(block(4_000, target = "child-a"), edge("file/data", "ca-late"))
         assertEquals(setOf("cb"), edges.referencedContentIds(owner))
+    }
+
+    /**
+     * ⚠⚠ A removal at T makes every write of that holder up to T a no-op. One taken at its word a century ahead would leave
+     * a file's every later write without an edge, and the sweep frees what has none.
+     */
+    @Test
+    fun aReapStampedInTheFarFuture_removesWhatIsThere_butNotWhatIsWrittenLater() = harness { edges, _ ->
+        client.push(block(RELAY_NOW - 1_000), edge("file/data", "before"))
+
+        val reap = client.reap(reapBody("holder-1" to RELAY_NOW + CENTURY_MS))
+        assertEquals(HttpStatusCode.OK, reap.status, "refused, it would hold back every reap the device owes")
+        assertEquals(emptySet(), edges.referencedContentIds(owner))
+        assertEquals(RELAY_NOW + MAX_REMOVAL_CLOCK_SKEW_MS, edges.watermark(owner, "holder-1")?.physicalTime)
+
+        client.push(block(RELAY_NOW + MAX_REMOVAL_CLOCK_SKEW_MS + 1), edge("file/data", "after"))
+        assertEquals(setOf("after"), edges.referencedContentIds(owner))
+    }
+
+    /** The other door to the same watermark. The tombstone's own target stays as dead as its stamp says: peers store it. */
+    @Test
+    fun aCascadeStampedInTheFarFuture_isBoundedToo_butTheTargetIsNot() = harness { edges, _ ->
+        val farAhead = RELAY_NOW + CENTURY_MS
+        assertEquals(HttpStatusCode.OK, client.tombstone("folder", farAhead, cascade = listOf("child", "folder")).status)
+
+        assertEquals(stamp(farAhead), edges.watermark(owner, "folder"))
+        client.push(block(RELAY_NOW + MAX_REMOVAL_CLOCK_SKEW_MS + 1, target = "child"), edge("file/data", "c"))
+        assertEquals(setOf("c"), edges.referencedContentIds(owner))
     }
 
     @Test
@@ -384,5 +460,10 @@ class PushEdgesRoutingTest {
             File("${dbFile.absolutePath}-wal").delete()
             File("${dbFile.absolutePath}-shm").delete()
         }
+    }
+
+    private companion object {
+        const val RELAY_NOW = 1_700_000_000_000L
+        const val CENTURY_MS = 100L * 365 * 24 * 60 * 60 * 1_000
     }
 }

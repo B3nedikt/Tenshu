@@ -1,7 +1,9 @@
 import SwiftUI
 
 /// The Settings section that offers the map-renderer election — one view, compiled into every
-/// map-bearing shell, so the **disclosure copy cannot drift** between the apps that carry it.
+/// map-bearing shell. The switch and its behaviour are the same in all of them. The disclosure is
+/// shared only where an app passes none; an app that passes its own `disclosure` owns that wording,
+/// and nothing but review keeps it in step with ``standardDisclosure``.
 ///
 /// Shape and copy discipline come from `place-geocoding.md` D5 and its shipped twin, Timeline's
 /// *Look up place names* toggle: state what the other party learns **before** the switch, say that
@@ -17,7 +19,12 @@ import SwiftUI
 /// unavailable: both renderers are compiled into every shell that shows this. If that ever stops
 /// being true, gate it the way `SettingsView.swift` gates geocoding — an affordance that does
 /// nothing would be fabricated.
+///
+/// An app whose screen has room for less may pass its own `disclosure`, drawn as the section's footer.
+/// ⚠ It still has to say all five things listed at ``standardDisclosure``.
 struct MapRendererSection: View {
+    /// `nil` draws ``standardDisclosure`` as a row under the switch.
+    var disclosure: LocalizedStringKey? = nil
 
     @ObservedObject private var election = MapRendererControl.shared
 
@@ -30,11 +37,15 @@ struct MapRendererSection: View {
                     set: { election.select($0 ? .mapKit : .mapLibre) }
                 )
             )
-            Text(Self.disclosure)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            if disclosure == nil {
+                Text(Self.standardDisclosure)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         } header: {
             Text("Maps")
+        } footer: {
+            if let disclosure { Text(disclosure) }
         }
     }
 
@@ -48,7 +59,7 @@ struct MapRendererSection: View {
     ///   cost is as dishonest as understating it.
     /// - *"in this app"* — D9.
     /// - *"turn it off at any time"* — revocability, which is what makes the election defensible.
-    private static let disclosure = """
+    private static let standardDisclosure = """
         Off by default. Our maps draw from map data stored on your device, so opening one sends \
         nothing anywhere. Apple Maps covers everywhere and will look familiar — but Apple sees \
         which place, trip or workout you open, and when. This applies in this app only, and you \

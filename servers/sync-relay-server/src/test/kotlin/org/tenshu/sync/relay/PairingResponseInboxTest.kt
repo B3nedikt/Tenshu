@@ -137,4 +137,25 @@ class PairingResponseInboxTest {
         assertTrue(inbox.isConsumed(hash))
         assertNull(inbox.get(hash), "consumed, yet still serving a refill")
     }
+
+    /** ⚠ A realm's device can post for a hash it makes up. The oldest goes, so the pairing under way always has room. */
+    @Test
+    fun oneRealm_holdsOnlySoManyLiveResponses_theOldestGoingFirst() {
+        fun hashOf(n: Int) = n.toString().padStart(64, '0')
+        fun registration(owner: String) = PairingResponseInbox.PendingRegistration(owner, "device", byteArrayOf(9), null)
+        inbox.post("f".repeat(64), blob, registration("someone-else"))
+        val most = PairingResponseInbox.MAX_LIVE_RESPONSES_PER_OWNER
+        repeat(most + 1) { i ->
+            now++
+            inbox.post(hashOf(i), blob, registration("owner"))
+        }
+        assertNull(inbox.get(hashOf(0)))
+        assertContentEquals(blob, inbox.get(hashOf(1)))
+        assertContentEquals(blob, inbox.get(hashOf(most)))
+        assertContentEquals(blob, inbox.get("f".repeat(64)), "another realm's is untouched")
+
+        // Posting one again replaces it, and pushes no other out.
+        inbox.post(hashOf(most), blob, registration("owner"))
+        assertContentEquals(blob, inbox.get(hashOf(1)))
+    }
 }

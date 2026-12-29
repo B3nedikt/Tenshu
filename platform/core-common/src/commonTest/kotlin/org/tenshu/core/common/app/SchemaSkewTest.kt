@@ -2,14 +2,14 @@ package org.tenshu.core.common.app
 
 import org.tenshu.core.Data
 import org.tenshu.core.app.AppService
-import org.tenshu.core.common.TENSHU_STORAGE_FORMAT_VERSION
+import org.tenshu.core.common.TENSHU_CORE_API_VERSION
 import org.tenshu.core.common.TestProxy
 import org.tenshu.core.common.app.proxy.AnnounceSessionImplementation
 import org.tenshu.core.common.schema.ServiceVersion
 import org.tenshu.core.common.schema.ServiceVersionMismatch
 import org.tenshu.core.common.schema.SessionAdmission
 import org.tenshu.core.common.schema.VersionVector
-import org.tenshu.core.common.schema.currentVersionVector
+import org.tenshu.core.common.schema.currentApiVector
 import org.tenshu.core.toTString
 import org.tenshu.core.toTBoolean
 import org.tenshu.core.collection.list.SimpleTList
@@ -55,7 +55,7 @@ class SchemaSkewTest {
     /** ⚠ Derived, never a literal — the sibling test learned this the day AppService was bumped. */
     private fun vectorFor(appServiceVersion: Int) = VersionVector.create(
         testProxy.tContext,
-        coreVersion = TENSHU_STORAGE_FORMAT_VERSION,
+        coreVersion = TENSHU_CORE_API_VERSION,
         services = listOf(
             ServiceVersion.create(testProxy.tContext, AppService.ID, appServiceVersion)
         ),
@@ -63,7 +63,7 @@ class SchemaSkewTest {
 
     @Test
     fun anAdmittedSessionHasNoSkew() {
-        val admission = announce(testProxy.schemaRegistry.currentVersionVector(testProxy.tContext))
+        val admission = announce(testProxy.schemaRegistry.currentApiVector(testProxy.tContext))
 
         assertNull(
             admission.toSchemaSkew("app.test"),
@@ -73,7 +73,7 @@ class SchemaSkewTest {
 
     @Test
     fun aClientAheadOfItsProxyMeansUpdateControl() {
-        val admission = announce(vectorFor(AppService.Schema.version + 1), appId = "app.tenshu.fit")
+        val admission = announce(vectorFor(AppService.Schema.apiVersion + 1), appId = "app.tenshu.fit")
 
         val skew = admission.toSchemaSkew("app.tenshu.fit")
 
@@ -111,7 +111,7 @@ class SchemaSkewTest {
             AnnounceSession.Params.CURRENT to vectorFor(0),
             AnnounceSession.Params.REQUIRES to VersionVector.create(
                 testProxy.tContext,
-                coreVersion = TENSHU_STORAGE_FORMAT_VERSION + 1,
+                coreVersion = TENSHU_CORE_API_VERSION + 1,
                 services = listOf(ServiceVersion.create(testProxy.tContext, AppService.ID, 0)),
             ),
         )

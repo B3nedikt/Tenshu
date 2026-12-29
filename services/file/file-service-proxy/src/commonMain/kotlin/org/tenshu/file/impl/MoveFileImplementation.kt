@@ -1,6 +1,7 @@
 package org.tenshu.file.impl
 
 import org.tenshu.core.file.TRASH_ROOT
+import org.tenshu.core.common.util.bestEffort
 import org.tenshu.core.common.relation.relationReference
 import org.tenshu.core.file.placement.Placement
 
@@ -44,6 +45,8 @@ import org.tenshu.core.file.system.MoveFile
 import org.tenshu.core.file.system.StillSyncingError
 import org.tenshu.core.file.system.hasDotSegment
 import org.tenshu.core.file.system.isDotSegment
+import org.tenshu.file.proxy.LocalFileWrites
+import org.tenshu.file.proxy.PendingCopyChecks
 import org.tenshu.core.id
 import org.tenshu.core.time.Instant
 import org.tenshu.core.time.clock
@@ -407,6 +410,11 @@ internal class MoveFileImplementation(
                 // 0-byte file is not an absent one (`fileSize` → `0L` not `null`), which
                 // would read as "downloaded" and wedge the OnDemand fetch off permanently.
                 fileDatabase.moveFile(sourcePath, targetPath)
+                // ⚠⚠ Best-effort: the bytes are at the target now, and a throw here would leave the row at the source.
+                bestEffort("MoveFile -> what is known of the copy moves along") {
+                    LocalFileWrites.moved(fileDatabase, sourcePath, targetPath)
+                    PendingCopyChecks(sessionContext, fileDatabase).moved(sourcePath, targetPath)
+                }
             }
 
             val now = sessionContext.context.clock().nowEpochMillis()

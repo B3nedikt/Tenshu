@@ -52,6 +52,10 @@
     <string name="contacts_fenced_update_both">This device is older than your other devices, so your contacts has stopped updating. Everything already here is safe.</string>
     <!-- No host published a RuntimeIdentity row: say what is true, name nothing. -->
     <string name="contacts_fenced_update_unknown">This device is older than your other devices, so your contacts has stopped updating. Updating Tenshu on this device fixes it. Everything already here is safe.</string>
+    <string name="contacts_held_update_both">Update Contacts and Tenshu Control to get new contacts. New contacts from your other devices will appear after the update, and contacts can't be changed on this device until then. Everything already here is safe.</string>
+    <string name="contacts_held_update_control">Update Tenshu Control to get new contacts. New contacts from your other devices will appear after the update, and contacts can't be changed on this device until then. Everything already here is safe.</string>
+    <string name="contacts_held_update_this_app">Update Contacts to get new contacts. New contacts from your other devices will appear after the update, and contacts can't be changed on this device until then. Everything already here is safe.</string>
+    <string name="contacts_held_update_unknown">Update Tenshu on this device to get new contacts. New contacts from your other devices will appear after the update, and contacts can't be changed on this device until then. Everything already here is safe.</string>
 
     <!--
       The list has no title bar: it is the search bar's strip, Drive's shape. The nav item

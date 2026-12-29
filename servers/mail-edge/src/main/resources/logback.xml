@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The mail edge's logging (docs/proposals/mail-private-email-service.md §3.10 *Logging*): the client's
+  address and the outcome of each transaction, to stdout, which the box's log driver keeps 7 days.
+  * EdgeLog is the only writer of our own lines, and takes nothing that could hold an address.
+  * Belt and braces: any e-mail address in a message or stack trace is masked to `***@domain`, and
+    any 32-hex-character run (an inbox id, a stage id, a delivery id) to `<id>`.
+  * Third-party libraries stay at WARN; ktor's client never logs a URL at that level.
+  * The id mask spells its 32 characters out, since a `{32}` quantifier is one of those characters.
+  * ⚠ The regexes avoid `\`, `{`, `}`, `,` and `%`: logback's option parser treats them specially.
+-->
+<configuration>
+    <appender name="STDOUT" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder>
+            <pattern>%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} %-5level %logger{36} - %replace(%replace(%msg){'[A-Za-z0-9._+-]+@([A-Za-z0-9-]+[.][A-Za-z0-9.-]+)', '***@$1'}){'[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]', '&lt;id&gt;'}%n%replace(%replace(%ex){'[A-Za-z0-9._+-]+@([A-Za-z0-9-]+[.][A-Za-z0-9.-]+)', '***@$1'}){'[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]', '&lt;id&gt;'}%nopex</pattern>
+        </encoder>
+    </appender>
+
+    <logger name="org.tenshu" level="${LOG_LEVEL:-INFO}"/>
+    <logger name="io.ktor" level="WARN"/>
+    <logger name="io.netty" level="WARN"/>
+
+    <root level="WARN">
+        <appender-ref ref="STDOUT"/>
+    </root>
+</configuration>

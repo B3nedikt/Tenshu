@@ -13,6 +13,7 @@ import org.tenshu.core.Interactor
 import org.tenshu.core.InteractorProvider
 import org.tenshu.core.Operation
 import org.tenshu.core.StreamCallback
+import org.tenshu.core.StreamElement
 import org.tenshu.core.StreamInteractor
 import org.tenshu.core.TError
 import org.tenshu.core.TResult
@@ -250,7 +251,24 @@ internal class ObservedList(
         provider().filter { predicate(it.substringBefore(':').toLong()) }
     }
 
+    /** As [where], over the whole row: a view that leaves some rows of the receiver out. */
+    fun whereRow(predicate: (String) -> Boolean): ObservedList = derived { provider().filter(predicate) }
+
     private fun derived(next: () -> List<String>) = ObservedList(context, rows, next, reads, callbacks)
+
+    /**
+     * A write the proxy signals to every observer — what Control sends a signal-only stream for any
+     * write to an array the chain reads, whether or not the row is one the chain's view shows.
+     */
+    fun signalWrite() {
+        callbacks.toList().forEach { it.element(writeSignal) }
+    }
+
+    private val writeSignal = object : StreamElement.Value<TString> {
+        override val schema get() = StreamElement.Value.Schema
+        override fun <V : Data> getField(reference: String): V = assertNotReached()
+        override fun <V : Data> getOptionalField(reference: String): V? = null
+    }
 
     /** Delivers the observer's `start` — `null` = registered, an error = refused. */
     fun confirmSubscribe(error: TError? = null) {

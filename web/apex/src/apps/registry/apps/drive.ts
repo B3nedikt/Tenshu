@@ -123,7 +123,7 @@ const glance: AppGlance = {
     return {
       layout: 'list',
       rows,
-      usage: s !== null && s.hasStorage ? { usedBytes: s.usedBytes, limitBytes: s.limitBytes } : null,
+      usage: s !== null && s.hasStorage && s.provisional !== true ? { usedBytes: s.usedBytes, limitBytes: s.limitBytes } : null,
     }
   },
 }
@@ -139,6 +139,8 @@ interface StorageStatus {
   readonly hasStorage: boolean
   readonly usedBytes: number
   readonly limitBytes: number
+  /** A new realm's own stand-in record, not a plan. */
+  readonly provisional?: boolean
 }
 
 export const drive: HostedApp = {

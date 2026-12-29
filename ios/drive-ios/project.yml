@@ -118,7 +118,7 @@ targets:
         NSCameraUsageDescription: Scan the QR code shown by Tenshu Control to connect this app.
         # The photo backup reads the library (`PHPhotoLibrary.requestAuthorization`, PhotoKit in
         # `:tenshu-sdk-ios-drive`). The upload picker (`PhotosPicker`) needs no permission.
-        NSPhotoLibraryUsageDescription: Back up your photos and videos to Drive, end-to-end encrypted.
+        NSPhotoLibraryUsageDescription: Back up your photos, and videos if you turn them on, to Drive, end-to-end encrypted.
         # The build's effective shared Keychain access group (bare on the sim, Team-prefixed
         # on a signed device build) — read by ControlSession.swift + the Kotlin
         # ControlSessionProvisioner instead of hardcoding the bare group (ios-signing.md §2).

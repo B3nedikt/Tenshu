@@ -17,6 +17,8 @@ export const KNOWN_ERROR_KINDS = [
   'error_invalid_caller',
   'error_unannounced_session',
   'error_unsupported_operation',
+  'error_service_held',
+  'error_read_needs_update',
   'error_contacts_none_in_file',
   'error_contacts_nothing_to_export',
   'error_contacts_photo_unavailable',

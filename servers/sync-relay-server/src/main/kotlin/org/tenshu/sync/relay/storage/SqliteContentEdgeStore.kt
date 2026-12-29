@@ -3,6 +3,7 @@ package org.tenshu.sync.relay.storage
 import org.tenshu.core.common.util.HlcStamp
 import org.tenshu.core.common.util.decodeHlcStamp
 import org.tenshu.sync.relay.mailbox.ContentEdgeRegistry
+import org.tenshu.sync.relay.mailbox.boundedRemoval
 import org.tenshu.sync.relay.mailbox.edgeWriteApplies
 import java.sql.Connection
 
@@ -52,15 +53,17 @@ class SqliteContentEdgeStore(
         }
     }
 
-    override fun removeHolders(ownerId: String, holderHashes: Collection<String>, at: HlcStamp): Int {
+    override fun removeHolders(ownerId: String, holderHashes: Collection<String>, at: HlcStamp, latestMs: Long): Int {
         val holders = holderHashes.filterTo(linkedSetOf()) { it.isNotBlank() }
         if (ownerId.isBlank() || holders.isEmpty()) return 0
         return db.inTransaction { conn ->
             var cleared = 0
             val lost = mutableSetOf<String>()
             for (holderHash in holders) {
+                val held = registersOf(conn, ownerId, holderHash)
+                val from = boundedRemoval(at, latestMs, held.map { (_, register) -> register.stamp })
                 val previous = watermarkIn(conn, ownerId, holderHash)
-                if (previous == null || at > previous) {
+                if (previous == null || from > previous) {
                     conn.prepareStatement(
                         """
                         INSERT INTO holder_watermark(owner_id, holder_hash, stamp) VALUES(?, ?, ?)
@@ -69,18 +72,18 @@ class SqliteContentEdgeStore(
                     ).use { ps ->
                         ps.setString(1, ownerId)
                         ps.setString(2, holderHash)
-                        ps.setString(3, at.encode())
+                        ps.setString(3, from.encode())
                         ps.executeUpdate()
                     }
                 }
-                for ((propertyId, register) in registersOf(conn, ownerId, holderHash)) {
+                for ((propertyId, register) in held) {
                     // ⚠ A register stamped ABOVE the removal is a recreate that outlived it: kept.
-                    if (register.stamp > at) continue
+                    if (register.stamp > from) continue
                     if (register.contentId != null) {
                         cleared++
                         lost += register.contentId
                     }
-                    upsertRegister(conn, ownerId, holderHash, propertyId, contentId = null, stamp = at)
+                    upsertRegister(conn, ownerId, holderHash, propertyId, contentId = null, stamp = from)
                 }
             }
             stampOneToZero(conn, ownerId, lost)
@@ -140,23 +143,73 @@ class SqliteContentEdgeStore(
             }
         }
 
-    override fun expiredUnreferenced(cutoffMs: Long, limit: Int): List<ContentEdgeRegistry.Unreferenced> =
-        db.withConnection { conn ->
-            conn.prepareStatement(
-                """
-                SELECT owner_id, content_id, since FROM content_unreferenced
-                WHERE since <= ? ORDER BY since, owner_id, content_id LIMIT ?
-                """.trimIndent(),
-            ).use { ps ->
-                ps.setLong(1, cutoffMs)
-                ps.setInt(2, limit)
-                ps.executeQuery().use { rs ->
-                    buildList {
-                        while (rs.next()) add(ContentEdgeRegistry.Unreferenced(rs.getString(1), rs.getString(2), rs.getLong(3)))
-                    }
-                }
+    /**
+     * ⚠⚠ Never one query over every expired row: ranking a million of them held the lock for seconds, every run. The
+     * owners with something due come first (one index step each), then every owner is read equally deep, through
+     * `content_unreferenced_by_owner`, until [limit] rows are there. So the work follows [limit], not the backlog.
+     */
+    override fun expiredUnreferenced(cutoffMs: Long, limit: Int): List<ContentEdgeRegistry.Unreferenced> {
+        class Turn(val number: Int, val row: ContentEdgeRegistry.Unreferenced)
+        val turns = mutableListOf<Turn>()
+        var active = ownersWithExpired(cutoffMs, limit)
+        val last = HashMap<String, ContentEdgeRegistry.Unreferenced>()
+        var depth = 0
+        while (active.isNotEmpty() && turns.size < limit) {
+            val step = (limit - turns.size + active.size - 1L).div(active.size).toInt().coerceAtLeast(1)
+            active = active.filter { owner ->
+                val rows = expiredOf(owner, cutoffMs, after = last[owner], limit = step)
+                rows.mapIndexedTo(turns) { i, row -> Turn(depth + i, row) }
+                rows.lastOrNull()?.let { last[owner] = it }
+                rows.size == step
+            }
+            depth += step
+        }
+        return turns
+            .sortedWith(compareBy({ it.number }, { it.row.sinceMs }, { it.row.ownerId }))
+            .take(limit)
+            .map { it.row }
+    }
+
+    /** Owners with a row due, the one waiting longest first. Steps from owner to owner through the primary key. */
+    private fun ownersWithExpired(cutoffMs: Long, limit: Int): List<String> = db.withConnection { conn ->
+        conn.prepareStatement(
+            """
+            WITH RECURSIVE owner(id) AS (
+                SELECT MIN(owner_id) FROM content_unreferenced
+                UNION ALL
+                SELECT (SELECT MIN(owner_id) FROM content_unreferenced WHERE owner_id > owner.id) FROM owner WHERE owner.id IS NOT NULL
+            )
+            SELECT id, oldest FROM (
+                SELECT id, (SELECT MIN(since) FROM content_unreferenced WHERE owner_id = id) AS oldest FROM owner WHERE id IS NOT NULL
+            ) WHERE oldest <= ? ORDER BY oldest, id LIMIT ?
+            """.trimIndent(),
+        ).use { ps ->
+            ps.setLong(1, cutoffMs)
+            ps.setInt(2, limit)
+            ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.getString(1)) } }
+        }
+    }
+
+    private fun expiredOf(
+        ownerId: String,
+        cutoffMs: Long,
+        after: ContentEdgeRegistry.Unreferenced?,
+        limit: Int,
+    ): List<ContentEdgeRegistry.Unreferenced> = db.withConnection { conn ->
+        conn.prepareStatement(
+            "SELECT content_id, since FROM content_unreferenced " +
+                "WHERE owner_id = ? AND since <= ? AND (since, content_id) > (?, ?) ORDER BY since, content_id LIMIT ?",
+        ).use { ps ->
+            ps.setString(1, ownerId)
+            ps.setLong(2, cutoffMs)
+            ps.setLong(3, after?.sinceMs ?: Long.MIN_VALUE)
+            ps.setString(4, after?.contentId ?: "")
+            ps.setInt(5, limit)
+            ps.executeQuery().use { rs ->
+                buildList { while (rs.next()) add(ContentEdgeRegistry.Unreferenced(ownerId, rs.getString(1), rs.getLong(2))) }
             }
         }
+    }
 
     override fun unreferencedCount(): Int =
         db.withConnection { conn ->

@@ -1323,6 +1323,7 @@ class SharedRealmGrantManager(
             val outcome = RealmRewrapPass(
                 sessionContext, cryptoManager,
                 awaitSealed = { drainOwnEmitters() },
+                versionCaps = realmRegistry.versionCaps,
                 checkpoint = { realmRegistry.rewrapCheckpoint?.invoke(it) },
                 publications = realmRegistry.sharedRealmFiles?.publications,
             )

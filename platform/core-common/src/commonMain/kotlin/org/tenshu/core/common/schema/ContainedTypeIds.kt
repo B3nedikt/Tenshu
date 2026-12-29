@@ -7,6 +7,7 @@ import org.tenshu.core.TValue
 import org.tenshu.core.collection.list.TList
 import org.tenshu.core.collection.list.toList
 import org.tenshu.core.entity.Entity
+import org.tenshu.core.id
 import org.tenshu.core.reference.Reference
 
 /**
@@ -35,33 +36,61 @@ import org.tenshu.core.reference.Reference
  * `saveData`), so nothing lazy is forced: a `DatabaseReference` is a plain
  * [Data] that is neither [Composite] nor [TList] and contributes nothing.
  *
+ * @param includeScalar also collect the id of each constant and value in the graph that this
+ *   accepts. A block stamp wants the ones a service owns, since a reader that does not know one
+ *   cannot parse past it; the realm epoch wants none, and stays on composite types.
  * @param maxDepth a defensive bound; real value graphs are a handful of levels
  *   deep, and a self-referential value would otherwise recurse forever.
+ * @param onCutShort called when the bound stopped the walk above a value, so the answer may
+ *   lack ids. A caller that must not under-name (a block stamp, the hold) widens its answer.
  */
-fun containedTypeIds(value: Data, maxDepth: Int = 32): Set<String> {
+fun containedTypeIds(
+    value: Data,
+    maxDepth: Int = CONTAINED_TYPE_IDS_MAX_DEPTH,
+    includeScalar: ((String) -> Boolean)? = null,
+    onCutShort: (() -> Unit)? = null,
+): Set<String> {
     val ids = LinkedHashSet<String>()
-    collectContainedTypeIds(value, ids, maxDepth)
+    collectContainedTypeIds(value, ids, maxDepth, includeScalar, onCutShort)
     return ids
 }
 
-private fun collectContainedTypeIds(value: Data, into: MutableSet<String>, depth: Int) {
-    if (depth <= 0) return
+/** How deep [containedTypeIds] walks a value unless told otherwise. */
+const val CONTAINED_TYPE_IDS_MAX_DEPTH: Int = 32
+
+private fun collectContainedTypeIds(
+    value: Data,
+    into: MutableSet<String>,
+    depth: Int,
+    scalars: ((String) -> Boolean)?,
+    onCutShort: (() -> Unit)?,
+) {
+    if (value is Reference) return
+    // A scalar has no shape, but its type id is on the wire wherever a slot, list or union
+    // holds it, and a constant's wherever it appears. Nothing lies below it, so it is read at
+    // any depth.
+    if (value is TConstant || value is TValue) {
+        if (scalars != null && scalars(value.id)) into += value.id
+        return
+    }
+    if (depth <= 0) {
+        onCutShort?.invoke()
+        return
+    }
     when (value) {
-        // Scalars carry no composite shape of their own.
-        is TValue, is TConstant, is Reference -> Unit
 
         is Entity<*> -> {
             into += value.type.get()
-            value.fields.values.forEach { collectContainedTypeIds(it, into, depth - 1) }
+            value.fields.values.forEach { collectContainedTypeIds(it, into, depth - 1, scalars, onCutShort) }
             // Relation property values are separately emitted as their own
             // blocks by `SyncObserver.processSavedData`, so their types are
             // part of what this write puts on the wire. Already-materialised
             // here (the observer reads the same map), never re-resolved.
-            value.properties.values.forEach { collectContainedTypeIds(it, into, depth - 1) }
+            value.properties.values.forEach { collectContainedTypeIds(it, into, depth - 1, scalars, onCutShort) }
         }
 
         is TList<*> -> value.toList().forEach { element ->
-            element?.let { collectContainedTypeIds(it, into, depth - 1) }
+            element?.let { collectContainedTypeIds(it, into, depth - 1, scalars, onCutShort) }
         }
 
         is Composite -> {
@@ -74,7 +103,7 @@ private fun collectContainedTypeIds(value: Data, into: MutableSet<String>, depth
                 } else {
                     value.getField(fieldId)
                 }
-                fieldValue?.let { collectContainedTypeIds(it, into, depth - 1) }
+                fieldValue?.let { collectContainedTypeIds(it, into, depth - 1, scalars, onCutShort) }
             }
         }
 

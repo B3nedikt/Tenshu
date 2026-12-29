@@ -16,4 +16,5 @@ module "host" {
   security_group      = var.security_group
   data_volume_size_gb = var.data_volume_size_gb
   data_mount          = "/mnt/relay_data"
+  data_owner          = "0:10001" # the nightly backup's reader (backup-relay-db.sh)
 }

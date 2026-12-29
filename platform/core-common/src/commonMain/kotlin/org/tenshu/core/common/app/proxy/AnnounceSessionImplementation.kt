@@ -6,8 +6,8 @@ import org.tenshu.core.common.app.AnnounceSession
 import org.tenshu.core.common.schema.ServiceVersionMismatch
 import org.tenshu.core.common.schema.SessionAdmission
 import org.tenshu.core.common.schema.VersionVector
-import org.tenshu.core.common.schema.currentVersionFloors
-import org.tenshu.core.common.schema.currentVersionVector
+import org.tenshu.core.common.schema.currentApiFloors
+import org.tenshu.core.common.schema.currentApiVector
 import org.tenshu.core.common.schema.proxyHostIdentity
 import org.tenshu.core.common.schema.toMap
 import org.tenshu.core.common.proxy.SessionContext
@@ -19,9 +19,14 @@ import org.tenshu.core.common.proxy.executor.read
 /**
  * Session admission (`core-schema-evolution.md` §6.8, `core-version-compatibility.md` §4.7):
  * compare the client's two announced vectors against this proxy's own — **assembled by walking
- * the registered module graph** ([currentVersionVector]): each registered `ServiceSchema` carries
- * its version, floors derive from the registered migration chains, and the module `include(...)`
+ * the registered module graph** ([currentApiVector], [currentApiFloors]): each registered
+ * `ServiceSchema` carries its declared `apiVersion` and `apiFloor`, and the module `include(...)`
  * edges supply the dependency closure. No separate version registry exists to drift.
+ *
+ * ⚠⚠ Every number here is an **API** number (`core-schema-fence-relaxation.md` §3.3). The data
+ * version, which stores and other devices see, is not consulted: an API-only change must refuse
+ * a session without fencing a realm. A build from before the split announces its one number,
+ * which is its API version by construction (§3.5).
  *
  * Per service, each direction judged on the number that concerns it (§4.3):
  *  - `requires > proxyCurrent` → [SessionAdmission.updateProxy] ("update Control");
@@ -58,8 +63,8 @@ internal class AnnounceSessionImplementation : SyncOperationImplementation {
 
         val context = sessionContext.context
         val provider = sessionContext.schemaProvider
-        val proxyVector = provider.currentVersionVector(context)
-        val wireFloors = provider.currentVersionFloors(context)
+        val proxyVector = provider.currentApiVector(context)
+        val wireFloors = provider.currentApiFloors(context)
 
         val proxyCurrent = proxyVector.toMap()
         val proxyFloors = wireFloors.toMap()

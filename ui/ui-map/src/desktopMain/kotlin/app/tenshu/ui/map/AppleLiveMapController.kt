@@ -2,6 +2,7 @@ package app.tenshu.ui.map
 
 import app.tenshu.basemap.BASEMAP_MAX_ZOOM
 import androidx.compose.ui.unit.Dp
+import app.tenshu.diagnostics.Diagnostics
 import app.tenshu.macos.MacLiveMapView
 
 /** Which engine a desktop route surface uses. */
@@ -79,21 +80,30 @@ internal data class AppleMapInputs(
  * - **Revoking destroys at once**, as does [tearDown] when the surface leaves.
  * - **Covered means hidden.** A native view draws above all of Compose, so a dialog or menu would
  *   otherwise be invisible and still take input: a hidden control.
- * - **A failure is final for this map.** It stays on the no-map surface rather than retrying against
- *   Apple in a loop or falling over to another engine.
+ * - **A view that cannot be created is final for this map**, and so is a map that still has not loaded
+ *   after its last try ([AppleMapRetry]). It then stays on the no-map surface: never a loop against
+ *   Apple, never another engine.
  *
  * Confined to the Compose UI thread.
  */
-internal class AppleLiveMapController(private val port: AppleMapViewPort) {
+internal class AppleLiveMapController(
+    private val port: AppleMapViewPort,
+    nowMs: () -> Long = ::monotonicMs,
+    private val onLoadFailure: (final: Boolean) -> Unit = {},
+) {
 
     private var id: Long? = null
     private var scene: AppleMapScene? = null
     private var appliedFrame: AppleMapFrame? = null
     private var appliedHidden = false
     private var appliedDark = false
+    private val retry = AppleMapRetry(nowMs)
 
     var failed: Boolean = false
         private set
+
+    /** A map that did not load has been removed and another is still to come. */
+    val retrying: Boolean get() = retry.waiting
 
     val hasView: Boolean get() = id != null
 
@@ -106,12 +116,14 @@ internal class AppleLiveMapController(private val port: AppleMapViewPort) {
         if (current != null && scene != inputs.scene) {
             tearDown()
             failed = false
+            retry.reset()
         } else if (current != null && port.hasFailed(current)) {
             tearDown()
-            failed = true
+            failed = !retry.failed()
+            onLoadFailure(failed)
             return
         }
-        if (failed) return
+        if (failed || !retry.due()) return
 
         val frame = inputs.frame?.takeIf { it.isUsable }
         val hidden = inputs.covered || frame == null
@@ -124,6 +136,7 @@ internal class AppleLiveMapController(private val port: AppleMapViewPort) {
                 return
             }
             id = created
+            retry.created()
             scene = inputs.scene
             appliedFrame = frame
             appliedHidden = hidden
@@ -157,6 +170,62 @@ internal class AppleLiveMapController(private val port: AppleMapViewPort) {
         scene = null
         appliedFrame = null
     }
+}
+
+/**
+ * When a native map whose first load failed is made again.
+ *
+ * MapKit reports a load failure for causes that pass by themselves: its tile configuration being
+ * refreshed (the first map after days without one), a network that is just coming up. A view made after
+ * that draws, which is why closing and reopening the screen used to help. So a load failure gets one
+ * more view per entry of [DELAYS_MS], each later than the last, and only the failure after the last one
+ * is final. ⚠⚠ Bounded on purpose: never a loop against Apple.
+ */
+internal class AppleMapRetry(private val nowMs: () -> Long) {
+    private var failures = 0
+    private var notBefore: Long? = null
+
+    /** A failed view has been removed and another is still to come. */
+    val waiting: Boolean get() = notBefore != null
+
+    /** Records a load failure. `false` when no further view will be made. */
+    fun failed(): Boolean {
+        val delay = DELAYS_MS.getOrNull(failures++)
+        notBefore = delay?.let { nowMs() + it }
+        return delay != null
+    }
+
+    /** Whether a view may be made now: always, except while waiting out a failure. */
+    fun due(): Boolean = notBefore?.let { nowMs() >= it } ?: true
+
+    fun created() {
+        notBefore = null
+    }
+
+    /** A different map: its failures are its own. */
+    fun reset() {
+        failures = 0
+        notBefore = null
+    }
+
+    companion object {
+        /** A blip, a slow start, and a tile configuration refresh, which was seen to take half a minute. */
+        val DELAYS_MS = listOf(3_000L, 15_000L, 60_000L)
+    }
+}
+
+internal fun monotonicMs(): Long = System.nanoTime() / 1_000_000
+
+/**
+ * One line in the app's diagnostics log per native map that did not load, so a map that stayed away can be
+ * told from one that was never made. ⚠ Never a coordinate or a place: only which map and what follows.
+ */
+internal fun reportAppleMapLoadFailure(map: String, final: Boolean) {
+    Diagnostics.w(
+        tag = "applemap",
+        message = "the $map map did not load: " + if (final) "no further try, the screen says so" else "another view follows",
+        code = "apple_map_load_failed",
+    )
 }
 
 /** The real view, through the signed bridge in `:macos-helpers`. */

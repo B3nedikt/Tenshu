@@ -146,6 +146,23 @@ class DocumentPassRunnerTest {
         val result = assertNotNull(w.runner.lastResult.value)
         assertEquals(2, result.indexed)
         assertTrue(result.completed)
+        assertEquals(1L, w.progress.completedPasses.value)
+    }
+
+    /** ⚠ A pass the device stops half-way ends, and is not the whole library (`FeatureSetup`'s *done*). */
+    @Test
+    fun aPassStoppedHalfWay_isNotCountedAsCompleted() = runTest {
+        val proxy = proxy().apply { consentToDocumentText() }
+        val w = world()
+        w.library.fake.put("/a.txt", "c1", "apricots")
+        w.library.fake.put("/b.txt", "c2", "quinces")
+        w.library.fake.onRead = { w.device.batteryNotLow = false }
+
+        w.runner.start(proxy.sessionContext)
+        runCurrent()
+
+        assertNull(w.progress.progress.value, "the pass ended")
+        assertEquals(0L, w.progress.completedPasses.value)
     }
 
     // ── a press and a running pass ──────────────────────────────────────────────────────────

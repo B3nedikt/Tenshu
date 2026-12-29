@@ -87,6 +87,10 @@ MAIL_PORT="${TENSHU_LOCAL_MAIL_PORT:-8083}"
 # and the A30 ownerId↔email join in the clear, and that posture is worth keeping muscle memory for.
 ADMIN_PORT="${TENSHU_LOCAL_ADMIN_PORT:-8082}"
 ADMIN_TOKEN="${TENSHU_LOCAL_ADMIN_TOKEN:-local-dev-admin}"
+# The mail edge's service credential (`mail-private-email-service.md` §3.10): what
+# `:mail-test-edge` presents to append to an inbox. The server holds only its SHA-256.
+EDGE_CREDENTIAL="${TENSHU_LOCAL_EDGE_CREDENTIAL:-local-dev-edge}"
+EDGE_CREDENTIAL_SHA256="$(printf '%s' "$EDGE_CREDENTIAL" | shasum -a 256 | cut -d' ' -f1)"
 # Founder-style redemption seed so the identity-light grant path is exercisable too (§2.3).
 REDEMPTION_CODES="${TENSHU_LOCAL_REDEMPTION_CODES:-LOCAL-PREMIUM:tenshu.drive.premium:100}"
 
@@ -177,6 +181,7 @@ env -i \
   OTP_SEND_PER_IP_PER_HOUR="${OTP_SEND_PER_IP_PER_HOUR:-}" \
   OTP_SEND_PER_EMAIL_PER_HOUR="${OTP_SEND_PER_EMAIL_PER_HOUR:-}" \
   OTP_VERIFY_PER_EMAIL_PER_HOUR="${OTP_VERIFY_PER_EMAIL_PER_HOUR:-}" \
+  OTP_VERIFY_PER_IP_PER_HOUR="${OTP_VERIFY_PER_IP_PER_HOUR:-}" \
   STRIPE_MODE="${STRIPE_MODE:-fake}" \
   WEB_APP_ORIGIN="${WEB_APP_ORIGIN:-http://localhost:5173}" \
   PUBLIC_BASE_URL="http://127.0.0.1:$COMMERCE_PORT" \
@@ -191,6 +196,7 @@ env -i \
   REALM_RELEASE_RELAY_URL="http://127.0.0.1:$RELAY_PORT/sync/realm/delete" \
   ACCOUNT_CLOSURE_SWEEP_MINUTES="${TENSHU_LOCAL_RELEASE_SWEEP_MINUTES:-1}" \
   ACCOUNT_CLOSURE_RELAY_URL="http://127.0.0.1:$RELAY_PORT/sync/account/closure" \
+  MAIL_CLOSURE_URL="http://127.0.0.1:$MAIL_PORT/registry/closure" \
   ACCOUNT_CLOSURE_CONTESTED_MINT="${TENSHU_LOCAL_CONTESTED_MINT:-false}" \
   ACCOUNT_CLOSURE_DUE_ROUNDING_MS="${TENSHU_LOCAL_ACCOUNT_CLOSURE_DUE_ROUNDING_MS:-}" \
   java -jar "$COMMERCE_JAR" >>"$COMMERCE_LOG" 2>&1 &
@@ -241,6 +247,8 @@ PIDS+=($!)
 # credential at all. sqlite, so queued mail survives a restart of the stack.
 # ⚠ Like the relay above it gets no ENTITLEMENT_ISSUER_KEY_ID, because commerce is started with
 # no SIGNING_KEY_ID. Give commerce one and both verifiers need it.
+# ⚠ MAIL_DOMAIN: outside DEV_MODE the server hands out tenshu.me, the real domain; this stack keeps
+# tenshu.example, so run the Mail app with TENSHU_MAIL_DOMAIN=tenshu.example to offer it.
 echo "==> Starting mail server on $MAIL_BIND:$MAIL_PORT"
 : > "$MAIL_LOG"
 env -i \
@@ -249,6 +257,8 @@ env -i \
   PORT="$MAIL_PORT" \
   DATABASE_URL="jdbc:sqlite:$STATE/mail.db" \
   ENTITLEMENT_ISSUER_PUBKEY="$ISSUER_PUBKEY" \
+  EDGE_CREDENTIAL_SHA256="$EDGE_CREDENTIAL_SHA256" \
+  MAIL_DOMAIN="tenshu.example" \
   java -jar "$MAIL_JAR" >>"$MAIL_LOG" 2>&1 &
 PIDS+=($!)
 
@@ -282,12 +292,20 @@ cat <<BANNER
   Run Control against it:
       ./scripts/run-control-desktop-local-commerce.sh
 
+  Run Mail so its address dialog offers this stack's domain:
+      TENSHU_MAIL_DOMAIN=tenshu.example ./gradlew :mail-desktop:run
+
+  Deliver internet mail to an address registered in Mail (the test edge, no SMTP):
+      ./gradlew :mail-test-edge:run --args="--credential $EDGE_CREDENTIAL --to you@tenshu.example message.eml"
+
   The OTP is not emailed yet (CE-2) — read it from the commerce log:
       grep -i 'OTP for' $COMMERCE_LOG
 
-  An Android emulator reaches the three at 10.0.2.2: build its apps with
-      -Ptenshu.relayUrl=http://10.0.2.2:$RELAY_PORT -Ptenshu.commerceUrl=http://10.0.2.2:$COMMERCE_PORT
-      -Ptenshu.mailUrl=http://10.0.2.2:$MAIL_PORT -Ptenshu.billingMock=false
+  An Android emulator reaches the three over its own loopback: build its apps with
+      -Ptenshu.relayUrl=http://localhost:$RELAY_PORT -Ptenshu.commerceUrl=http://localhost:$COMMERCE_PORT
+      -Ptenshu.mailUrl=http://localhost:$MAIL_PORT -Ptenshu.billingMock=false
+  and forward each port:  adb reverse tcp:$RELAY_PORT tcp:$RELAY_PORT  (likewise $COMMERCE_PORT, $MAIL_PORT).
+  10.0.2.2 times out on an Android 17 image: it is local network there.
 
   Logs: $RELAY_LOG
         $COMMERCE_LOG

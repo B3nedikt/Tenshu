@@ -30,13 +30,14 @@ import kotlin.test.assertTrue
  */
 class MailSyncGateTest {
 
-    private class Fixture(scope: TestScope, sessions: Int, val gate: MailSyncGate = MailSyncGate()) {
+    private class Fixture(scope: TestScope, sessions: Int, val gate: MailSyncGate = MailSyncGate(), jitter: List<Long> = emptyList()) {
         var now = 1_000L
         var runs = 0
         var hold: CompletableDeferred<Unit>? = null
         val scopes = List(sessions) { CoroutineScope(scope.coroutineContext + Job()) }
         val ticks = scopes.map { sessionScope ->
-            MailSyncTick(gate = gate, nowMs = { now }, scope = sessionScope) {
+            val draws = jitter.iterator()
+            MailSyncTick(gate = gate, nowMs = { now }, scope = sessionScope, jitterMs = { if (draws.hasNext()) draws.next() else 0L }) {
                 runs++
                 hold?.await()
                 null
@@ -63,6 +64,24 @@ class MailSyncGateTest {
         f.now += 1
         f.cycle(this)
         assertEquals(2, f.runs)
+        f.scopes.forEach { it.cancel() }
+    }
+
+    /** D15: each run waits the interval plus the jitter drawn for it, so devices poll out of step. */
+    @Test
+    fun eachRunWaitsTheIntervalPlusItsOwnJitter() = runTest {
+        val f = Fixture(this, sessions = 1, jitter = listOf(7_000L, 2_000L))
+
+        f.cycle(this)
+        f.now += MailSyncTick.INTERVAL_MS + 7_000L - 1
+        f.cycle(this)
+        assertEquals(1, f.runs, "ran before the jittered interval was up")
+        f.now += 1
+        f.cycle(this)
+        assertEquals(2, f.runs)
+        f.now += MailSyncTick.INTERVAL_MS + 2_000L
+        f.cycle(this)
+        assertEquals(3, f.runs, "the second gap is the second draw")
         f.scopes.forEach { it.cancel() }
     }
 

@@ -2,6 +2,7 @@ package org.tenshu.core.common.relation
 
 import org.tenshu.core.Data
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
+import org.tenshu.core.common.proxy.BatchDeleteAwareDataObserver
 import org.tenshu.core.common.proxy.DataObserver
 import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.ObserverPhase
@@ -53,7 +54,7 @@ class RelationMaintainer(
      * is maintained from its next save on.
      */
     private val registryOf: () -> RelationRegistry,
-) : SaveOutcomeAwareDataObserver {
+) : SaveOutcomeAwareDataObserver, BatchDeleteAwareDataObserver {
 
     /** Maintains exactly [registry]'s relations, whatever is registered later. */
     constructor(sessionContext: SessionContext, registry: RelationRegistry) :
@@ -147,6 +148,25 @@ class RelationMaintainer(
         for (spec in specs) {
             val reference = referenceFor(spec, dataId) ?: continue
             sessionContext.database.removeFromArray(reference, dataId)
+        }
+    }
+
+    /**
+     * [onDataDeleted] for a whole batch: each relation array the batch's members sit in loses them
+     * all in **one** rewrite, the same members [onDataDeleted] would have removed one by one.
+     * Listeners still hear each removed member.
+     */
+    override fun onDataDeletedBatch(dataIds: List<DataId>, origin: WriteOrigin) {
+        val byArray = LinkedHashMap<ArrayDatabaseReference, LinkedHashSet<DataId>>()
+        for (dataId in dataIds) {
+            if (dataId !is DataId.EntityDataId) continue
+            for (spec in specsFor(dataId.type.get())) {
+                val reference = referenceFor(spec, dataId) ?: continue
+                byArray.getOrPut(reference) { LinkedHashSet() }.add(dataId)
+            }
+        }
+        for ((reference, members) in byArray) {
+            sessionContext.database.removeAllFromArray(reference, members.toList())
         }
     }
 

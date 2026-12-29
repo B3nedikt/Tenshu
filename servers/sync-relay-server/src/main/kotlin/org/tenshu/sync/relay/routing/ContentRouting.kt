@@ -10,9 +10,11 @@ import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.put
 import io.ktor.server.routing.route
+import kotlinx.coroutines.withContext
 import org.tenshu.core.common.util.decodeHlcStamp
 import org.tenshu.sync.relay.ContentSweepMode
 import org.tenshu.sync.relay.RelayConfig
+import org.tenshu.sync.relay.auth.DeviceRegistry
 import org.tenshu.sync.relay.auth.JwtAuthenticator
 import io.ktor.server.application.ApplicationCall
 import org.tenshu.core.common.security.AeadBackend
@@ -26,6 +28,7 @@ import org.tenshu.sync.relay.mailbox.ContentRefRegistry
 import org.tenshu.sync.relay.mailbox.MembershipRegistry
 import org.tenshu.sync.relay.mailbox.candidateContentIds
 import org.tenshu.sync.relay.mailbox.computeContentInventory
+import org.tenshu.sync.relay.storage.BlobIo
 import org.tenshu.sync.relay.storage.StorageCeiling
 import java.security.MessageDigest
 import java.util.HexFormat
@@ -72,6 +75,8 @@ fun Route.configureContentRouting(
     membershipStore: MembershipRegistry,
     /** Stopped shares (§6.2), whose writes are refused ([refuseRealmWrite]). No default: an empty one is no guard. */
     realmEnds: org.tenshu.sync.relay.RealmEnds,
+    /** Which devices are still registered, asked again as a reap commits ([writerLostStanding]). */
+    knownDevices: DeviceRegistry,
     entitlementVerifier: RelayEntitlementVerifier? = null,
     /**
      * The holder-keyed edge set (`content-plane-refcount.md` Q2). ⚠ Nullable so a relay built
@@ -98,6 +103,9 @@ fun Route.configureContentRouting(
     contentSweepMode: ContentSweepMode = ContentSweepMode.OFF,
     /** The relay-wide cost brake ([StorageCeiling]); null = no ceiling. */
     storageCeiling: StorageCeiling? = null,
+    diskFloor: org.tenshu.sync.relay.storage.DiskFloor? = null,
+    /** The relay's clock, which bounds a reap's stamp ([MAX_REMOVAL_CLOCK_SKEW_MS]). */
+    nowMs: () -> Long = System::currentTimeMillis,
 ) {
     val armed = contentSweepMode == ContentSweepMode.ARMED
 
@@ -155,6 +163,8 @@ fun Route.configureContentRouting(
                 )
                 return@put
             }
+            // ⚠ Wherever the bytes go: each blob is a row here too, and on a file store they share this disk.
+            if (refuseUnderDiskFloor(call, diskFloor)) return@put
             // Relay-wide ceiling (the operator's cost brake). Checked before the body is read, so a
             // refused upload costs no transfer. ⚠ Only GROWTH is refused: a re-upload of a ref this
             // owner holds, at no larger size, is a retry or an in-place re-seal (a manifest, a relation
@@ -193,6 +203,7 @@ fun Route.configureContentRouting(
                 )
                 return@put
             }
+            if (refuseUnderDiskFloor(call, diskFloor)) return@put
             // ⚠ The ceiling exemption above trusted Content-Length; the body decides.
             if (ceilingHeldLength != null && ciphertext.size > ceilingHeldLength) {
                 call.respond(HttpStatusCode.InsufficientStorage, mapOf("error" to STORAGE_CEILING_ERROR))
@@ -219,16 +230,18 @@ fun Route.configureContentRouting(
             // (`SqliteContentBlobStore.store`).
             val mayReplace: ((ByteArray) -> Boolean)? =
                 if (ciphertext.isChunkAt(ref)) null else { stored -> !stored.isChunkAt(ref) }
-            val putResult = if (quotaBytes == null) {
-                contentBlobStore.put(ownerId, ref, ciphertext, mayReplace = mayReplace)
-            } else {
-                contentBlobStore.putWithinQuota(
-                    ownerId,
-                    ref,
-                    ciphertext,
-                    quotaWithHeld(quotaBytes, heldBytes(ownerId)),
-                    mayReplace = mayReplace,
-                )
+            val putResult = withContext(BlobIo.trusted) {
+                if (quotaBytes == null) {
+                    contentBlobStore.put(ownerId, ref, ciphertext, mayReplace = mayReplace)
+                } else {
+                    contentBlobStore.putWithinQuota(
+                        ownerId,
+                        ref,
+                        ciphertext,
+                        quotaWithHeld(quotaBytes, heldBytes(ownerId)),
+                        mayReplace = mayReplace,
+                    )
+                }
             }
             when (putResult) {
                 ContentBlobRegistry.PutResult.STORED -> Unit
@@ -273,7 +286,7 @@ fun Route.configureContentRouting(
             // Per-owner scoped lookup: a device can only read blobs in its own
             // realm because `ownerId` is the verified-token owner, never a
             // client-supplied value.
-            val ciphertext = contentBlobStore.get(ownerId, ref)
+            val ciphertext = withContext(BlobIo.trusted) { contentBlobStore.get(ownerId, ref) }
             // ⚠⚠ A stored blob below the envelope minimum is corrupt, and answering `200` with it
             // hides it — `FileBlobStore.get` returns `readBytes()` for any file that exists, so a
             // 0-byte file reads back as a *successful* empty body and the caller fails to DECRYPT
@@ -319,6 +332,7 @@ fun Route.configureContentRouting(
         val ownerId = requireOwnerId(call, config, jwtAuthenticator) ?: return@post
         // ⚠⚠ A describe replaces a content's whole ref set, so a member could leave real chunks reclaimable.
         if (refuseRealmWrite(call, ownerId, membershipStore, realmEnds)) return@post
+        if (refuseUnderDiskFloor(call, diskFloor)) return@post
         // ⚠ A body that did not DECODE and a body that decoded to an empty array are different
         // client bugs, and collapsing them answers the wrong one.
         val decoded = runCatching { call.receive<ContentDeclareRequest>() }
@@ -332,6 +346,7 @@ fun Route.configureContentRouting(
             call.respond(HttpStatusCode.BadRequest, "Malformed declare body: $why")
             return@post
         }
+        if (refuseUnderDiskFloor(call, diskFloor)) return@post
         if (request.contents.isEmpty()) {
             call.respond(HttpStatusCode.BadRequest, "Expected a non-empty contents array")
             return@post
@@ -460,17 +475,21 @@ fun Route.configureContentRouting(
         //
         // ⚠ Idempotent by construction: every device that reaps sends the same `(holder, T)`, and the
         // rule is a max and a conditional clear. The client's outbox retries until 2xx.
+        // ⚠ Except past the clock bound below, which moves between two tries (threat model, CR-2 B3 residual 3).
         //
         // ⚠ This route removes edges only. It frees nothing (G2), and it is not a replacement for
         // the tombstone — the tombstone still carries the delete to peers.
         post("/sync/content/reap") {
             val ownerId = requireOwnerId(call, config, jwtAuthenticator) ?: return@post
             if (refuseRealmWrite(call, ownerId, membershipStore, realmEnds)) return@post
+            // ⚠ It frees nothing: a watermark is written for every holder named.
+            if (refuseUnderDiskFloor(call, diskFloor)) return@post
             val request = runCatching { call.receive<ContentReapRequest>() }.getOrNull()
             if (request == null) {
                 call.respond(HttpStatusCode.BadRequest, "Malformed reap body")
                 return@post
             }
+            if (refuseUnderDiskFloor(call, diskFloor)) return@post
             if (!relayProtocolSupported(call, request.relayProtocolVersion)) return@post
             if (request.removals.isEmpty()) {
                 call.respond(HttpStatusCode.BadRequest, "Expected a non-empty removals array")
@@ -490,10 +509,28 @@ fun Route.configureContentRouting(
                 call.respond(HttpStatusCode.BadRequest, "Malformed removal for holder '${malformed.first.take(64)}'")
                 return@post
             }
+            if (parsed.any { (_, stamp) -> stamp!!.deviceId.length > MAX_PAIRING_REQUEST_FIELD_LENGTH }) {
+                call.respond(HttpStatusCode.BadRequest, "removal.hlc: the device id is limited to $MAX_PAIRING_REQUEST_FIELD_LENGTH characters")
+                return@post
+            }
+            // ⚠ A stamp from the future is bounded, never refused: the client sends the batch again until it gets a
+            // 2xx, so one such entry would hold back every reap the device owes.
+            val latestMs = nowMs() + MAX_REMOVAL_CLOCK_SKEW_MS
+            var lost: LostStanding? = null
             // ⚠ One transaction for the whole batch, so a retried batch is all-or-nothing.
             val cleared = contentEdges.atomically {
-                parsed.sumOf { (holder, stamp) -> contentEdges.removeHolders(ownerId, listOf(holder), stamp!!) }
+                lost = writerLostStanding(
+                    ownerId = ownerId,
+                    deviceId = call.authenticatedDeviceId,
+                    registered = !(config.devMode && call.request.headers["X-Dev-Owner"] != null),
+                    devices = knownDevices,
+                    membership = membershipStore,
+                    realmEnds = realmEnds,
+                )
+                if (lost != null) return@atomically 0
+                parsed.sumOf { (holder, stamp) -> contentEdges.removeHolders(ownerId, listOf(holder), stamp!!, latestMs) }
             }
+            lost?.let { return@post respondLostStanding(call, it) }
             call.respond(ContentReapResponse(removals = parsed.size, edgesCleared = cleared))
         }
     }
@@ -515,10 +552,12 @@ fun Route.configureContentRouting(
         // D5 (`content-plane-cr2-b5-spec.md`): armed, the charged figure leaves out held bytes, which
         // are reported beside it.
         val held = heldBytes(ownerId)
+        val limitBytes = reportableQuota(call, ownerId, entitlementVerifier)
         call.respond(
             UsageResponse(
-                usedBytes = (contentBlobStore.bytesUsed(ownerId) - held).coerceAtLeast(0L),
-                limitBytes = reportableQuota(call, ownerId, entitlementVerifier),
+                // ⚠ The same credit the PUT check gives ([creditedHeld]), so the gauge never shows room a PUT refuses.
+                usedBytes = (contentBlobStore.bytesUsed(ownerId) - creditedHeld(limitBytes, held)).coerceAtLeast(0L),
+                limitBytes = limitBytes,
                 heldBytes = held,
             ),
         )
@@ -558,7 +597,8 @@ private fun reportableQuota(
             // different figure from the one enforced would make the gauge disagree with the wall.
             if (sub == null || sub == ownerId) {
                 // §7.4: a session's token held by this realm's own device, issued after a closure, holds that closure.
-                verifier.observeTokenIssuance(call, ownerId, result.claims)
+                // Its witness goes with it, or that session's own closure could never erase the realm.
+                verifier.observeAccountWitness(call, ownerId, result.claims)
                 return result.claims.quotaBytes
             }
         }
@@ -602,8 +642,22 @@ internal data class UsageResponse(
 )
 
 /** The quota a PUT is checked against once [held] bytes are not charged (D5); saturating, never overflowing. */
-internal fun quotaWithHeld(quotaBytes: Long, held: Long): Long =
-    if (held <= 0) quotaBytes else if (quotaBytes > Long.MAX_VALUE - held) Long.MAX_VALUE else quotaBytes + held
+internal fun quotaWithHeld(quotaBytes: Long, held: Long): Long {
+    val credit = creditedHeld(quotaBytes, held)
+    return if (quotaBytes > Long.MAX_VALUE - credit) Long.MAX_VALUE else quotaBytes + credit
+}
+
+/**
+ * How much of the owner's held bytes is left uncharged: at most one quota's worth (`quotaBytes` null: all of it).
+ *
+ * ⚠⚠ The cap is what bounds an owner's storage. Held content comes back whole when a push names it again, so with
+ * the full credit an owner could drop its edges, upload another quota's worth, push the edges back, and repeat: each
+ * round left one more quota stored and live. Capped, nothing is accepted past twice the quota.
+ */
+internal fun creditedHeld(quotaBytes: Long?, held: Long): Long {
+    val positive = held.coerceAtLeast(0L)
+    return if (quotaBytes == null) positive else minOf(positive, quotaBytes.coerceAtLeast(0L))
+}
 
 /**
  * Hard ceiling on the size of a single content blob the relay will
@@ -759,9 +813,16 @@ private const val MAX_DESCRIBE_CONTENTS = 512
 internal const val MAX_REAP_REMOVALS = 1_000
 
 /**
- * Per-edge ref ceiling. A 2 GiB file at the 2 MiB chunk size is ~1 024 chunks plus its manifest, so
- * this is roughly an 8 GiB content object — well past anything the upload path produces, and
- * a bound rather than a policy.
+ * How far past the relay's clock a reap, or a name in a tombstone's cascade, may remove. A removal at T makes every write
+ * of that holder up to T a no-op, so a stamp a year ahead would leave a year of a live file's writes without an edge, and
+ * the sweep frees what has none.
+ */
+internal const val MAX_REMOVAL_CLOCK_SKEW_MS = 5 * 60 * 1_000L
+
+/**
+ * Per-edge ref ceiling: at the 2 MiB chunk size, roughly an 8 GiB content object.
+ * ⚠ The clients' upload limit is set from it (`LargestUploadBytes`, 4,032 chunks and room for the
+ * manifests): raise the two together, or content at the limit can no longer be declared.
  */
 internal const val MAX_REFS_PER_EDGE = 4_096
 

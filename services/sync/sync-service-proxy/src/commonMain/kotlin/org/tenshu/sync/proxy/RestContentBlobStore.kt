@@ -187,7 +187,7 @@ class RestContentBlobStore(
         if (contents.isEmpty()) return DescribeOutcome.Described
         return try {
             val freed = mutableListOf<String>()
-            for (batch in contents.chunked(ContentBlobStore.MAX_DESCRIBE_BATCH)) {
+            for (batch in contents.batchedForDescribe()) {
                 when (val refusal = postDescribe(batch)) {
                     null -> Unit
                     is ContentRefusal.ContentFreed -> {
@@ -206,6 +206,31 @@ class RestContentBlobStore(
         } catch (error: Throwable) {
             DescribeOutcome.Failed
         }
+    }
+
+    /**
+     * Requests the relay takes: [ContentBlobStore.MAX_DESCRIBE_BATCH] descriptions and
+     * [ContentDeclarationBackfill.MAX_TOTAL_REFS] references at most. ⚠ By references too: a few
+     * large files pass the second long before the first, and the relay refuses such a request whole.
+     * A description always lands in a batch, even one that is over on its own.
+     */
+    private fun List<ContentDescription>.batchedForDescribe(): List<List<ContentDescription>> {
+        val batches = mutableListOf<List<ContentDescription>>()
+        var current = mutableListOf<ContentDescription>()
+        var refs = 0
+        for (description in this) {
+            val full = current.size >= ContentBlobStore.MAX_DESCRIBE_BATCH ||
+                refs + description.refs.size > ContentDeclarationBackfill.MAX_TOTAL_REFS
+            if (current.isNotEmpty() && full) {
+                batches += current
+                current = mutableListOf()
+                refs = 0
+            }
+            current += description
+            refs += description.refs.size
+        }
+        if (current.isNotEmpty()) batches += current
+        return batches
     }
 
     /**

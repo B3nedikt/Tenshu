@@ -165,9 +165,7 @@ packages:
   - curl
   - ca-certificates
   - gnupg
-  # ⚠ sqlite3 is NOT preinstalled on this image, and the nightly backup shells out to it for
-  #   `VACUUM INTO`, integrity_check and row counts — without it every run exits
-  #   command-not-found having uploaded nothing. It is also what a restore verification needs.
+  # ⚠ Not preinstalled on this image; the runbooks and a restore's checks use it. (The nightly backup does not.)
   - sqlite3
 
 runcmd:

@@ -1,0 +1,5 @@
+{
+  "about": "The commit the currently released Tenshu apps were built from. scripts/check-web-schema-versions.py refuses a website that would stop them. Update it when a release is live in every channel (docs/how-to/android-release.md, \"Versions\").",
+  "version": "1.0.7",
+  "commit": "ce5e224db"
+}

@@ -1,8 +1,8 @@
 // /control/data/devices — devices list per `web-control-plane.md` §4.3
 // + `control-ia.md` §5.2. Subscribes to `Devices.observe()` for the
 // realm's authorised-device list, surfaces the browser-sync caveat from
-// `web/architecture.md` §4.2, and ships the "Pair a new device" CTA at
-// the top per the spec's "Show my pairing code" default.
+// `web/architecture.md` §4.2, and links to the add-a-device wizard
+// (`addDevice/AddDevicePage.tsx`) at the top.
 //
 // "This device" detection is name-match against the active session's
 // deviceName. The Kotlin Device schema doesn't carry an `isCurrent`
@@ -15,14 +15,13 @@ import { Link } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { Devices, type Device } from '@tenshu/sdk/identity'
 import { Session } from '@tenshu/sdk/onboarding'
-import { PairNewDeviceDialog } from './PairNewDeviceDialog'
+import { addDevicePath } from '../../addDevice/addDevicePath'
 import { formatDeviceLabel, formatFingerprint } from './format'
 
 export function DevicesListPage() {
   const { t } = useTranslation('control')
   const [devices, setDevices] = useState<readonly Device[] | null>(null)
   const [thisDeviceName, setThisDeviceName] = useState<string | null>(null)
-  const [pairOpen, setPairOpen] = useState(false)
 
   useEffect(() => {
     let cancelled = false
@@ -53,29 +52,15 @@ export function DevicesListPage() {
             ? t('devices.list.loading')
             : t('devices.list.count', { count: devices.length })}
         </p>
-        <button
-          type="button"
-          onClick={() => setPairOpen(true)}
+        <Link
+          to={addDevicePath({ from: 'devices' })}
           className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-on-primary shadow-sm transition-colors hover:bg-primary/90"
         >
           {t('devices.list.pairNew')}
-        </button>
+        </Link>
       </div>
 
       <DevicesList devices={devices} thisDeviceName={thisDeviceName} />
-
-      {pairOpen && (
-        <PairNewDeviceDialog
-          onClose={() => setPairOpen(false)}
-          onPaired={() => {
-            // Devices.observe poll will pick up the new device in the
-            // next ~4 s. ⚠ No timed close here any more: the dialog's
-            // own auto-continue closes it after 3 s, and "Stay" (or a
-            // tap) keeps it open — a timer here would override both
-            // (control-pairing-ux.md §9).
-          }}
-        />
-      )}
     </div>
   )
 }

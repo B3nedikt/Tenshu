@@ -9,6 +9,12 @@ This document captures the conventions for operation execution and proxy-side st
 * **Stateful Diffing**: The proxy maintains a history of items sent to each stream (
   `streamIdToItems`) and performs a granular diff.
 * **Initial Emission**: The proxy should always send an initial state emission (even if empty).
+* **Stream identity**: `StreamRegistry` keys a subscription by the `streamId` the client put on
+  its start op. Clients mint one **per subscription** (`mintStreamId`), so two identical observers
+  are two registrations; never derive an id from the chain, nor assume one id means one chain.
+  ⚠ Keep the guards for an id registered again (`forgetStream`, the registration token): a replay
+  after a restart re-sends its id, and apps built before 2026-12-24 still hash the callstack
+  (`docs/proposals/core-client-resubscription.md` §4.11).
 * **Service Identity**: For operations targeting service-level relations (singletons), always use
   `RelationDataId` with the unique relation identifier.
 * **Idempotent Initialization**: The `init()` method in `SessionContext` must be idempotent.

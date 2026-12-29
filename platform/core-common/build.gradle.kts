@@ -12,7 +12,7 @@ kotlin {
 
     android {
         namespace = "org.tenshu.core.common"
-        compileSdk = 37
+        compileSdk { version = release(37) { minorApiLevel = 2 } }
         minSdk = 24
 
         withHostTest {
@@ -149,6 +149,9 @@ kotlin {
             }
         }
         getByName("commonTest") {
+            // Known answers for every crypto backend, kept apart from commonTest because this
+            // module compiles no JS tests: `:tenshu-sdk-js` adds the same directory to its jsTest.
+            kotlin.srcDir("src/cryptoVectorTest/kotlin")
             dependencies {
                 implementation(libs.kotlin.test)
                 implementation(libs.kotlinx.coroutines.test)
@@ -220,14 +223,18 @@ kotlin {
                 // SHA-256 and PBKDF2-HMAC-SHA512 sync impls. WebCrypto's digest is async,
                 // and our common API is sync; @noble/hashes is small (~5KB compressed
                 // tree-shaken), vetted, and matches the sync contract.
-                implementation(npm("@noble/hashes", "1.7.1"))
+                // ⚠ The three @noble packages move together: each @noble/curves release pins one
+                // exact @noble/hashes, and another version here bundles a second copy. They are
+                // ESM-only, and their module paths need the `.js` ending (`@JsModule`).
+                // ⚠ Bump the licences page with them (web/apex/support-pages/sdkBundle.ts).
+                implementation(npm("@noble/hashes", "2.5.0"))
                 // Ed25519 + X25519 backend on JS. Same author as
                 // @noble/hashes; ~30KB minified for the curves bundle when
                 // tree-shaken to ed25519+x25519. Sync API.
-                implementation(npm("@noble/curves", "1.8.1"))
+                implementation(npm("@noble/curves", "2.5.0"))
                 // XChaCha20-Poly1305 AEAD on JS. Same author as
                 // @noble/curves + @noble/hashes; ~10KB minified. Sync API.
-                implementation(npm("@noble/ciphers", "1.2.1"))
+                implementation(npm("@noble/ciphers", "2.5.0"))
             }
         }
 

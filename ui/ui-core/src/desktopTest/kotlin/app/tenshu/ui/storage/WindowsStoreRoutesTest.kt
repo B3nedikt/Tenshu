@@ -59,7 +59,7 @@ class WindowsStoreRoutesTest {
 
     @Test
     fun aPackageWithoutAStoreIdGetsNoPage() {
-        val unreserved = Copy("62647B3nedikt.TenshuCalendar_$publisher", WindowsPackageOrigin.STORE)
+        val unreserved = Copy("62647B3nedikt.TenshuContacts_$publisher", WindowsPackageOrigin.STORE)
         assertNull(windowsAppUpdatePages(unreserved, controlOrigin = null).thisApp)
     }
 
@@ -69,5 +69,6 @@ class WindowsStoreRoutesTest {
         assertEquals("9N7HTCGVX8PV", WINDOWS_STORE_IDS[ControlServerCheck.WINDOWS_CONTROL_PACKAGE])
         assertEquals("9NMC0PNRG2HH", WINDOWS_STORE_IDS["62647B3nedikt.TenshuDrive"])
         assertEquals("9NFXJLSK76WG", WINDOWS_STORE_IDS["62647B3nedikt.TenshuPhotos"])
+        assertEquals("9NPQ42J9X7DS", WINDOWS_STORE_IDS["62647B3nedikt.TenshuCalendar"])
     }
 }

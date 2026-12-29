@@ -80,10 +80,9 @@ class StoreSchemaMigrations(
      * (see [CORE_SERVICE_ID]) lowers the floor by one, so that store migrates instead.
      * Below the floor, or above the current version, the store always wipes.
      *
-     * ⚠⚠ This is the **store** floor only. The **announce** floor for `:core` never
-     * consults the chain (see [org.tenshu.core.common.schema.currentVersionFloors]).
-     * A core step therefore lets this build *read* an older store, but it still refuses an
-     * older *client*. That surprises people, and it is deliberate.
+     * ⚠⚠ This is the **store** floor only. The **announce** floor for `:core` is declared
+     * (`TENSHU_CORE_API_FLOOR`) and never consults the chain. A core step therefore lets this
+     * build *read* an older store and says nothing about whether it serves an older *client*.
      */
     fun coreReadableFloor(): Int = chains().floorFor(CORE_SERVICE_ID, TENSHU_STORAGE_FORMAT_VERSION)
 

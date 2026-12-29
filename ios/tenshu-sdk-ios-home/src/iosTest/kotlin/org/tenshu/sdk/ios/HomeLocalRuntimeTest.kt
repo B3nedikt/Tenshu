@@ -1,6 +1,8 @@
 package org.tenshu.sdk.ios
 
-import app.tenshu.home.data.HomeReadOnlyException
+import app.tenshu.home.model.Action as HomeAction
+import app.tenshu.home.model.Automation
+import app.tenshu.home.model.Trigger as HomeTrigger
 import app.tenshu.home.data.MockHomeDevicesRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -64,14 +66,11 @@ class HomeLocalRuntimeTest {
     }
 
     /**
-     * The read path end to end, and read-only enforced on the same repository.
-     *
-     * ⚠ The row is written through the **raw client**, which is not what the surface gets: the
-     * test needs a real `Routine` on the replica to prove the read is wired, and the read-only
-     * repository is — correctly — unable to make one.
+     * The read path end to end, over a row written through the **raw client** — so the listing is
+     * proved separately from the repository's own writes below.
      */
     @Test
-    fun aRoutineOnTheReplicaIsListed_andTheReadOnlyRepositoryRefusesToChangeIt() = runBlocking {
+    fun aRoutineOnTheReplicaIsListed() = runBlocking {
         val assembly = assemble()
         val encoded = JsonRoutineProgramCodec().encode(
             RoutineProgram(
@@ -93,12 +92,80 @@ class HomeLocalRuntimeTest {
         val listed = withTimeout(30_000) { automations.automations().first { it.isNotEmpty() } }
         assertEquals(listOf("Evening"), listed.map { it.name })
         assertTrue(listed.single().enabled)
+    }
 
-        assertFailsWith<HomeReadOnlyException> { automations.setEnabled("evening", false) }
-        assertFailsWith<HomeReadOnlyException> { automations.removeAutomation("evening") }
-        // And the refusals wrote nothing.
-        val after = withTimeout(30_000) { automations.automations().first { it.isNotEmpty() } }
-        assertTrue(after.single().enabled, "a refused toggle must not have landed")
+    /**
+     * What the iPhone's Automations tab does, through the repository the surface gets: create,
+     * edit, switch off and delete, each read back from the replica.
+     */
+    @Test
+    fun anAutomationIsCreatedEditedSwitchedOffAndDeleted() = runBlocking {
+        val automations = assemble().repositories.automations
+        val draft = Automation(
+            id = "",
+            name = "Evening",
+            enabled = true,
+            trigger = HomeTrigger.Schedule(22 * 60),
+            conditions = emptyList(),
+            actions = listOf(HomeAction.DeviceCommand("lamp-1", true)),
+            lastRunAt = null,
+        )
+
+        val id = automations.addAutomation(draft)
+        val created = withTimeout(30_000) { automations.automations().first { it.isNotEmpty() } }.single()
+        assertEquals(id, created.id)
+        assertEquals("Evening", created.name)
+        assertEquals(HomeTrigger.Schedule(22 * 60), created.trigger)
+        assertEquals(listOf<HomeAction>(HomeAction.DeviceCommand("lamp-1", true)), created.actions)
+
+        automations.updateAutomation(created.copy(name = "Late evening", trigger = HomeTrigger.Schedule(23 * 60)))
+        val edited = withTimeout(30_000) {
+            automations.automations().first { rows -> rows.singleOrNull()?.name == "Late evening" }
+        }.single()
+        assertEquals(HomeTrigger.Schedule(23 * 60), edited.trigger)
+        assertTrue(edited.enabled, "an edit does not switch the automation off")
+
+        automations.setEnabled(id, false)
+        withTimeout(30_000) { automations.automations().first { rows -> rows.singleOrNull()?.enabled == false } }
+
+        automations.removeAutomation(id)
+        withTimeout(30_000) { automations.automations().first { it.isEmpty() } }
+        Unit
+    }
+
+    /** ⚠ An action nothing can run is refused at save, and nothing is written. */
+    @Test
+    fun anAutomationTheEngineCannotRunIsRefused_andNothingIsStored() = runBlocking {
+        val automations = assemble().repositories.automations
+        assertFailsWith<IllegalArgumentException> {
+            automations.addAutomation(
+                Automation(
+                    id = "",
+                    name = "Tell me",
+                    enabled = true,
+                    trigger = HomeTrigger.Schedule(8 * 60),
+                    conditions = emptyList(),
+                    actions = listOf(HomeAction.Notify("Good morning")),
+                    lastRunAt = null,
+                ),
+            )
+        }
+        // ⚠ Not `first().isEmpty()`: the listing lags a write, so an empty first frame would pass
+        // even if the refused row had been stored. A later, accepted write is the marker: once it
+        // is listed, it must be listed alone.
+        automations.addAutomation(
+            Automation(
+                id = "",
+                name = "Evening",
+                enabled = true,
+                trigger = HomeTrigger.Schedule(22 * 60),
+                conditions = emptyList(),
+                actions = listOf(HomeAction.DeviceCommand("lamp-1", true)),
+                lastRunAt = null,
+            ),
+        )
+        val listed = withTimeout(30_000) { automations.automations().first { it.isNotEmpty() } }
+        assertEquals(listOf("Evening"), listed.map { it.name })
     }
 
     @Test

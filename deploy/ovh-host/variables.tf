@@ -9,7 +9,7 @@ variable "region" {
 }
 
 variable "role" {
-  description = "relay, commerce or apex. Names the instance, the firewall and the volume."
+  description = "relay, commerce, apex or mail. Names the instance, the firewall and the volume."
   type        = string
 }
 
@@ -45,9 +45,26 @@ variable "data_volume_type" {
 }
 
 variable "data_mount" {
-  description = "Where the data volume is mounted. Must match the source box: /mnt/relay_data or /mnt/commerce_data."
+  description = "Where the data volume is mounted. Must match the source box: /mnt/relay_data or /mnt/commerce_data; the mail box, which has no source box, uses /mnt/mail_data."
   type        = string
   default     = ""
+}
+
+variable "data_owner" {
+  description = <<-EOT
+    Numeric uid:gid that owns the data volume's mount point, which is mode 0750. Root's containers
+    need nothing here; list whoever else opens the files:
+    - relay "0:10001": its nightly backup reads relay.db as gid 10001, never as root;
+    - mail "10001:10001": its container runs as that uid and writes into the mount point itself;
+    - commerce "0:0": Postgres owns pgdata below it.
+  EOT
+  type        = string
+  default     = "0:0"
+
+  validation {
+    condition     = can(regex("^[0-9]+:[0-9]+$", var.data_owner))
+    error_message = "data_owner is a numeric uid:gid, e.g. 0:10001."
+  }
 }
 
 variable "swapfile_size_gb" {

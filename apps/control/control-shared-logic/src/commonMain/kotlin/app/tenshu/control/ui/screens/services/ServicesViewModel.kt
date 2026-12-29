@@ -5,6 +5,8 @@ import app.tenshu.control.data.StoreBilling
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.tenshu.control.data.CommerceProducts
+import app.tenshu.control.data.EndedSignIn
+import app.tenshu.control.data.BillingPeriod
 import app.tenshu.control.data.PublisherAccount
 import app.tenshu.control.data.PublisherClient
 import kotlinx.coroutines.flow.Flow
@@ -50,9 +52,26 @@ class ServicesViewModel(
 
     /** Everything the card renders: synced figures + (optionally) this device's identity. */
     val cardState: StateFlow<ServicesCardState> =
-        combine(publisherClient.account, storageStatusFlow) { account, status ->
-            servicesCardState(account, status)
+        combine(publisherClient.account, storageStatusFlow, publisherClient.endedSignIn) { account, status, ended ->
+            servicesCardState(account, status, ended)
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ServicesCardState.EMPTY)
+
+    private val _planPeriod = MutableStateFlow<BillingPeriod?>(null)
+
+    /**
+     * When the paid period ends and whether it renews, for a device signed in here; null until
+     * commerce has answered and for a plan without an end.
+     */
+    val planPeriod: StateFlow<BillingPeriod?> = _planPeriod.asStateFlow()
+
+    private val _billedBy = MutableStateFlow<String?>(null)
+
+    /**
+     * Who bills the account's plan, in commerce's words ("Stripe", "Google", "Apple", "Code", "Free").
+     * ⚠ Null until commerce has answered for this sign-in: unknown, which is not "nobody", so the
+     * card offers no way to manage a subscription it could send to the wrong place.
+     */
+    val billedBy: StateFlow<String?> = _billedBy.asStateFlow()
 
     private val _portalUrl = MutableStateFlow<String?>(null)
 
@@ -105,6 +124,24 @@ class ServicesViewModel(
         viewModelScope.launch {
             restoreStorePurchases()
             publisherClient.syncPlan()
+            loadPlanPeriod()
+        }
+    }
+
+    /**
+     * ⚠ After the plan sync, never beside it: the date belongs to the plan commerce holds now, and
+     * the sync is what a purchase or a cancellation made elsewhere arrives with.
+     */
+    private suspend fun loadPlanPeriod() {
+        val askedAs = publisherClient.currentSessionToken()
+        val period = publisherClient.billingPeriod()
+        // ⚠ An answer for a sign-in that has ended meanwhile is somebody else's date by now.
+        if (publisherClient.account.value == null || publisherClient.currentSessionToken() != askedAs) return
+        // A failed ask keeps the date already shown: it was true a moment ago, and blanking it on
+        // every flaky resume would make the row flicker. Signing out is what clears it.
+        if (period != null) {
+            _planPeriod.value = period.takeIf { it.periodEnd != null }
+            _billedBy.value = period.billedBy
         }
     }
 
@@ -129,7 +166,13 @@ class ServicesViewModel(
         // it) is not a resume of anything [onResumed] has seen as signed in.
         viewModelScope.launch {
             publisherClient.account.map { it != null }.distinctUntilChanged().drop(1).collect { signedIn ->
-                if (signedIn) publisherClient.syncPlan()
+                // Either way the date shown was the previous sign-in's.
+                _planPeriod.value = null
+                _billedBy.value = null
+                if (signedIn) {
+                    publisherClient.syncPlan()
+                    loadPlanPeriod()
+                }
             }
         }
     }
@@ -156,6 +199,17 @@ data class SyncedStorage(
 enum class SyncedPlanTier { Free, Basic, Premium }
 
 /**
+ * Whether [period] is the date of the plan the card names. ⚠ The plan shown is the realm's synced
+ * one, the period is this device's signed-in account's: another account may fund the realm, and
+ * its plan must not get this account's date under it.
+ */
+fun BillingPeriod.isFor(plan: SyncedPlanTier): Boolean = when (productId) {
+    CommerceProducts.BASIC -> plan == SyncedPlanTier.Basic
+    CommerceProducts.PREMIUM -> plan == SyncedPlanTier.Premium
+    else -> false
+}
+
+/**
  * What the Services card shows. [storage] is the **only** source of plan and usage;
  * [identity] is non-null exactly when this device holds a commerce session, and decides
  * whether billing/identity actions are offered.
@@ -169,6 +223,8 @@ enum class SyncedPlanTier { Free, Basic, Premium }
 data class ServicesCardState(
     val storage: SyncedStorage?,
     val identity: PublisherAccount.IdentityMethod?,
+    /** This device was signed in and commerce no longer accepts it, so "not signed in yet" would be false. */
+    val signInEnded: Boolean = false,
 ) {
     /** True when this device holds a commerce session, so billing actions may be offered. */
     val signedInHere: Boolean get() = identity != null
@@ -197,9 +253,11 @@ internal fun fundedStorage(status: StorageStatusModel?): SyncedStorage? =
 internal fun servicesCardState(
     account: PublisherAccount?,
     status: StorageStatusModel?,
+    endedSignIn: EndedSignIn? = null,
 ): ServicesCardState = ServicesCardState(
     storage = fundedStorage(status),
     identity = account?.identityMethod,
+    signInEnded = account == null && endedSignIn != null,
 )
 
 /**

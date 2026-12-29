@@ -83,7 +83,8 @@ interface InviteRegistry : OwnerScopedStore {
      * Register a fresh invite mailbox. [expiresAtMs] is the already-clamped
      * expiry (the route applies `min(requested, now + 7 d)`).
      * [maxOpenPerOwner] caps the owner's live (`OPEN`, unexpired) invites —
-     * checked atomically with the insert.
+     * checked atomically with the insert. ⚠ Revoking or answering one frees its place but keeps the row until expiry,
+     * so [STORED_PER_OPEN] times that many rows, in any state, is the bound on what one realm stores.
      */
     fun register(
         inviteId: String,
@@ -128,4 +129,9 @@ interface InviteRegistry : OwnerScopedStore {
 
     /** Number of records currently held (test/diagnostics hook). */
     fun recordCount(): Int
+
+    companion object {
+        /** Invites an owner may have stored, in any state, for each one it may have open. */
+        const val STORED_PER_OPEN: Int = 10
+    }
 }

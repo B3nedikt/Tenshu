@@ -17,6 +17,14 @@ import java.nio.ByteOrder
  * Extensions* for the HEVC payload), camera raw, WebP, AVIF — decodes here exactly as it does in
  * Photos.app. `javax.imageio` and Skia read neither HEIC nor raw (`drive-content-preview.md` §3.1).
  *
+ * ⚠⚠ **Camera raw takes its embedded preview when that covers the bound.** Windows' raw decoder (the
+ * Store's *Raw Image Extension*, LibRaw) develops the sensor data on demand — measured here, 1.2–2 s and
+ * ~1 GB of peak working set for a 50 MP raw through the scaler — while almost every camera also stores
+ * its own full-size JPEG rendering. So for a raw the preview is read instead whenever it is at least as
+ * large as what was asked for and has the frame's shape, and only otherwise is the raw developed
+ * (`desktop-windows-port.md` §3.13). A DNG goes to the raw decoder even where Windows' in-box DNG
+ * decoder would claim it, since that one reads only IFD 0 — usually a 256 px preview.
+ *
  * ⚠⚠ **This object must load on a JVM without `java.lang.foreign`**, like [WindowsDpapi]: every FFM
  * type lives in [WicBindings], reached only inside a `runCatching`, and every failure is an
  * [Outcome], never a throw.
@@ -99,6 +107,20 @@ object WicImageDecoder {
         MISSING_HEVC,
     }
 
+    /** Whether this PC decodes camera raw (DNG, CR2, CR3, NEF, ARW, …) and, when not, why. */
+    enum class RawSupport {
+        /** WIC's raw decoder decoded the probe image ([RawProbeSample]). */
+        OK,
+
+        /**
+         * WIC's raw decoder is missing or cannot decode the probe. ⚠ Windows registers its raw decoder
+         * (`Microsoft Raw Image Decoder`, in `windowscodecs.dll`) whether or not the Store's *Raw Image
+         * Extension* is installed — the decoder is a shim that hands every file to that extension — so only a
+         * decode tells. Either way the extension is what to install.
+         */
+        MISSING_RAW_EXTENSION,
+    }
+
     private val isWindows = System.getProperty("os.name").orEmpty().startsWith("Windows", ignoreCase = true)
 
     private val bindings: WicBindings? by lazy {
@@ -120,7 +142,7 @@ object WicImageDecoder {
         val b = bindings ?: return Outcome.Failed
         if (bytes.isEmpty()) return Outcome.NoCodec
         return try {
-            Outcome.Decoded(b.decodeArgb(bytes, longEdgeFor))
+            Outcome.Decoded(b.decodeArgb(bytes, longEdgeFor = longEdgeFor))
         } catch (e: Throwable) {
             failure(e)
         }
@@ -139,6 +161,25 @@ object WicImageDecoder {
         } catch (e: Throwable) {
             failure(e)
             null
+        }
+    }
+
+    /**
+     * [decode] for bytes the caller KNOWS are a camera raw (by the file's name): through WIC's raw decoder
+     * alone, never the sniff. ⚠⚠ Most raws are TIFFs, and WIC's TIFF decoder and the in-box DNG decoder match
+     * them too and read only IFD 0 — the camera's 160–256 px thumbnail. A thumbnail minted from that would be
+     * a stamp synced to every peer for good, so a raw the raw decoder cannot read (no *Raw Image Extension*)
+     * is [Outcome.NoCodec] or [Outcome.Failed], never that stamp.
+     */
+    fun decodeCameraRaw(bytes: ByteArray, maxLongEdge: Int = 0): Outcome {
+        val b = bindings ?: return Outcome.Failed
+        if (bytes.isEmpty()) return Outcome.NoCodec
+        return try {
+            Outcome.Decoded(
+                b.decodeArgb(bytes, GUID_CONTAINER_FORMAT_RAW) { w, h -> if (maxLongEdge > 0) maxLongEdge else maxOf(w, h) },
+            )
+        } catch (e: Throwable) {
+            failure(e)
         }
     }
 
@@ -166,38 +207,87 @@ object WicImageDecoder {
      */
     fun heifSupport(): HeifSupport? {
         val b = bindings ?: return null
-        fresh(probed)?.let { return it.answer }
-        synchronized(probeLock) {
-            fresh(probed)?.let { return it.answer }
-            val answer = probeHeif(b)
-            probed = Probe(answer, System.nanoTime())
-            return answer
+        return heifProbe.answer(b)
+    }
+
+    /**
+     * Whether this PC decodes camera raw, found by **decoding** a 32×32 DNG written on the spot
+     * ([RawProbeSample]) through WIC's raw decoder — asked for by its container format, so an in-box DNG
+     * decoder, where one exists, cannot answer for the *Raw Image Extension* that every other raw format
+     * needs. `null` when that cannot be asked (not Windows, no FFM, WIC itself erred).
+     *
+     * ⚠ Blocking and cached exactly like [heifSupport].
+     */
+    fun rawSupport(): RawSupport? {
+        val b = bindings ?: return null
+        return rawProbe.answer(b)
+    }
+
+    /**
+     * One probe's cached answer: [ok] for the life of the process, anything else — `null` included — for
+     * [PROBE_RETRY_MS].
+     */
+    private class CachedProbe<T : Any>(private val ok: T, private val ask: (WicBindings) -> T?) {
+        private class Answer<T>(val value: T?, val atNanos: Long)
+
+        @Volatile
+        private var last: Answer<T>? = null
+
+        fun answer(b: WicBindings): T? {
+            fresh(last)?.let { return it.value }
+            synchronized(this) {
+                fresh(last)?.let { return it.value }
+                val value = ask(b)
+                last = Answer(value, System.nanoTime())
+                return value
+            }
+        }
+
+        private fun fresh(answer: Answer<T>?): Answer<T>? = answer?.takeIf {
+            it.value == ok || System.nanoTime() - it.atNanos < PROBE_RETRY_MS * 1_000_000
         }
     }
 
-    private class Probe(val answer: HeifSupport?, val atNanos: Long)
-
-    private val probeLock = Any()
-
-    @Volatile
-    private var probed: Probe? = null
-
-    private fun fresh(probe: Probe?): Probe? = probe?.takeIf {
-        it.answer == HeifSupport.OK || System.nanoTime() - it.atNanos < PROBE_RETRY_MS * 1_000_000
+    private val heifProbe = CachedProbe(HeifSupport.OK) { b ->
+        val registered = runCatching { b.hasDecoderFor(GUID_CONTAINER_FORMAT_HEIF) }.getOrElse { return@CachedProbe null }
+        when {
+            !registered -> HeifSupport.MISSING_HEIF
+            decode(HeifProbeSample.bytes()) is Outcome.Decoded -> HeifSupport.OK
+            else -> HeifSupport.MISSING_HEVC
+        }
     }
 
-    private fun probeHeif(b: WicBindings): HeifSupport? {
-        val registered = runCatching { b.hasDecoderFor(GUID_CONTAINER_FORMAT_HEIF) }.getOrElse { return null }
-        if (!registered) return HeifSupport.MISSING_HEIF
-        return if (decode(HeifProbeSample.bytes()) is Outcome.Decoded) HeifSupport.OK else HeifSupport.MISSING_HEVC
+    private val rawProbe = CachedProbe(RawSupport.OK) { b -> probeRaw(b, RawProbeSample.bytes()) }
+
+    /**
+     * [rawSupport]'s question, uncached: does WIC's raw decoder — asked for by its container format — decode
+     * [sample]? `null` when WIC itself errs.
+     */
+    internal fun probeRaw(b: WicBindings, sample: ByteArray): RawSupport? {
+        val registered = runCatching { b.hasDecoderFor(GUID_CONTAINER_FORMAT_RAW) }.getOrElse { return null }
+        if (!registered) return RawSupport.MISSING_RAW_EXTENSION
+        val decoded = try {
+            b.decodeArgb(sample, GUID_CONTAINER_FORMAT_RAW) { w, h -> maxOf(w, h) }
+            true
+        } catch (e: Throwable) {
+            if (e is VirtualMachineError && e !is OutOfMemoryError) throw e
+            false
+        }
+        return if (decoded) RawSupport.OK else RawSupport.MISSING_RAW_EXTENSION
     }
 
-    /** How long a negative [heifSupport] answer stands before it is probed again. */
+    /** How long a negative [heifSupport] or [rawSupport] answer stands before it is probed again. */
     const val PROBE_RETRY_MS: Long = 60_000
 
     internal const val WINCODEC_ERR_COMPONENTNOTFOUND = 0x88982F50.toInt()
     internal const val WINCODEC_ERR_UNKNOWNIMAGEFORMAT = 0x88982F07.toInt()
     internal const val GUID_CONTAINER_FORMAT_HEIF = "E1E62521-6787-405B-A339-500715B5763F"
+
+    /** `GUID_ContainerFormatRaw`: Windows' camera-raw decoder, the *Raw Image Extension*'s way in. */
+    internal const val GUID_CONTAINER_FORMAT_RAW = "FE99CE60-F19C-433C-A3AE-00ACEFA9CA21"
+
+    /** `GUID_ContainerFormatAdng`: the in-box DNG decoder some Windows builds carry beside the raw one. */
+    internal const val GUID_CONTAINER_FORMAT_ADNG = "F3FF6D0D-38C0-41C4-B1FE-1F3824F17B84"
 
     /**
      * Where the stored pixel ([storedX], [storedY]) of a [width] × [height] image lands once EXIF
@@ -233,8 +323,9 @@ internal class WicException(val hresult: Int) : RuntimeException("HRESULT 0x%08X
  */
 internal class WicBindings private constructor(private val factory: MemorySegment) {
 
-    fun decodeArgb(bytes: ByteArray, longEdgeFor: (Int, Int) -> Int): WicImageDecoder.Image =
-        decodeWith(bytes, longEdgeFor) { arena, source, width, height, orientation ->
+    /** [container], when given, picks the decoder by its container format instead of letting WIC sniff. */
+    fun decodeArgb(bytes: ByteArray, container: String? = null, longEdgeFor: (Int, Int) -> Int): WicImageDecoder.Image =
+        decodeWith(bytes, longEdgeFor, container) { arena, source, width, height, orientation ->
             val argb = IntArray(Math.multiplyExact(width, height))
             forEachBand(arena, source, width, height) { band, y, rows ->
                 for (i in 0 until rows * width) argb[y * width + i] = overWhite(band[i])
@@ -243,7 +334,7 @@ internal class WicBindings private constructor(private val factory: MemorySegmen
         }
 
     fun decodeUprightBgra(bytes: ByteArray, longEdgeFor: (Int, Int) -> Int): WicImageDecoder.UprightBgra =
-        decodeWith(bytes, longEdgeFor) { arena, source, width, height, orientation ->
+        decodeWith(bytes, longEdgeFor, container = null) { arena, source, width, height, orientation ->
             val turn = orientation ?: 1
             val bgra = ByteArray(Math.multiplyExact(Math.multiplyExact(width, height), 4))
             forEachBand(arena, source, width, height) { band, y, rows ->
@@ -261,12 +352,40 @@ internal class WicBindings private constructor(private val factory: MemorySegmen
         }
 
     /**
-     * Frame 0 of [bytes], scaled and converted to 32bpp BGRA, handed to [read] with its size and its
-     * orientation; every COM object is released and the native copy of the bytes zeroed afterwards.
+     * [decodeOnce] with the decoder WIC sniffs — except for a TIFF-structured file, which is offered to the raw
+     * decoder first.
+     *
+     * ⚠⚠ **A raw TIFF is not left to the sniff.** WIC's TIFF decoder and Windows' in-box DNG decoder
+     * (`GUID_ContainerFormatAdng`) match a raw's header too and read only IFD 0, where a camera keeps its
+     * small preview (measured: a 400 × 300 DNG with a 160 × 120 IFD 0 preview came back 160 × 120). So the
+     * raw decoder is tried first; a plain TIFF, which it refuses, then goes to the sniff as before. ⚠ A DNG
+     * the raw decoder refuses is refused here too: the sniff would only give its IFD 0 stamp.
      */
     private fun <T> decodeWith(
         bytes: ByteArray,
         longEdgeFor: (Int, Int) -> Int,
+        container: String?,
+        read: (arena: Arena, source: MemorySegment, width: Int, height: Int, orientation: Int?) -> T,
+    ): T {
+        if (container == null && isTiff(bytes)) {
+            try {
+                return decodeOnce(bytes, longEdgeFor, WicImageDecoder.GUID_CONTAINER_FORMAT_RAW, read)
+            } catch (e: WicException) {
+                if (isDng(bytes)) throw e
+            }
+        }
+        return decodeOnce(bytes, longEdgeFor, container, read)
+    }
+
+    /**
+     * Frame 0 of [bytes] — or, for camera raw, the embedded preview when it covers the bound
+     * ([coveringPreview]) — scaled and converted to 32bpp BGRA, handed to [read] with its size and its
+     * orientation; every COM object is released and the native copy of the bytes zeroed afterwards.
+     */
+    private fun <T> decodeOnce(
+        bytes: ByteArray,
+        longEdgeFor: (Int, Int) -> Int,
+        container: String?,
         read: (arena: Arena, source: MemorySegment, width: Int, height: Int, orientation: Int?) -> T,
     ): T = Arena.ofConfined().use { arena ->
         val data = arena.allocate(bytes.size.toLong(), 8L)
@@ -275,20 +394,38 @@ internal class WicBindings private constructor(private val factory: MemorySegmen
         try {
             val stream = out(arena) { call(factory, FACTORY_CREATE_STREAM, PTR_ARG, it) }.also(held::add)
             hr(call(stream, STREAM_INITIALIZE_FROM_MEMORY, PTR_INT_ARGS, data, bytes.size))
-            val decoder = out(arena) {
-                call(
-                    factory, FACTORY_CREATE_DECODER_FROM_STREAM, PTR_PTR_INT_PTR_ARGS,
-                    stream, MemorySegment.NULL, WIC_DECODE_METADATA_CACHE_ON_DEMAND, it,
-                )
-            }.also(held::add)
+            val decoder = if (container == null) {
+                out(arena) {
+                    call(
+                        factory, FACTORY_CREATE_DECODER_FROM_STREAM, PTR_PTR_INT_PTR_ARGS,
+                        stream, MemorySegment.NULL, WIC_DECODE_METADATA_CACHE_ON_DEMAND, it,
+                    )
+                }.also(held::add)
+            } else {
+                out(arena) {
+                    call(factory, FACTORY_CREATE_DECODER, PTR_PTR_PTR_ARGS, guid(arena, container), MemorySegment.NULL, it)
+                }.also(held::add).also {
+                    hr(call(it, DECODER_INITIALIZE, PTR_INT_ARGS, stream, WIC_DECODE_METADATA_CACHE_ON_DEMAND))
+                }
+            }
             val frame = out(arena) { call(decoder, DECODER_GET_FRAME, INT_PTR_ARGS, 0, it) }.also(held::add)
             val orientation = orientationOf(arena, frame)
 
             val (width, height) = size(arena, frame)
             if (width <= 0 || height <= 0) throw WicException(E_FAIL)
-            val (outWidth, outHeight) = bounded(width, height, longEdgeFor(width, height))
+            val longEdge = longEdgeFor(width, height)
             var source = frame
-            if (outWidth != width || outHeight != height) {
+            var sourceWidth = width
+            var sourceHeight = height
+            if (isCameraRaw(arena, decoder)) {
+                coveringPreview(arena, decoder, width, height, longEdge)?.let { preview ->
+                    held.add(preview)
+                    source = preview
+                    size(arena, preview).let { (w, h) -> sourceWidth = w; sourceHeight = h }
+                }
+            }
+            val (outWidth, outHeight) = bounded(sourceWidth, sourceHeight, longEdge)
+            if (outWidth != sourceWidth || outHeight != sourceHeight) {
                 val scaler = out(arena) { call(factory, FACTORY_CREATE_BITMAP_SCALER, PTR_ARG, it) }.also(held::add)
                 hr(call(scaler, SCALER_INITIALIZE, SCALER_INIT_ARGS, source, outWidth, outHeight, WIC_INTERPOLATION_FANT))
                 source = scaler
@@ -323,6 +460,40 @@ internal class WicBindings private constructor(private val factory: MemorySegmen
             result == WicImageDecoder.WINCODEC_ERR_COMPONENTNOTFOUND -> false
             else -> throw WicException(result)
         }
+    }
+
+    /** Whether WIC chose a camera-raw decoder for these bytes: the raw one, or the in-box DNG one. */
+    private fun isCameraRaw(arena: Arena, decoder: MemorySegment): Boolean {
+        val format = arena.allocate(16L, 8L)
+        if (call(decoder, DECODER_GET_CONTAINER_FORMAT, PTR_ARG, format) < 0) return false
+        return RAW_CONTAINERS.any { format.mismatch(guid(arena, it)) == -1L }
+    }
+
+    /**
+     * A camera raw's embedded preview (`IWICBitmapDecoder::GetPreview`: the camera's own full-size JPEG, which
+     * Windows' raw decoder hands back without developing the sensor data) when it is at least as large as
+     * what is asked for — [longEdge], or the full [width] × [height] frame — and has the frame's shape;
+     * otherwise `null`, and the caller develops the raw frame itself.
+     *
+     * Measured on this port's dev PC: developing a 50 MP raw through the scaler takes 1.2–2 s and ~1 GB of peak
+     * working set, while a preview is a JPEG decode; a thumbnail, a viewer render and an index pass never need more than the preview carries.
+     *
+     * ⚠ Same shape or nothing: the preview is stored in the frame's own orientation, and the frame's
+     * orientation is what the caller turns by. A preview of another shape (a camera that stores it turned,
+     * or cropped to another aspect) would come out turned wrong or squeezed, so the frame wins.
+     */
+    private fun coveringPreview(arena: Arena, decoder: MemorySegment, width: Int, height: Int, longEdge: Int): MemorySegment? {
+        val slot = arena.allocate(PTR)
+        if (call(decoder, DECODER_GET_PREVIEW, PTR_ARG, slot) < 0) return null
+        val preview = slot.get(PTR, 0L)
+        if (preview == MemorySegment.NULL) return null
+        val (w, h) = runCatching { size(arena, preview) }.getOrDefault(0 to 0)
+        val needed = if (longEdge > 0) minOf(longEdge, maxOf(width, height)) else maxOf(width, height)
+        val sameShape = w > 0 && h > 0 && (w >= h) == (width >= height) &&
+            Math.abs(w.toDouble() / h - width.toDouble() / height) <= PREVIEW_ASPECT_TOLERANCE * width / height
+        if (sameShape && maxOf(w, h) >= needed) return preview
+        release(preview)
+        return null
     }
 
     private fun size(arena: Arena, source: MemorySegment): Pair<Int, Int> {
@@ -511,6 +682,39 @@ internal class WicBindings private constructor(private val factory: MemorySegmen
             return w to h
         }
 
+        /**
+         * Whether [bytes] are a DNG: a TIFF whose IFD 0 carries `DNGVersion` (tag 50706). Bounds-checked
+         * throughout — these are untrusted bytes — and anything malformed is "no".
+         */
+        internal fun isDng(bytes: ByteArray): Boolean {
+            val order = tiffOrder(bytes) ?: return false
+            val buffer = ByteBuffer.wrap(bytes).order(order)
+            val ifd = buffer.getInt(4).toLong() and 0xFFFFFFFFL
+            if (ifd + 2 > bytes.size) return false
+            val count = buffer.getShort(ifd.toInt()).toInt() and 0xFFFF
+            for (i in 0 until count) {
+                val entry = ifd + 2 + i * 12L
+                if (entry + 12 > bytes.size) return false
+                if ((buffer.getShort(entry.toInt()).toInt() and 0xFFFF) == TAG_DNG_VERSION) return true
+            }
+            return false
+        }
+
+        private const val TAG_DNG_VERSION = 50706
+
+        /** Whether [bytes] open as a classic TIFF (`II*\0` or `MM\0*`) — the frame most camera raws use. */
+        internal fun isTiff(bytes: ByteArray): Boolean = tiffOrder(bytes) != null
+
+        private fun tiffOrder(bytes: ByteArray): ByteOrder? {
+            if (bytes.size < 8) return null
+            val order = when {
+                bytes[0] == 'I'.code.toByte() && bytes[1] == 'I'.code.toByte() -> ByteOrder.LITTLE_ENDIAN
+                bytes[0] == 'M'.code.toByte() && bytes[1] == 'M'.code.toByte() -> ByteOrder.BIG_ENDIAN
+                else -> return null
+            }
+            return order.takeIf { ByteBuffer.wrap(bytes).order(order).getShort(2).toInt() == 42 }
+        }
+
         /** A non-premultiplied ARGB pixel composited over white, opaque. */
         internal fun overWhite(pixel: Int): Int {
             val a = pixel ushr 24
@@ -589,7 +793,19 @@ internal class WicBindings private constructor(private val factory: MemorySegmen
         // IWICBitmapDecoder: IUnknown (0–2), QueryCapability 3, Initialize 4, GetContainerFormat 5,
         // GetDecoderInfo 6, CopyPalette 7, GetMetadataQueryReader 8, GetPreview 9,
         // GetColorContexts 10, GetThumbnail 11, GetFrameCount 12, GetFrame 13.
+        internal const val DECODER_INITIALIZE = 4
+        internal const val DECODER_GET_CONTAINER_FORMAT = 5
+        internal const val DECODER_GET_PREVIEW = 9
         internal const val DECODER_GET_FRAME = 13
+
+        /** The container formats whose embedded preview [coveringPreview] may use. */
+        private val RAW_CONTAINERS = listOf(
+            WicImageDecoder.GUID_CONTAINER_FORMAT_RAW,
+            WicImageDecoder.GUID_CONTAINER_FORMAT_ADNG,
+        )
+
+        /** How far a preview's aspect may stray from the frame's, as a fraction of it (a few px of crop). */
+        private const val PREVIEW_ASPECT_TOLERANCE = 0.02
 
         // IWICBitmapSource: IUnknown (0–2), GetSize 3, GetPixelFormat 4, GetResolution 5,
         // CopyPalette 6, CopyPixels 7. Its children continue at 8.

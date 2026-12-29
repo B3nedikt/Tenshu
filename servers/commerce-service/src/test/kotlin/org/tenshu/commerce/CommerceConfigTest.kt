@@ -176,4 +176,14 @@ class CommerceConfigTest {
         assertEquals(StorageTiers.BASIC_BYTES, ProductCatalog.credentialQuotaBytes(ProductCatalog.BASIC, ProductCatalog.PREMIUM, top))
         assertEquals(top, ProductCatalog.credentialQuotaBytes("tenshu.drive.custom", "tenshu.drive.custom", top), "a configured top tier keeps its quota")
     }
+
+    /** Read as "unset", a typo turned the development mode on. */
+    @Test
+    fun devMode_mustBeTrueOrFalse() {
+        for (value in listOf("flase", "0", "no", "off")) {
+            assertFailsWith<IllegalArgumentException>(value) { CommerceConfig.fromEnv(env(mapOf("DEV_MODE" to value))) }
+        }
+        assertEquals(false, CommerceConfig.fromEnv(env(mapOf("DEV_MODE" to " False "))).devMode)
+        assertEquals(true, CommerceConfig.fromEnv(env(mapOf("DEV_MODE" to ""))).devMode)
+    }
 }

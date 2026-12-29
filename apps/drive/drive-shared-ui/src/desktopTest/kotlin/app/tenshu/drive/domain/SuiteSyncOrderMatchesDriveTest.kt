@@ -44,7 +44,7 @@ class SuiteSyncOrderMatchesDriveTest {
     fun everyAccountWideProblem_isNamedTheSameWay() {
         for (connectivity in connectivities) {
             for ((hasPlan, used, limit) in storages) {
-                for (fenced in listOf(false, true)) {
+                for ((fenced, held) in listOf(false to false, true to false, false to true, true to true)) {
                     val drive = SyncBanner.evaluate(
                         storage = StorageStatusModel(
                             hasStorage = hasPlan,
@@ -54,16 +54,22 @@ class SuiteSyncOrderMatchesDriveTest {
                         ),
                         health = syncHealthModelOf(connectivity),
                         fence = SchemaFenceModel(fenced = fenced),
+                        held = if (held) listOf("s") else emptyList(),
                     )
                     val shared = evaluateSuiteSyncProblem(
-                        reason = if (fenced) UnreachableReason.Fenced(update = null) else null,
+                        // `ControlReachability` reports the fence over a hold.
+                        reason = when {
+                            fenced -> UnreachableReason.Fenced(update = null)
+                            held -> UnreachableReason.Held(update = null)
+                            else -> null
+                        },
                         connectivity = connectivity,
                         storage = realmStorage(hasPlan, used, limit),
                     )
                     assertEquals(
                         kindOf(drive),
                         kindOf(shared),
-                        "connectivity=$connectivity plan=$hasPlan used=$used/$limit fenced=$fenced",
+                        "connectivity=$connectivity plan=$hasPlan used=$used/$limit fenced=$fenced held=$held",
                     )
                 }
             }
@@ -80,6 +86,7 @@ class SuiteSyncOrderMatchesDriveTest {
         SyncBannerState.Locked -> "locked"
         SyncBannerState.DeviceUnrecognized -> "deviceUnrecognized"
         is SyncBannerState.NeedsUpdate -> "fenced"
+        is SyncBannerState.UpdatePending -> "held"
         SyncBannerState.LocalOnly -> "noPlan"
         is SyncBannerState.StorageFull -> "storageFull"
         SyncBannerState.NeedsAttention -> "needsAttention"
@@ -92,7 +99,11 @@ class SuiteSyncOrderMatchesDriveTest {
         SuiteSyncProblem.Locked -> "locked"
         SuiteSyncProblem.DeviceUnrecognized -> "deviceUnrecognized"
         is SuiteSyncProblem.Control ->
-            if (problem.reason is UnreachableReason.Fenced) "fenced" else "control"
+            when (problem.reason) {
+                is UnreachableReason.Fenced -> "fenced"
+                is UnreachableReason.Held -> "held"
+                else -> "control"
+            }
         SuiteSyncProblem.NoPlan -> "noPlan"
         is SuiteSyncProblem.StorageFull -> "storageFull"
         SuiteSyncProblem.NeedsAttention -> "needsAttention"

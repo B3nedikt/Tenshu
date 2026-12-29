@@ -5,6 +5,10 @@ import org.tenshu.core.common.module.service
 import org.tenshu.core.common.module.tModule
 import org.tenshu.photo.AddToAlbum
 import org.tenshu.photo.ClearPhotoEdit
+import org.tenshu.photo.client.impl.ClearPhotoCaptionRo
+import org.tenshu.photo.client.impl.SetPhotoCaptionRo
+import org.tenshu.photo.ClearPhotoCaption
+import org.tenshu.photo.SetPhotoCaption
 import org.tenshu.photo.ClearTrashedPhoto
 import org.tenshu.photo.SetPhotoEdit
 import org.tenshu.photo.RecordTrashedPhoto
@@ -92,5 +96,17 @@ val photoServiceClientModule = tModule {
         interfaceClass = ClearPhotoEdit::class,
         protocolSchema = ClearPhotoEdit.Schema,
         roFactory = ::ClearPhotoEditRo,
+    )
+
+    operation(
+        interfaceClass = SetPhotoCaption::class,
+        protocolSchema = SetPhotoCaption.Schema,
+        roFactory = ::SetPhotoCaptionRo,
+    )
+
+    operation(
+        interfaceClass = ClearPhotoCaption::class,
+        protocolSchema = ClearPhotoCaption.Schema,
+        roFactory = ::ClearPhotoCaptionRo,
     )
 }

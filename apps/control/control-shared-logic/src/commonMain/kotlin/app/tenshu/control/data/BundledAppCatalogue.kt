@@ -177,6 +177,8 @@ object BundledAppCatalogue {
             clients = listOf(
                 ClientBinding.AndroidPackage("app.tenshu.calendar.android"),
                 ClientBinding.MacCodeSignature("app.tenshu.calendar.ios"),
+                // Partner Center's reserved Package/Identity/Name; must equal calendar-desktop's tenshu.msix.identityName.
+                ClientBinding.WindowsPackage("62647B3nedikt.TenshuCalendar"),
                 ClientBinding.LinuxInstallDir("calendar"),
             ),
         ),
@@ -188,11 +190,16 @@ object BundledAppCatalogue {
                 ClientBinding.LinuxInstallDir("contacts"),
             ),
         ),
-        // Mail: desktop only for now, so a Mac binding and nothing else. ⚠⚠ Add its Android
-        // package here only together with its pinned signing key (`FirstPartyCallerCoverageTest`).
+        // Mail: internal on desktop, Android and iOS (one identifier for desktop and iOS, the rule
+        // above), in no release (mail-private-email-service.md §9).
+        // ⚠⚠ Its Android package has no Play key: it is in `FirstPartySigning.UNLISTED_PACKAGES`,
+        // admitted by the side-channel key or Control's own signer only. An Android binding here
+        // must be in that table or the Play one (`FirstPartyCallerCoverageTest`), or Control refuses
+        // the app on every call.
         FirstPartyApp(
             manifest = BundledAppManifestSource.MAIL_MANIFEST,
             clients = listOf(
+                ClientBinding.AndroidPackage("app.tenshu.mail.android"),
                 ClientBinding.MacCodeSignature("app.tenshu.mail.ios"),
             ),
         ),

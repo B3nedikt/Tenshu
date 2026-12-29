@@ -27,6 +27,15 @@
 # other app talks to.
 TENSHU_APP_KEYS="control drive maps home calendar timeline mia photos fit contacts"
 
+# Apps a developer builds and installs on their OWN devices but that are in no release: never in
+# TENSHU_APP_KEYS, so macos-release.sh, the Android/desktop loops and every store script stay blind
+# to them. reinstall-all-apps.sh takes them by name (`--apps mail`) or when the phone already
+# carries them, and the iOS half of reset-local-device-state.sh wipes them (`ios_bundles`).
+# ⚠⚠ Mail: a released build without the mail service drops mail rows for good, so no release may
+# carry Mail until every released client carries its schema (mail-private-email-service.md §3.6).
+# A row here carries `-` in every column of a platform it has no dev build for.
+TENSHU_DEV_APP_KEYS="mail"
+
 # key → android-package | gradle-module | desktop-module | desktop-task |
 #       desktop-bundle | expected-nested-helpers | ios-dir | ios-scheme | ios-bundle
 #
@@ -63,7 +72,11 @@ app_spec() {
     photos)   echo "app.tenshu.photos.android|:photos-android|:photos-desktop|packageDesktopApp|TenshuPhotos.app|3|ios/photos-ios|PhotosIos|app.tenshu.photos.ios" ;;
     fit)      echo "app.tenshu.fit.android|:fit-android|:fit-desktop|packageDesktopApp|TenshuFit.app|3|ios/fit-ios|FitIos|app.tenshu.fit.ios" ;;
     contacts) echo "app.tenshu.contacts.android|:contacts-android|:contacts-desktop|packageDesktopApp|TenshuContacts.app|3|ios/contacts-ios|ContactsIos|app.tenshu.contacts.ios" ;;
-    *) echo "app-catalogue: unknown app '$1' (expected one of: ${TENSHU_APP_KEYS})" >&2; return 2 ;;
+    # Dev-only (TENSHU_DEV_APP_KEYS): Android and iOS. ⚠ No desktop columns although
+    # `:mail-desktop` exists: it has no icon and no pinned helper count, and nothing here has
+    # packaged it yet.
+    mail)     echo "app.tenshu.mail.android|:mail-android|-|-|-|-|ios/mail-ios|MailIos|app.tenshu.mail.ios" ;;
+    *) echo "app-catalogue: unknown app '$1' (expected one of: ${TENSHU_APP_KEYS} ${TENSHU_DEV_APP_KEYS})" >&2; return 2 ;;
   esac
 }
 
@@ -112,10 +125,21 @@ app_has_ios() {
   [ "$(app_field "$1" iosDir)" != "-" ]
 }
 
-# Every iOS bundle id — only for apps that HAVE an iOS target.
+# Does this app have an Android / desktop build? Only a dev-only row may say `-` here (the
+# selftest refuses it in TENSHU_APP_KEYS), and the Android and desktop loops must ask first, for the
+# reason app_has_ios gives.
+app_has_android() {
+  [ "$(app_field "$1" androidPkg)" != "-" ]
+}
+app_has_desktop() {
+  [ "$(app_field "$1" desktopTask)" != "-" ]
+}
+
+# Every iOS bundle id — only for apps that HAVE an iOS target, the dev-only ones included: a wipe
+# of the phone must not leave Mail's sandbox standing.
 ios_bundles() {
   local app
-  for app in ${TENSHU_APP_KEYS}; do
+  for app in ${TENSHU_APP_KEYS} ${TENSHU_DEV_APP_KEYS}; do
     app_has_ios "$app" || continue
     app_field "$app" iosBundle
   done
@@ -177,7 +201,7 @@ app_catalogue_selftest() {
   repo_root="${1:?app_catalogue_selftest needs the repo root}"
   smoke="${repo_root}/scripts/ios-smoke.sh"
 
-  for app in ${TENSHU_APP_KEYS}; do
+  for app in ${TENSHU_APP_KEYS} ${TENSHU_DEV_APP_KEYS}; do
     fields="$(app_spec "$app")" || return 2
     if [ "$(printf '%s\n' "$fields" | awk -F'|' '{print NF}')" -ne 9 ]; then
       echo "app-catalogue: row '$app' does not have 9 fields" >&2
@@ -185,6 +209,14 @@ app_catalogue_selftest() {
       continue
     fi
     [ -n "$(app_field "$app" androidPkg)" ] || { echo "app-catalogue: '$app' has no android package" >&2; rc=1; }
+    # ⚠ Only a dev-only row may lack an Android or desktop build: every released app has both.
+    case " ${TENSHU_APP_KEYS} " in
+      *" $app "*)
+        if ! app_has_android "$app" || ! app_has_desktop "$app"; then
+          echo "app-catalogue: '$app' is a released app with a '-' Android or desktop column" >&2
+          rc=1
+        fi ;;
+    esac
 
     # The iOS columns must match ios-smoke.sh, or one of the two scripts is
     # acting on an app the other cannot see. Both directions are checked: a row

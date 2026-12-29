@@ -26,7 +26,7 @@ import app.tenshu.drive.data.ShareModel
 import app.tenshu.drive.data.SharedFolderEntry
 import app.tenshu.drive.data.SharedFolderModel
 import app.tenshu.ingest.backup.StorageStatusModel
-import app.tenshu.drive.data.StreamingContentHandle
+import org.tenshu.sync.StreamingContentHandle
 import app.tenshu.drive.data.UploadProgress
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow

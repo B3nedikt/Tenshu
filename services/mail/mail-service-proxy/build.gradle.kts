@@ -11,7 +11,7 @@ kotlin {
 
     android {
         namespace = "org.tenshu.mail.proxy"
-        compileSdk = 37
+        compileSdk { version = release(37) { minorApiLevel = 2 } }
         minSdk = 24
     }
 
@@ -52,6 +52,14 @@ kotlin {
                 implementation(project(":mail-service-test-utils"))
                 // RestMailRelayClientTest: what the client sends, with no server.
                 implementation(libs.ktorClientMock)
+            }
+        }
+        getByName("jvmTest") {
+            dependencies {
+                // ImapClientServerTest: the IMAP client against a real server, in the test's JVM.
+                implementation(libs.greenmail)
+                // JvmImapConnectorTlsTest: certificates for a test TLS server.
+                implementation(libs.bouncycastlePkix)
             }
         }
     }

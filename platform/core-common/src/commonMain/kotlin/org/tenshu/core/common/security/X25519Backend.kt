@@ -9,7 +9,7 @@ package org.tenshu.core.common.security
 // Backend per platform:
 //   - JVM (desktop + Android): BouncyCastle (`X25519PrivateKeyParameters`,
 //     `X25519PublicKeyParameters`, `X25519Agreement`).
-//   - JS: `@noble/curves/ed25519`'s `x25519` export — same package as
+//   - JS: `@noble/curves/ed25519.js`'s `x25519` export — same package as
 //     Ed25519, no extra bundle cost.
 //   - iOS: libsodium via cinterop (`CryptoBackendsModule.ios.kt`), for the
 //     reason given on `Ed25519Backend` — CryptoKit is unreachable from K/N.

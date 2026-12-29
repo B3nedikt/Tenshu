@@ -40,6 +40,8 @@ class PhotoSearchScreenTest {
         state: PhotoSearchUiState,
         onRetry: () -> Unit = {},
         onReturn: () -> Unit = {},
+        onLookUpOnline: () -> Unit = {},
+        onPick: (app.tenshu.photos.model.OnlinePlace) -> Unit = {},
     ) = @androidx.compose.runtime.Composable {
         TenshuTheme {
             PhotoSearchScreen(
@@ -50,6 +52,8 @@ class PhotoSearchScreenTest {
                 onBack = {},
                 onRetry = onRetry,
                 onReturn = onReturn,
+                onLookUpOnline = onLookUpOnline,
+                onPickOnlinePlace = onPick,
             )
         }
     }
@@ -309,5 +313,50 @@ class PhotoSearchScreenTest {
 
         onNodeWithText("No photos match \"do\".").assertDoesNotExist()
         onNodeWithText("Search by file name.").assertDoesNotExist()
+    }
+
+    // ── `photos-feature-onboarding.md` §19: find places by name online ─────────────────────────────
+
+    private val noSuchPlace = app.tenshu.photos.model.PlaceQuery(listOf("Lisbon"), anchored = true)
+
+    @Test
+    fun anUnknownPlaceOffersTheOnlineLookup() = runComposeUiTest(effectContext = NoMotion) {
+        var asked = 0
+        setContent(
+            screen(
+                PhotoSearchUiState(
+                    query = "in Lisbon",
+                    settled = true,
+                    placeStatus = app.tenshu.photos.model.PlaceSearchStatus.NoSuchPlace(noSuchPlace),
+                    countryStatus = app.tenshu.photos.model.CountrySearchStatus.NoSuchCountry(noSuchPlace),
+                    canLookUpOnline = true,
+                ),
+                onLookUpOnline = { asked++ },
+            )
+        )
+        onNodeWithText("Look it up online").performClick()
+        runOnIdle { assertEquals(1, asked) }
+    }
+
+    @Test
+    fun aPlaceFoundOnlineIsNamed_withAChipPerOtherPlace() = runComposeUiTest(effectContext = NoMotion) {
+        val texas = app.tenshu.photos.model.OnlinePlace("Paris", "city", "US", "United States", 33.0, -96.0, 34.0, -95.0)
+        var picked: app.tenshu.photos.model.OnlinePlace? = null
+        setContent(
+            screen(
+                PhotoSearchUiState(
+                    query = "in Paris",
+                    settled = true,
+                    hits = listOf(PhotoHit(photo("IMG_0001.jpg"), setOf(PhotoHitSource.ONLINE_PLACE), matchedOnlinePlace = "Paris, France")),
+                    onlineStatus = app.tenshu.photos.model.OnlinePlaceStatus.Matched("Paris", "France", listOf(texas)),
+                ),
+                onPick = { picked = it },
+            )
+        )
+        onNodeWithText("In Paris, France (looked up online).").assertExists()
+        onNodeWithText("in Paris, France (online)").assertExists()
+        onNodeWithText("Look it up online").assertDoesNotExist()
+        onNodeWithText("Paris, United States").performClick()
+        runOnIdle { assertEquals(texas, picked) }
     }
 }

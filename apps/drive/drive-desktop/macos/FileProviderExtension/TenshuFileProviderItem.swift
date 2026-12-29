@@ -28,10 +28,34 @@ final class TenshuFileProviderItem: NSObject, NSFileProviderItem {
 
     var filename: String { file.name }
 
+    /// The realm has files and folders and nothing else, and the type has to agree with which
+    /// one this is: the system does not support an item changing between the two.
+    ///
+    /// - A folder whose name is a *declared* package type (`.rtfd`, `.app`) is that package, so
+    ///   Finder shows the document it was dragged in as. Any other dotted folder name is a
+    ///   plain folder; asking for a type "conforming to package" would invent one for it.
+    /// - A file whose name is a package type is plain data, never a directory type.
+    ///
+    /// ⚠⚠ The package lookup has to ask for a package. `UTType(filenameExtension:)` alone looks
+    /// among *data* types, finds none for `rtfd`, and answers with an invented one: every
+    /// package then came back as a plain folder, the system refused the answer as a different
+    /// kind of item from the one it had asked to create, and the retry split the package in two.
     var contentType: UTType {
-        if file.isFolder { return .folder }
         let ext = (file.name as NSString).pathExtension
-        return UTType(filenameExtension: ext) ?? .data
+        if file.isFolder {
+            if !ext.isEmpty, let package = UTType(filenameExtension: ext, conformingTo: .package),
+               package.isDeclared { return package }
+            return .folder
+        }
+        if let named = UTType(filenameExtension: ext), !named.conforms(to: .directory) { return named }
+        return .data
+    }
+
+    /// Whether a template of this type is created as a realm folder: a folder, or a package,
+    /// which is a directory whose contents the system then creates inside it one by one.
+    static func isDirectoryLike(_ type: UTType?) -> Bool {
+        guard let type = type else { return false }
+        return type.conforms(to: .directory) || type.conforms(to: .package)
     }
 
     var capabilities: NSFileProviderItemCapabilities {
@@ -47,14 +71,37 @@ final class TenshuFileProviderItem: NSObject, NSFileProviderItem {
         }
         let shared: NSFileProviderItemCapabilities =
             [.allowsReading, .allowsRenaming, .allowsReparenting, .allowsDeleting]
-        return file.isFolder
-            ? shared.union([.allowsContentEnumerating, .allowsAddingSubItems])
-            // ⚠ `.allowsEvicting` is what lets "Remove Download" (and the system, under disk
-            // pressure) turn a downloaded file back into an online-only one. Without it every
-            // file opened once stays on disk for good — measured: eviction refused with -2008.
-            // (Deprecated since macOS 13 in favour of `contentPolicy`, and still what the system
-            // honoured on macOS 26 — eviction worked with this flag and not without it.)
-            : shared.union([.allowsWriting, .allowsEvicting])
+        if file.isFolder { return shared.union([.allowsContentEnumerating, .allowsAddingSubItems]) }
+        // Kept (§5c): not evictable. Finder still lists "Remove Download" and answers it
+        // "cannot be evicted" (seen on macOS 27.2).
+        if file.kept != nil { return shared.union([.allowsWriting]) }
+        // ⚠ `.allowsEvicting` is what lets "Remove Download" (and the system, under disk
+        // pressure) turn a downloaded file back into an online-only one. Without it every
+        // file opened once stays on disk for good — measured: eviction refused with -2008.
+        // (Deprecated since macOS 13 in favour of `contentPolicy`, and still what the system
+        // honoured on macOS 26 — eviction worked with this flag and not without it.)
+        return shared.union([.allowsWriting, .allowsEvicting])
+    }
+
+    /// Keep Downloaded (proposal §5c). A kept item is downloaded before it is read, follows remote
+    /// changes, and is never evicted. Every kept item says so itself, whether it was chosen or a
+    /// folder above it was, so nothing depends on a child inheriting.
+    ///
+    /// ⚠ Something shared with this account is explicitly lazy: it can sit in a kept personal
+    /// folder, and inheriting from it would be a per-device pin for a share, which does not exist
+    /// (drive-shared-placements.md §8 Q8).
+    var contentPolicy: NSFileProviderContentPolicy {
+        if file.kept != nil { return .downloadEagerlyAndKeepDownloaded }
+        if file.access == "placement" || file.access == "read-only" { return .downloadLazily }
+        return .inherited
+    }
+
+    /// What the two Finder actions' activation rules read (Info.plist, `NSExtensionFileProviderActions`):
+    /// "no" offers Keep Downloaded, "self" offers its undo, and "folder" offers neither, since the
+    /// folder above is what to change. Absent for the root and for anything shared with this account.
+    var userInfo: [AnyHashable: Any]? {
+        if file.id == TenshuId.root || file.access == "placement" || file.access == "read-only" { return nil }
+        return [KeepDownloaded.userInfoKey: file.kept ?? "no"]
     }
 
     /// Finder's own marks for shared items: a folder shared with this account and everything in it, or a folder
@@ -82,7 +129,7 @@ final class TenshuFileProviderItem: NSObject, NSFileProviderItem {
     var itemVersion: NSFileProviderItemVersion {
         let metadata = [
             Self.presentationRevision,
-            file.isFolder ? "d" : "f", file.parentId, file.name, file.access ?? "-",
+            file.isFolder ? "d" : "f", file.parentId, file.name, file.access ?? "-", file.kept ?? "-",
             // "-" for absent: nil and the Unix epoch are different dates to Finder.
             file.createdAtMillis.map(String.init) ?? "-",
             file.modifiedAtMillis.map(String.init) ?? "-",
@@ -98,7 +145,15 @@ final class TenshuFileProviderItem: NSObject, NSFileProviderItem {
     /// a different content type. The system keeps what it was told until the metadata version
     /// moves, so without this a change here reaches only items that happen to change anyway
     /// (measured: files listed before `.allowsEvicting` was added stayed un-evictable).
-    private static let presentationRevision = "3"
+    private static let presentationRevision = "6"
+
+    /// The content half of `version` as Control compares it (hex of the digest it was built
+    /// from), or `nil` when the system has never had this item in sync and has nothing to name.
+    static func baseContent(of version: NSFileProviderItemVersion) -> String? {
+        let content = version.contentVersion
+        if content.isEmpty || content == NSFileProviderItemVersion.beforeFirstSyncComponent { return nil }
+        return content.map { String(format: "%02x", $0) }.joined()
+    }
 
     private static func digest(_ text: String) -> Data {
         Data(SHA256.hash(data: Data(text.utf8)))

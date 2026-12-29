@@ -6,7 +6,11 @@ import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.application
 import io.ktor.server.routing.get
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
+import org.tenshu.sync.relay.storage.BlobIo
 
 /**
  * `GET /health` — **can this relay accept a write**, not merely *is the process up*.
@@ -29,6 +33,10 @@ import kotlinx.serialization.Serializable
  * index row would go unwatched. So the probes are a **list**, and every one of them must pass
  * (`hosting-provider-economics.md` D10).
  *
+ * ⚠ The route carries no credential and each check is a billed write to the bucket, so one verdict is
+ * served for [HEALTH_VERDICT_REUSE_MS]: however often it is called, the probes run at most that often,
+ * and one at a time.
+ *
  * ⚠ It reports the **binary** question. Whether the disk is at 70 % or 95 % is monitoring's job
  * (ST-0), not this route's — a health check that goes red early is a health check people learn to
  * ignore.
@@ -38,24 +46,40 @@ import kotlinx.serialization.Serializable
  * and a false red. A production relay always has one; `durable:false` in production means
  * `DATABASE_URL` is unset: every restart wipes the registrations, and every paired device gets a 401.
  */
-fun Route.configureHealthRouting(probes: List<HealthProbe>) {
+fun Route.configureHealthRouting(
+    probes: List<HealthProbe>,
+    nowMs: () -> Long = System::currentTimeMillis,
+) {
+    val checking = Mutex()
+    var checkedAtMs: Long? = null
+    var healthy = false
     get("/health") {
         if (probes.isEmpty()) {
             call.respond(HttpStatusCode.OK, HealthResponse(status = "ok", durable = false))
             return@get
         }
-        // Every probe, not the first failure: a relay whose bucket is fine and whose volume is full
-        // is degraded, and so is the reverse. `firstNotNullOfOrNull` would stop early, which is
-        // fine for the verdict but loses the other probe's diagnosis from the log.
-        val failures = probes.mapNotNull { probe ->
-            runCatching { probe.probe() }.exceptionOrNull()?.let { probe.name to it }
+        val ok = checking.withLock {
+            val age = checkedAtMs?.let { nowMs() - it }
+            if (age == null || age !in 0 until HEALTH_VERDICT_REUSE_MS) {
+                // Every probe, not the first failure: a relay whose bucket is fine and whose volume is full
+                // is degraded, and so is the reverse. `firstNotNullOfOrNull` would stop early, which is
+                // fine for the verdict but loses the other probe's diagnosis from the log.
+                val failures = withContext(BlobIo.health) {
+                    probes.mapNotNull { probe ->
+                        runCatching { probe.probe() }.exceptionOrNull()?.let { probe.name to it }
+                    }
+                }
+                failures.forEach { (name, failure) ->
+                    application.log.error("Health probe '$name' failed — it rejected a write", failure)
+                }
+                healthy = failures.isEmpty()
+                checkedAtMs = nowMs()
+            }
+            healthy
         }
-        if (failures.isEmpty()) {
+        if (ok) {
             call.respond(HttpStatusCode.OK, HealthResponse(status = "ok", durable = true))
         } else {
-            failures.forEach { (name, failure) ->
-                application.log.error("Health probe '$name' failed — it rejected a write", failure)
-            }
             call.respond(
                 HttpStatusCode.ServiceUnavailable,
                 HealthResponse(status = "degraded", durable = true),
@@ -63,6 +87,9 @@ fun Route.configureHealthRouting(probes: List<HealthProbe>) {
         }
     }
 }
+
+/** How long one `/health` verdict is served before the probes run again. Well under any monitor's interval. */
+internal const val HEALTH_VERDICT_REUSE_MS: Long = 5_000
 
 /**
  * One named durable-write check. The name reaches the **log only** — never the response, which

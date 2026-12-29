@@ -95,19 +95,10 @@ internal class ImportMailMessageImplementation(
         val reading = ImportedReading.of(mime, raw.size.toLong(), messageId, components.readerVersion, draft = filing.draft)
             ?: throw sessionContext.invalid(ImportMailMessage.Params.DATA, InvalidParameter.Reasons.OUT_OF_RANGE)
 
-        // The bytes, then the rows that name them, then the message. ⚠ Derived ids a removed row may
-        // have named: off the sweep's list first.
-        sessionContext.keepMailBytes(store.fileDatabase, reading.rows)
-        reading.writeBytes(store)
-        // The file's bytes as they are, always: the size check above (`MailMime.MAX_BYTES`) is the
-        // only limit, so no message is imported without its source.
-        store.fileDatabase.writeRawByteArray(MailAttachment.localPathOf(reading.source.blobId), raw)
         // ⚠⚠ This device wrote the draft's version, so it may keep it and build on it as on one of its
         // own; another device copies it first (§3.8). `removeOwnSupersededVersions` never collects
         // it, since two devices importing one file both mint it.
-        if (filing.draft) store.markMinted(reading.contentId)
-        store.fileDatabase.awaitWrites()
-        val rows = reading.rows.map { sessionContext.saveMailAttachmentRow(it) }
+        val rows = sessionContext.keepInternetMessage(store, raw, reading, minted = filing.draft)
 
         // The user's own Gmail labels, only when the caller has seen the export is in English.
         // Made before the message is written, so a failure leaves no message without them.
@@ -141,10 +132,10 @@ internal class ImportMailMessageImplementation(
                         // A draft, whose `sentAt` is `0`, is ordered by when it was written.
                         editedAtEpochMs = if (draft) sentAt else 0L,
                         folder = filing.folder,
-                        // As the exporter had it, but never unread in Trash: Gmail's spam is mostly
-                        // unread, and a count of it helps no one. The user's own mark later wins.
+                        // As the exporter had it, but never unread in Trash or Spam: Gmail's spam is
+                        // mostly unread, and a count of it helps no one. The user's own mark later wins.
                         // ⚠ A draft is never unread: nothing arrived.
-                        read = !marks.unread || filing.folder == MailFolder.TRASH || draft,
+                        read = !marks.unread || filing.folder == MailFolder.TRASH || filing.folder == MailFolder.SPAM || draft,
                         // Every register stamp stays `0`: the user has not touched it.
                     ),
                 ),
@@ -162,8 +153,8 @@ internal class ImportMailMessageImplementation(
 
     /**
      * Whose an imported message is and where it is filed.
-     * - Gmail's Trash and Spam go to Trash (there is no Spam folder yet, and Trash keeps what it
-     *   holds). Its Sent is the user's, in Sent unless it was also in the Inbox.
+     * - Gmail's Spam goes to Spam (D14), and its Trash to Trash; a message in both to Trash, the
+     *   user's later decision. Its Sent is the user's, in Sent unless it was also in the Inbox.
      * - Where the exporter said nothing (no Gmail labels), a message from one of [own] is the
      *   user's, in Sent unless one of its recipients is also the user's (mail to oneself).
      *   ⚠⚠ Filing only: `From` is the sender's word, so the row stays `IMPORTED` and gains no trust.
@@ -183,6 +174,7 @@ internal class ImportMailMessageImplementation(
                 return Filing(
                     own = marks.sent || fromOwn,
                     folder = when {
+                        marks.spam && !marks.trash -> MailFolder.SPAM
                         marks.discarded -> MailFolder.TRASH
                         marks.sent && !marks.inbox -> MailFolder.SENT
                         fromOwn && !toSelf -> MailFolder.SENT
@@ -193,6 +185,33 @@ internal class ImportMailMessageImplementation(
         }
     }
 
+}
+
+/**
+ * **The receive path for an internet message's bytes** (`mail-private-email-service.md` §3.9
+ * *Importing mail*, §3.10 *Draining*): whatever brought them (an import file, the inbox), the
+ * pieces of [reading] and the raw bytes as its source piece, then the rows that name them.
+ * Returns the rows, for the caller to publish; the message's own row is the caller's to write,
+ * after this.
+ *
+ * ⚠ The bytes before the rows, and derived ids a removed row may have named off the sweep's list
+ * first. ⚠⚠ The raw bytes are always kept as they are: a reader fix reads the message again from
+ * them (`rereadImportedMail`).
+ *
+ * @param minted this device wrote this content version (an imported draft), so it may build on it.
+ */
+internal suspend fun SessionContext.keepInternetMessage(
+    store: MailAttachmentStore,
+    raw: ByteArray,
+    reading: ImportedReading,
+    minted: Boolean = false,
+): List<MailAttachment> {
+    keepMailBytes(store.fileDatabase, reading.rows)
+    reading.writeBytes(store)
+    store.fileDatabase.writeRawByteArray(MailAttachment.localPathOf(reading.source.blobId), raw)
+    if (minted) store.markMinted(reading.contentId)
+    store.fileDatabase.awaitWrites()
+    return reading.rows.map { saveMailAttachmentRow(it) }
 }
 
 /**

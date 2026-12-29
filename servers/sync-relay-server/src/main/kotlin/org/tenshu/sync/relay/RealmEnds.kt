@@ -37,7 +37,7 @@ import org.tenshu.sync.relay.mailbox.RealmRegistry
  *     or anyone could undo the cancel by re-posting the deletion `standing` serves.
  *
  * Everything runs under one lock: the relay is a single process, and a stop, a cancel and the sweep must
- * each see the record the previous one wrote. House Rule 1: signatures, public keys and opaque ids only.
+ * each see the record the previous one wrote. (The sweep deletes the bytes outside it.) House Rule 1: signatures, public keys and opaque ids only.
  */
 class RealmEnds(
     private val records: RealmEndRegistry,
@@ -52,8 +52,13 @@ class RealmEnds(
     private val nowMs: () -> Long = System::currentTimeMillis,
     /** Whether [realmId] is someone's personal realm (`AccountWitnessRegistry.hasAnyWitness`). */
     private val isPersonalRealm: (realmId: String) -> Boolean = { false },
+    /** When the snapshot this database was restored from was taken; null when it never was one. */
+    private val restoredFromSnapshotAtMs: Long? = null,
 ) {
     private val lock = ReentrantLock()
+
+    /** Realms whose last erasure threw, the longest untried first. [sweep]'s alone, which one thread runs. */
+    private val failed = LinkedHashSet<String>()
 
     /**
      * ⚠⚠ One per realm, held by a stop from its floor read through the purge and by `/admit` from recording the
@@ -106,14 +111,16 @@ class RealmEnds(
             // the record still says. Answering `holding` would keep every owner device waiting on a hold that ends in
             // nothing to erase, and a cancel would bring back a realm that no longer exists. ⚠⚠ Only a HOLDING record: a
             // cancelled one marked erased would have `standing` serve a deletion the owner undid (see [cancel]).
-            if (existing.state == State.HOLDING && realms.isErased(realmId)) return StopOutcome.Erased(settleErased(existing))
+            if (existing.state == State.HOLDING && realms.isErased(realmId)) return StopOutcome.Erased(asErased(existing))
             val through = existing.cancelledThrough
             // ⚠⚠ Before HOLDING: a cancelled deletion re-posted must never start a hold again.
             if (through != null && deletion.deletedAt <= through) return StopOutcome.Cancelled(through)
             // Re-posting changes nothing: the first stop's hold stands. ⚠⚠ But the purge runs again (Codex): a crash, or a
             // revocation that threw, after the hold was recorded would otherwise leave a member device reading until the
             // erasure. Idempotent, and commerce's release sweep re-posts every pass, so it finishes on its own.
-            if (existing.state == State.HOLDING) {
+            // ⚠⚠ Not for a newer deletion on a restored relay ([mayHaveBeenCancelled]): the owner signed that one after the
+            // stop on record, so it is the confirmation the old hold lacks, and it starts its own.
+            if (existing.state == State.HOLDING && !(mayHaveBeenCancelled(existing) && deletion.deletedAt > existing.deletedAt)) {
                 purgeMemberDevices(realmId)
                 return StopOutcome.Holding(existing)
             }
@@ -121,7 +128,8 @@ class RealmEnds(
         // A realm erased some other way (account closure) has nothing left to stop.
         if (live == null) return StopOutcome.NotFound
         if (isPersonalRealm(realmId)) return StopOutcome.PersonalRealm
-        if (!hasShareEvidence(realmId, shareRecord)) return StopOutcome.NotAShare
+        // A stop on record that still holds was accepted on that evidence; an owner device's re-post carries none.
+        if (existing?.state != State.HOLDING && !hasShareEvidence(realmId, shareRecord)) return StopOutcome.NotAShare
         // ⚠⚠ A member's app ends only on a deletion newer than its own capability. The signing device's clock, or its
         // view of who was granted, can be behind: the relay sees every admitted capability, so it holds the floor. An
         // admission with no capability on record (an older relay image made it) counts as issued now.
@@ -172,7 +180,6 @@ class RealmEnds(
         // record stays cancelled: marked erased, `standing` would serve its master-signed deletion, and members would
         // delete their copies on a stop the owner undid, where a closure only ever asks them (§7.2, R6).
         if (realms.isErased(realmId)) {
-            existing?.takeIf { it.state != State.CANCELLED }?.let(::settleErased)
             return CancelOutcome.ERASED
         }
         if (existing == null) return CancelOutcome.NO_STOP
@@ -193,9 +200,12 @@ class RealmEnds(
         }
     }
 
-    /** Marks [record] erased now, as [sweep] would have: its realm was erased some other way. ⚠ Holding [lock]. */
-    private fun settleErased(record: RealmEndRegistry.Record): RealmEndRegistry.Record =
-        if (record.state == State.ERASED) record else record.copy(state = State.ERASED, erasedAt = nowMs()).also(records::put)
+    /**
+     * [record] as erased now, for the answer only. ⚠⚠ Never stored: [sweep] comes back for bytes an erasure could not
+     * delete, this one's or an account closure's, only while the record says HOLDING.
+     */
+    private fun asErased(record: RealmEndRegistry.Record): RealmEndRegistry.Record =
+        record.copy(state = State.ERASED, erasedAt = nowMs())
 
     /** Whether [realmId] takes no writes: its share is stopped and within the hold. */
     fun isHolding(realmId: String): Boolean = records.get(realmId)?.state == State.HOLDING
@@ -219,6 +229,8 @@ class RealmEnds(
     fun visibleTo(realmId: String, memberAuthorityPublicKey: ByteArray?, masterPublicKey: ByteArray?): RealmEndRegistry.Record? {
         val record = records.get(realmId) ?: return null
         if (!namesTheRealm(realmId, memberAuthorityPublicKey, masterPublicKey)) return null
+        // Erased by a closure during the hold: nothing to wait for, whatever the record still says.
+        if (record.state == State.HOLDING && realms.isErased(realmId)) return asErased(record)
         return record.takeIf { it.state != State.CANCELLED }
     }
 
@@ -236,29 +248,63 @@ class RealmEnds(
         if (master != null && ownerIdForMasterPublicKey(master) == realmId) return true
         if (authority == null) return false
         return membership.admittedDevices(realmId, authority).isNotEmpty() ||
-            membership.revocations(realmId).any { it.memberAuthorityPublicKey.contentEquals(authority) }
+            membership.revocationOf(realmId, authority) != null
     }
 
-    /** Erase every realm whose hold ran out. Returns how many. The record stays, marked erased. */
-    fun sweep(): Int = lock.withLock {
+    /**
+     * ⚠⚠ A hold that was running when the snapshot was taken may have been cancelled since, and nothing says so any more:
+     * the owner's devices have been told it worked and do not ask again. Erasing on it would delete a share in use. A hold
+     * that begins after the snapshot is this relay's own. An older one is confirmed by the owner stopping the share again
+     * ([stop]), or by an operator starting the hold anew (`docs/how-to/back-up-the-relay-database.md`).
+     */
+    private fun mayHaveBeenCancelled(record: RealmEndRegistry.Record): Boolean =
+        restoredFromSnapshotAtMs != null && record.erasesAt - holdMs <= restoredFromSnapshotAtMs && !realms.isErased(record.realmId)
+
+    /** How many stops wait for an operator after a restore ([mayHaveBeenCancelled]). */
+    fun awaitingConfirmation(): Int = records.dueForErasure(Long.MAX_VALUE).count(::mayHaveBeenCancelled)
+
+    /**
+     * Erase every realm whose hold ran out. Returns how many. The record stays, marked erased.
+     *
+     * ⚠⚠ Only the rows go under [lock]; the log and the bytes are deleted without it. A stop and a cancel take [lock] on the threads
+     * that answer requests, a cancel before anything about it is verified, and deleting a share's bytes can take minutes.
+     * No cancel can slip in between: once the rows are gone, [RealmRegistry.isErased] answers it.
+     *
+     * ⚠ A realm that fails is left HOLDING and tried again later, after the ones that did not and after those that
+     * failed before it: two that can never be erased would otherwise take every pass. Two in a row end the pass: the
+     * blob store is down, and each try waits for it with the database lock held.
+     */
+    fun sweep(): Int {
         val now = nowMs()
+        val due = records.dueForErasure(now).filterNot(::mayHaveBeenCancelled).map { it.realmId }
+        failed.retainAll(due.toSet())
         var erased = 0
-        for (due in records.dueForErasure(now)) {
-            // ⚠ Read again under the lock, though the lock already orders it after any cancel.
-            val current = records.get(due.realmId) ?: continue
-            if (current.state != State.HOLDING || current.erasesAt > now) continue
-            // ⚠ One realm that fails (its blob store, say) must not hold up every other realm's erasure for good: it is
-            // left HOLDING and tried again on the next pass.
+        var failedInARow = 0
+        for (realmId in due.filter { it !in failed } + failed) {
             try {
-                erasure.eraseOwner(current.realmId)
+                if (eraseIfDue(realmId, now)) erased++
+                failed -= realmId
+                failedInARow = 0
             } catch (e: Exception) {
-                println("RealmEnds -> erasing ${current.realmId.take(12)}… failed, next pass retries: ${e.message}")
-                continue
+                println("RealmEnds -> erasing ${realmId.take(12)}… failed, next pass retries: ${e.message}")
+                failed -= realmId
+                failed += realmId
+                if (++failedInARow == MAX_FAILED_ERASURES_IN_A_ROW) break
             }
-            records.put(current.copy(state = State.ERASED, erasedAt = now))
-            erased++
         }
-        erased
+        return erased
+    }
+
+    private fun eraseIfDue(realmId: String, now: Long): Boolean {
+        fun due(): RealmEndRegistry.Record? = records.get(realmId)?.takeIf { it.state == State.HOLDING && it.erasesAt <= now }
+        lock.withLock {
+            // ⚠ Read again under the lock: a cancel may have lifted the hold since the list was made.
+            if (due() == null) return false
+            erasure.eraseOwnerRows(realmId)
+        }
+        erasure.eraseOwnerLogAndBytes(realmId)
+        lock.withLock { due()?.let { records.put(it.copy(state = State.ERASED, erasedAt = now)) } }
+        return true
     }
 
     private fun hasShareEvidence(realmId: String, shareRecord: ShareRecordEvidence?): Boolean {
@@ -271,5 +317,9 @@ class RealmEnds(
             record.ownerId, record.publisherId, record.productId, record.validFrom, record.validUntil,
         )
         return runCatching { ed25519.verify(issuer, message, record.signature) }.getOrDefault(false)
+    }
+
+    private companion object {
+        const val MAX_FAILED_ERASURES_IN_A_ROW: Int = 2
     }
 }

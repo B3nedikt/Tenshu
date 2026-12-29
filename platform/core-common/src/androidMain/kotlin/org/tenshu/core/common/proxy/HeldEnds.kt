@@ -14,8 +14,9 @@ import java.util.concurrent.TimeUnit
  * retried, and [AndroidClientConnection] drops the stream's own elements while it is [isHeld].
  *
  * The rules that keep a hold from doing harm of its own:
- *  - **Stream ids are reused.** An id is the hash of the query's callstack, so the same query
- *    subscribed again — a `flow()` retry, a screen re-entered — is the same id. A hold outliving
+ *  - **Stream ids are reused.** A replay after a reconnect re-sends its id, and an app built before
+ *    `mintStreamId` derives an id from the query's callstack, so the same query subscribed again —
+ *    a `flow()` retry, a screen re-entered — is the same id. A hold outliving
  *    its subscription would end the new one with the old error, or drop its snapshot. So
  *    [forget] is called whenever Control registers or unregisters the id (`StreamRegistry` through
  *    [ClientConnection.forgetStream]), and [clear] on a fresh connection.

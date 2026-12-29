@@ -13,12 +13,12 @@ kotlin {
 
 android {
     namespace = "app.tenshu.fit.android"
-    compileSdk = 37
+    compileSdk { version = release(37) { minorApiLevel = 2 } }
 
     defaultConfig {
         applicationId = "app.tenshu.fit.android"
         minSdk = 26   // Health Connect (connect-client 1.1.0) requires API 26+ (P5.2)
-        targetSdk = 36
+        targetSdk = 37
     }
 
     buildFeatures {

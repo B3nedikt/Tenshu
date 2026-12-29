@@ -78,7 +78,7 @@ class DevicePairingViewModelTest {
         // A mock-only Home (no synced seams) must not offer to pair anything.
         val mockOnly = vms.own(DevicesViewModel(MockHomeDevicesRepository()))
         assertFalse(mockOnly.uiState.value.pairing.available)
-        assertNull(mockOnly.uiState.value.pairing.bridgeId)
+        assertFalse(mockOnly.uiState.value.pairing.available)
 
         // …nor does a realm whose devices came from a bridge-less source.
         val source = FakeDeviceSource()
@@ -100,7 +100,7 @@ class DevicePairingViewModelTest {
 
         val pairing = vm.uiState.value.pairing
         assertTrue(pairing.available)
-        assertEquals(HomeDevice.BRIDGE_ZIGBEE2MQTT, pairing.bridgeId)
+        assertEquals(listOf(HomeDevice.BRIDGE_ZIGBEE2MQTT), pairing.bridgeIds)
         assertEquals("Zigbee bridge", pairing.bridgeName)
         assertFalse(pairing.open, "discovering a bridge must not open its radio")
     }
@@ -126,6 +126,20 @@ class DevicePairingViewModelTest {
 
         advanceTimeBy(2_000)
         assertFalse(vm.uiState.value.pairing.open, "the window closes on its own")
+    }
+
+    /** Nobody knows which hub a new lamp is nearest to. */
+    @Test
+    fun withTwoHubs_bothListen_andBothAreClosed() = vmTest { vms ->
+        val source = FakeDeviceSource()
+        val pairing = FakePairingSource()
+        val vm = vms.own(DevicesViewModel(MockHomeDevicesRepository(), source, pairing))
+        source.flow.value = listOf("zigbee2mqtt:a", "zigbee2mqtt:b").map { bridge.copy(deviceId = it, bridgeId = it) }
+
+        vm.startPairing(seconds = 60)
+        assertEquals(listOf("zigbee2mqtt:a" to 60, "zigbee2mqtt:b" to 60), pairing.requests)
+        vm.stopPairing()
+        assertEquals(listOf("zigbee2mqtt:a" to 0, "zigbee2mqtt:b" to 0), pairing.requests.drop(2))
     }
 
     @Test

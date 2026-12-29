@@ -2,6 +2,7 @@
   "footer": {
     "copyright": "© {year} Benedikt Löbbecke",
     "link": {
+      "howItWorks": "How it works",
       "whitepaper": "Whitepaper",
       "threatModel": "Threat model",
       "github": "GitHub",

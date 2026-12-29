@@ -34,6 +34,8 @@ class MailRelayException(
     val kind: Kind,
     message: String,
     cause: Throwable? = null,
+    /** With [Kind.LIMIT]: the address the account holds, as the registry keeps it. ⚠ Never in [message], which is logged. */
+    val heldAddress: String? = null,
 ) : RuntimeException(message, cause) {
 
     enum class Kind {
@@ -51,5 +53,23 @@ class MailRelayException(
 
         /** This message will never be accepted: it is too large. */
         TOO_LARGE,
+
+        /**
+         * The address registry: another account holds the address, or it was given up and is not
+         * this account's to take back (`MailInboxRegistry`).
+         */
+        TAKEN,
+
+        /** The address registry: this account already holds an address, and an account holds one. */
+        LIMIT,
+
+        /** The address registry: this account has registered its number of new addresses this year. */
+        YEARLY_LIMIT,
+
+        /** The address registry: a reserved name, which nobody may claim. */
+        RESERVED,
+
+        /** The address registry: not an address the registry hands out (its domain, or the local-part rules). */
+        NOT_ALLOWED,
     }
 }

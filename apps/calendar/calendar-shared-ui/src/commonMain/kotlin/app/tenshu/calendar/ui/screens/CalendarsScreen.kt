@@ -1,8 +1,15 @@
 package app.tenshu.calendar.ui.screens
 
+import app.tenshu.calendar.shared.resources.calendar_show_on_device
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -52,6 +59,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.tenshu.calendar.data.CalendarSubscriptionSummary
+import app.tenshu.ui.input.focusedOnOpen
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.datetime.TimeZone
 import app.tenshu.calendar.model.CalendarDateFormat
@@ -66,6 +74,7 @@ import app.tenshu.calendar.ui.CalendarManagementViewModel
 import app.tenshu.calendar.ui.ExternalCopyViewModel
 import app.tenshu.calendar.shared.resources.Res
 import app.tenshu.calendar.shared.resources.calendar_cancel
+import app.tenshu.calendar.shared.resources.calendar_ok
 import app.tenshu.calendar.shared.resources.calendar_colour
 import app.tenshu.calendar.shared.resources.calendar_default_for_new
 import app.tenshu.calendar.shared.resources.calendar_delete
@@ -178,6 +187,18 @@ internal fun CalendarsScreen(
         DeleteCalendarDialog(target, viewModel)
     }
 
+    // What failed, over the list. ⚠ With no calendars the screen's own text says it instead; with
+    // some, nothing else on this screen draws `problem`, and a refused write would pass unseen.
+    state.problem?.takeIf { state.calendars.isNotEmpty() }?.let { problem ->
+        AlertDialog(
+            onDismissRequest = viewModel::dismissError,
+            text = { Text(problem.text()) },
+            confirmButton = {
+                TextButton(onClick = viewModel::dismissError) { Text(stringResource(Res.string.calendar_ok)) }
+            },
+        )
+    }
+
     // ⚠⚠ The interop sheet is **not composed here any more** (CA-6e). It is hosted by
     // `App`, above the routes, so a file the OS hands over can open it over whatever
     // the user was looking at. This screen only *starts* it, from a row.
@@ -213,7 +234,11 @@ private fun SubscribeDialog(draft: SubscribeDraft, viewModel: CalendarManagement
         onDismissRequest = viewModel::dismissSubscribe,
         title = { Text(stringResource(Res.string.calendar_subscribe_title)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            // Scrolls, so the disclosure below the fields stays reachable with the keyboard up.
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 OutlinedTextField(
                     value = draft.url,
                     onValueChange = viewModel::setSubscribeUrl,
@@ -222,7 +247,7 @@ private fun SubscribeDialog(draft: SubscribeDraft, viewModel: CalendarManagement
                     singleLine = true,
                     isError = draft.problem != null,
                     supportingText = draft.problem?.let { { Text(it.text()) } },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().focusedOnOpen(),
                 )
                 OutlinedTextField(
                     value = draft.name,
@@ -319,7 +344,12 @@ private fun CalendarRow(
         // ⚠ The checkbox is `Show on this device`, and it must not look like the
         // row's primary action — tapping the row *edits*, which is where the
         // synced settings are.
-        Checkbox(checked = calendar.visible, onCheckedChange = onToggleVisible)
+        val showLabel = stringResource(Res.string.calendar_show_on_device, calendar.name)
+        Checkbox(
+            checked = calendar.visible,
+            onCheckedChange = onToggleVisible,
+            modifier = Modifier.semantics { contentDescription = showLabel },
+        )
         Box(
             Modifier.padding(horizontal = 12.dp)
                 .size(16.dp)
@@ -459,7 +489,9 @@ private fun CalendarDraftSheet(
             singleLine = true,
             isError = problem != null,
             supportingText = problem?.let { { Text(it.text()) } },
-            modifier = Modifier.fillMaxWidth(),
+            // A new calendar starts with its name; an existing one may be open for its colour.
+            modifier = Modifier.fillMaxWidth()
+                .then(if (draft.isCreating) Modifier.focusedOnOpen() else Modifier),
         )
 
         Column {
@@ -503,7 +535,14 @@ private fun CalendarDraftSheet(
         // ⚠⚠ The one setting here that is about privacy rather than tidiness, so
         // it carries an explanation rather than a bare label. The copy says what
         // *happens*, not what the flag is called.
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.fillMaxWidth().toggleable(
+                value = draft.sensitive,
+                role = Role.Switch,
+                onValueChange = viewModel::setDraftSensitive,
+            ),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Column(Modifier.weight(1f)) {
                 Text(stringResource(Res.string.calendar_hide_details), style = MaterialTheme.typography.bodyLarge)
                 Text(
@@ -512,7 +551,7 @@ private fun CalendarDraftSheet(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Switch(checked = draft.sensitive, onCheckedChange = viewModel::setDraftSensitive)
+            Switch(checked = draft.sensitive, onCheckedChange = null)
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

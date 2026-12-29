@@ -1,5 +1,7 @@
 package app.tenshu.home.ui.screens.automations
 
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -125,9 +127,12 @@ private fun AutomationRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            // Named by the automation, as the row's other control is: the switch sits beside a menu,
+            // so it cannot take the whole row.
             Switch(
                 checked = automation.enabled,
                 onCheckedChange = { viewModel.setEnabled(automation.id, it) },
+                modifier = Modifier.semantics { contentDescription = automation.name },
             )
             AutomationRowMenu(
                 onEdit = onEdit,

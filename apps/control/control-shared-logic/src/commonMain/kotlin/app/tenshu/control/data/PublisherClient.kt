@@ -56,6 +56,24 @@ interface PublisherClient {
     fun currentSessionToken(): String?
 
     /**
+     * Set from the moment commerce refuses this device's sign-in until the next one (or until the
+     * user disconnects): the sign-in ran out, or it was ended from another device. Kept across
+     * restarts, because the refusal usually arrives in the background with nobody looking.
+     */
+    val endedSignIn: StateFlow<EndedSignIn?>
+        get() = NO_ENDED_SIGN_IN
+
+    /**
+     * Commerce answered a request carrying [token] with `401`. Ends the sign-in on this device, so
+     * nothing keeps asking with a dead token, and sets [endedSignIn]. ⚠ A refusal of a token that is
+     * no longer the current one does nothing: it may arrive after the user has signed in again.
+     */
+    suspend fun onSessionRefused(token: String) = Unit
+
+    /** The user closed the notice about [endedSignIn]; signing in stays on offer in Services. */
+    suspend fun dismissEndedSignInNotice() = Unit
+
+    /**
      * §3.2 Free path, step 1: register [email] and trigger an OTP email. [displayName] is kept
      * locally for the account card; the commerce `/register` endpoint does not take it.
      */
@@ -171,6 +189,13 @@ interface PublisherClient {
     suspend fun billing(rail: BillingRail): BillingResult = BillingResult.Unavailable
 
     /**
+     * When the signed-in account's paid period ends and whether it renews then
+     * (`POST /commerce/account/billing/period`): commerce asks the rail that bills, live. Null when
+     * there is nothing to say: signed out, commerce out of reach, or one without the route.
+     */
+    suspend fun billingPeriod(): BillingPeriod? = null
+
+    /**
      * Hand a store purchase to commerce, which checks it with the store, books it to this account
      * and acknowledges it. Idempotent: verifying the same purchase twice books it once, so a
      * [StoreVerifyResult.Retry] is always safe to repeat.
@@ -205,7 +230,8 @@ interface PublisherClient {
 
         /**
          * Commerce refused the purchase (it named another account, or would make the user pay
-         * twice). It stays unacknowledged, so the store refunds it.
+         * twice). On Play it stays unacknowledged, so Play refunds it. ⚠ Apple refunds nothing by
+         * itself: there the user has to ask Apple.
          */
         data class Refused(val reason: String) : StoreVerifyResult()
 
@@ -327,6 +353,26 @@ data class PublisherAccount(
 }
 
 /**
+ * The end of what the account has paid for, as the rail that bills reports it.
+ *
+ * @param periodEnd epoch ms; null for a plan that does not end (Free).
+ * @param renews true: billed again then. False: the plan ends then. Null: the rail could not be
+ *   asked, so only "paid until" is known.
+ * @param productId the plan the period belongs to.
+ * @param renewalPriceMicros what the next period costs, in millionths of a unit of [renewalCurrency];
+ *   only for a plan that renews.
+ * @param renewalCurrency ISO 4217 code.
+ */
+data class BillingPeriod(
+    val billedBy: String?,
+    val periodEnd: Long?,
+    val renews: Boolean?,
+    val productId: String? = null,
+    val renewalPriceMicros: Long? = null,
+    val renewalCurrency: String? = null,
+)
+
+/**
  * The purchasable paid tiers (`commerce-accounts-and-sessions.md` §2.1). Product ids + quotas mirror
  * the canonical `EntitlementProducts` in `:storage-service-proxy`; they're duplicated here because a
  * logic module must not depend on a proxy module (and [MockPublisherClient] already carries the same
@@ -334,6 +380,7 @@ data class PublisherAccount(
  * to a Stripe price; the quota is the confirmation target the UI watches on the synced `StorageStatus`.
  */
 object CommerceProducts {
+    const val FREE = "tenshu.drive.free"
     const val BASIC = "tenshu.drive.basic"
     const val PREMIUM = "tenshu.drive.premium"
 
@@ -347,6 +394,14 @@ object CommerceProducts {
         else -> null
     }
 }
+
+/**
+ * A sign-in commerce no longer accepts. [email] is named to the user because signing in with another
+ * address opens a different account, with a different plan.
+ */
+data class EndedSignIn(val email: String, val noticeDismissed: Boolean = false)
+
+private val NO_ENDED_SIGN_IN: StateFlow<EndedSignIn?> = MutableStateFlow(null)
 
 /**
  * The dev / `TENSHU_BILLING_MOCK` stand-in: no commerce service, no real email. [register] always

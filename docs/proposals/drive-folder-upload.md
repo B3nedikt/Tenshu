@@ -536,6 +536,10 @@ recreated ViewModel re-attaches to an in-flight upload via the mirror
 collector. `FilesRepository.uploadFolder`'s **signature is unchanged**; only
 its internals route per-file through the cancellable delegate methods.
 
+⚠ Superseded: the four `…Bg` ops, the `*Cancellable` delegate methods and `awaitOrWireCancel` are gone. The per-file
+step is a plain op inside the walk's task, which Control stops when its caller is cancelled
+([`file-remove-bg-upload-variants.md`](file-remove-bg-upload-variants.md) §9). As first built:
+
 **Cross-process cancel mechanic.** `FilesRepositoryPlatformDelegate` gained
 `uploadPlatformFileCancellable` / `replacePlatformFileCancellable` returning
 `TaskHandle<Data?>` (Android → `*Background` content-URI ops; Desktop → bytes).
@@ -844,6 +848,18 @@ an existing file succeeds without `AlreadyExistsError` and the bytes are the
 replacement; replace of an absent path upserts.
 
 ---
+
+### 9.5 The replacing file's date _(fixed 2026-12-17)_
+
+⚠ An overwrite carries the replacing file's own date (`sourceModifiedAt`), as an upload does. Until
+2026-12-17 none of the four replace ops took it, so every *Overwrite* stamped `File.ContentModifiedAt`
+with the moment of the overwrite: re-seeding a demo realm's photos with locations showed all 48 as
+modified that day in Drive's listing. Photos was unaffected, since it sorts by `CreatedAt`, which an
+overwrite never moves; `LastModifiedAt` ("last touched in the realm") is the overwrite moment by
+design. The parameter is optional, but an op's parameters are a
+positional composite, so adding it bumped FileService to v6 with an empty migration step (House
+Rule 9). Callers that write a file the user just edited (Control's mounted-drive bridges) pass no
+date, and *now* is right for them.
 
 ## 10. Known limitations — SAF picker won't grant every folder
 

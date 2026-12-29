@@ -14,7 +14,7 @@ kotlin {
 
     android {
         namespace = "org.tenshu.sync.proxy"
-        compileSdk = 37
+        compileSdk { version = release(37) { minorApiLevel = 2 } }
         minSdk = 24
         // The background-sync notification's channel name and text (SyncPushWorker,
         // TenshuOperationWorker), translated.

@@ -186,6 +186,38 @@ body > footer {
 .prose ul {
   padding-left: 1.4em;
 }
+/* The comparison page's "checked on" line, under its heading. */
+.page-checked {
+  margin-top: -0.5rem;
+  margin-bottom: 1.5rem;
+  font-size: 0.875rem;
+  color: var(--text-3);
+}
+
+/* Tables (the How it works pages): rules between rows, no outer frame, the measure of the prose.
+   Wide tables scroll inside their own box on a phone rather than widening the page. */
+.prose table {
+  display: block;
+  max-width: 70ch;
+  overflow-x: auto;
+  margin-block: 1.5em;
+  border-collapse: collapse;
+  font-size: 0.95em;
+}
+.prose th,
+.prose td {
+  padding: 8px 16px 8px 0;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+.prose th {
+  color: var(--text);
+  font-weight: 600;
+}
+.prose td {
+  color: var(--text-2);
+}
 .prose code {
   font-size: 0.9em;
   padding: 1px 5px;

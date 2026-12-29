@@ -71,17 +71,24 @@ interface DeviceRegistry : OwnerScopedStore {
      * dominates anything at or before its own HLC, and an admission strictly *newer* than the
      * tombstone survives as a recreate. An absent stamp on either side means "unknown" and the
      * revocation applies — which is exactly the behaviour before this existed.
+     *
+     * [admissionQueued]: the device is not registered yet but its admission waits to be fetched.
      */
     fun revokeIfNotStale(
         ownerId: String,
         deviceId: String,
         tombstoneHlc: HlcStamp?,
+        admissionQueued: Boolean = false,
     ): Boolean {
         val admittedAt = admittedAt(ownerId, deviceId)
         if (tombstoneHlc != null && admittedAt != null && tombstoneHlc < admittedAt) {
             return false
         }
+        val known = admissionQueued || getPublicKey(ownerId, deviceId) != null
         revoke(ownerId, deviceId)
+        // ⚠⚠ Whoever sends a removal picks the id, and a row is for ever: without the cap, one realm's removals of
+        // devices nobody ever had fill the disk (T-R-19). A device that could sync a moment ago is always recorded.
+        if (!known && hasRemovals(ownerId, MAX_REMOVALS_OF_UNKNOWN_DEVICES)) return true
         // F2′: record the removal durably. `revoke` is a hard DELETE, so without this the relay
         // cannot answer "has this deviceId been removed before?" — the question option F's
         // never-return rule asks at admit time.
@@ -100,10 +107,12 @@ interface DeviceRegistry : OwnerScopedStore {
      * F2 wrong — one ledger holding two populations that need opposite treatment.
      *
      * ⚠ The ledger can never be garbage-collected: deleting a row re-admits that identity, which is
-     * the one thing option F promises not to do. One row per removal, so it is unbounded by
-     * construction but trivially small (§7c.4).
+     * the one thing option F promises not to do. One small row per removed device (§7c.4).
      */
     fun recordRemoval(ownerId: String, deviceId: String)
+
+    /** Whether [ownerId]'s realm has at least [count] removals on record. ⚠ Counts no further: the ledger has no end. */
+    fun hasRemovals(ownerId: String, count: Int): Boolean
 
     /** True if [deviceId] was previously removed from [ownerId]'s realm. */
     fun wasRemoved(ownerId: String, deviceId: String): Boolean
@@ -118,4 +127,12 @@ interface DeviceRegistry : OwnerScopedStore {
      * above. See `AccountErasure`'s table.
      */
     override fun eraseOwner(ownerId: String): Int
+
+    companion object {
+        /**
+         * Removals on record in one realm past which a removal of a device the relay does not know is applied but no
+         * longer recorded. ⚠ Not zero: a relay that lost its devices table still has to refuse the ones removed since.
+         */
+        const val MAX_REMOVALS_OF_UNKNOWN_DEVICES: Int = 10_000
+    }
 }

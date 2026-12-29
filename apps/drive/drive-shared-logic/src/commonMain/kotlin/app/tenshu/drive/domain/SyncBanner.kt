@@ -90,6 +90,16 @@ sealed interface SyncBannerState {
     data class NeedsUpdate(val serviceIds: List<String>) : SyncBannerState
 
     /**
+     * One or more of the services Drive uses are **held** (`core-schema-fence-relaxation.md`
+     * §4.6): another device writes them at a newer version, so their new rows wait for an update
+     * and they cannot be changed here until then. Everything else keeps syncing, which is what
+     * separates this from [NeedsUpdate], and [NeedsUpdate] outranks it.
+     *
+     * [serviceIds] are diagnostics, never shown, as on [NeedsUpdate].
+     */
+    data class UpdatePending(val serviceIds: List<String>) : SyncBannerState
+
+    /**
      * **Skew B, app ↔ proxy** (`core-schema-skew-surface.md` SK-1): the proxy answered and
      * *refused* — this app's session was rejected because the two sides disagree on a schema
      * version — so nothing loads at all.
@@ -397,6 +407,8 @@ object SyncBanner {
          * ([SyncBannerState.BackupWaiting]). Defaults to `null` — the pre-existing behaviour.
          */
         backupWaiting: BackupWaiting? = null,
+        /** The services Drive uses that are held; see [SyncBannerState.UpdatePending]. */
+        held: List<String> = emptyList(),
     ): SyncBannerState? = when {
         // Before everything, including [Locked]: with the channel down, every input below is
         // stale or absent, so any state derived from them is a guess presented as fact.
@@ -421,6 +433,10 @@ object SyncBanner {
         // those, this one names something the user can act on. See [SyncBannerState.DeviceUnrecognized].
         health?.deviceUnrecognized == true -> SyncBannerState.DeviceUnrecognized
         fence?.fenced == true -> SyncBannerState.NeedsUpdate(fence.serviceIds)
+        // Next to the fence and before the storage guard for the fence's reasons, and above the
+        // transfer states because a held service refuses writes: "Uploading 1 of 3" over an
+        // upload that cannot be recorded would be the wrong thing to say.
+        held.isNotEmpty() -> SyncBannerState.UpdatePending(held)
         storage == null -> null
         !storage.hasStorage -> SyncBannerState.LocalOnly
         // After [LocalOnly] — "no subscription" is the more fundamental fact, and a device with no

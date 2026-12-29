@@ -11,9 +11,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import org.tenshu.core.common.impl.UnannouncedSessionErrorDto
 import org.tenshu.core.common.schema.SessionAdmission
+import org.tenshu.core.common.schema.VersionVector
 import org.tenshu.core.common.transport.RemoteBinaryTaskExecutor
-import org.tenshu.core.common.schema.currentVersionRequirement
-import org.tenshu.core.common.schema.currentVersionVector
+import org.tenshu.core.common.schema.currentApiRequirement
+import org.tenshu.core.common.schema.currentApiVector
 import org.tenshu.core.common.util.bestEffort
 import org.tenshu.core.core.SchemaProvider
 import org.tenshu.core.core.TContext
@@ -21,7 +22,7 @@ import org.tenshu.core.common.request.TaskExecutor
 
 /**
  * Client-side schema announce (`core-schema-evolution.md` §6): assembles this
- * runtime's `VersionVector` from its own registered module graph and runs
+ * runtime's **API** vector (`core-schema-fence-relaxation.md` §3.3) from its own registered module graph and runs
  * `AnnounceSession` against the proxy. App code never calls this — it is
  * installed as the [RemoteBinaryTaskExecutor.sessionPreflight] (serialized
  * transports, where the reject-if-silent gate lives) or invoked once at
@@ -78,8 +79,7 @@ class SchemaAnnouncer(
      * - on a transport-level failure, re-throwing the failure's own error.
      */
     suspend fun announce(): SessionAdmission {
-        val current = schemaProvider.currentVersionVector(tContext)
-        val requires = schemaProvider.currentVersionRequirement(tContext)
+        val (current, requires) = vectorsToAnnounce(schemaProvider, tContext)
         val result = clientProvider().appService.announceSession(appId, current, requires)
         val admission = when (result) {
             is TResult.Success -> result.value
@@ -108,6 +108,17 @@ class SchemaAnnouncer(
     }
 
     companion object {
+        /**
+         * What a client announces: its current vector and its requirement, both **API** vectors
+         * (`core-schema-fence-relaxation.md` §3.3). ⚠ Never the data vector: a client that
+         * announced it would be refused after the first API-only change on either side.
+         */
+        internal fun vectorsToAnnounce(
+            schemaProvider: SchemaProvider,
+            tContext: TContext,
+        ): Pair<VersionVector, VersionVector> =
+            schemaProvider.currentApiVector(tContext) to schemaProvider.currentApiRequirement(tContext)
+
         /** Greppable prefix of the announce beacon (smoke gate step 4.6). */
         const val SCHEMA_ANNOUNCE_BEACON = "TenshuSchemaAnnounce"
 

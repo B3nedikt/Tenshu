@@ -1,5 +1,6 @@
 package app.tenshu.hub
 
+import java.io.File
 import kotlin.io.path.createTempDirectory
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -52,6 +53,38 @@ class HubRuntimeAssemblyTest {
             "device identity must be durable across a hub restart",
         )
         second.shutdown()
+    }
+
+    /** ⚠⚠ Started on new keys it would wait for a pairing, while the user believes that their backup runs. */
+    @Test
+    fun aHubWhoseKeysCannotBeOpened_doesNotStart_andChangesNothing() = runBlocking {
+        val first = HubRuntime.assemble(dataRoot = dataRoot, overrides = listOf(deadRelay))
+        first.start()
+        val deviceId = assertNotNull(first.syncManager.currentDeviceId)
+        first.shutdown()
+
+        val files = listOf("wrap.key", "secrets.enc").map { File(dataRoot, it) }
+        val whole = files.map { it.readBytes() }
+        for (file in files) for (damage in listOf<(File) -> Unit>({ it.writeText("") }, { it.writeText("damaged") })) {
+            damage(file)
+            val before = dataRoot.list().orEmpty().toSet()
+            val found = files.map { it.readText() }
+            assertFailsWith<HubKeysUnusable> { HubRuntime.assemble(dataRoot = dataRoot, overrides = listOf(deadRelay)) }
+            assertEquals(before, dataRoot.list().orEmpty().toSet())
+            assertEquals(found, files.map { it.readText() })
+            files.zip(whole).forEach { (f, bytes) -> f.writeBytes(bytes) }
+        }
+        for ((file, bytes) in files.zip(whole)) {
+            file.delete()
+            assertFailsWith<HubKeysUnusable> { HubRuntime.assemble(dataRoot = dataRoot, overrides = listOf(deadRelay)) }
+            assertFalse(file.exists())
+            file.writeBytes(bytes)
+        }
+
+        val restored = HubRuntime.assemble(dataRoot = dataRoot, overrides = listOf(deadRelay))
+        restored.start()
+        assertEquals(deviceId, restored.syncManager.currentDeviceId)
+        restored.shutdown()
     }
 
     /**

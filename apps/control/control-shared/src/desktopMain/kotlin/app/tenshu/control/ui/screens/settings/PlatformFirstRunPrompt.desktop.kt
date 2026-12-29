@@ -1,6 +1,6 @@
 package app.tenshu.control.ui.screens.settings
 
-import androidx.compose.material3.AlertDialog
+import app.tenshu.ui.chrome.AppDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -111,10 +111,10 @@ internal fun StartAtLoginPrompt(
     when (phase) {
         PromptPhase.ASKING, PromptPhase.WORKING -> {
             val working = phase == PromptPhase.WORKING
-            AlertDialog(
+            AppDialog(
                 onDismissRequest = { if (!working) decline() },
-                title = { Text(stringResource(Res.string.start_at_login_prompt_title)) },
-                text = { Text(stringResource(Res.string.start_at_login_prompt_body)) },
+                title = stringResource(Res.string.start_at_login_prompt_title),
+                content = { Text(stringResource(Res.string.start_at_login_prompt_body)) },
                 confirmButton = {
                     Button(onClick = ::accept, enabled = !working) {
                         Text(stringResource(Res.string.start_at_login_prompt_accept))
@@ -127,10 +127,10 @@ internal fun StartAtLoginPrompt(
                 },
             )
         }
-        PromptPhase.FAILED -> AlertDialog(
+        PromptPhase.FAILED -> AppDialog(
             onDismissRequest = { phase = PromptPhase.DONE },
-            title = { Text(stringResource(Res.string.start_at_login_prompt_failed_title)) },
-            text = { Text(stringResource(Res.string.start_at_login_prompt_failed_body)) },
+            title = stringResource(Res.string.start_at_login_prompt_failed_title),
+            content = { Text(stringResource(Res.string.start_at_login_prompt_failed_body)) },
             confirmButton = {
                 Button(onClick = { phase = PromptPhase.DONE }) {
                     Text(stringResource(Res.string.start_at_login_prompt_failed_ok))

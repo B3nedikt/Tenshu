@@ -96,20 +96,21 @@ Control set up on the same device.
 ::: web
 1. **Open [tenshu.app/start](/start)** in your browser. In the browser, Tenshu Control is part
    of the website, so there is nothing to install.
-   ![The "Welcome to Tenshu" page, with "Sign up free", "I have Tenshu already" and "Just try it locally"](shot:01-welcome)
-2. **Create your realm.** Choose **Sign up free**. **Just try it locally** also works, but then
-   your data lives only in this browser.
+   ![The "Welcome to Tenshu" page, with "Create an account", "I already use Tenshu" and "Use without an account"](shot:01-welcome)
+2. **Create your realm.** Choose **Create an account** and set up a passkey for this browser.
+   **Use without an account** also works, but then your data lives only in this browser.
+3. **Choose a plan.** Free is enough to start. Your plan is the encrypted storage your devices
+   sync through, so it comes before your other devices.
    ![The sign-up page](shot:11-sign-up)
-3. **Save your recovery phrase.** Write the 24 words on paper or keep them in a password
-   manager. Don't take a screenshot: your photo backup may be visible to others. Tenshu then
-   checks that you saved it.
-   ![The "Save your recovery phrase" page with 24 numbered words](shot:03-recovery-phrase)
-4. **Turn on sync.** If you haven't picked a plan yet, open **Services** and pick one.
-   ![The Services page with the Free, Basic and Premium plans](shot:10-services)
-5. **Add your other device.** Install Tenshu Control there and choose **I have Tenshu on another
-   device**. In the browser, open **Devices** → **Pair a new device**. The pairing code expires
-   after 5 minutes. Check that both devices show the same confirmation code.
-   ![The "Pair a new device" dialog with a pairing code](shot:09-add-device)
+4. **Add your other device.** Once your plan is active, Tenshu asks which device you want to add
+   and walks you through it. Install Tenshu Control there, choose **I have Tenshu on another
+   device**, and scan or paste the code. Check that both devices show the same code before you
+   confirm. To add a device later, open **Devices** → **Add a device**.
+   ![The "Add a device" page with a pairing code](shot:09-add-device)
+5. **Save your recovery phrase.** Open [Recovery](/control/settings/recovery) and choose **Set up
+   recovery**. Write the 24 words on paper or keep them in a password manager. Don't take a
+   screenshot: your photo backup may be visible to others.
+   ![The recovery phrase page with 24 numbered words](shot:03-recovery-phrase)
 :::
 
 ## How Tenshu Control keeps your data private {#privacy}
@@ -179,7 +180,7 @@ Tenshu Control on there, under **Settings** → **Apps** → **Startup**.
 ### I cleared my browser's data
 
 Tenshu keeps this browser's keys in its website data. If you clear it, this browser is no longer
-part of your realm. Your other devices still have your data. Choose **I have Tenshu already** at
+part of your realm. Your other devices still have your data. Choose **I already use Tenshu** at
 [tenshu.app/start](/start) to add this browser again, or recover with your recovery phrase.
 :::
 

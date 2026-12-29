@@ -54,7 +54,12 @@ prompt, never a partial parse.
 Device A generates a `PairingContext` containing:
 
 1. **Ephemeral Key Pair**: A short-lived ECC key pair.
-2. **Pairing Secret**: A high-entropy random string.
+2. **Pairing Secret**: **16 bytes from the platform CSPRNG (128 bits)**, as
+   `sync-pairing-flow-improvements.md` §7 specifies, written as 26 characters of unpadded base32
+   (`PairingUri.newJoinSecret()`). ⚠ It stays **text**: the joiner decodes the QR's `s` field to a
+   string and every later step takes `utf8(secret)`, so raw bytes would not survive. Base32 is
+   ASCII, which is why hosts and joiners of any version still pair. (Until 2026-12-15 it was a
+   random version-4 UUID, 122 bits, read the same way.)
 3. **QR Code**: the canonical `tenshu://join?o=<ownerId>&d=<hostDeviceId>&k=<hostPublicKey>&s=<secret>`
    URI (base32 fields; the `PairingUri` helper in `:core-common` generates + parses it). The
    `ownerId` + `hostDeviceId` are values only an already-provisioned device holds — which is why a

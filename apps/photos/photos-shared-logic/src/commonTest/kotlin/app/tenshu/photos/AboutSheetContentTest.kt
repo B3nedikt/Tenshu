@@ -90,4 +90,43 @@ class AboutSheetContentTest {
             "a stripped photograph says little, and so does the sheet",
         )
     }
+
+    @Test
+    fun theFilesCaptionComesFromTheOnDeviceRead() {
+        fun caption(exif: ExifReadResult?) = content(PhotoViewerUiState(photo = photo, exif = exif)).caption
+
+        assertEquals(
+            "Grandma's 80th, garden in Linz",
+            caption(ExifReadResult.Read(MediaMetadata(description = "Grandma's 80th, garden in Linz"))),
+        )
+        // ⚠ Nothing to show in every other state, and nothing invented: the settings line already says
+        // when the original is not here.
+        assertNull(caption(null), "still reading")
+        assertNull(caption(ExifReadResult.NotOnDevice))
+        assertNull(caption(ExifReadResult.Unreachable))
+        assertNull(caption(ExifReadResult.Failed("x")))
+        assertNull(caption(ExifReadResult.Read(MediaMetadata(isoSpeed = 100))), "a file that has none")
+    }
+
+    /**
+     * CAP-D3 step 1: where the original is not here, the caption another device published stands in.
+     * ⚠⚠ Never over the file's own read, even one that found none: the published caption is the same
+     * file's, read elsewhere, and a stale one must not outrank the bytes in hand.
+     */
+    @Test
+    fun aPublishedCaptionStandsInOnlyWhereTheFileCannotBeRead() {
+        fun caption(exif: ExifReadResult?) =
+            content(PhotoViewerUiState(photo = photo, exif = exif, syncedCaption = "Published")).caption
+
+        assertEquals("Published", caption(ExifReadResult.NotOnDevice))
+        assertEquals("From the file", caption(ExifReadResult.Read(MediaMetadata(description = "From the file"))))
+        assertNull(caption(ExifReadResult.Read(MediaMetadata(isoSpeed = 100))), "the file says none, and it is here")
+    }
+
+    @Test
+    fun aCaptionAloneIsNotASettingsRow() {
+        val about = content(PhotoViewerUiState(photo = photo, exif = ExifReadResult.Read(MediaMetadata(description = "Lake"))))
+        assertEquals("Lake", about.caption)
+        assertEquals(AboutSettings.Rows(emptyList()), about.settings, "the caption has its own place, not a row")
+    }
 }

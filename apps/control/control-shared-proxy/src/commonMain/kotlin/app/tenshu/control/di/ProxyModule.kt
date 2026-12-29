@@ -512,6 +512,54 @@ fun buildProxyModule(): org.koin.core.module.Module = module {
     // are looking at one holder — two would give a bar that never moves beside a pass that is
     // working perfectly.
     single { IndexProgressHolder() }
+    // OB-2 (`photos-feature-onboarding.md` §5): an app's *Turn on*, done here. ⚠⚠ A `single` over the
+    // SAME delivery the Models screen reads, because it holds every setup this process started; its
+    // downloads and first passes run on the graph's scope, never the asking session's.
+    single {
+        val delivery = get<ModelDeliveryComponents>()
+        org.tenshu.inference.proxy.FeatureSetup(
+            catalogSource = delivery.catalogSource,
+            store = delivery.store,
+            downloader = delivery.downloader,
+            downloadProgress = delivery.progress,
+            deviceId = { get<SyncManager>().currentDeviceId },
+            scope = graphScope(ProxyGraphJob.Owners.FEATURE_SETUP),
+            // ⚠⚠ Fail closed. Android and desktop answer from the transport (Binder's uid, the
+            // socket's code-signature gate); a desktop peer it could not check is refused, so on Linux
+            // and Windows an app uses the topic route. iOS route 1 binds no probe: there the only
+            // caller is the app the proxy runs in, its `hostAppId`. Anything else is refused.
+            isAttested = { callerId ->
+                val probe = getOrNull<PeerAttestationProbe>()
+                if (probe != null) probe.isAttested(callerId) else callerId == getOrNull<String>(named("hostAppId"))
+            },
+            // A backend here with no model in the catalog needs no download. ⚠⚠ Nor does text in
+            // images where this graph has an OCR reader and an index (iOS Vision, `photos-ios-text-search.md`
+            // PTS-D6): Vision's text reader is no inference backend, so the registry alone said no.
+            runsWithoutModel = { capability ->
+                get<InferenceBackendRegistry>().isAvailable(capability) ||
+                    (capability == org.tenshu.inference.InferenceCapability.TEXT_IN_IMAGES && ocrTextExtractors() != null)
+            },
+            servedHere = {
+                when (it) {
+                    // ⚠ Pets run through their own backend, not the registry.
+                    org.tenshu.inference.InferenceCapability.PET_RECOGNITION -> getOrNull<org.tenshu.inference.proxy.PetBackend>()?.available() == true
+                    // The document pass decides for itself what it can read.
+                    org.tenshu.inference.InferenceCapability.TEXT_IN_DOCUMENTS, org.tenshu.inference.InferenceCapability.TEXT_IN_IMAGES -> true
+                    else -> get<InferenceBackendRegistry>().isAvailable(it)
+                }
+            },
+            // ⚠ The same conditions, and the same bar, the two *Index now* operations ask.
+            deviceAllows = { getOrNull<IndexingConditions>(named("indexingConditions"))?.allowManualIndexing() != false },
+            // Android runs *Index now* as a job of its own; a host that runs it here binds none.
+            mediaPassQueued = getOrNull() ?: org.tenshu.inference.proxy.ManualIndexQueue { false },
+            mediaProgress = get(),
+            documentProgress = getOrNull(named(DOCUMENT_INDEX_PROGRESS)),
+            // Android's notice (OB-D6); a host with none binds none.
+            notifier = getOrNull() ?: org.tenshu.inference.proxy.FeatureSetupNotifier.NONE,
+            // macOS knows the frontmost app (T-C-22 (c)); a host that cannot tell binds none.
+            callerInFront = getOrNull() ?: org.tenshu.inference.proxy.CallerInFront.UNKNOWN,
+        )
+    }
     // Settings topics (control-settings-topics.md ST-D7): Control's own receiving half, shared by the
     // Android launch reader, the desktop in-process delivery and Control's navigation.
     single { app.tenshu.control.topics.ControlTopics() }
@@ -647,6 +695,8 @@ fun buildProxyModule(): org.koin.core.module.Module = module {
                 context.hasInferenceConsent(org.tenshu.inference.InferenceCapability.TEXT_IN_IMAGES, syncManager.currentDeviceId)
             },
             markedContents = { context -> syncedText.contentsToWalk(context, syncManager.currentDeviceId) },
+            // Every name, unless the graph narrows it (Photos on iOS: photos only, PTS-D2).
+            walks = getOrNull<DocumentWalkScope>() ?: DocumentWalkScope.EVERYTHING,
         )
     }
 

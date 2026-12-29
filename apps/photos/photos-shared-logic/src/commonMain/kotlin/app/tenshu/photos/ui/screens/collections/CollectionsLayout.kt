@@ -53,6 +53,11 @@ data class CollectionsPeopleRow(
      * ⚠ Only with a status line, so a button never floats without its reason.
      */
     val setup: org.tenshu.core.common.app.SettingsTopic? = null,
+    /**
+     * Pets PT-5a: *"3 possible pets to review"* — one quiet line that opens the first *"Are these the same
+     * pet?"* card (`photos-pets.md` §11.5), `null` when there is nothing to ask. ⚠ No badge, no notification.
+     */
+    val petReviewLine: String? = null,
 ) {
     /** Whether there is a setup page to offer. ⚠ For Swift, which does not see [setup]'s type. */
     val hasSetup: Boolean get() = setup != null
@@ -169,6 +174,8 @@ sealed interface CollectionsLayout {
          * [faceModelOffered] is whether Control lists a face model for this device, `null` while unknown:
          * `false` turns People's "download" line into [NO_FACE_MODEL_OFFERED], with no button (an older
          * Control beside this build, `peopleStatusLine`).
+         * [indexingRemedy] is what People's not-indexed line asks for where Control indexes: Android's
+         * idle-and-charging wait, or *Index now* on a desktop ([IndexingRemedy]).
          */
         fun of(
             state: CollectionsUiState,
@@ -177,6 +184,7 @@ sealed interface CollectionsLayout {
             faceModelPending: Boolean = false,
             petGroupingRunsHere: Boolean = groupingRunsHere,
             faceModelOffered: Boolean? = null,
+            indexingRemedy: IndexingRemedy = IndexingRemedy.WAIT_FOR_IDLE_AND_CHARGING,
         ): CollectionsLayout = when {
             // ⚠⚠ No full-screen spinner any more (§36): the tab draws its tiles and a placeholder row
             // per loading section at once, and each fills in when its own read lands. [Loading] stays
@@ -190,7 +198,7 @@ sealed interface CollectionsLayout {
                     else -> "Something went wrong loading your collections."
                 },
             )
-            else -> content(state, groupingRunsHere, modelsSwitch, faceModelPending, petGroupingRunsHere, faceModelOffered)
+            else -> content(state, groupingRunsHere, modelsSwitch, faceModelPending, petGroupingRunsHere, faceModelOffered, indexingRemedy)
         }
 
         private fun content(
@@ -200,6 +208,7 @@ sealed interface CollectionsLayout {
             faceModelPending: Boolean,
             petGroupingRunsHere: Boolean,
             faceModelOffered: Boolean?,
+            indexingRemedy: IndexingRemedy,
         ): Content {
             // Whether the People & pets section can exist here at all: faces or pets.
             val sectionRunsHere = groupingRunsHere || petGroupingRunsHere
@@ -213,12 +222,12 @@ sealed interface CollectionsLayout {
             val peopleLine = if (state.years.isEmpty() || peopleLoading) {
                 null
             } else {
-                peopleStatusLine(state.peopleStatus, hasPeople = state.people.isNotEmpty(), groupingRunsHere, modelsSwitch, faceModelPending, faceModelOffered)
+                peopleStatusLine(state.peopleStatus, hasPeople = state.people.isNotEmpty(), groupingRunsHere, modelsSwitch, faceModelPending, faceModelOffered, indexingRemedy)
                     // ⚠ Pets PT-3d: a row already showing pet cards does not ask for the FACE switch — a
                     // user who chose pets and not faces made that choice; the line stays where the row
                     // would otherwise be empty.
                     ?.takeUnless {
-                        state.petsOn && state.people.isNotEmpty() &&
+                        state.petsOn && (state.people.isNotEmpty() || state.petCandidates.isNotEmpty()) &&
                             (state.peopleStatus as? PeopleStatus.Unavailable)?.reason == FaceGroupsUnavailable.Reasons.NO_CONSENT
                     }
             }
@@ -230,6 +239,12 @@ sealed interface CollectionsLayout {
                 null
             }
             val peoplePending = peopleLoading && state.people.isEmpty() && sectionRunsHere
+            // ⚠ §11.1's case is a row with NO pet cards yet: four photos of one dog, no group at 0.85.
+            val petReviewLine = if (state.petsOn && state.petCandidates.isNotEmpty()) {
+                PetReviewCopy.reviewLine(state.petCandidates.size)
+            } else {
+                null
+            }
             // ⚠ A failed read is said in its section — beside cards kept from before, since stale rows
             // shown as current are the silent kind of wrong — and on its own when it has none. Places and
             // Things fail only when the walk itself succeeded: a walk failure is one failure, said once,
@@ -266,7 +281,7 @@ sealed interface CollectionsLayout {
                         add(CollectionsTile(CollectionsTile.Kind.VIDEOS, videos.title, subtitle, videos, failed = state.libraryLoad == SectionLoad.FAILED))
                     }
                 },
-                people = if (state.people.isNotEmpty() || peopleLine != null || peopleFailure != null || peoplePending) {
+                people = if (state.people.isNotEmpty() || peopleLine != null || peopleFailure != null || peoplePending || petReviewLine != null) {
                     CollectionsPeopleRow(
                         statusLine = if (peopleFailure != null) null else peopleLine,
                         // ⚠ Not while the face model is being prepared: the line then says it will be
@@ -284,6 +299,7 @@ sealed interface CollectionsLayout {
                         pending = peoplePending,
                         failure = peopleFailure,
                         title = peopleTitle(state),
+                        petReviewLine = petReviewLine,
                     )
                 } else {
                     null

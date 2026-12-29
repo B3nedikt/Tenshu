@@ -103,6 +103,33 @@ final class SyncCapsuleUITests: XCTestCase {
         XCTAssertEqual(offset[1], -inset[0], accuracy: 1, "at rest the first row sits just below the bar: \(geometry)")
     }
 
+    /// Photos sets its models up while the first sync runs, so the setup strip and the capsule are up
+    /// together: the capsule stands over the strip, and still does after a pushed screen, whose return
+    /// does not measure an unchanged strip again.
+    func testTheCapsuleStandsOverTheSetupStrip_alsoAfterAPushedScreen() {
+        continueAfterFailure = false
+        app = XCUIApplication()
+        app.launchArguments = ["-photosFixture", "-photosSetupStrip", "-syncCapsuleScript", "pull-hold"]
+        app.launch()
+        assertTheCapsuleClearsTheStrip("capsule-over-strip")
+
+        app.buttons["library-settings"].tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
+        app.navigationBars["Settings"].buttons.firstMatch.tap()
+        XCTAssertTrue(app.buttons["library-settings"].waitForExistence(timeout: 10))
+        assertTheCapsuleClearsTheStrip("capsule-over-strip-after-settings")
+    }
+
+    private func assertTheCapsuleClearsTheStrip(_ name: String) {
+        XCTAssertTrue(capsule.waitForExistence(timeout: 30), "\(name): the capsule")
+        Thread.sleep(forTimeInterval: 1)  // The push and the lift are animated.
+        let lines = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "383"))
+        attach(name)
+        XCTAssertEqual(lines.count, 2, "\(name): the strip's two lines")
+        let top = min(lines.element(boundBy: 0).frame.minY, lines.element(boundBy: 1).frame.minY)
+        XCTAssertLessThan(capsule.frame.maxY, top - 8, "\(name): the capsule is on the strip, whose first line is at \(top)")
+    }
+
     func testTheGridDoesNotMove_whileScrolledIntoTheLibrary() {
         // Off the top, where the grid keeps a photograph in place rather than following arrivals.
         launch(["-photosSyncCapsuleScroll", "40"])

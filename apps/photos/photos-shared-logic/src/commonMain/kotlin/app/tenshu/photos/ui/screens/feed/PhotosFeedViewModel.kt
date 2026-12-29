@@ -8,6 +8,7 @@ import androidx.paging.insertSeparators
 import androidx.paging.map
 import app.tenshu.photos.data.PhotosRepository
 import app.tenshu.photos.data.TenshuPhotosRepository
+import app.tenshu.photos.export.SaveToDevice
 import app.tenshu.photos.model.FeedItem
 import app.tenshu.photos.model.Photo
 import app.tenshu.photos.ui.screens.collections.photoCount
@@ -100,6 +101,8 @@ class PhotosFeedViewModel(
      * shell installs (`OffCallerPhotosRepository`); this is the arithmetic after it.
      */
     private val workDispatcher: CoroutineDispatcher? = null,
+    /** *Save to device* (`photos-app.md` §45). `null` where the shell has no library to save into. */
+    private val saveToDevice: SaveToDevice? = null,
 ) : ViewModel() {
 
     private val _density = MutableStateFlow(FeedDensity.Mosaic)
@@ -269,6 +272,18 @@ class PhotosFeedViewModel(
         act(BulkAction.AddToAlbum, onDone) { repository.addToAlbum(albumId, it) }
     }
 
+    /** Whether the bulk *Save to device* can do anything here. ⚠ The shells offer no button without it. */
+    val canSaveToDevice: Boolean get() = saveToDevice?.available == true
+
+    /**
+     * Copy every selected photograph into the device's library, with the same partial-failure
+     * contract. ⚠ One at a time, as every bulk action is: each is a whole file held in memory.
+     */
+    fun saveSelectedToDevice(onDone: (BulkOutcome) -> Unit = {}) {
+        val save = saveToDevice?.takeIf { it.available } ?: return
+        act(BulkAction.SaveToDevice, onDone) { save.save(it) }
+    }
+
     private val _acting = MutableStateFlow(false)
 
     /**
@@ -342,6 +357,7 @@ class PhotosFeedViewModel(
 enum class BulkAction {
     Trash,
     AddToAlbum,
+    SaveToDevice,
 }
 
 /**
@@ -381,6 +397,7 @@ data class BulkOutcome(
     private val verb: String get() = when (action) {
         BulkAction.Trash -> "moved to the trash"
         BulkAction.AddToAlbum -> "added to the album"
+        BulkAction.SaveToDevice -> "saved to this device"
     }
 
     /**

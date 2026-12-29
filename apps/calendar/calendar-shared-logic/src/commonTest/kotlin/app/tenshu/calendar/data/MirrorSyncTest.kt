@@ -88,11 +88,14 @@ class MirrorSyncTest {
         val refresher: MirrorRefresher,
     )
 
+    private var held = false
+
     private fun world(proxy: TestProxy, snapshot: ExternalSnapshot): World {
         val repo = TenshuCalendarRepository(
             client = proxy.asTenshuClient(),
             deviceIdentity = CalendarDeviceIdentity { "device-a" },
             reachability = null /* test: no reachability engine */,
+            held = { held },
         )
         val reader = FakeReader(listOf(source), snapshot)
         val clock = Clock()
@@ -129,6 +132,30 @@ class MirrorSyncTest {
 
     private suspend fun World.july(calendarId: String) =
         repo.occurrences(LocalDate(2026, 7, 1), LocalDate(2026, 7, 31)).filter { it.calendarId == calendarId }
+
+    /**
+     * While the device holds Calendar the scheduled refresh does not run: the source is not
+     * read and nothing is swept. The first refresh after the release reconciles
+     * (`core-schema-fence-relaxation.md` §8.7).
+     */
+    @Test
+    fun a_held_calendar_is_not_refreshed_from_its_source() = runTest {
+        val w = world(createCalendarProxy(backgroundScope), snapshot(event("a", "Alpha"), event("b", "Beta")))
+        val mirror = w.start()
+        w.refresher.refreshAll()
+        val reads = w.reader.reads
+        w.reader.snapshot = snapshot(event("a", "Alpha"))
+
+        held = true
+        assertTrue(w.refresher.refreshAll().isEmpty())
+
+        assertEquals(reads, w.reader.reads)
+        assertEquals(listOf("Alpha", "Beta"), w.july(mirror.calendarId).map { it.title }.sorted())
+
+        held = false
+        w.refresher.refreshAll()
+        assertEquals(listOf("Alpha"), w.july(mirror.calendarId).map { it.title })
+    }
 
     @Test
     fun a_mirror_follows_its_source_edits_deletions_and_moved_occurrences() = runTest {
@@ -540,6 +567,7 @@ class MirrorSyncTest {
             client = w.proxy.asTenshuClient(),
             deviceIdentity = CalendarDeviceIdentity { "device-b" },
             reachability = null /* test: no reachability engine */,
+            held = { false } /* test: nothing is held */,
         )
         assertFalse(laptop.mirrors().single().boundHere)
         laptop.setMirrorReminders(mirror.mirrorId, enabled = false)
@@ -656,6 +684,7 @@ class MirrorSyncTest {
             client = w.proxy.asTenshuClient(),
             deviceIdentity = CalendarDeviceIdentity { "device-b" },
             reachability = null /* test: no reachability engine */,
+            held = { false } /* test: nothing is held */,
         )
         laptop.setMirrorReminders(mirror.mirrorId, enabled = false)
         laptop.setMirrorReminders(mirror.mirrorId, enabled = true)
@@ -690,6 +719,7 @@ class MirrorSyncTest {
             client = proxy.asTenshuClient(),
             deviceIdentity = CalendarDeviceIdentity { null },   // "not yet", forever
             reachability = null /* test: no reachability engine */,
+            held = { false } /* test: nothing is held */,
         )
         val start = async { runCatching { stuck.startMirror(source, remindersEnabled = false) } }
         stuck.ensureDefaultCalendar()

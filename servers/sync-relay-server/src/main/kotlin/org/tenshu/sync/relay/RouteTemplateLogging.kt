@@ -8,6 +8,7 @@ import io.ktor.server.request.httpMethod
 import io.ktor.server.routing.RoutingRoot
 import io.ktor.server.routing.path
 import io.ktor.util.AttributeKey
+import org.tenshu.sync.relay.auth.authRefusal
 
 /**
  * The **route template** a call matched (`/share/{shareId}`), recorded so that every log line
@@ -52,8 +53,12 @@ internal fun ApplicationCall.routeTemplate(): String =
  *
  * Same fields as Ktor's default format (status, method, route, duration) with the concrete path
  * replaced by [routeTemplate]. Still no query string, client IP or header — keep it that way.
+ *
+ * A request [org.tenshu.sync.relay.auth.JwtAuthenticator] refused ends in the reason:
+ * `401 Unauthorized: GET /sync/content/{ref} in 1ms (unknown device)`. Fixed text, never an id.
  */
 internal fun formatCallLogLine(call: ApplicationCall): String {
     val status = call.response.status()?.let(HttpStatusCode::toString) ?: "Unhandled"
-    return "$status: ${call.request.httpMethod.value} ${call.routeTemplate()} in ${call.processingTimeMillis()}ms"
+    return "$status: ${call.request.httpMethod.value} ${call.routeTemplate()} in ${call.processingTimeMillis()}ms" +
+        call.authRefusal?.let { " (${it.logText})" }.orEmpty()
 }

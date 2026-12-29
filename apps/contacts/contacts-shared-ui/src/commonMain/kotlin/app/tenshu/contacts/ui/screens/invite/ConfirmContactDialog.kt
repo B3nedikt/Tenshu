@@ -1,5 +1,9 @@
 package app.tenshu.contacts.ui.screens.invite
 
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -95,14 +99,17 @@ fun ConfirmContactDialog(
                     )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { viewModel.onSasConfirmedChanged(!state.sasConfirmed) },
+                            .toggleable(
+                                value = state.sasConfirmed,
+                                role = Role.Checkbox,
+                                onValueChange = viewModel::onSasConfirmedChanged,
+                            )
+                            .heightIn(min = 48.dp),
                     ) {
-                        Checkbox(
-                            checked = state.sasConfirmed,
-                            onCheckedChange = viewModel::onSasConfirmedChanged,
-                        )
+                        Checkbox(checked = state.sasConfirmed, onCheckedChange = null)
                         Text(stringResource(Res.string.contacts_confirm_sas_check))
                     }
                 }

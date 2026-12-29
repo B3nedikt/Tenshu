@@ -30,6 +30,47 @@ class RouteOneOwnSchemaFenceWiringTest {
         )
     }
 
+    /** The hold's twin of the two above: the shared `SchemaHoldStatus` row has the same fault. */
+    @Test
+    fun `no route-1 runtime reads the shared hold row, and each feeds its banner its own`() {
+        val shared = iosSdkSources().filter {
+            val text = withoutComments(it.readText())
+            "syncService.heldServices(" in text || "syncService.schemaHold()" in text
+        }
+        assertTrue(shared.isEmpty(), "route-1 code reads the shared SchemaHoldStatus row:\n" + shared.joinToString("\n") { it.path })
+        val silent = RUNTIMES.filter { (app, _) -> app != "mia" }.mapNotNull { (app, file) ->
+            val runtime = File("../../../ios/tenshu-sdk-ios-$app/src/iosMain/kotlin/org/tenshu/sdk/ios/$file")
+            if ("base.ownSchemaHold(" in withoutComments(runtime.readText())) null
+            else "$app: $file does not feed its hold surface from `base.ownSchemaHold`"
+        }
+        assertTrue(silent.isEmpty(), silent.joinToString("\n"))
+    }
+
+    /**
+     * The Swift strip every iOS app mounts says a hold only for the services its runtime names
+     * (`FirstPartyLocalRuntime.Config.heldServicesShown`); the default names none, which compiles
+     * and shows nothing while the app's writes are refused.
+     */
+    @Test
+    fun `every route-1 app names the services its strip speaks for`() {
+        val silent = STRIP_RUNTIMES.mapNotNull { (app, file) ->
+            val runtime = File("../../../ios/tenshu-sdk-ios-$app/src/iosMain/kotlin/org/tenshu/sdk/ios/$file")
+            assertTrue(runtime.isFile, "$file moved; this test is no longer guarding.")
+            if ("heldServicesShown =" in withoutComments(runtime.readText())) null else "$app: $file names no `heldServicesShown`"
+        }
+        assertTrue(silent.isEmpty(), silent.joinToString("\n"))
+    }
+
+    /** Control on iOS shares the replica too: its repository answers from its own holder. */
+    @Test
+    fun `Control on iOS reads its own fence and hold`() {
+        val surface = File("../../../ios/tenshu-sdk-ios-control/src/iosMain/kotlin/org/tenshu/sdk/ios/ControlSurface.kt")
+        assertTrue(surface.isFile, "ControlSurface.kt moved; this test is no longer guarding.")
+        val text = withoutComments(surface.readText())
+        assertTrue("ownSchemaFence = " in text && "observeSchemaFence()" in text, "Control on iOS does not hand its repository its own fence")
+        assertTrue("ownSchemaHold = " in text && "observeSchemaHold()" in text, "Control on iOS does not hand its repository its own hold")
+    }
+
     @Test
     fun `every route-1 runtime with a fence surface reads its own verdict`() {
         val violations = RUNTIMES.mapNotNull { (app, file) ->
@@ -77,6 +118,14 @@ class RouteOneOwnSchemaFenceWiringTest {
             "contacts" to "ContactsLocalRuntime.kt",
             "timeline" to "TimelineLocalRuntime.kt",
             "mia" to "MiaLocalRuntime.kt",
+        )
+
+        /** Every route-1 app whose data can be held. Home has none of its own. */
+        val STRIP_RUNTIMES = RUNTIMES + listOf(
+            "drive" to "DriveLocalRuntime.kt",
+            "photos" to "PhotosLocalRuntime.kt",
+            "calendar" to "CalendarLocalRuntime.kt",
+            "mail" to "MailLocalRuntime.kt",
         )
 
         fun iosSdkSources(): List<File> =

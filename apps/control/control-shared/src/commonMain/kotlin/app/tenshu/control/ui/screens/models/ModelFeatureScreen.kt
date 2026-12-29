@@ -1,18 +1,23 @@
 package app.tenshu.control.ui.screens.models
 
+import app.tenshu.ui.chrome.AppDialog
+import app.tenshu.ui.chrome.AppSwitchListItem
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Devices
+import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.PhoneAndroid
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -20,7 +25,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -33,7 +37,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.tenshu.control.inference.ModelRow
+import app.tenshu.control.inference.ModelSetup
+import app.tenshu.control.inference.download
 import app.tenshu.control.ui.screens.offlinemaps.SectionHeader
+import app.tenshu.ui.format.LocaleNumbers
 import app.tenshu.ui.chrome.AppListItem
 import app.tenshu.ui.chrome.AppTopAppBar
 import app.tenshu.ui.layout.appContentWidth
@@ -46,6 +54,10 @@ import org.tenshu.inference.InferenceCapability
  * ⚠⚠ IN-D3's two answers are still two rows in the store (§9.2). This screen shows them as one list
  * of devices: a device's switch is its own answer, and the realm answer is written with the first
  * device switched on and withdrawn by *Turn off everywhere*.
+ *
+ * ⚠⚠ A switched-on feature does nothing here until its model is downloaded, so the page offers
+ * the download itself, size first (`photos-feature-onboarding.md` OB-0): *Turn on and download*
+ * while the feature is off here, *Download* while it is on without its model.
  */
 @Composable
 fun ModelFeatureScreen(
@@ -55,11 +67,16 @@ fun ModelFeatureScreen(
     onBack: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    // ⚠ This page's instance reads no list by itself, and opened from Photos (a settings topic) no
+    // Models screen has read one in this process: without it the download could not be offered.
+    LaunchedEffect(Unit) { viewModel.refresh() }
     ModelFeatureScreenContent(
         state = state,
         capability = capability,
         onSetRealmConsent = viewModel::setRealmConsent,
         onTurnOn = viewModel::turnOn,
+        onTurnOnAndDownload = viewModel::turnOnAndDownload,
+        onDownload = viewModel::downloadFor,
         onSetDeviceConsent = viewModel::setDeviceConsent,
         onTurnOffOtherDevice = viewModel::turnOffOtherDevice,
         onTurnOffEverywhere = viewModel::turnOffEverywhere,
@@ -83,6 +100,8 @@ fun ModelFeatureScreenContent(
     capability: InferenceCapability,
     onSetRealmConsent: (InferenceCapability, Boolean) -> Unit = { _, _ -> },
     onTurnOn: (InferenceCapability) -> Unit = {},
+    onTurnOnAndDownload: (InferenceCapability) -> Unit = {},
+    onDownload: (InferenceCapability) -> Unit = {},
     onSetDeviceConsent: (InferenceCapability, Boolean) -> Unit = { _, _ -> },
     onTurnOffOtherDevice: (InferenceCapability, String) -> Unit = { _, _ -> },
     onTurnOffEverywhere: (InferenceCapability) -> Unit = {},
@@ -97,9 +116,10 @@ fun ModelFeatureScreenContent(
     val others = if (state.capabilities.otherDevices) state.otherDevices[capability].orEmpty() else emptyList()
 
     val snackbarHostState = remember { SnackbarHostState() }
-    LaunchedEffect(state.message) {
-        // ⚠ Only this screen's two; the rest are the Models screen's to say.
-        val text = when (state.message) {
+    LaunchedEffect(state.message, state.storeReadOnly) {
+        // ⚠ This screen's two, and what its own download button can be told (OB-0); the rest are the
+        // Models screen's to say.
+        val text = downloadMessageText(state) ?: when (state.message) {
             ModelsMessage.ConsentNotSaved ->
                 "Couldn't save that on this device yet. Try again once it has finished setting up."
             ModelsMessage.OtherDeviceConsentNotSaved -> OTHER_DEVICE_NOT_SAVED
@@ -120,10 +140,10 @@ fun ModelFeatureScreenContent(
         }
     }
     pending?.let { what ->
-        AlertDialog(
+        AppDialog(
             onDismissRequest = { pending = null },
-            title = { Text(turnOffTitle(capability, what.deviceName())) },
-            text = { Text(turnOffText(capability, everywhere = what is PendingOff.Everywhere, readsHere)) },
+            title = turnOffTitle(capability, what.deviceName()),
+            content = { Text(turnOffText(capability, everywhere = what is PendingOff.Everywhere, readsHere)) },
             confirmButton = {
                 TextButton(onClick = { pending = null; turnOff(what) }) { Text("Turn off") }
             },
@@ -132,13 +152,19 @@ fun ModelFeatureScreenContent(
     }
     // ⚠⚠ A switch that also turns on its prerequisite here asks first, naming it and its cost
     // (`drive-content-search.md` §26.6): the yes writes both.
-    var askingOn by remember { mutableStateOf<InferenceCapability?>(null) }
-    askingOn?.let { prerequisite ->
-        AlertDialog(
+    // ⚠ The second half says whether the yes also downloads: the question is the same.
+    var askingOn by remember { mutableStateOf<Pair<InferenceCapability, Boolean>?>(null) }
+    askingOn?.let { (prerequisite, andDownload) ->
+        AppDialog(
             onDismissRequest = { askingOn = null },
-            title = { Text("Turn on \"${consentHeadline(capability)}\"?") },
-            text = { Text(alsoTurnsOnText(prerequisite, readsHere)) },
-            confirmButton = { TextButton(onClick = { askingOn = null; onTurnOn(capability) }) { Text("Turn on") } },
+            title = "Turn on \"${consentHeadline(capability)}\"?",
+            content = { Text(alsoTurnsOnText(prerequisite, readsHere)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    askingOn = null
+                    if (andDownload) onTurnOnAndDownload(capability) else onTurnOn(capability)
+                }) { Text("Turn on") }
+            },
             dismissButton = { TextButton(onClick = { askingOn = null }) { Text("Cancel") } },
         )
     }
@@ -147,11 +173,17 @@ fun ModelFeatureScreenContent(
     val turnOn = {
         val prerequisite = state.alsoTurnsOn(capability)
         when {
-            prerequisite != null -> askingOn = prerequisite
+            prerequisite != null -> askingOn = prerequisite to false
             featurePrerequisite(capability) != null -> onTurnOn(capability)
             else -> onSetRealmConsent(capability, true)
         }
     }
+    // ⚠ Through [onTurnOnAndDownload] in every case: it orders the consent writes as [onTurnOn] does.
+    val turnOnAndDownload = {
+        val prerequisite = state.alsoTurnsOn(capability)
+        if (prerequisite != null) askingOn = prerequisite to true else onTurnOnAndDownload(capability)
+    }
+    val setup = featureSetup(state, capability, consent)
     // ⚠⚠ Asked first wherever switching off deletes (§38.2), and always for every device at once.
     val askOrTurnOff: (PendingOff) -> Unit = { what ->
         if (what is PendingOff.Everywhere || turnOffDeletes(capability)) pending = what else turnOff(what)
@@ -171,6 +203,43 @@ fun ModelFeatureScreenContent(
                         modifier = Modifier.padding(16.dp),
                     )
                 }
+                if (setup != null) {
+                    setup.offer?.let { offer ->
+                        item(key = FeatureScreenItem.Setup) {
+                            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                                Button(
+                                    onClick = {
+                                        if (offer == FeatureSetup.Offer.TURN_ON_AND_DOWNLOAD) turnOnAndDownload() else onDownload(capability)
+                                    },
+                                    // ⚠ Not over the seed: an answer that was not read is not *off*.
+                                    enabled = state.consentsRead,
+                                ) { Text(setupButtonLabel(offer, setup.bytes)) }
+                            }
+                            Text(
+                                setupButtonText(offer),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            )
+                        }
+                    }
+                    items(setup.fetching, key = { "fetching:${it.modelId}" }) { row ->
+                        AppListItem(
+                            headline = row.name,
+                            supportingText = supportingTextFor(row.setup, starting = row.modelId in state.starting, onUnmeteredNetwork = state.onUnmeteredNetwork) +
+                                if (row.modelId in state.queued) " · $QUEUED_FOR_A_DOWNLOAD" else "",
+                            leadingContent = { Icon(Icons.Default.Memory, contentDescription = null) },
+                            trailingContent = {
+                                val fraction = row.setup.download?.let(::downloadFraction)
+                                if (fraction != null) {
+                                    CircularProgressIndicator(progress = { fraction }, modifier = Modifier.size(24.dp))
+                                } else {
+                                    CircularProgressIndicator(Modifier.size(24.dp))
+                                }
+                            },
+                        )
+                    }
+                }
                 item(key = FeatureScreenItem.DevicesHeader) { SectionHeader("Devices") }
                 item(key = FeatureScreenItem.ThisDevice) {
                     // ⚠ `device`, not `realm && device`: a yes still stored under a realm no shows
@@ -180,36 +249,28 @@ fun ModelFeatureScreenContent(
                         if (!state.consentsRead) Unit
                         else if (consent.device) askOrTurnOff(PendingOff.ThisDevice) else turnOn()
                     }
-                    AppListItem(
+                    AppSwitchListItem(
                         headline = "This device",
                         supportingText = thisDeviceSupportingText(consent, readsHere, documentsHere(state)),
                         leadingContent = { Icon(Icons.Default.PhoneAndroid, contentDescription = null) },
                         // ⚠ Not pressable before the answers were read: the seed is no answer.
-                        trailingContent = { Switch(checked = consent.device, onCheckedChange = { toggle() }, enabled = state.consentsRead) },
-                        onClick = toggle,
+                        checked = consent.device,
+                        enabled = state.consentsRead,
+                        onCheckedChange = { toggle() },
                     )
                 }
                 items(others, key = { it.deviceId }) { other ->
-                    AppListItem(
+                    // ⚠⚠ Off only from here, so an off switch is disabled rather than a
+                    // switch that springs back (§38.2).
+                    // ⚠⚠ And not over a roster that is not known now: nothing is written
+                    // after a read that failed.
+                    AppSwitchListItem(
                         headline = other.name.ifBlank { "Unnamed device" },
                         supportingText = otherDeviceSupportingText(consent.realm, other),
                         leadingContent = { Icon(Icons.Default.Devices, contentDescription = null) },
-                        trailingContent = {
-                            // ⚠⚠ Off only from here, so an off switch is disabled rather than a
-                            // switch that springs back (§38.2).
-                            // ⚠⚠ And not over a roster that is not known now: nothing is written
-                            // after a read that failed.
-                            Switch(
-                                checked = other.allowed,
-                                enabled = state.consentsRead && other.allowed && state.otherDevicesKnown,
-                                onCheckedChange = { askOrTurnOff(PendingOff.OtherDevice(other)) },
-                            )
-                        },
-                        onClick = if (other.allowed && state.otherDevicesKnown) {
-                            { askOrTurnOff(PendingOff.OtherDevice(other)) }
-                        } else {
-                            null
-                        },
+                        checked = other.allowed,
+                        enabled = state.consentsRead && other.allowed && state.otherDevicesKnown,
+                        onCheckedChange = { askOrTurnOff(PendingOff.OtherDevice(other)) },
                     )
                 }
                 if (state.capabilities.otherDevices && canTurnOffEverywhere(consent, others)) {
@@ -253,7 +314,48 @@ fun ModelFeatureScreenContent(
 }
 
 /** ⚠ An enum, for `ModelsScreenItem`'s reason: device rows are keyed by ids this screen does not control. */
-private enum class FeatureScreenItem { Description, DevicesHeader, ThisDevice, Divider, Everywhere, NestedHeader, Nested }
+private enum class FeatureScreenItem { Description, Setup, DevicesHeader, ThisDevice, Divider, Everywhere, NestedHeader, Nested }
+
+/**
+ * What this page offers for getting [capability] working on this device (OB-0), or `null` where the
+ * catalog names no model for it here (nothing to download, or the list was not read).
+ *
+ * @property offer the button, or `null` when nothing is missing or nothing can be pressed now.
+ * @property bytes what the button would fetch.
+ * @property fetching its models being downloaded, pressed or queued, each with a spinner.
+ */
+internal data class FeatureSetup(val offer: Offer?, val bytes: Long, val fetching: List<ModelRow>) {
+    enum class Offer { TURN_ON_AND_DOWNLOAD, DOWNLOAD }
+}
+
+internal fun featureSetup(state: ModelsUiState, capability: InferenceCapability, consent: CapabilityConsent): FeatureSetup? {
+    val rows = state.modelsFor(capability)
+    if (rows.isEmpty()) return null
+    val fetching = rows.filter {
+        it.setup.download != null || it.modelId in state.starting || it.modelId in state.queued
+    }
+    val missing = state.toDownloadFor(capability)
+    // ⚠ *On* is both answers: a device yes under a realm no indexes nothing, and turning on writes both.
+    val on = consent.realm && consent.device
+    val offer = when {
+        missing.isEmpty() -> null
+        on -> FeatureSetup.Offer.DOWNLOAD
+        else -> FeatureSetup.Offer.TURN_ON_AND_DOWNLOAD
+    }
+    return FeatureSetup(offer, state.downloadBytesFor(capability), fetching)
+}
+
+/** ⚠ The size is on the button itself: it is the cost of pressing it (IN-D10). */
+internal fun setupButtonLabel(offer: FeatureSetup.Offer, bytes: Long): String = when (offer) {
+    FeatureSetup.Offer.TURN_ON_AND_DOWNLOAD -> "Turn on and download · ${LocaleNumbers.bytes(bytes)}"
+    FeatureSetup.Offer.DOWNLOAD -> "Download · ${LocaleNumbers.bytes(bytes)}"
+}
+
+internal fun setupButtonText(offer: FeatureSetup.Offer): String = when (offer) {
+    FeatureSetup.Offer.TURN_ON_AND_DOWNLOAD ->
+        "Turns this on for this device and downloads what it needs. The work then happens on this device, mostly while it's charging."
+    FeatureSetup.Offer.DOWNLOAD -> "This is on here, but nothing happens on this device until it's downloaded."
+}
 
 /** Whether this device indexes documents: the scans it may read or find go into that index. */
 private fun documentsHere(state: ModelsUiState): Boolean =

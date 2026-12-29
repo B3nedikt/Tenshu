@@ -3,6 +3,7 @@ package app.tenshu.photos.data
 import androidx.paging.PagingData
 import app.tenshu.ingest.IndexedContent
 import app.tenshu.ingest.RealmContentReads
+import app.tenshu.ingest.backup.TenshuBackupPreferences
 import app.tenshu.photos.data.TenshuPhotosRepository.Companion.DEFAULT_PAGE_SIZE
 import app.tenshu.photos.model.FaceGroup
 import app.tenshu.photos.model.FaceRejection
@@ -14,7 +15,18 @@ import app.tenshu.photos.model.Photo
 import app.tenshu.photos.model.PhotoDetails
 import app.tenshu.photos.model.PhotoLabel
 import app.tenshu.photos.model.PhotoPlace
+import app.tenshu.photos.model.photosTakenAt
+import app.tenshu.photos.model.placeAreas
+import app.tenshu.photos.model.PlaceArea
+import app.tenshu.photos.model.PlacePhotos
+import app.tenshu.photos.model.MAX_COUNTRY_AREAS
+import app.tenshu.photos.model.MAX_PLACE_AREAS
+import app.tenshu.photos.model.PLACE_PAGE_BUDGET
+import app.tenshu.photos.model.CountryPhotos
+import app.tenshu.photos.model.countryAreas
+import app.tenshu.photos.model.photosTakenIn
 import app.tenshu.photos.model.SemanticSearchStatus
+import app.tenshu.photos.model.TextSearchStatus
 import app.tenshu.photos.model.photoPlaceOrNull
 import app.tenshu.reachability.ControlReachability
 import app.tenshu.reachability.UnreachableReason
@@ -23,6 +35,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
@@ -30,6 +45,10 @@ import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.tenshu.core.collection.list.changes
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.emitAll
@@ -51,6 +70,7 @@ import org.tenshu.core.collection.list.take
 import org.tenshu.core.collection.list.toList
 import org.tenshu.core.collection.list.traverse
 import org.tenshu.core.common.TenshuClient
+import org.tenshu.storage.InsufficientStorageError
 import org.tenshu.core.common.util.bestEffort
 import org.tenshu.core.common.util.runCatchingCancellable
 import org.tenshu.core.contains
@@ -61,12 +81,25 @@ import org.tenshu.core.equalTo
 import org.tenshu.core.file.CameraMake
 import org.tenshu.core.file.CameraModel
 import org.tenshu.core.file.CaptureLatE7
+import org.tenshu.core.file.captureLatE7
+import org.tenshu.core.file.captureLngE7
 import org.tenshu.core.file.CaptureLngE7
 import org.tenshu.core.file.Category
 import org.tenshu.core.file.ContentHash
 import org.tenshu.core.file.ContentId
 import org.tenshu.core.file.CreatedAt
 import org.tenshu.core.file.Data
+import org.tenshu.photo.clearPhotoCaption
+import org.tenshu.photo.setPhotoCaption
+import org.tenshu.photo.PhotoCaption
+import app.tenshu.photos.model.UserCaption
+import org.tenshu.preference.client.setForDevice
+import org.tenshu.preference.client.readOnceForDeviceOrNull
+import org.tenshu.preference.client.preferenceService
+import app.tenshu.photos.settings.PhotosPreferences
+import app.tenshu.ingest.DeviceIdentity
+import org.tenshu.core.file.ExtractedTextCodec
+import org.tenshu.core.file.TextLayer
 import org.tenshu.core.file.DurationMs
 import org.tenshu.core.file.File
 import org.tenshu.core.file.FileCategory
@@ -88,6 +121,8 @@ import org.tenshu.core.file.ThumbnailXLarge
 import org.tenshu.core.file.ThumbnailXXLarge
 import org.tenshu.core.file.ViewerPreview
 import org.tenshu.core.file.ThumbnailMotion
+import app.tenshu.photos.ui.screens.feed.MotionTrace
+import kotlin.time.TimeSource
 import org.tenshu.core.file.isMedia
 import org.tenshu.core.file.isTrashedPath
 import org.tenshu.core.file.createdAt
@@ -108,6 +143,7 @@ import org.tenshu.core.file.system.hasLocalData
 import org.tenshu.core.file.system.moveFile
 import org.tenshu.core.fold
 import org.tenshu.core.getOrNull
+import org.tenshu.core.messageOrNull
 import org.tenshu.core.ifEmptyError
 import org.tenshu.core.inRange
 import org.tenshu.core.paging.keysetPagingSource
@@ -122,6 +158,8 @@ import org.tenshu.core.relation.eager
 import org.tenshu.core.resolve
 import org.tenshu.file.client.asksForHeroByName
 import org.tenshu.file.client.fileService
+import org.tenshu.sync.client.syncService
+import org.tenshu.sync.openStreamingContent
 import org.tenshu.inference.FaceGroupsUnavailable
 import org.tenshu.inference.renamePerson
 import org.tenshu.contact.Person
@@ -140,9 +178,13 @@ import org.tenshu.inference.nameFaceGroup
 import org.tenshu.inference.namePetGroup
 import org.tenshu.inference.peopleIndexChanges
 import org.tenshu.inference.petGroups
+import org.tenshu.inference.petGroupingCandidates
+import org.tenshu.inference.rejectPetGrouping
 import org.tenshu.inference.faceSuggestionRejections
 import org.tenshu.inference.rejectFaceSuggestion
 import org.tenshu.inference.photosLike
+import org.tenshu.inference.ContentSearchUnavailable
+import org.tenshu.inference.filesContaining
 import org.tenshu.photo.Album
 import org.tenshu.photo.AlbumEntry
 import app.tenshu.photos.edit.EditRecipe
@@ -161,6 +203,7 @@ import org.tenshu.photo.albumId
 import org.tenshu.photo.clearTrashedPhoto
 import org.tenshu.photo.client.photoService
 import org.tenshu.photo.contentId
+import org.tenshu.photo.text
 import org.tenshu.photo.coverContentId
 import org.tenshu.photo.createdAt
 import org.tenshu.photo.deleteAlbum
@@ -209,7 +252,7 @@ class TenshuPhotosRepository(
     private val clockMs: () -> Long = { 0L },
     /**
      * Where the library watch keeps its observers ([libraryWatch]) — `null`, the default, and there is
-     * no watch: Collections re-reads on every return, as the Compose shells have it today.
+     * no watch: the Compose shells pass none and follow [libraryChanges] while the tab is shown instead.
      */
     private val watchScope: CoroutineScope? = null,
     /** How an edited copy is uploaded (ED-1) — inline, except on Android ([EditedCopyUpload]). */
@@ -222,6 +265,18 @@ class TenshuPhotosRepository(
      * scope, never a view model's). `null`, the default: the save waits for the op, as before.
      */
     private val copyUploadScope: CoroutineScope? = null,
+    /**
+     * Monotonic milliseconds, for the clip mint-on-view backoff ([mintMotionClipOnView]). ⚠ Not
+     * [clockMs], which production leaves at its `0` default; a test passes its own.
+     */
+    private val monotonicMs: () -> Long = TimeSource.Monotonic.markNow().let { start -> { start.elapsedNow().inWholeMilliseconds } },
+    /** How a picked photo is read ([addPhotos]). `null`, the default, where the platform adds photos in Drive: every add fails. */
+    private val pickedPhotos: PickedPhotoSource? = null,
+    /**
+     * This device's folder name under the backup root. ⚠ The backup's own label, never another
+     * spelling: a second one files picked photos in a sibling of the folder backup writes to.
+     */
+    private val deviceLabel: suspend () -> String? = TenshuBackupPreferences(client).let { backup -> { backup.deviceLabel() } },
 ) : PhotosRepository {
 
     // ── what Collections reads, as chains (`photos-ios.md` §8.22.3) ─────────────────────────────────
@@ -334,10 +389,32 @@ class TenshuPhotosRepository(
      */
     override fun peopleIndexChanges(): Flow<Unit> = client.inferenceService.peopleIndexChanges().asRevisionChanges()
 
+    /** What Collections reads besides the files, each through the projection its read uses. */
+    private fun watchedLists() = listOf(albumRows(), entryRows(), flagRows(), placeRows(), labelRows())
+
+    /**
+     * The lists of [watchedLists], observed for as long as this is collected, and [watch]'s own ticks
+     * for the files and the edits: those come from the feed's observer and the edit index's, which run
+     * anyway, so the whole tree is not observed twice.
+     *
+     * ⚠ Each list's first tick is its subscribe — or that subscribe failing, so that the tick of the
+     * retry that lands counts as the change it may stand for. ⚠ One list that cannot be observed must
+     * not silence the others.
+     */
+    override fun libraryChanges(): Flow<Unit> = merge(
+        watch.revision.drop(1).map { },
+        *watchedLists().map { list ->
+            list.changes(emitOnSubscribe = true, emitOnFailedSubscribe = true).drop(1)
+                .catch { e -> println("TenshuPhotosRepository -> a library change observer ended: $e") }
+        }.toTypedArray(),
+    )
+
+    override fun mediaRevision(): kotlinx.coroutines.flow.StateFlow<Long> = watch.revision
+
     override fun libraryWatch(): LibraryWatch? {
         val scope = watchScope ?: return null
         if (watchStarted.compareAndSet(expect = false, update = true)) {
-            val lists = listOf(albumRows(), entryRows(), flagRows(), placeRows(), labelRows())
+            val lists = watchedLists()
             lists.forEach { list -> scope.launch { observe(list) } }
             startEditWatch()
             scope.launch {
@@ -491,17 +568,15 @@ class TenshuPhotosRepository(
      * [feedTotal] — which `:core-paging` refuses to accept half of.
      */
     override fun feedPaging(pageSize: Int, readContext: kotlin.coroutines.CoroutineContext): Flow<PagingData<Photo>> {
-        // ⚠ The feed's change observer doubles as the library watch's file signal ([libraryWatch]):
+        // ⚠ The feed's change observer doubles as the file signal of [libraryWatch] and [libraryChanges]:
         // its first reload is "observing from here", every later one is "the files changed".
         var observing = false
-        val onReload: (() -> Unit)? = if (watchScope == null) null else {
-            {
-                if (observing) {
-                    watch.changed()
-                } else {
-                    observing = true
-                    feedsObserved.update { it + 1 }
-                }
+        val onReload: () -> Unit = {
+            if (observing) {
+                watch.changed()
+            } else {
+                observing = true
+                feedsObserved.update { it + 1 }
             }
         }
         // ⚠⚠ The edit index first (§12.5): the mapper reads it, and a first page mapped before it
@@ -958,15 +1033,80 @@ class TenshuPhotosRepository(
      * stills, whose values it discards.
      */
     override suspend fun motionClip(path: String): ByteArray? =
-        client.fileService.defaultFileSystem.root
+        storedMotionClip(path)
+            ?.also { MotionTrace.line { "clip read: ${MotionTrace.name(path)} stored (${it.size} B)" } }
+            ?: mintMotionClipOnView(path)
+
+    private suspend fun storedMotionClip(path: String): ByteArray? {
+        val read = client.fileService.defaultFileSystem.root
             .files
             .navigateTo(path.substringBeforeLast('/'))
             .search<File> { this.path equalTo path }
             .select { relations(File.ThumbnailMotion) }
             .resolve()
+        val row = read.getOrNull()
+        if (row == null) {
+            // ⚠ Told apart in the motion log: a failed read (Control unreachable, a schema fence) is not
+            // "no clip", and the mint-on-view gate below treats both alike.
+            MotionTrace.line { "clip read: ${MotionTrace.name(path)} stored read " + read.describeMiss() }
+            return null
+        }
+        val value = row.get(File.ThumbnailMotion)
+        val bytes = value?.getOrNull()?.takeIf { it.isNotEmpty() }
+        if (bytes == null) {
+            MotionTrace.line { "clip read: ${MotionTrace.name(path)} no stored clip (" + ((value as? TResult<*>)?.describeMiss() ?: value?.let { it::class.simpleName } ?: "no value") + ")" }
+        }
+        return bytes
+    }
+
+    /** A read that answered nothing, for the motion log: the failure's message, or an empty success. */
+    private fun TResult<*>.describeMiss(): String =
+        (this as? TResult.Failure<*>)?.let { "failed: " + (it.error.messageOrNull() ?: it.error.schema.id.get()) }
+            ?: "answered nothing"
+
+    /**
+     * ⚠⚠ **Mint on view for a clip** (`photos-video-support.md` §17.6). A video uploaded before its
+     * device could mint the class — every video uploaded from Windows before §17 — otherwise waits for
+     * the thumbnail backfill, which on desktop first runs 20 minutes after Control starts and then once
+     * a day, and on a phone only idle and charging. The rotation skipped such a tile for ever in the
+     * meantime, which read as "Windows cannot play clips".
+     *
+     * ⚠ Only for a video **this device holds** ([holdsOriginal]): the proxy op never fetches an original
+     * for a clip either.
+     *
+     * ⚠⚠ **A no is asked again after [MOTION_MINT_RETRY_MS], never memoised for the session.** The
+     * rotation asks on every turn it misses, so a path that just answered nothing is not asked again
+     * inside the window. But most no's are *not now* — Control unreachable, offline, quota, metered, a
+     * render that failed (`Render.Failed`), a source over the on-view size cap — and a desktop session
+     * lasts days, so a session-long memo hid the clip until a restart. ⚠ Over today's wire a recorded
+     * decline and a not-now are the same empty answer, so both back off; a decline re-asked costs
+     * Control one stat (its gate 2, ahead of every network call), never a render. A clip that was
+     * minted needs no memo at all: the next ask finds it stored.
+     *
+     * Keyed by path: the content id is not read at this call site.
+     */
+    private suspend fun mintMotionClipOnView(path: String): ByteArray? {
+        val name = MotionTrace.name(path)
+        val now = monotonicMs()
+        if (motionMintBackoff.waiting(path, now)) return null.also { MotionTrace.line { "clip read: $name none stored, mint asked recently" } }
+        if (!holdsOriginal(path)) return null.also { MotionTrace.line { "clip read: $name none stored, original not on this device" } }
+        // ⚠ Claimed before the ask, so the rotation and its prefetch never both ask for one path.
+        if (!motionMintBackoff.claim(path, now, MOTION_MINT_RETRY_MS)) return null
+        val asked = client.fileService.defaultFileSystem
+            .ensureThumbnailClass(path = path, thumbnailClass = GetStoredThumbnail.CLASS_MOTION, userRequested = false)
+        val minted = asked
             .getOrNull()
-            ?.get(File.ThumbnailMotion)
-            ?.getOrNull()
+            ?.get()
+            ?.takeIf { it.isNotEmpty() }
+        if (minted != null) motionMintBackoff.release(path)
+        // ⚠ "answered nothing" is Control's own no. Its motion.log names a render's outcome; a gate before
+        // the render (already declined, the relay not confirming absence, quota, metered) leaves no line there.
+        MotionTrace.line { "clip read: $name mint on view " + if (minted != null) "answered ${minted.size} B" else asked.describeMiss() }
+        return minted
+    }
+
+    /** When [mintMotionClipOnView] may ask for each path again. ⚠ Concurrent: the rotation and its prefetch. */
+    private val motionMintBackoff = ConcurrentBackoff()
 
     private suspend fun readPreview(path: String, width: Int, height: Int): ByteArray? =
         client.fileService.defaultFileSystem.root
@@ -1361,13 +1501,14 @@ class TenshuPhotosRepository(
         edits() ?: return trashReadFailure(client.proxyConnected.value, "could not read photo edits")
         val records = trashRecords()
             ?: return trashReadFailure(client.proxyConnected.value, "could not read the trash")
+        val photos = byPaths(records.map { it.trashPath })
         return TrashResult.Items(
             records
                 .sortedByDescending { it.trashedAtMs }
                 .mapNotNull { record ->
                     // ⚠ A record whose file is gone is dropped rather than shown: the row would
                     // offer a restore that cannot work.
-                    byPath(record.trashPath)?.let { photo ->
+                    photos[record.trashPath]?.let { photo ->
                         TrashedItem(
                             contentId = record.contentId,
                             photo = photo,
@@ -1498,6 +1639,12 @@ class TenshuPhotosRepository(
     override suspend fun allPhotosRead(): List<Photo>? = readLibrary(imagesOnly = true)
 
     /**
+     * [allPhotosRead] with `isMedia()` for its one category predicate and the feed's projection,
+     * which adds `Category` and `DurationMs` (a video tile's badge) to each row.
+     */
+    override suspend fun allMediaRead(): List<Photo>? = readLibrary(imagesOnly = false)
+
+    /**
      * Every photograph the feed's window holds that [narrow] keeps, newest first, read in keyset
      * pages of [pageSize] — the feed's own cursor, so ties at a page boundary are neither lost nor
      * repeated.
@@ -1510,6 +1657,11 @@ class TenshuPhotosRepository(
     private suspend fun readLibrary(
         imagesOnly: Boolean,
         pageSize: Int = LIBRARY_PAGE_SIZE,
+        /**
+         * Asked after each page with everything read so far; `true` ends the read there. ⚠ Newest
+         * first, so a caller that wants the newest N stops as soon as it holds them.
+         */
+        enough: (List<Photo>) -> Boolean = { false },
         narrow: TList<File>.() -> TList<File> = { this },
     ): List<Photo>? {
         val all = mutableListOf<Photo>()
@@ -1540,7 +1692,9 @@ class TenshuPhotosRepository(
             // a capture time, so today the two counts agree).
             val photos = rows.mapNotNull { it.toPhotoOrNull() }
             all += photos
-            if (rows.size < pageSize) break
+            // ⚠ Asked on every page, the last short one included, so a caller counting pages counts them all.
+            val stop = enough(all)
+            if (rows.size < pageSize || stop) break
             val last = photos.lastOrNull()?.capturedAtMs ?: break
             // ⚠⚠ The tie skip is the difference between terminating and not. The window is
             // inclusive of `cursor`, so a page whose rows ALL share one capture time leaves the
@@ -1610,6 +1764,27 @@ class TenshuPhotosRepository(
      */
     override suspend fun petGroups(limit: Int): Pair<List<FaceGroup>, PeopleStatus> =
         groups { client.inferenceService.petGroups(limit) }
+
+    /** Pets PT-5a: [petGroups]' read over `petGroupingCandidates` — one group per card, its anchor first. */
+    override suspend fun petGroupingCandidates(limit: Int): Pair<List<FaceGroup>, PeopleStatus> =
+        groups { client.inferenceService.petGroupingCandidates(limit) }
+
+    /**
+     * Pets PT-5a's No: two paths and eight thousandths per pair, the unit `GroupedFace` arrived in.
+     * ⚠ One call — a card makes at most `RejectPetGrouping.MAX_PAIRS` pairs.
+     */
+    override suspend fun rejectPetGrouping(pairs: List<Pair<GroupFace, GroupFace>>): Boolean {
+        if (pairs.isEmpty() || pairs.size > org.tenshu.inference.RejectPetGrouping.MAX_PAIRS) return false
+        val ends = pairs.flatMap { (a, b) -> listOf(a, b) }
+        val boxes = ends.flatMap { face ->
+            listOf(face.region.left, face.region.top, face.region.right, face.region.bottom)
+                .map { (it * 1000f).roundToInt().coerceIn(0, 1000) }
+        }
+        return when (val result = client.inferenceService.rejectPetGrouping(ends.map { it.path }, boxes)) {
+            is TResult.Success -> result.value != null
+            else -> false
+        }
+    }
 
     private suspend fun groups(
         read: suspend () -> TResult<org.tenshu.core.collection.list.TList<org.tenshu.inference.GroupedFace>>,
@@ -1928,6 +2103,223 @@ class TenshuPhotosRepository(
         }
     }
 
+    /**
+     * ⚠⚠ Over the content-search index (`filesContaining`), which holds every document's words, so
+     * the hits are narrowed to photos HERE: by name first ([photoTextCandidates]), so a library full
+     * of matching PDFs costs no row read, then by the row, so a trashed or vanished file is dropped.
+     * ⚠ The op's own page is the whole budget: what it spends on documents is not asked for again.
+     */
+    override suspend fun searchText(query: String, limit: Int): Pair<List<Pair<Photo, String>>, TextSearchStatus> {
+        // ⚠⚠ The edit index, fail-closed, because it is what [textHitsShown] drops redacted photos by.
+        val edits = edits() ?: return emptyList<Pair<Photo, String>>() to TextSearchStatus.Failed
+        val text = query.trim()
+        // ⚠ Not asked for a query the index refuses as too short: nothing could match, and a refusal
+        // per keystroke ("do", on the way to "dog") is not news. ⚠ Said as that refusal, never as
+        // `Available`: nothing was looked through, so it must not count as looking.
+        if (!searchableByWords(text)) {
+            return emptyList<Pair<Photo, String>>() to TextSearchStatus.Unavailable(ContentSearchUnavailable.Reasons.QUERY_TOO_SHORT)
+        }
+        return when (val result = client.inferenceService.filesContaining(text, TEXT_ASK_LIMIT)) {
+            is TResult.Success -> {
+                val matches = result.value?.toList().orEmpty().map { it.filePath.get() to it.snippet.get() }
+                textHitsShown(
+                    candidates = photoTextCandidates(matches),
+                    limit = limit,
+                    resolve = { citablePhotoAt(it) },
+                    redacted = { contentId -> edits[contentId]?.redacted == true },
+                ) to TextSearchStatus.Available
+            }
+
+            else -> {
+                val error = (result as? TResult.Failure<*>)?.error
+                val status = (error as? ContentSearchUnavailable)
+                    ?.let { TextSearchStatus.Unavailable(it.reason.get()) }
+                    ?: TextSearchStatus.Failed
+                emptyList<Pair<Photo, String>>() to status
+            }
+        }
+    }
+
+    /**
+     * ⚠⚠ Both reads narrowed in the proxy, never whole:
+     * - **the captions**, one `contains` per query word and at most [CAPTION_ASK_LIMIT] rows. A
+     *   caption is up to 2,000 characters and a Takeout import writes thousands, so every row in one
+     *   reply would near the ~1 MB Binder ceiling, past which the read never comes back.
+     * - **the photos**, by the matched content ids in chunks ([CONTENT_ID_CHUNK]), as favourites are
+     *   read: a caption has no path, and a whole-library walk per keystroke would outlive the search
+     *   that asked (a repository call is not cancelled with it).
+     * [userCaptionHits] runs again here only to mark the words for the badge.
+     */
+    override suspend fun searchUserCaptions(query: String, limit: Int): List<Pair<Photo, String>>? {
+        val words = query.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        if (words.isEmpty()) return emptyList()
+        val captions = runCatchingCancellable {
+            var rows = client.photoService.photoCaptions
+            for (word in words) rows = rows.filter<PhotoCaption> { text.contains(word, ignoreCase = true) }
+            rows.take(CAPTION_ASK_LIMIT)
+                .select { fields(PhotoCaption.Field.CONTENT_ID, PhotoCaption.Field.TEXT) }
+                .getAll()
+        }.getOrNull()?.fold(
+            onSuccess = { rows -> rows.toList().associate { it.contentId.get() to it.text.get() } },
+            onFailure = { null },
+        ) ?: return null
+        val matched = userCaptionHits(captions, query)
+        if (matched.isEmpty()) return emptyList()
+        return matched.keys.toList()
+            .chunked(CONTENT_ID_CHUNK)
+            .flatMap { ids ->
+                readLibrary(imagesOnly = false) { filter<File> { contentId oneOf ids } }
+                    // ⚠ A failed walk is "could not look", not "no caption matched".
+                    ?: return null
+            }
+            .distinctBy { it.path }
+            .sortedByDescending { it.capturedAtMs }
+            .take(limit)
+            .map { it to matched.getValue(it.contentId) }
+    }
+
+    /**
+     * ⚠⚠ Never the whole library: one read per area around the matched places ([placeAreas]), each
+     * narrowed in the proxy by its coordinate box (two `inRange` predicates on stored values, so the
+     * walk stays fused, `Filter`'s KDoc), and each stopping at the page that holds [limit] photos
+     * taken at a matched place, and all of them within [PLACE_PAGE_BUDGET] pages. Collections'
+     * whole-library read (`photos-app.md` §39) is per refresh; this is per keystroke.
+     *
+     * ⚠ Images and videos, as the caption source reads: a video taken at a place is found too.
+     */
+    override suspend fun photosAtPlaces(
+        matched: List<PhotoPlace>,
+        all: List<PhotoPlace>,
+        limit: Int,
+    ): PlacePhotos? = photosAtPlaces(matched, all, limit, LIBRARY_PAGE_SIZE, PLACE_PAGE_BUDGET)
+
+    /**
+     * [photosAtPlaces] with its page size and page budget open to a test. ⚠⚠ At most [pageBudget]
+     * pages across every area; an area stops at the page holding more than [limit] hits. Either stop,
+     * or an area left unread, makes the answer incomplete, which the list says.
+     */
+    internal suspend fun photosAtPlaces(
+        matched: List<PhotoPlace>,
+        all: List<PhotoPlace>,
+        limit: Int,
+        pageSize: Int,
+        pageBudget: Int,
+    ): PlacePhotos? {
+        if (matched.isEmpty() || limit <= 0) return PlacePhotos(emptyList(), complete = true)
+        val read = hitsInAreas(placeAreas(matched, maxAreas = Int.MAX_VALUE), limit, pageSize, pageBudget) { photos ->
+            photosTakenAt(photos, matched, all)
+        } ?: return null // ⚠ A failed walk is "could not look", not "nothing taken there".
+        return PlacePhotos(read.first, read.second)
+    }
+
+    /**
+     * ⚠⚠ Never the whole library, by [photosAtPlaces]' rule: one read per box around the countries'
+     * land ([countryAreas]), narrowed in the proxy, within the same [PLACE_PAGE_BUDGET]. A large
+     * country the user lives in is a box over most of the library, and the budget is what keeps that
+     * to a few pages per search; the list then says it may be cut.
+     *
+     * ⚠ Images and videos, as the place source reads.
+     */
+    override suspend fun photosInCountries(
+        codes: Set<String>,
+        lookup: org.tenshu.country.CountryLookup,
+        limit: Int,
+    ): CountryPhotos? = photosInCountries(codes, lookup, limit, LIBRARY_PAGE_SIZE, PLACE_PAGE_BUDGET)
+
+    /** [photosInCountries] with its page size and page budget open to a test. */
+    internal suspend fun photosInCountries(
+        codes: Set<String>,
+        lookup: org.tenshu.country.CountryLookup,
+        limit: Int,
+        pageSize: Int,
+        pageBudget: Int,
+    ): CountryPhotos? {
+        if (codes.isEmpty() || limit <= 0) return CountryPhotos(emptyList(), complete = true)
+        val areas = countryAreas(codes.flatMap { lookup.boundsOf(org.tenshu.country.CountryCode(it)) })
+        val read = hitsInAreas(areas, limit, pageSize, pageBudget, maxAreas = MAX_COUNTRY_AREAS) { photos ->
+            photosTakenIn(photos, codes, lookup)
+        }
+            ?: return null
+        return CountryPhotos(read.first, read.second)
+    }
+
+    /**
+     * ⚠⚠ Never the whole library, by [photosAtPlaces]' rule: one read per box the online lookup gave
+     * (`photos-feature-onboarding.md` §19.1 step 4), narrowed in the proxy, within the same
+     * [PLACE_PAGE_BUDGET]. The box only narrows the read; it is also the whole answer, since the
+     * geocoder's area is the claim.
+     */
+    override suspend fun photosInBoxes(areas: List<PlaceArea>, limit: Int): app.tenshu.photos.model.AreaPhotos? {
+        if (areas.isEmpty() || limit <= 0) return app.tenshu.photos.model.AreaPhotos(emptyList(), complete = true)
+        val read = hitsInAreas(areas, limit, LIBRARY_PAGE_SIZE, PLACE_PAGE_BUDGET) { photos ->
+            photos.filter { p -> areas.any { p in it } }.map { it to Unit }
+        } ?: return null
+        return app.tenshu.photos.model.AreaPhotos(read.first.map { it.first }, read.second)
+    }
+
+    /**
+     * The search sources' bounded read over [areas] (PS-1, PS-2): the photos [match] keeps, newest
+     * first, up to [limit], and whether that is all of them. ⚠⚠ At most [pageBudget] full pages' worth of
+     * photos across every area (one more page at worst), and at most [maxAreas] areas; an area stops at
+     * the page holding more than [limit] hits. Either stop, or an area left unread, makes the answer
+     * incomplete, which the list says.
+     *
+     * ⚠ The budget counts PHOTOS read, not reads: an island with three photos costs three, so a country
+     * of many parts (the United States, Portugal) is read whole when it is small, rather than always
+     * cut at its fifth part. `null` when a page failed.
+     */
+    private suspend fun <T> hitsInAreas(
+        areas: List<PlaceArea>,
+        limit: Int,
+        pageSize: Int,
+        pageBudget: Int,
+        maxAreas: Int = MAX_PLACE_AREAS,
+        match: (List<Photo>) -> List<Pair<Photo, T>>,
+    ): Pair<List<Pair<Photo, T>>, Boolean>? {
+        var complete = areas.size <= maxAreas
+        var rowsLeft = pageBudget.toLong() * pageSize
+        val found = mutableListOf<Pair<Photo, T>>()
+        for (area in areas.take(maxAreas)) {
+            if (rowsLeft <= 0) { complete = false; break }
+            // ⚠ Counted page by page over the new rows only: a photo's match does not depend on the
+            // rest, so re-running the whole match after every page would be quadratic for nothing.
+            var seen = 0
+            var hits = 0
+            var stopped = false
+            val inside = photosInArea(area, pageSize) { read ->
+                val fresh = read.size - seen
+                hits += match(read.subList(seen, read.size)).size
+                seen = read.size
+                rowsLeft -= fresh
+                // ⚠ A short page is the area's last: the read ends there whatever this answers.
+                (fresh >= pageSize && (hits > limit || rowsLeft <= 0)).also { stopped = it }
+            } ?: return null
+            if (stopped) complete = false
+            found += match(inside)
+        }
+        val merged = found.distinctBy { it.first.path }.sortedByDescending { it.first.capturedAtMs }
+        return merged.take(limit) to (complete && merged.size <= limit)
+    }
+
+    /**
+     * The photos (and videos) taken inside [area], newest first, read until [enough]. ⚠⚠ The box is
+     * applied in the PROXY: only the photos inside it cross the wire. `null` when a page failed.
+     */
+    internal suspend fun photosInArea(
+        area: PlaceArea,
+        pageSize: Int = LIBRARY_PAGE_SIZE,
+        enough: (List<Photo>) -> Boolean = { false },
+    ): List<Photo>? =
+        readLibrary(
+            imagesOnly = false,
+            pageSize = pageSize,
+            enough = enough,
+            narrow = {
+                filter<File> { captureLatE7.inRange(area.minLatE7, area.endLatE7) }
+                    .filter<File> { captureLngE7.inRange(area.minLngE7, area.endLngE7) }
+            },
+        )
+
     // ── metadata ─────────────────────────────────────────────────────────────────────────────
 
     /**
@@ -1971,6 +2363,75 @@ class TenshuPhotosRepository(
         }
     }
 
+    /**
+     * ⚠⚠ Projected through `resolve()`, a materialising terminal: `File.TextLayer` is OnDemand, and
+     * only a client projection through such a terminal fetches it (`Syncable.kt`). A proxy-side read
+     * would see only what is already local, which on a device without the original is nothing.
+     *
+     * ⚠ An image's layer slot holds its caption and nothing else (`photos-embedded-captions.md` §9):
+     * blank where a reader found none, withdrawn where *Search inside documents* was switched off
+     * realm-wide. Both read as no caption.
+     */
+    override suspend fun syncedCaption(path: String): String? {
+        val bytes = client.fileService.defaultFileSystem.root
+            .files
+            .navigateTo(path.substringBeforeLast('/'))
+            .search<File> { this.path equalTo path }
+            .select { relations(File.TextLayer) }
+            .resolve()
+            .getOrNull()
+            ?.get(File.TextLayer)
+            ?.getOrNull()
+            ?: return null
+        val layer = ExtractedTextCodec.decode(bytes) ?: return null
+        if (layer.withdrawn) return null
+        return layer.text.trim().takeIf { it.isNotEmpty() }
+    }
+
+    /** ⚠ Resolved once, on first use: the switch is read when a viewer opens, not at startup. */
+    private val deviceIdentity by lazy { DeviceIdentity(client) }
+
+    /**
+     * ⚠ The declared default (**off**) while this device's identity has not resolved, and when the
+     * proxy cannot be reached: the viewer is the app's most used screen, and a throw here would end it.
+     */
+    override suspend fun showsCaptionsInViewer(): Boolean {
+        val id = deviceIdentity.awaitOrNull() ?: return PhotosPreferences.ShowCaptionsInViewer.default
+        return client.preferenceService.readOnceForDeviceOrNull(PhotosPreferences.ShowCaptionsInViewer, id)
+            ?: PhotosPreferences.ShowCaptionsInViewer.default
+    }
+
+    /** ⚠ Never throws, for the same reason: an unstored switch still switches this viewer. */
+    override suspend fun setShowsCaptionsInViewer(shown: Boolean) {
+        val id = deviceIdentity.awaitOrNull() ?: return
+        runCatchingCancellable { client.preferenceService.setForDevice(PhotosPreferences.ShowCaptionsInViewer, shown, id) }
+    }
+
+    /** ⚠ A keyed search for one row: the whole relation would carry every caption in one reply. */
+    override suspend fun userCaption(contentId: String): UserCaption {
+        if (contentId.isEmpty()) return UserCaption.None
+        val read = runCatchingCancellable {
+            client.photoService.photoCaptions
+                .search<PhotoCaption> { this.contentId equalTo contentId }
+                .select { fields(PhotoCaption.Field.CONTENT_ID, PhotoCaption.Field.TEXT) }
+                .resolve()
+        }.getOrElse { return UserCaption.Unreadable }
+        return read.fold(
+            onSuccess = { row -> row?.text?.get()?.trim()?.takeIf { it.isNotEmpty() }?.let(UserCaption::Written) ?: UserCaption.None },
+            onFailure = { UserCaption.Unreadable },
+        )
+    }
+
+    /** ⚠ Blank clears, with a tombstone ([clearPhotoCaption]): "no caption" is the absence of a row. */
+    override suspend fun setUserCaption(contentId: String, text: String): Boolean {
+        if (contentId.isEmpty()) return false
+        val trimmed = text.trim()
+        return runCatchingCancellable {
+            if (trimmed.isEmpty()) write { it.clearPhotoCaption(contentId) }
+            else write { it.setPhotoCaption(contentId, trimmed) }
+        }.getOrDefault(false)
+    }
+
     // ── editing (`photos-editing.md` ED-1) ───────────────────────────────────────────────────
 
     /**
@@ -1990,6 +2451,11 @@ class TenshuPhotosRepository(
                 // ⚠ `getOrNull`, not `get`: graceful on a SharedMemory cache miss.
                 ?.get(File.Data)
                 ?.getOrNull()
+        }.getOrNull()
+
+    override suspend fun openOriginalStream(path: String): org.tenshu.sync.StreamingContentHandle? =
+        runCatchingCancellable {
+            client.syncService.openStreamingContent(entityType = File.ID, entityKey = path, propertyId = File.Data.id)
         }.getOrNull()
 
     /**
@@ -2051,6 +2517,117 @@ class TenshuPhotosRepository(
         data class Finished(val result: TResult<Data?>) : CopyOutcome
         /** The upload's scope was torn down before either: the save failed, and says so. */
         data object Abandoned : CopyOutcome
+    }
+
+    /**
+     * One add at a time. ⚠⚠ Two screens offer *Add Photos*, and each run reads what the realm holds
+     * once, before its first write: two runs side by side would each miss what the other wrote, and
+     * the same photo would be stored twice.
+     */
+    private val addPhotosLock = Mutex()
+
+    /**
+     * How many added photos may still be on their way to the relay before the next one is read.
+     * ⚠ The upload op holds a photo's bytes until its push ends, so an unbounded run of 50 keeps 50
+     * files in memory on a slow network.
+     */
+    private val addUploadsInFlight = Semaphore(MAX_ADD_UPLOADS_IN_FLIGHT)
+
+    override suspend fun addPhotos(picked: List<PickedPhoto>, onProgress: (done: Int) -> Unit): AddPhotosResult =
+        addPhotosLock.withLock { addPhotosLocked(picked, onProgress) }
+
+    private suspend fun addPhotosLocked(picked: List<PickedPhoto>, onProgress: (done: Int) -> Unit): AddPhotosResult {
+        val nothing = AddPhotosResult.allFailed(picked.size)
+        if (picked.isEmpty()) return nothing
+        val source = pickedPhotos ?: return nothing
+        val label = runCatchingCancellable { deviceLabel() }.getOrNull() ?: return nothing
+        val folder = addedPhotosFolder(label)
+        if (!ensureFolderChain(folder)) return nothing
+        // ⚠ Asked once, before the first write. A realm that cannot say what it holds is a failure:
+        // uploading anyway is how one photo becomes two.
+        val held = (RealmContentReads.everyContentHash(client) ?: return nothing).toMutableSet()
+
+        val outcomes = ArrayList<AddPhotoOutcome>(picked.size)
+        for (photo in picked) {
+            outcomes += addOne(source, folder, photo, held)
+            onProgress(outcomes.size)
+        }
+        return AddPhotosResult(outcomes)
+    }
+
+    private suspend fun addOne(
+        source: PickedPhotoSource,
+        folder: String,
+        photo: PickedPhoto,
+        held: MutableSet<String>,
+    ): AddPhotoOutcome {
+        val hash = runCatchingCancellable { source.contentHash(photo.uri) }.getOrNull()
+            ?.takeIf { it.isNotEmpty() } ?: return AddPhotoOutcome.FAILED
+        if (hash in held) return AddPhotoOutcome.ALREADY_IN_LIBRARY
+        // ⚠ A name the folder already has belongs to a DIFFERENT photo here (the same one was caught
+        // by its hash above), so it is kept under a numbered name, never skipped and never replaced.
+        for (attempt in 1..MAX_NAME_ATTEMPTS) {
+            val name = if (attempt == 1) photo.fileName else numberedFileName(photo.fileName, attempt)
+            val path = "$folder/$name"
+            // ⚠ Asked before the upload: only a path that was empty can be told "the row is here now".
+            val atPath = if (copyUploadScope == null) RowAt.UNKNOWN else rowAt(path)
+            if (atPath == RowAt.PRESENT) continue
+            val upload: suspend () -> TResult<Data?> = {
+                source.upload(client, folder, name, photo.uri, photo.capturedAtMs)
+            }
+            // ⚠ The upload op answers only after it has tried to push the bytes to the relay, and
+            // adding a photo must not wait on a network. The photo is added once its row can be
+            // read; the push is the content drain's from there (`awaitCopyOnDevice`).
+            val outcome = runCatchingCancellable {
+                if (copyUploadScope == null || atPath != RowAt.ABSENT) {
+                    CopyOutcome.Finished(upload())
+                } else {
+                    // ⚠ Waited for, but not for ever: a push that never ends must not end the run.
+                    val permit = withTimeoutOrNull(ADD_UPLOAD_PERMIT_WAIT_MS) { addUploadsInFlight.acquire() } != null
+                    awaitCopyOnDevice(
+                        path,
+                        copyUploadScope.async {
+                            try {
+                                upload()
+                            } finally {
+                                if (permit) addUploadsInFlight.release()
+                            }
+                        },
+                    )
+                }
+            }.getOrNull() ?: return AddPhotoOutcome.FAILED
+            val result = when (outcome) {
+                is CopyOutcome.OnDevice -> {
+                    held += hash
+                    return AddPhotoOutcome.ADDED
+                }
+                is CopyOutcome.Finished -> outcome.result
+                CopyOutcome.Abandoned -> return AddPhotoOutcome.FAILED
+            }
+            when {
+                result is TResult.Success<*> -> {
+                    held += hash
+                    return AddPhotoOutcome.ADDED
+                }
+                result is TResult.Failure<*> && result.error is AlreadyExistsError -> continue
+                result is TResult.Failure<*> && result.error is InsufficientStorageError -> return AddPhotoOutcome.NO_ROOM
+                else -> return AddPhotoOutcome.FAILED
+            }
+        }
+        return AddPhotoOutcome.FAILED
+    }
+
+    /** Every folder on the way to [path] exists afterwards, or `false`. */
+    private suspend fun ensureFolderChain(path: String): Boolean {
+        var current = ""
+        for (segment in path.split("/").filter { it.isNotBlank() }) {
+            current = "$current/$segment"
+            val created = runCatchingCancellable {
+                client.fileService.defaultFileSystem.createFolder(current)
+            }.getOrNull() ?: return false
+            if (created is TResult.Failure<*> && created.error !is AlreadyExistsError) return false
+        }
+        return true
     }
 
     private enum class RowAt { PRESENT, ABSENT, UNKNOWN }
@@ -2366,6 +2943,40 @@ class TenshuPhotosRepository(
     internal suspend fun citablePhotoAt(path: String): Photo? =
         if (isTrashedPath(path)) null else byPath(path)
 
+    /**
+     * The photographs at [paths], read as ONE listing per parent folder rather than one read per
+     * path — the trash is a single folder, so its screen costs one call however full it is
+     * (`timeline-home-load-performance.md` §12). A folder whose listing fails falls back to
+     * [byPath] for its paths, so a failed listing never hides a row a point read would have found.
+     */
+    private suspend fun byPaths(paths: Collection<String>): Map<String, Photo> {
+        val found = mutableMapOf<String, Photo>()
+        for ((folder, wanted) in paths.toSet().groupBy { it.substringBeforeLast('/') }) {
+            val listed = client.fileService.defaultFileSystem.root
+                .files
+                .navigateTo(folder)
+                .select {
+                    fields(File.Field.PATH)
+                    relations(
+                        File.CreatedAt, File.Category, File.ContentId, File.DurationMs,
+                        File.PixelWidth, File.PixelHeight,
+                    )
+                }
+                .getAll()
+                .fold(onSuccess = { rows -> rows.toList() }, onFailure = { null })
+            if (listed == null) {
+                wanted.forEach { path -> byPath(path)?.let { found[path] = it } }
+                continue
+            }
+            val want = wanted.toSet()
+            listed.forEach { row ->
+                val photo = row.toPhotoOrNull() ?: return@forEach
+                if (photo.path in want) found[photo.path] = photo
+            }
+        }
+        return found
+    }
+
     private suspend fun byPath(path: String): Photo? =
         client.fileService.defaultFileSystem.root
             .files
@@ -2444,6 +3055,15 @@ class TenshuPhotosRepository(
          */
         const val DEFAULT_PAGE_SIZE = 60
 
+        /** How many names [addPhotos] tries for one photo before it gives up on it. */
+        private const val MAX_NAME_ATTEMPTS = 20
+
+        /** See [addUploadsInFlight]. */
+        private const val MAX_ADD_UPLOADS_IN_FLIGHT = 3
+
+        /** How long [addPhotos] waits for one of those uploads to end before it goes on regardless. */
+        private const val ADD_UPLOAD_PERMIT_WAIT_MS = 20_000L
+
         /**
          * ⚠ A cap, not a page. Search has no keyset cursor — `contains` gives no ordering to page
          * on — so the honest shape is a bounded first look rather than a pretence of completeness.
@@ -2469,6 +3089,12 @@ class TenshuPhotosRepository(
          * walk of millions of comparisons.
          */
         const val CONTENT_ID_CHUNK = 200
+
+        /**
+         * The most caption rows one caption search reads (CAP-6): 60 × 2,000 characters stays far
+         * under the Binder ceiling, and twice the 30 shown leaves room for trashed photos.
+         */
+        const val CAPTION_ASK_LIMIT = 60
 
         /**
          * The encoded-size budget for one `nameFaceGroup` call.
@@ -2607,4 +3233,93 @@ internal fun Flow<Long>.asRevisionChanges(): Flow<Unit> = flow {
         if (last != null && value != last) emit(Unit)
         last = value
     }
+}
+
+/**
+ * How long a clip mint-on-view that answered nothing waits before it is asked again
+ * (`photos-video-support.md` §17.6): long enough that the rotation's turns do not re-ask, short enough
+ * that a not-now (offline, metered, Control restarting) is retried within one sitting.
+ */
+internal const val MOTION_MINT_RETRY_MS: Long = 5L * 60 * 1000
+
+/**
+ * Per-key "not before" times several coroutines claim: [claim] answers whether this call may ask now,
+ * once per window. Copy-on-write over an atomic reference — it holds a session's worth of video paths
+ * at most.
+ */
+@OptIn(kotlin.concurrent.atomics.ExperimentalAtomicApi::class)
+private class ConcurrentBackoff {
+    private val notBefore = kotlin.concurrent.atomics.AtomicReference(emptyMap<String, Long>())
+
+    fun waiting(key: String, nowMs: Long): Boolean = (notBefore.load()[key] ?: Long.MIN_VALUE) > nowMs
+
+    fun claim(key: String, nowMs: Long, backoffMs: Long): Boolean {
+        while (true) {
+            val before = notBefore.load()
+            if ((before[key] ?: Long.MIN_VALUE) > nowMs) return false
+            if (notBefore.compareAndSet(before, before + (key to nowMs + backoffMs))) return true
+        }
+    }
+
+    fun release(key: String) {
+        while (true) {
+            val before = notBefore.load()
+            if (key !in before || notBefore.compareAndSet(before, before - key)) return
+        }
+    }
+}
+
+/** How many `filesContaining` hits Photos asks for: the op's own most, since documents share the page. */
+internal const val TEXT_ASK_LIMIT = 100
+
+/** What can hold a caption or text in its pixels: the images the document pass reads (`OcrImages.EXTENSIONS`). */
+private val TEXT_PHOTO_EXTENSIONS = setOf("jpg", "jpeg", "png", "heic", "heif")
+
+/**
+ * The content-search hits that can be photos, by name, one per path, in rank order. ⚠ One per path:
+ * the proxy pages its results, and a pass writing between two pages can return a file twice.
+ */
+internal fun photoTextCandidates(matches: List<Pair<String, String>>): List<Pair<String, String>> =
+    matches
+        .filter { (path, _) -> path.substringAfterLast('/').substringAfterLast('.', "").lowercase() in TEXT_PHOTO_EXTENSIONS }
+        .distinctBy { it.first }
+
+/** Whether some word of [query] is long enough for the index to match on its own (`MIN_TERM_CHARS`, in code points). */
+internal fun searchableByWords(query: String): Boolean =
+    query.trim().split(Regex("\\s+")).any { word ->
+        var count = 0
+        var i = 0
+        while (i < word.length) {
+            if (word[i].isHighSurrogate() && i + 1 < word.length && word[i + 1].isLowSurrogate()) i++
+            count++
+            i++
+        }
+        count >= ContentSearchUnavailable.Reasons.MIN_TERM_CHARS
+    }
+
+/**
+ * The text hits a search shows: each candidate resolved to its photo, in rank order, up to [limit].
+ *
+ * ⚠ Resolved one at a time and only until [limit] are found: each is a row read, and the op's page can
+ * hold a hundred photos for a list that shows thirty.
+ *
+ * ⚠⚠ **A photo whose edit redacts is never a text hit** ([redacted], by its original's content id).
+ * The index holds the ORIGINAL's words, read out of its pixels, so finding it by a word the user
+ * blacked out, or quoting that word under the redacted tile, would show what the edit hides
+ * (`photos-editing.md` §12.4). Its caption goes with it: the index cannot say which words matched.
+ */
+internal suspend fun textHitsShown(
+    candidates: List<Pair<String, String>>,
+    limit: Int,
+    resolve: suspend (String) -> Photo?,
+    redacted: (String) -> Boolean,
+): List<Pair<Photo, String>> {
+    val shown = ArrayList<Pair<Photo, String>>()
+    for ((path, snippet) in candidates) {
+        if (shown.size >= limit) break
+        val photo = resolve(path) ?: continue
+        if (redacted(photo.contentId)) continue
+        shown += photo to snippet
+    }
+    return shown
 }

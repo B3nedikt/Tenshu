@@ -6,8 +6,7 @@ import org.tenshu.core.entity.Entity
 import org.tenshu.core.entity.get
 import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.common.util.FileContentChunkSizeBytes
-import org.tenshu.core.common.util.IncrementalSha256
-import org.tenshu.core.common.util.toHexLower
+import org.tenshu.core.common.util.wholeFileHashOfRanges
 import org.tenshu.core.file.ContentHash
 import org.tenshu.core.file.ContentId
 import org.tenshu.core.file.Size
@@ -148,19 +147,6 @@ fun SessionContext.confirmsContent(files: FileDatabase, path: String, contentId:
  */
 fun FileDatabase.wholeFileHashAt(path: String): String? {
     val size = fileSize(path) ?: return null
-    val hasher = IncrementalSha256()
-    if (size == 0L) {
-        hasher.update(ByteArray(0))
-    } else {
-        var offset = 0L
-        while (offset < size) {
-            val length = minOf(FileContentChunkSizeBytes.toLong(), size - offset).toInt()
-            val chunk = readBytesRange(path, offset, length) ?: return null
-            if (chunk.size != length) return null
-            hasher.update(chunk)
-            offset += length
-        }
-    }
-    return hasher.digest().toHexLower()
+    return wholeFileHashOfRanges(size) { offset, length -> readBytesRange(path, offset, length) }
 }
 

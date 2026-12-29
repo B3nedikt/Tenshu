@@ -3,3 +3,12 @@
 # existing, so parallel app sessions do not all edit this file.
 packages:
   - "*"
+
+# Supply chain (docs/how-to/update-dependencies.md). A hijacked npm release is usually pulled within
+# days, so a version has to be a week old (minutes) before it can enter the lockfile. ⚠ An urgent
+# security fix younger than that: name it, with its version, under `minimumReleaseAgeExclude`.
+minimumReleaseAge: 10080
+# Refuse a version published with weaker proof of its publisher than an earlier one had.
+trustPolicy: no-downgrade
+# A transitive dependency may not come from a git repository or a tarball URL.
+blockExoticSubdeps: true

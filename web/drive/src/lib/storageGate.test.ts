@@ -12,6 +12,12 @@ describe('evaluateStorageGate', () => {
     )
   })
 
+  it('needs storage while the only record is the stand-in a new realm signs itself', () => {
+    expect(
+      evaluateStorageGate({ hasStorage: true, usedBytes: 0, limitBytes: 100, provisional: true }),
+    ).toBe('needs-storage')
+  })
+
   it('is full when usage has reached the limit', () => {
     expect(evaluateStorageGate({ hasStorage: true, usedBytes: 100, limitBytes: 100 })).toBe('full')
   })

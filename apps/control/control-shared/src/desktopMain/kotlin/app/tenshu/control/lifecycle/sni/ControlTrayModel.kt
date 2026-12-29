@@ -99,6 +99,7 @@ internal object ControlTrayModel {
      */
     fun headline(state: String?): String? = when (state) {
         "SYNCED" -> "Synced"
+        "UPDATE_PENDING" -> "Synced. Some data is waiting for a Control update"
         "SYNCING" -> "Syncing…"
         "OFFLINE" -> "Offline"
         "DIVERGENCE" -> "Consistency warning"

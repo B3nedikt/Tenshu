@@ -1,5 +1,6 @@
 package org.tenshu.commerce
 
+import org.tenshu.commerce.stripe.CheckoutEnd
 import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
@@ -15,6 +16,7 @@ import org.tenshu.commerce.store.InMemoryCommerceStore
 import org.tenshu.commerce.store.Rail
 import org.tenshu.commerce.stripe.BillingSubscription
 import org.tenshu.commerce.stripe.ChargeRefund
+import org.tenshu.commerce.stripe.CheckoutSession
 import org.tenshu.commerce.stripe.CheckoutSessionRequest
 import org.tenshu.commerce.stripe.InvoicePaymentEvidence
 import org.tenshu.commerce.stripe.StripeClient
@@ -40,16 +42,22 @@ class SubscriptionCancellerTest {
     /** Records what it was asked to cancel, and can be told to fail. */
     private class RecordingStripe(private var failing: Boolean = false) : StripeClient {
         val cancelledFor = mutableListOf<String>()
+        val ended = mutableListOf<String>()
+        var end: CheckoutEnd? = CheckoutEnd.Unused
+        override suspend fun endCheckoutSession(sessionId: String): CheckoutEnd? {
+            ended += sessionId
+            return if (failing) null else end
+        }
         private val alreadyCancelled = mutableSetOf<String>()
 
         fun startFailing() { failing = true }
         fun stopFailing() { failing = false }
 
-        override suspend fun createCheckoutSession(request: CheckoutSessionRequest): String? = null
+        override suspend fun createCheckoutSession(request: CheckoutSessionRequest): CheckoutSession? = null
         override suspend fun createPortalSession(customerId: String, returnUrl: String): String? = null
 
         override suspend fun billingSubscriptions(customerId: String): List<BillingSubscription>? = emptyList()
-        override suspend fun refundsForCharge(chargeId: String): List<ChargeRefund>? = emptyList()
+        override suspend fun refundsForCharge(paymentRef: String): List<ChargeRefund>? = emptyList()
         override suspend fun invoicePaymentEvidence(invoiceId: String): InvoicePaymentEvidence? = null
         override suspend fun cancelActiveSubscriptions(customerId: String): Int? {
             if (failing) return null
@@ -263,5 +271,39 @@ class SubscriptionCancellerTest {
 
     private companion object {
         const val HOUR: Long = 60L * 60 * 1000
+    }
+
+    /** A first-time buyer has no Stripe customer until they pay, and the page they left open stays payable for a day. */
+    @Test
+    fun closing_endsACheckoutLeftOpen_andStopsWhatWasBoughtOnIt() = runBlocking {
+        val store = InMemoryCommerceStore()
+        val stripe = RecordingStripe()
+        val canceller = SubscriptionCanceller(store, stripe) { clock.get() }
+        val account = store.createAccount("open@example.com", rail = Rail.Free, createdAt = clock.get())
+        store.replaceOpenCheckoutSession(account.id, expected = null, sessionId = "cs_open")
+        store.closeAccount(account.id, clock.get())
+
+        stripe.startFailing()
+        assertTrue(!canceller.cancelFor(assertNotNull(store.findAccountById(account.id))))
+        stripe.stopFailing()
+        stripe.end = CheckoutEnd.Completed("cus_late")
+        assertEquals(1, canceller.sweepOnce(windowMs = HOUR).reconciled, "the sweep must find it without a customer")
+        assertEquals(listOf("cus_late"), stripe.cancelledFor)
+        assertEquals(0, canceller.sweepOnce(windowMs = HOUR).examined, "and leave it alone once it is over")
+    }
+
+    /** `cancelFor` runs right after a close that succeeded, so nothing in it may throw, the store included. */
+    @Test
+    fun aStoreThatFailsWhileCancelling_isAFailureToRetry_notAnException() = runBlocking {
+        val inner = InMemoryCommerceStore()
+        val store = object : CommerceStore by inner {
+            override fun listEntitlementHistory(accountId: String): List<org.tenshu.commerce.store.EntitlementHistory> = error("down")
+        }
+        val stripe = RecordingStripe()
+        val account = inner.closedAccountWithCustomer("down@example.com", "cus_down")
+        val withToken = assertNotNull(inner.findAccountById(account.id)).copy(iapOriginalTxnId = "tok-x")
+
+        assertTrue(!SubscriptionCanceller(store, stripe) { clock.get() }.cancelFor(withToken))
+        assertEquals(listOf("cus_down"), stripe.cancelledFor, "and the other rail is still stopped")
     }
 }

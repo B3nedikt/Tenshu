@@ -451,7 +451,7 @@ production-shaped and is not wired to this box.)
 and webhook payloads. In the Stripe **sandbox**: two recurring Prices, and a webhook endpoint at
 `https://commerce.<dev_domain>/commerce/webhook/stripe` subscribed to `checkout.session.completed`,
 `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `invoice.paid`,
-`customer.subscription.deleted`, `charge.refunded` and `charge.dispute.closed`. Then
+`customer.subscription.deleted`, `charge.refunded`, `refund.updated`, `refund.failed` and `charge.dispute.closed`. Then
 store `dev-stripe-secret-key` and `dev-stripe-webhook-secret` in the Keychain (`tf.sh` has the
 commands) and set `stripe_price_ids` in the tfvars. ⚠⚠ Test keys only — the plan refuses a live one,
 because commerce runs `DEV_MODE=true` here and would not.

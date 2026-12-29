@@ -40,6 +40,7 @@ const IDENTITY: Partial<Record<WindowsApp, string>> = {
   control: '62647B3nedikt.TenshuControl',
   drive: '62647B3nedikt.TenshuDrive',
   photos: '62647B3nedikt.TenshuPhotos',
+  calendar: '62647B3nedikt.TenshuCalendar',
 }
 
 export const WINDOWS_DOWNLOAD_LANGUAGES = ['en', 'de', 'fr'] as const

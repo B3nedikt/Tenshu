@@ -1,6 +1,7 @@
 package org.tenshu.sync.relay.routing
 
 import io.ktor.http.HttpStatusCode
+import io.ktor.server.application.ApplicationCall
 import io.ktor.server.request.receive
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
@@ -9,6 +10,8 @@ import io.ktor.server.routing.route
 import java.util.Base64
 import org.tenshu.core.common.security.Ed25519Backend
 import org.tenshu.sync.common.AdmissionRevocation
+import org.tenshu.sync.relay.mailbox.MAX_REVOCATIONS_UNDER_HALF_THE_FLOOR
+import org.tenshu.sync.relay.mailbox.MAX_REVOCATIONS_PER_REALM
 import org.tenshu.sync.relay.mailbox.AdmissionRevocationRegistry
 import org.tenshu.sync.relay.mailbox.RealmRegistry
 
@@ -33,6 +36,7 @@ fun Route.configureAdmissionRouting(
     admissionRevocationStore: AdmissionRevocationRegistry,
     realmStore: RealmRegistry,
     ed25519: Ed25519Backend,
+    diskFloor: org.tenshu.sync.relay.storage.DiskFloor? = null,
 ) {
     route("/sync/admission") {
         post("/revoke") {
@@ -65,6 +69,11 @@ fun Route.configureAdmissionRouting(
                 return@post
             }
 
+            if (!RegistrationInputRules.isWellFormedDeviceId(body.deviceId)) {
+                call.respond(HttpStatusCode.BadRequest, RegistrationInputRules.DEVICE_ID_REFUSAL)
+                return@post
+            }
+
             val realm = realmStore.get(body.ownerId) ?: run {
                 call.respond(HttpStatusCode.NotFound, "Realm not found")
                 return@post
@@ -85,7 +94,8 @@ fun Route.configureAdmissionRouting(
                 return@post
             }
 
-            admissionRevocationStore.appendRevocation(
+            val fullDisk = diskFloor?.hasRoomForNewRows() == false
+            val recorded = admissionRevocationStore.appendRevocation(
                 AdmissionRevocationRegistry.RevocationRecord(
                     ownerId = body.ownerId,
                     deviceId = body.deviceId,
@@ -93,12 +103,23 @@ fun Route.configureAdmissionRouting(
                     revokedAt = body.revokedAt,
                     signature = signature,
                     deviceA33PublicKey = capabilityKey,
-                )
+                ),
+                maxOnRecord = if (fullDisk) MAX_REVOCATIONS_UNDER_HALF_THE_FLOOR else MAX_REVOCATIONS_PER_REALM,
             )
+            if (!recorded) {
+                if (fullDisk) respondUnderDiskFloor(call) else respondTooManyRevocations(call)
+                return@post
+            }
             call.respond(HttpStatusCode.NoContent)
         }
     }
 }
+
+/** The `error` code of the `429` a realm gets that has as many revocations on record as the relay keeps. */
+internal const val TOO_MANY_REVOCATIONS_ERROR: String = "too_many_revocations"
+
+internal suspend fun respondTooManyRevocations(call: ApplicationCall) =
+    call.respond(HttpStatusCode.TooManyRequests, mapOf("error" to TOO_MANY_REVOCATIONS_ERROR))
 
 /** Body of `POST /sync/admission/revoke`; `signature` is base64. */
 @kotlinx.serialization.Serializable

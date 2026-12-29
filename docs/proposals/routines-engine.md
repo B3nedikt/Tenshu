@@ -212,6 +212,25 @@ the same reason: a repeated physical actuation is worse than a missed one.
   fire and after every routine edit. `ScheduleItem` is param-less by design
   (`core-background-processing.md` Phase 5) and that is fine here: the item's op is one
   `EvaluateDueRoutines`, which finds its own work. One OS alarm beats N.
+- ⚠⚠ **`RoutineClock` brings about the first wake, and runs the routines while the process lives.** The engine arms only
+  from inside a wake, so on its own it never arms anything. `startRoutineClock` is called once per proxy where
+  `RoutineExecution.EXECUTES` is wired. It re-arms on every change of a `Routine` or `Device` row, from any origin, and
+  when a hub appears for the first time. It waits for the next firing itself, because `ScheduleDrainLoop` counts ticks
+  and not time, and falls behind while a laptop sleeps. The schedule item is for the OS, which wakes a closed app.
+- ⚠⚠ **A substitute, and an executor that is late, act only after a sync that is newer than the firing** (plus 45 s for
+  the receipt to be sent). Another device may have run it, or the user may have deleted the routine hours ago. The engine
+  enforces it (`FiringResult.AwaitingSync`), so it holds for the clock, for an OS alarm and for the drain loop. What nobody
+  did is then done late, within the catch-up window (RE-D6). A realm with one device waits for nobody.
+- ⚠ **An executor that is on time waits 20 s at most**, and only when it has heard from nobody for 10 minutes (an app that
+  an alarm has just started). Without internet it then runs what it knows, so a hub without internet is 20 s late.
+- ⚠⚠ **"Synced" is `SyncHealthHolder.caughtUpAtMillis`**: the start of the last pull that left nothing at the relay. Not
+  the time that the apps show, which also moves with the first page of many, and with a refusal.
+- ⚠⚠ **The OS wake syncs for itself** when a firing has to wait, and throws `ScheduledRunDeferred` when that did not help:
+  in a closed app nothing else asks again before tomorrow's alarm.
+- ⚠ **Only the executor records `Missed`.** A substitute's would be written over a receipt it has not seen.
+- ⚠ **A firing before the routine's last edit is not due.** "Every day at 8", saved or switched on at 8:05, starts
+  tomorrow. An edit dated more than two minutes ahead is ignored: it comes from a clock that is wrong.
+- ⚠⚠ **Rows of a shared realm take no part** (`isOfSharedRealm`): neither its routines nor its devices, hubs and presence.
 - ⚠ The op **must carry the `HeadlessSafe` trait** — `ScheduleImplementation` fail-closed
   rejects anything else at registration, which is the correct gate and will otherwise be
   discovered as a confusing runtime refusal.
@@ -341,6 +360,13 @@ this is the class of thing that is miserable to retrofit.
    ⚠ Note the alternative that must **not** be taken: adding an `issuedForFiringId` field to
    the shipped `DeviceCommand` composite would be a peer-breaking positional-composite change
    owing an HR#9 bump — for information the `commandId` can already carry.
+   On the hub's fast path the id is bounded (`DeviceEventCauses`): a report names the last command while it
+   runs, for 10 s after, and for as long as what a command can set (power, level, colour temperature, and the
+   device's own words) stays as it was left. ⚠⚠ Named for ever, a routine would ignore its own device from its first
+   command on; ended by whatever drifts (power draw, temperature), it would fire again on its own lamp. ⚠ The bridge
+   repeats every device's state whenever one moves, so only a state that differs from that device's last one, in more
+   than its link quality, is an event. ⚠ A trigger still matches on the state and not on what changed
+   ([`tech-debt.md`](../tech-debt.md), *A routine fires on a state, not on the change that made it*).
 2. **Per-routine throttle.** A token bucket, default **10 firings per rolling 10 minutes**.
    Excess firings are dropped and recorded as `Throttled`. ⚠ This is also a *sync* brake:
    every firing writes a `RoutineRun` row, so a flapping sensor without a throttle floods the
@@ -576,7 +602,7 @@ fallback is applied by the caller, not baked into the claim.
 object FiringIds {
     fun scheduled(routineId: String, triggerInstantEpochMs: Long): FiringId
     fun deviceEvent(routineId: String, deviceId: String, freshAsOfEpochMs: Long): FiringId
-    fun chained(root: FiringId, index: Int): FiringId
+    fun chained(parent: FiringId, index: Int): FiringId   // the parent, or nested chains share ids
 }
 ```
 

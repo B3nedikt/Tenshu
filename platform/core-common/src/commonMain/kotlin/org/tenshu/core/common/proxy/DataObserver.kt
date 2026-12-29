@@ -1,5 +1,6 @@
 package org.tenshu.core.common.proxy
 
+import org.tenshu.core.common.util.HlcStamp
 import org.tenshu.core.Data
 import org.tenshu.core.entity.DataId
 
@@ -35,6 +36,44 @@ interface DataObserver {
      * Default: nothing.
      */
     fun beforeDataDeleted(dataId: DataId, origin: WriteOrigin) = Unit
+}
+
+/**
+ * A [DataObserver] that hears the rows of one [SessionContext.deleteAllData] batch **together**, once,
+ * after every row of the batch is gone, instead of row by row.
+ *
+ * ⚠ For an observer whose per-row reaction rewrites something shared by every row, which a batch
+ * then rewrites once. `RelationMaintainer` is the case: each member removed on its own rewrites its
+ * relation's whole array, and row by row a file at `RETENTION_CAP` comes close to the iOS replica's
+ * `HOLD_MAX` on the realm-wide `MODIFICATIONS` list alone.
+ *
+ * A single [SessionContext.deleteData] still reaches it through [onDataDeleted]. In a batch
+ * [beforeDataDeleted] runs per row, for this observer too; then this one hears the batch, and then
+ * every other observer hears each row. So by the first row's [onDataDeleted] every row of the batch
+ * is gone, from the store and from its relations.
+ */
+interface BatchDeleteAwareDataObserver : DataObserver {
+
+    /** [dataIds] were deleted, in this order, inside the transaction this runs in. */
+    fun onDataDeletedBatch(dataIds: List<DataId>, origin: WriteOrigin)
+}
+
+/**
+ * A [DataObserver] that is also told of a write another device made which lost against one made here.
+ *
+ * ⚠⚠ Only the device whose write stays can tell that the two were made without knowing of each other: the other
+ * one sees a newer row arrive, as after any edit. So whatever is to be kept of the lost write is kept from here.
+ */
+interface LostWriteObserver : DataObserver {
+
+    /**
+     * [lost] was written at [lostAt] by the device that names, is older than the last write this device made of the row and newer than
+     * anything it had taken in for it, so its writer had not seen [kept] and [kept]'s had not seen it. [kept] is
+     * what stays stored.
+     *
+     * ⚠⚠ Called inside ingest's transaction: do little, and never throw.
+     */
+    fun onIncomingWriteLost(kept: Data, lost: Data, lostAt: HlcStamp)
 }
 
 /**

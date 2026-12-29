@@ -6,6 +6,7 @@ import app.tenshu.ingest.backup.NoopBackupPreferences
 import app.tenshu.ingest.backup.MediaType
 import app.tenshu.drive.data.DesktopMediaSourceProvider
 import kotlinx.coroutines.test.runTest
+import org.tenshu.core.file.CAMERA_RAW_EXTENSIONS
 import org.tenshu.core.ingest.SecurityScopedFolderGrant
 import java.io.File
 import java.nio.file.Files
@@ -111,6 +112,32 @@ class DesktopMediaSourceProviderTest {
         // After processing through mtime 2000, only the newest item remains.
         val after = provider().listNewItems(bucketId, sinceCursor = "2000")
         assertEquals(listOf("three.jpg"), after.map { it.fileName })
+    }
+
+    // Backup folders back up camera raw (desktop-windows-port.md §3.13, decision 2), every format
+    // on :file-service's list, and both halves of a RAW+JPEG pair.
+    @Test
+    fun cameraRaw_isBackedUp_asAnImage_bothHalvesOfAPair() = runTest {
+        // Whole seconds apart, so a file system with coarse mtimes still orders them.
+        write("Camera/IMG_0001.CR3", 1_000)
+        write("Camera/IMG_0001.JPG", 2_000)
+        write("Camera/DSC_0002.nef", 3_000)
+        write("Camera/scan.raw", 4_000)  // `.raw` is not on the list: it names too much else
+        val bucketId = File(root, "Camera").absolutePath
+
+        val items = provider().listNewItems(bucketId, null, includeVideo = false)
+
+        assertEquals(listOf("IMG_0001.CR3", "IMG_0001.JPG", "DSC_0002.nef"), items.map { it.fileName })
+        assertTrue(items.all { it.type == MediaType.IMAGE })
+        assertEquals(3, provider().listBuckets().single { it.displayName == "Camera" }.itemCount)
+    }
+
+    @Test
+    fun everyListedCameraRawExtension_isBackedUp() = runTest {
+        CAMERA_RAW_EXTENSIONS.forEachIndexed { i, ext -> write("Raw/p$i.$ext", 1_000L + i * 1_000L) }
+        val bucketId = File(root, "Raw").absolutePath
+
+        assertEquals(CAMERA_RAW_EXTENSIONS.size, provider().listNewItems(bucketId, null).size)
     }
 
     @Test

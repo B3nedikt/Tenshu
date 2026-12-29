@@ -45,10 +45,10 @@ class PostgresCommerceStore(
             rail = rail,
             displayName = displayName,
         )
-        db.withConnection { conn ->
+        val inserted = db.withConnection { conn ->
             conn.prepareStatement(
                 "INSERT INTO account(id, email_normalised, email_verified_at, created_at, status, rail, display_name) " +
-                    "VALUES(?, ?, ?, ?, ?, ?, ?)",
+                    "VALUES(?, ?, ?, ?, ?, ?, ?) ON CONFLICT (email_normalised) DO NOTHING",
             ).use { ps ->
                 ps.setString(1, account.id)
                 ps.setString(2, account.emailNormalised)
@@ -60,6 +60,7 @@ class PostgresCommerceStore(
                 ps.executeUpdate()
             }
         }
+        if (inserted == 0) throw AccountExistsException()
         return account
     }
 
@@ -70,7 +71,18 @@ class PostgresCommerceStore(
         queryAccount("SELECT * FROM account WHERE id = ?", id)
 
     override fun findAccountByStripeCustomerId(stripeCustomerId: String): Account? =
-        queryAccount("SELECT * FROM account WHERE stripe_customer_id = ?", stripeCustomerId)
+        queryAccount(
+            "SELECT * FROM account WHERE stripe_customer_id = ? " +
+                "ORDER BY CASE WHEN status = '${AccountStatus.Active.name}' THEN 0 ELSE 1 END, created_at LIMIT 1",
+            stripeCustomerId,
+        )
+
+    override fun findAccountByStoreRef(storeRef: String): Account? =
+        queryAccount(
+            "SELECT * FROM account WHERE iap_original_txn_id = ? " +
+                "ORDER BY CASE WHEN status = '${AccountStatus.Active.name}' THEN 0 ELSE 1 END, created_at LIMIT 1",
+            storeRef,
+        )
 
     private fun queryAccount(sql: String, key: String): Account? = db.withConnection { conn ->
         conn.prepareStatement(sql).use { ps ->
@@ -80,7 +92,9 @@ class PostgresCommerceStore(
     }
 
     override fun markEmailVerified(accountId: String, verifiedAt: Long): Boolean = db.withConnection { conn ->
-        conn.prepareStatement("UPDATE account SET email_verified_at = COALESCE(email_verified_at, ?) WHERE id = ?").use { ps ->
+        conn.prepareStatement(
+            "UPDATE account SET email_verified_at = COALESCE(email_verified_at, ?) WHERE id = ? AND erased_at IS NULL",
+        ).use { ps ->
             ps.setLong(1, verifiedAt)
             ps.setString(2, accountId)
             ps.executeUpdate() > 0
@@ -88,7 +102,7 @@ class PostgresCommerceStore(
     }
 
     override fun closeAccount(accountId: String, closedAt: Long) {
-        db.withConnection { conn ->
+        db.transaction { conn ->
             // ⚠ `WHERE … AND closed_at IS NULL` makes the idempotency a *database* invariant
             // rather than a read-then-write the caller could race: re-closing keeps the original
             // stamp, so a repeated call cannot restart the grace clock and extend retention past
@@ -101,6 +115,7 @@ class PostgresCommerceStore(
                 ps.setString(3, accountId)
                 ps.executeUpdate()
             }
+            deleteSessionsForAccount(conn, accountId)
         }
     }
 
@@ -145,10 +160,7 @@ class PostgresCommerceStore(
             ps.setString(3, ErasedAccounts.otpFailuresKey(email))
             ps.executeUpdate()
         }
-        conn.prepareStatement("DELETE FROM session WHERE account_id = ?").use { ps ->
-            ps.setString(1, accountId)
-            ps.executeUpdate()
-        }
+        deleteSessionsForAccount(conn, accountId)
         conn.prepareStatement("DELETE FROM marketing_consent WHERE account_id = ?").use { ps ->
             ps.setString(1, accountId)
             ps.executeUpdate()
@@ -432,15 +444,16 @@ class PostgresCommerceStore(
     }
 
     override fun reopenAccount(accountId: String) {
-        db.withConnection { conn ->
-            conn.prepareStatement(
+        db.transaction { conn ->
+            val reopened = conn.prepareStatement(
                 // ⚠ `erased_at IS NULL`: an erased account is never reopened (see InMemoryCommerceStore).
-                "UPDATE account SET status = ?, closed_at = NULL WHERE id = ? AND erased_at IS NULL",
+                "UPDATE account SET status = ?, closed_at = NULL WHERE id = ? AND closed_at IS NOT NULL AND erased_at IS NULL",
             ).use { ps ->
                 ps.setString(1, AccountStatus.Active.name)
                 ps.setString(2, accountId)
                 ps.executeUpdate()
             }
+            if (reopened > 0) deleteSessionsForAccount(conn, accountId)
         }
     }
 
@@ -454,7 +467,8 @@ class PostgresCommerceStore(
                 SELECT * FROM account
                 WHERE closed_at IS NOT NULL
                   AND closed_at >= ?
-                  AND (stripe_customer_id IS NOT NULL OR iap_original_txn_id IS NOT NULL)
+                  AND (stripe_customer_id IS NOT NULL OR iap_original_txn_id IS NOT NULL
+                       OR open_checkout_session IS NOT NULL)
 
                 """.trimIndent(),
             ).use { ps ->
@@ -464,6 +478,23 @@ class PostgresCommerceStore(
                 }
             }
         }
+
+    override fun accountsBilledByGoogleAndStripe(nowMs: Long): List<Account> = db.withConnection { conn ->
+        conn.prepareStatement(
+            """
+            SELECT * FROM account a
+            WHERE a.closed_at IS NULL AND a.rail = '${Rail.IapGoogle.name}' AND a.stripe_customer_id IS NOT NULL
+              AND EXISTS (SELECT 1 FROM entitlement_history e WHERE e.account_id = a.id
+                          AND e.source = '${EntitlementSource.IapGoogle.name}' AND ? BETWEEN e.valid_from AND e.valid_until)
+              AND EXISTS (SELECT 1 FROM entitlement_history e WHERE e.account_id = a.id
+                          AND e.source = '${EntitlementSource.Stripe.name}' AND ? BETWEEN e.valid_from AND e.valid_until)
+            """.trimIndent(),
+        ).use { ps ->
+            ps.setLong(1, nowMs)
+            ps.setLong(2, nowMs)
+            ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.toAccount()) } }
+        }
+    }
 
     override fun contestedClosedAccounts(): List<ClosedAccount> =
         db.withConnection { conn ->
@@ -601,8 +632,39 @@ class PostgresCommerceStore(
         }
     }
 
-    override fun bindOwner(accountId: String, ownerId: String, boundAt: Long) {
+    override fun rememberStripeCustomer(accountId: String, stripeCustomerId: String) {
+        db.withConnection { conn ->
+            conn.prepareStatement("UPDATE account SET stripe_customer_id = ? WHERE id = ? AND stripe_customer_id IS NULL").use { ps ->
+                ps.setString(1, stripeCustomerId)
+                ps.setString(2, accountId)
+                ps.executeUpdate()
+            }
+        }
+    }
+
+    override fun openCheckoutSession(accountId: String): String? = db.withConnection { conn ->
+        conn.prepareStatement("SELECT open_checkout_session FROM account WHERE id = ?").use { ps ->
+            ps.setString(1, accountId)
+            ps.executeQuery().use { rs -> if (rs.next()) rs.getString(1) else null }
+        }
+    }
+
+    override fun replaceOpenCheckoutSession(accountId: String, expected: String?, sessionId: String?): Boolean =
+        db.withConnection { conn ->
+            conn.prepareStatement(
+                "UPDATE account SET open_checkout_session = ? WHERE id = ? AND open_checkout_session IS NOT DISTINCT FROM ?" +
+                    if (sessionId == null) "" else " AND status = '${AccountStatus.Active.name}'",
+            ).use { ps ->
+                ps.setString(1, sessionId)
+                ps.setString(2, accountId)
+                ps.setString(3, expected)
+                ps.executeUpdate() > 0
+            }
+        }
+
+    override fun bindOwner(accountId: String, ownerId: String, boundAt: Long): Boolean =
         db.transaction { conn ->
+            if (lockedAccount(conn, accountId)?.status == AccountStatus.Closed) return@transaction false
             conn.prepareStatement(
                 "UPDATE account_owner SET superseded_at = ? WHERE account_id = ? AND superseded_at IS NULL",
             ).use { ps ->
@@ -618,8 +680,18 @@ class PostgresCommerceStore(
                 ps.setLong(3, boundAt)
                 ps.executeUpdate()
             }
+            true
         }
-    }
+
+    /**
+     * The account, its row held until [conn]'s transaction ends, so that a closure or an erasure commits either before
+     * this reads it or after what the caller writes.
+     */
+    private fun lockedAccount(conn: java.sql.Connection, accountId: String): Account? =
+        conn.prepareStatement("SELECT * FROM account WHERE id = ? FOR UPDATE").use { ps ->
+            ps.setString(1, accountId)
+            ps.executeQuery().use { rs -> if (rs.next()) rs.toAccount() else null }
+        }
 
     override fun liveOwner(accountId: String): String? = db.withConnection { conn ->
         conn.prepareStatement(
@@ -627,6 +699,22 @@ class PostgresCommerceStore(
         ).use { ps ->
             ps.setString(1, accountId)
             ps.executeQuery().use { rs -> if (rs.next()) rs.getString(1) else null }
+        }
+    }
+
+    override fun liveOwnerSince(accountId: String): Long? = db.withConnection { conn ->
+        // The last other owner's row ends at the moment the live owner's run began.
+        conn.prepareStatement(
+            """
+            SELECT COALESCE(
+                (SELECT MAX(o.superseded_at) FROM account_owner o WHERE o.account_id = l.account_id AND o.owner_id <> l.owner_id),
+                (SELECT MIN(o.bound_at) FROM account_owner o WHERE o.account_id = l.account_id)
+            )
+            FROM account_owner l WHERE l.account_id = ? AND l.superseded_at IS NULL
+            """.trimIndent(),
+        ).use { ps ->
+            ps.setString(1, accountId)
+            ps.executeQuery().use { rs -> if (rs.next()) rs.getLong(1) else null }
         }
     }
 
@@ -701,8 +789,9 @@ class PostgresCommerceStore(
         }
     }
 
-    override fun createSession(tokenHash: String, accountId: String, createdAt: Long, expiresAt: Long) {
-        db.withConnection { conn ->
+    override fun createSession(tokenHash: String, accountId: String, createdAt: Long, expiresAt: Long): Boolean =
+        db.transaction { conn ->
+            if (lockedAccount(conn, accountId)?.erasedAt != null) return@transaction false
             conn.prepareStatement(
                 "INSERT INTO session(token_hash, account_id, created_at, expires_at) VALUES(?, ?, ?, ?) " +
                     "ON CONFLICT (token_hash) DO UPDATE SET expires_at = EXCLUDED.expires_at",
@@ -713,8 +802,8 @@ class PostgresCommerceStore(
                 ps.setLong(4, expiresAt)
                 ps.executeUpdate()
             }
+            true
         }
-    }
 
     override fun extendSession(tokenHash: String, expiresAt: Long): Boolean = db.withConnection { conn ->
         conn.prepareStatement("UPDATE session SET expires_at = ? WHERE token_hash = ?").use { ps ->
@@ -751,12 +840,13 @@ class PostgresCommerceStore(
         }
     }
 
-    override fun deleteSessionsForAccount(accountId: String): Int = db.withConnection { conn ->
+    override fun deleteSessionsForAccount(accountId: String): Int = db.withConnection { deleteSessionsForAccount(it, accountId) }
+
+    private fun deleteSessionsForAccount(conn: java.sql.Connection, accountId: String): Int =
         conn.prepareStatement("DELETE FROM session WHERE account_id = ?").use { ps ->
             ps.setString(1, accountId)
             ps.executeUpdate()
         }
-    }
 
     override fun countActiveSessions(accountId: String, nowMs: Long): Int = db.withConnection { conn ->
         // Session.isValid in SQL, inclusive at both bounds so the backends agree: the sliding expiry and

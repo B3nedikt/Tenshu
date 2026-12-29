@@ -11,7 +11,8 @@ import java.lang.invoke.MethodHandle
 
 /**
  * A live `MKMapView` inside a Compose window: the elected **full-screen** Apple map
- * (`ios-apple-maps-option.md` §8.6). Inline heroes stay on [MacMapSnapshotter].
+ * (`ios-apple-maps-option.md` §8.6), and Photos' places map behind its own *Apple Maps* switch
+ * ([createPlaces], `photos-feature-onboarding.md` §21, AP-2). Inline heroes stay on [MacMapSnapshotter].
  *
  * ⚠⚠ **Availability is not permission.** [isAvailable] only checks that the bridge file exists and never
  * loads it. The bridge is loaded by the first [create], and every caller must have gated on the renderer
@@ -59,6 +60,16 @@ object MacLiveMapView {
         val setDark = bind("tenshu_mapview_set_dark", FunctionDescriptor.ofVoid(long, int))
         val status = bind("tenshu_mapview_status", FunctionDescriptor.of(int, long))
         val destroy = bind("tenshu_mapview_destroy", FunctionDescriptor.ofVoid(long))
+
+        val placesCreate = bind(
+            "tenshu_placesmap_create",
+            FunctionDescriptor.of(long, long, pointer, pointer, pointer, int, int, int, double, double, double, double),
+        )
+        val placesSetPoints = bind("tenshu_placesmap_set_points", FunctionDescriptor.ofVoid(long, pointer, pointer, pointer, int))
+        val placesSetCurrent = bind("tenshu_placesmap_set_current", FunctionDescriptor.ofVoid(long, int))
+        val placesSetThumbnail = bind("tenshu_placesmap_set_thumbnail", FunctionDescriptor.ofVoid(long, int, pointer, int))
+        val placesFit = bind("tenshu_placesmap_fit", FunctionDescriptor.ofVoid(long))
+        val placesNextEvent = bind("tenshu_placesmap_next_event", FunctionDescriptor.of(int, long, pointer))
     }
 
     /** ⚠ Lazy: this is the line that brings the bridge, and with it MapKit, into the process. */
@@ -136,6 +147,115 @@ object MacLiveMapView {
     fun destroy(id: Long) {
         runCatching { bridge?.destroy?.invokeWithArguments(id) }
     }
+
+    /** What the places map has to say, read by [nextPlacesEvent]. */
+    sealed interface PlacesEvent {
+        /** Where the user moved the map to, in degrees. Never after a fit, only after the user's own move. */
+        data class Area(val south: Double, val west: Double, val north: Double, val east: Double) : PlacesEvent
+
+        /**
+         * A photo was clicked: its index in the list numbered [generation] (0 the one given at creation, then
+         * one more for each [setPlacesPoints]). ⚠ An index means nothing under another list.
+         */
+        data class Open(val index: Int, val generation: Int) : PlacesEvent
+
+        /**
+         * A photo's pin came into view without a thumbnail: hand it one with [setPlacesThumbnail], or empty
+         * bytes if it could not be loaded, so it is asked for again later. [generation] as for [Open].
+         */
+        data class Thumbnail(val index: Int, val generation: Int) : PlacesEvent
+    }
+
+    /**
+     * Queues the places map: one pin per photo, at [latitudes]/[longitudes], [times] (capture time, ms)
+     * choosing a group's thumbnail. It fits the library once it has a size. [setFrame], [setHidden],
+     * [setDark], [status] and [destroy] serve it as they serve the route map.
+     *
+     * ⚠⚠ The caller gates this on the places map's *Apple Maps* switch: creating the view is what sends
+     * the areas the user looks at to Apple (threat model T-MR-05).
+     */
+    fun createPlaces(
+        windowHandle: Long,
+        latitudes: DoubleArray,
+        longitudes: DoubleArray,
+        times: LongArray,
+        dark: Boolean,
+        hidden: Boolean,
+        x: Double,
+        y: Double,
+        width: Double,
+        height: Double,
+    ): Long? {
+        val native = bridge ?: return null
+        if (latitudes.size != longitudes.size || latitudes.size != times.size) return null
+        return runCatching {
+            Arena.ofConfined().use { arena ->
+                val (lat, lng, time) = points(arena, latitudes, longitudes, times)
+                native.placesCreate.invokeWithArguments(
+                    windowHandle, lat, lng, time, latitudes.size, dark.asInt(), hidden.asInt(), x, y, width, height,
+                ) as Long
+            }
+        }.getOrNull()
+    }
+
+    /** A new list of photos (a re-read). ⚠ Never moves the camera, and the current photo is set again after. */
+    fun setPlacesPoints(id: Long, latitudes: DoubleArray, longitudes: DoubleArray, times: LongArray) {
+        val native = bridge ?: return
+        if (latitudes.size != longitudes.size || latitudes.size != times.size) return
+        runCatching {
+            Arena.ofConfined().use { arena ->
+                val (lat, lng, time) = points(arena, latitudes, longitudes, times)
+                native.placesSetPoints.invokeWithArguments(id, lat, lng, time, latitudes.size)
+            }
+        }
+    }
+
+    /** The highlighted photo, by index; -1 for none. */
+    fun setPlacesCurrent(id: Long, index: Int) {
+        runCatching { bridge?.placesSetCurrent?.invokeWithArguments(id, index) }
+    }
+
+    /** An encoded thumbnail for the photo at [index]. */
+    fun setPlacesThumbnail(id: Long, index: Int, bytes: ByteArray) {
+        val native = bridge ?: return
+        runCatching {
+            Arena.ofConfined().use { arena ->
+                // An empty array still needs an address; its length of 0 says there is no image.
+                val buffer = arena.allocateFrom(ValueLayout.JAVA_BYTE, *(bytes.takeIf { it.isNotEmpty() } ?: ByteArray(1)))
+                native.placesSetThumbnail.invokeWithArguments(id, index, buffer, bytes.size)
+            }
+        }
+    }
+
+    /** Frames the whole library: the opening and *Show all*, never anything else (PM-D5). */
+    fun fitPlaces(id: Long) {
+        runCatching { bridge?.placesFit?.invokeWithArguments(id) }
+    }
+
+    /** The next event the places map holds, or null for none. Never blocks. */
+    fun nextPlacesEvent(id: Long): PlacesEvent? {
+        val native = bridge ?: return null
+        return runCatching {
+            Arena.ofConfined().use { arena ->
+                val out = arena.allocate(ValueLayout.JAVA_DOUBLE, 4)
+                val kind = native.placesNextEvent.invokeWithArguments(id, out) as Int
+                fun at(i: Long) = out.getAtIndex(ValueLayout.JAVA_DOUBLE, i)
+                when (kind) {
+                    1 -> PlacesEvent.Area(at(0), at(1), at(2), at(3))
+                    2 -> PlacesEvent.Open(at(0).toInt(), at(1).toInt())
+                    3 -> PlacesEvent.Thumbnail(at(0).toInt(), at(1).toInt())
+                    else -> null
+                }
+            }
+        }.getOrNull()
+    }
+
+    private fun points(arena: Arena, latitudes: DoubleArray, longitudes: DoubleArray, times: LongArray) = Triple(
+        // A zero-length array has no address to hand over; one spare slot keeps every pointer real.
+        arena.allocateFrom(ValueLayout.JAVA_DOUBLE, *(if (latitudes.isEmpty()) DoubleArray(1) else latitudes)),
+        arena.allocateFrom(ValueLayout.JAVA_DOUBLE, *(if (longitudes.isEmpty()) DoubleArray(1) else longitudes)),
+        arena.allocateFrom(ValueLayout.JAVA_LONG, *(if (times.isEmpty()) LongArray(1) else times)),
+    )
 
     private fun Boolean.asInt() = if (this) 1 else 0
 }

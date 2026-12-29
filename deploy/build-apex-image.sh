@@ -13,6 +13,7 @@
 #   SIGNUP_DISABLED=1 ./deploy/build-apex-image.sh                      # close signup (site stays public)
 #   TURNSTILE_SITE_KEY=0x4AAA… ./deploy/build-apex-image.sh             # Turnstile site key (D16; else Keychain)
 #   TURNSTILE_SITE_KEY=off ./deploy/build-apex-image.sh                 # deliberately NO widget (dev lab, tests)
+#   WEB_AHEAD_OF_APPS=1 ./deploy/build-apex-image.sh                    # newer data than the released apps (dev lab)
 #
 # ## Why this exists
 #
@@ -106,7 +107,7 @@ while [[ $# -gt 0 ]]; do
     # this and then builds the `prebuilt` target itself; it used to rebuild only the apex in YAML,
     # which silently broke once the image started carrying the apps (F2 → web-app-suite F3/F4).
     --dist-only) DIST_ONLY=1; shift ;;
-    -h|--help) sed -n '2,49p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,50p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown arg: $1" >&2; exit 1 ;;
   esac
 done
@@ -145,6 +146,15 @@ case "$TURNSTILE_SITE_KEY" in
     }
     TURNSTILE_STATE="on (from $TURNSTILE_SOURCE)" ;;
 esac
+
+# ⚠⚠ A site that records newer data versions than the released apps know stops those apps from
+# syncing (core-schema-evolution.md §7.12). WEB_AHEAD_OF_APPS=1 skips the check, for a plane whose
+# apps are built from the same commit (the dev lab, via ship-dev-stack.sh); never for tenshu.app.
+if [[ "${WEB_AHEAD_OF_APPS:-}" == 1 ]]; then
+  echo "⚠  WEB_AHEAD_OF_APPS=1: not checked against the released apps. Never ship this image to tenshu.app."
+else
+  python3 scripts/check-web-schema-versions.py
+fi
 
 if [[ -z "$TAG" && "$DIST_ONLY" == 0 ]]; then
   TAG="$(git rev-parse --short=8 HEAD)"

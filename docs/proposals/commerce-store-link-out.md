@@ -3,7 +3,7 @@
 **Status:** **Decided 2026-10-23 (§0):** store builds sell through the store's own billing, Stripe
 stays for the web, desktop and a non-Play APK. **P1–P3 merged** and commerce
 deployed with the Google rail on (`a2676fbc`, 2026-10-23); the review's fixes are folded into
-§0.4/§0.7/§0.8 and are not yet deployed, and no Play build with P3 has shipped. P4–P7 open. §§1–4 are the research that led there (2026-10-22);
+§0.4/§0.7/§0.8. **P4 built 2026-12-28 (§0.9), not deployed:** the Apple rail stays off until commerce has the In-App Purchase key. **P4 deployed and P5 proven by a sandbox purchase on 2026-12-28 (§0.10).** P6–P7 open. §§1–4 are the research that led there (2026-10-22);
 several numbers are mid-litigation (§2), so re-read the sources before acting on any figure.
 ⚖️ Counsel owes the store terms and the cross-rail rules (§0.3).
 **Owner:** Benedikt
@@ -144,8 +144,8 @@ Ordered so each phase is testable on its own and the first needs no store setup 
 | **P1** `:commerce-service` | `BillingRules` (pure): who bills the plan, what a device's rail may buy (only above the current plan; nothing off Apple for an Apple-billed plan), and when a purchase is refused. `POST /commerce/account/billing` returns it to a signed-in device. Checkout refuses a plan at or below a redeemed one (`not_an_upgrade`) and anything over a store plan (`billed_by_apple` / `billed_by_google`), across every account of the realm. **As built (2026-10-23):** no subscription table and no Stripe plan-change API — a Stripe plan stays checked against Stripe live, as before, and Stripe's own portal does upgrades (prorated) and downgrades (at period end; a portal setting). The store rails sell nothing until P2/P4. The `BillingRail` stop/refund abstraction moves to P2, its first user. | nothing |
 | **P2** `:commerce-service`, Google | `POST /commerce/iap/google/verify`: Play Developer API `subscriptionsv2.get`, check `obfuscatedAccountId` is the account, acknowledge, record, mint. RTDN push endpoint for renewals, cancellations, refunds. The Google `BillingRail` (cancel; revoke with prorated refund). Cross-rail switches both ways with Stripe. **As built (2026-10-23), see §0.7.** | P0 Google half |
 | **P3** Control, Android | **As built, see §0.8.** The build-time rail switch replaces `inAppCheckoutEnabled` (`STORE` for Play builds, `STRIPE` for the non-Play APK and desktop), likely as two product flavours. Play Billing Library in the Play flavour: the plan picker's Subscribe opens Play's sheet, the token goes to P2, restore on start. Services: "Billed by …", the rail's own manage link, upgrades from `/billing`. `android-release.sh` builds the Play flavour. | P1, P2; a Play test account |
-| **P4** `:commerce-service`, Apple | `POST /commerce/iap/apple/verify`: verify the StoreKit 2 signed transaction (JWS, Apple's certificate chain), check `appAccountToken` is the account id (already a UUID), record, mint. Server Notifications v2 endpoint. The Apple `BillingRail` is report-only: commerce can never stop it (D6). | P0 Apple half |
-| **P5** Control, iOS | Free sign-up first (§9.4e question 1, under 3.1.3(f)). StoreKit 2 purchase in the plan picker, the transaction to P4, restore from `Transaction.currentEntitlements`, "Billed by Apple" with `showManageSubscriptions`. A Stripe-billed user upgrades through Apple (§0.5). No code entry. | P1, P4; a sandbox tester |
+| **P4** `:commerce-service`, Apple | `POST /commerce/iap/apple/verify`: verify the StoreKit 2 signed transaction (JWS, Apple's certificate chain), check `appAccountToken` is the account id (already a UUID), record, mint. Server Notifications v2 endpoint. The Apple `BillingRail` is report-only: commerce can never stop it (D6). **As built (2026-12-28), see §0.9.** | P0 Apple half |
+| **P5** Control, iOS | Free sign-up first (§9.4e question 1, under 3.1.3(f)). StoreKit 2 purchase in the plan picker, the transaction to P4, restore from `Transaction.currentEntitlements`, "Billed by Apple" with `showManageSubscriptions`. A Stripe-billed user upgrades through Apple (§0.5). No code entry. **As built (2026-12-28), see §0.10.** | P1, P4; a sandbox tester |
 | **P6** Rei codes, D7 | Redemption applies the stacking rule: higher upgrades now, same extends, lower queues; over a store subscription the time starts at its end. Android, desktop, web. | P1 |
 | **P7** ledger | Store sales arrive net in the stores' reports: their own ledger rows, kept out of the OSS VAT export (the store is MoR). Refund and revocation notices from P2/P4 end the entitlement. | P2, P4 |
 
@@ -200,12 +200,16 @@ once its Apple half does.
   lapse ends the Google grants now. A voided-purchase notice for one refunded renewal of a
   subscription that stays active ends nothing. ⚠ Only the account's **current** purchase token may
   change its grants: an upgrade inside Play replaces the token, and the old one then reports expired.
-  ⚠⚠ **A token whose `linkedPurchaseToken` is the current one is adopted** (Google's guidance): it
-  becomes the stored token, is booked, and is acknowledged here. But a linked token is also what a
-  re-signup in Play's own subscription centre produces, without our app. So adoption first applies
-  the realm rule; a refusal leaves the token **unacknowledged** (Play refunds it), exactly as verify
-  would. On a closed account a linked token is cancelled, never adopted.
-- **Stripe → Google:** `refundUnusedAndCancel` refunds the unpaid-for rest of the current period pro
+  ⚠⚠ **A purchase that renews and that commerce does not know is booked and acknowledged here** (`bookGooglePurchase`, the same
+  function and rules as verify): the app may have been closed while Play charged, and a re-signup in Play's own
+  subscription centre never reaches it. Unacknowledged, Play takes both back after three days. A refusal leaves the
+  token unacknowledged on purpose, and so does a cancellation (it can be one refused before). On a closed account it is cancelled, never booked. Whose it is (`accountOf`): the
+  account the app named at launch, which Google returns on the server's own read of the token; a re-signup names none
+  (or the old one, as `outOfAppPurchaseContext`) and belongs to whoever held the subscription it continues.
+- **Stripe → Google:** ⚠⚠ if Stripe does not answer, verify says so and only the app's plan page would ask again, so
+  the hourly `SubscriptionCanceller` sweep finishes the switch for every account whose Google and Stripe grants both run, while the Google plan renews and
+  something still bills on Stripe.
+  `refundUnusedAndCancel` refunds the unpaid-for rest of the current period pro
   rata, then cancels. ⚠⚠ **"Already refunded" is proved by Stripe's refund list, not by an
   idempotency key.** Stripe replays a failed first attempt under its key and prunes keys after 24 h,
   so before refunding a payment commerce lists its refunds. A `rail_switch` refund for the
@@ -290,6 +294,129 @@ once its Apple half does.
   the release script does not pass the rail yet (the default, `play`, is what Play gets); a real
   test purchase on a device (needs the P2 deployment and a license tester).
 
+### 0.9 P4 as built (2026-12-28)
+
+- **`POST /commerce/iap/apple/verify`** `{sessionToken, signedTransaction}`, where `signedTransaction`
+  is StoreKit 2's `jwsRepresentation`. Commerce checks that Apple signed it for our app
+  (`AppleSignedData`), then **asks the App Store for the subscription's state** (Get All Subscription
+  Statuses) and decides on that answer alone: a transaction stays validly signed after its purchase
+  was refunded. It refuses a purchase that names another account (`appAccountToken`, which is the
+  `accountId` from `/billing`), an unknown product, and one that pays for nothing now. It books an
+  `IapApple` grant to the period's end (in billing grace, to the end of the grace period), once per
+  period, and records the `originalTransactionId` on the account. Every step is idempotent, so any
+  5xx is safe for the device to retry.
+- **`POST /commerce/iap/apple/notifications`**, App Store Server Notifications V2. Apple signs them,
+  so the route has no secret; an unsigned one gets `401`. Commerce reads only *which* subscription a
+  notification is about, re-reads its state from Apple and reconciles on that: a renewal books the
+  new period, a refund, a revocation or a lapse ends the Apple grants now. A purchase the app never
+  handed over (closed mid-purchase, a resubscription in the App Store) is booked the same way. A
+  failed re-read answers `503`, and Apple sends the notification again, five times over a week.
+  ⚠ In the sandbox Apple sends each notification once.
+- ⚠⚠ **Nothing is refused for the D6 rules.** On Play a refused purchase is never acknowledged and
+  Play refunds it. Apple has no such thing: the money is taken when the sheet closes, and only the
+  user can cancel or ask Apple for a refund. So a paid Apple purchase is always booked, and the rules
+  decide what happens to the *other* plan:
+  - an upgrade over a Stripe or Google plan of the same account: that plan is stopped and its unused
+    time refunded, as for a move to Google;
+  - a purchase the rules would refuse (the other plan is the higher one, or another account of the
+    realm pays): both stay, the account holds the higher, and the log says so. The app offers no such
+    purchase, since `/billing` runs the same rules; it is reached from the App Store's own
+    subscription page, or by two devices at once. ⚖️ The user pays twice until they cancel one, and
+    nothing tells them yet.
+  Only a closed account is granted nothing (CE-5), and its renewals are logged as an error, because
+  commerce cannot stop them.
+- **Whose purchase it is:** the account the latest transaction names, else the one the next renewal
+  names, else whoever held the `originalTransactionId` before. A purchase that names nobody and that
+  nobody holds (an offer code, the App Store's product page) goes to the first account that presents
+  it: only the buyer's device has the signed transaction. A purchase naming another of our accounts
+  takes the subscription from its previous holder, whose Apple grants end.
+- **Sandbox.** A sandbox purchase is free, and a TestFlight build makes them for anybody. Production
+  books them **for the store-review accounts only** (`REVIEW_SIGNIN_ACCOUNTS`): App Review buys in the
+  sandbox with the released app. `APPLE_IAP_SANDBOX=all` books them for everyone and belongs on a
+  test deployment alone. The App Store Server API has one host per environment; the transaction says
+  which.
+- **Trust.** The signing chain is checked as Apple's own server library does: three certificates,
+  Apple's marker extensions on the leaf and the intermediate, a path to **Apple Root CA - G3** (shipped
+  as a resource, its SHA-256 pinned by `AppleSignedDataTest`), ES256. ⚠ No revocation (OCSP) check,
+  which that library makes optional, and the chain is checked as of the payload's `signedDate`.
+- **Products:** Apple's ids are `tenshu.drive.basic.monthly` / `.premium.monthly` (permanent there);
+  `APPLE_IAP_PRODUCTS` maps them to ours and defaults to exactly that.
+- **Config:** `APPLE_IAP_PRIVATE_KEY` (the `.p8`, raw or base64) turns the rail on, and then
+  `APPLE_IAP_KEY_ID` and `APPLE_IAP_ISSUER_ID` are required. `APPLE_IAP_BUNDLE_ID` defaults to
+  `app.tenshu.control.ios`. Terraform: `apple_iap_private_key`, `apple_iap_key_id`,
+  `apple_iap_issuer_id` in `deploy/scaleway-commerce`. Unset, both routes answer `503` and `/billing`
+  offers an Apple device nothing.
+- **Limits:** 30 verifications an hour per account, then `503`, as on Google.
+- **Not covered:** a closure does not stop an Apple plan and cannot; the deletion screens have to say
+  so (P5). No sweep retries a Stripe plan that could not be stopped after an Apple purchase: the
+  app's next verification and Apple's next notification do. Nothing here has run against Apple:
+  the shapes are from Apple's reference and its server library, and the first sandbox purchase (P5)
+  is the first real test. Ledger rows are P7.
+- **Still the maintainer's:** the In-App Purchase key, and the two notification URLs in App Store
+  Connect (*App Information → App Store Server Notifications*, production and sandbox, Version 2),
+  both `https://<commerce host>/commerce/iap/apple/notifications`.
+
+### 0.10 P5 as built (2026-12-28)
+
+- **Where:** Control-on-iOS, Settings → Storage (`ServicesView`), for a signed-in account: a
+  **Plans** section (`StorePlansView.swift`). Not signed in, the screen offers sign-in as before; a
+  purchase has to name its account, so there is nothing to buy without one.
+- **What is offered** is commerce's `/billing` answer for the Apple rail, read through the Kotlin
+  `StorePlans` (`ControlSurface.storePlans()`) as a flat `StorePlansSnapshot`. Prices and Apple's
+  sheet come from StoreKit 2. The App Store ids (`<our id>.monthly`) are mapped in
+  `appleStoreProductId`; commerce holds the reverse.
+- **Buying:** `Product.purchase` with `appAccountToken` set to the account id. The signed
+  transaction (`jwsRepresentation`) goes to `POST /commerce/iap/apple/verify`. ⚠⚠ The transaction is
+  **finished only on commerce's last word** (verified or refused). One left unfinished comes back
+  through `Transaction.updates` at the next launch, which is the retry for a purchase paid while
+  commerce was out of reach.
+- **Nothing here grants a plan.** The plan shown is the synced one, which follows the verification.
+- **Restore:** opening the screen hands every current App Store entitlement of this account to
+  commerce again, as Android does. "Restore purchases" runs `AppStore.sync()` first, which Apple
+  requires a button for. An entitlement that names another of our accounts is skipped.
+- **Outside the sheet:** `StoreTransactions.observe()` runs from app start and hands over renewals,
+  Ask to Buy approvals and purchases made in the App Store.
+- **Billed by Apple:** the line, and "Manage subscription" (`manageSubscriptionsSheet`).
+- **Said before the purchase:** over a Stripe or Google plan, that upgrading moves it to Apple and
+  the old subscription ends with its unused time refunded. Under the offers, what guideline 3.1.2
+  asks for: the period, the price, that it renews until cancelled, the terms and the privacy policy.
+- **No code entry** (D7).
+- **Testing aids:** `StoreKit/Products.storekit` holds the two plans and is set on the `ControlIos`
+  scheme, so a run **from Xcode** shows prices and the sheet without a sandbox account. ⚠ A launch by
+  `simctl` does not get it, and what it signs is not Apple's, so commerce refuses the purchase.
+  `-storePlans` (DEBUG) renders the section over a fixed answer.
+- **Not done:**
+  - The onboarding plan step is its own change (`onboarding-low-friction.md`, Screen 4.1b). Still
+    owed here: telling a user who deletes their account that an Apple plan keeps billing until they
+    cancel it in the App Store.
+  - The App Review screenshot each product needs, and submitting the products with a build.
+  - The interim "manage on the device that owns the account" copy for a paired device stays.
+
+**First sandbox purchase (2026-12-28, iPhone, production commerce).** Basic bought as the review
+account with a sandbox tester: Apple's notification and the app's verify were both accepted, the
+entitlement was minted and the card showed Basic, billed by Apple. Two renewals followed, then a
+cancel on the phone and the expiry; commerce ended the grant.
+
+- ⚠⚠ **The lapse did not reach the card.** It went on showing Basic beside an offer to buy Basic.
+  On iOS only a purchase asked commerce for the plan, so nothing brought a lapse (or a renewal, or
+  an upgrade made elsewhere) onto the device. The Storage screen now asks when it comes up and
+  when the app returns to the front (`loadStorePlans`, `StorePlansSnapshotTest`), as Android's
+  Services screen does on every resume.
+- **The Storage page says when the paid period ends** (2026-12-29): *Renews on* or *Ends on* with
+  the day, under *Billed by Apple*. ⚠ Read from the App Store on the device
+  (`StorePlansModel.fromAppStore`), not from commerce: only Apple knows whether the user has
+  cancelled, and commerce's `validUntil` is when our grant ends, which for Stripe includes the
+  renewal grace and is not a billing day. So a plan billed by Stripe or Google, and an Apple plan
+  seen from a device whose App Store does not hold it, show no date. Looked at in the simulator
+  over fixed data (`-storePlans -storePlansBilled renews|ends`).
+- ⚠ One purchase is verified three times within a second (the sheet's result, the transaction
+  observer, the reload). Harmless, since a period is booked once, but two Apple lookups too many.
+- ⚠ The commerce log does not say which kind of notification arrived, so a cancel and an expiry
+  can only be told apart by their timing.
+- Confirmed on the iPhone the same day: with the fix installed, opening Storage showed Free.
+- **Not verified:** billing retry and grace; a
+  refund; an upgrade from a Stripe or Google plan; a purchase from the onboarding step.
+
 ### 0.3 Open, before building
 
 1. ⚖️ The store developer agreements; price parity is settled as *same price* (§0.5).
@@ -298,6 +425,77 @@ once its Apple half does.
 4. Family or shared plans: out of the first implementation (§0.5); if added, they follow our
    account, not Apple Family Sharing.
 5. ~~Small Business Program~~ → enrol now (§0.5, P0).
+
+### 0.11 When the plan renews or ends (2026-12-29)
+
+The plan page says one of three things under the plan: **Renews on**, **Ends on**, or **Paid until** a day.
+Android and desktop ask commerce; iOS reads an Apple-billed plan from StoreKit on the device.
+
+- **Route.** `POST /commerce/account/billing/period`, session-gated like `/billing`, answers
+  `{billedBy, periodEnd, renews}` for the session's own account. Implemented in `BillingPeriodRouting.kt`.
+- **Asked live, stored nowhere.** Only the rail knows whether the user cancelled, so commerce asks the rail that
+  bills the plan in force: Stripe (`StripeClient.billingPeriod`: the subscription's item `current_period_end`, and
+  `cancel_at_period_end` / `cancel_at`), Google (`subscriptionsv2`: `expiryTime`, and the cancelled state), Apple
+  (Get All Subscription Statuses: `expiresDate`, `autoRenewStatus`). No column, no migration, no new webhook.
+- ⚠ **Our `validUntil` is not a billing day.** A Stripe grant runs a day past the paid period
+  (`RENEWAL_GRACE_MS`), so the route never answers with it as a renewal date. When the rail cannot be asked it
+  falls back to the grant's end (less that day, for Stripe) with `renews = null`, and the page words it
+  "Paid until". "Ends on" is reserved for a plan the rail says will not renew, and for a redeemed code.
+- ⚠ **Its own route, not a field of `/billing`.** `/billing` is on the path of every purchase and must not wait
+  for, or fail with, a call to a store.
+- ⚠ **One reference field, two stores.** `Account.iapOriginalTxnId` holds a Play purchase token or an Apple
+  original transaction id. The route reads it only while the account's rail matches the plan's, so one store's
+  reference is never sent to the other.
+- **Apple's environment is not stored.** Production is asked first, the sandbox only for an account whose
+  sandbox purchases are booked at all (the store-review accounts).
+- ⚠⚠ **Bounded three ways, because the reuse alone bounds nothing.** The rails' API limits are shared by all
+  customers and the purchase routes need them. One account's asks run one at a time (requests arriving together
+  would otherwise each start a lookup), an answer is reused for 5 s per account and plan, and an account may
+  cause 30 lookups an hour. Past that the answer is the last one given, or the grant's end: never an error.
+  The reuse is short on purpose, so a cancellation made in the store shows on coming straight back.
+- ⚠ **"Renews" only when the rail plainly says so.** In billing grace (Apple status 4, Play
+  `IN_GRACE_PERIOD`) the date is when the plan is taken away if the charge keeps failing, and Stripe's
+  `past_due` is a charge being retried: all three answer `renews = null`. A Stripe subscription whose
+  collection is paused does not renew. A `cancel_at` before the period's end is the end; one after it leaves
+  this period renewing.
+- ⚠ **The subscription asked must be the plan in force.** Stripe: a subscription being paid wins over a paused
+  or unpaid one, and an `incomplete` one (a first payment that never went through) is ignored. Stores: the
+  product the lookup names is mapped to ours and must equal the current plan, because the one reference an
+  account holds can by now name another subscription. Otherwise the grant's end is given.
+- **Client.** `PublisherClient.billingPeriod()` is null when signed out, when commerce is out of reach, and
+  against a commerce without the route (404), and the row is simply absent. `ServicesViewModel` asks on every
+  resume, after the plan sync. A failed ask keeps the date already shown; a change of sign-in clears it, and an
+  answer that arrives for a sign-in that has ended meanwhile is dropped.
+- ⚠ **The row is drawn only for the plan it belongs to, and only for a day still ahead.** The plan on the card
+  is the realm's synced one, the period is this device's signed-in account's; another account may fund the
+  realm. The answer carries `productId` for this.
+- **Known gaps.** A redeemed code that outranks a running subscription of the same plan reads "Ends on" the
+  code's end while the subscription keeps billing. A Play pause that is scheduled but not yet in force reads
+  "Renews on".
+- **iOS.** An Apple-billed plan's period is read from StoreKit on the device. For a plan billed by Stripe, Google
+  or a code, `loadStorePlans` asks the same route and the Storage page shows the date alone: no link and no word
+  on where to change the plan, since that would point at a purchase outside the app. Commerce is not asked for
+  an Apple or a Free plan.
+- **What the next period costs (2026-12-29).** The same answer carries `renewalPriceMicros` and
+  `renewalCurrency` (millionths of a unit, ISO 4217), read from the lookup already made: Stripe's item
+  `price.unit_amount` times its quantity, Play's `autoRenewingPlan.recurringPrice`, Apple's `renewalPrice`
+  (milliunits) and `currency` in the renewal info. Android and desktop write "Renews on <day> for <amount>"; the
+  iPhone adds a "Next payment" row, from StoreKit's product price for an Apple plan and from commerce otherwise.
+  - ⚠ **Only beside "renews".** A plan that ends has no next payment, and one whose charge is failing may not
+    get one: commerce drops the price unless `renews` is true.
+  - ⚠ **As the rail gives it.** Stripe's and Play's figures carry no discount. Play's carries no tax where prices
+    are shown before tax; Stripe's live prices are tax-inclusive (checked 2026-12-29: EUR, `inclusive`). Apple's
+    includes an offer's discount. Nothing here is for accounting.
+  - Stripe amounts are in a currency's smallest unit, so the conversion knows the currencies without decimals
+    and with three. A price without a fixed amount (tiered, metered) gives no figure.
+- **Managing the plan follows who bills it (2026-12-29).** On Android and desktop the card's *Manage
+  subscription* reads `billedBy` from the period answer: Google leads to Play's subscriptions page for the app,
+  in a Play build too; Apple gets no button, only a line saying it is managed on an Apple device; anything else
+  keeps the Stripe portal, where the build may link to it. ⚠ Never the portal for a store-billed plan: Stripe
+  holds no subscription of the store's to cancel.
+  ⚠ Until commerce has said who bills (`ServicesViewModel.billedBy` is null), the card offers no button at
+  all: the portal on a guess is how a store plan would reach it.
+- **Not built.** The web app.
 
 ## 1. The question
 

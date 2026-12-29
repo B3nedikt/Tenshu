@@ -1,5 +1,6 @@
 package app.tenshu.timeline.di
 
+import org.tenshu.core.timeline.TimelineService
 import app.tenshu.mapregion.app.RegionBundleStager
 import app.tenshu.mapregion.app.RegionTerminus
 import app.tenshu.timeline.data.RegionBundleResolver
@@ -19,6 +20,7 @@ import kotlinx.coroutines.Dispatchers
 import app.tenshu.reachability.MutableSchemaSkewSource
 import kotlinx.coroutines.flow.map
 import org.tenshu.sync.client.runtimeIdentity
+import org.tenshu.sync.client.heldServices
 import org.tenshu.sync.client.schemaFence
 import org.tenshu.sync.client.syncService
 import org.tenshu.sync.fencedServices
@@ -102,6 +104,14 @@ val timelineSchemaConfigs: List<ModuleConfiguration> = listOf(
     // meets a proxy that already knows the service (no announce-gate skew).
     org.tenshu.storage.common.storageServiceCommonModule,
     org.tenshu.storage.client.storageServiceClientModule,
+    // CAP-5b (`photos-embedded-captions.md` §14): the Takeout photo import writes a Google Photos
+    // caption as the user's `PhotoCaption`. Control hosts :photo-service-proxy already, so this meets
+    // a proxy that knows the service.
+    // WARN: not free, as with the sync service above: the announce compares the services a client
+    // declares, so this joins Timeline to :photo-service's lockstep set. A photo-service bump now
+    // needs Timeline updated with Control and Photos.
+    org.tenshu.photo.common.photoServiceCommonModule,
+    org.tenshu.photo.client.photoServiceClientModule,
 )
 
 /**
@@ -195,6 +205,11 @@ val timelineClientModule = module {
             )
             get<MutableSchemaSkewSource>().bindFence(
                 client.syncService.schemaFence().map { it?.fencedServices() ?: emptyList() },
+                get<CoroutineScope>(),
+            )
+            get<MutableSchemaSkewSource>().bindHold(
+                // The services this app's banner speaks for, not every one it reads.
+                client.syncService.heldServices(listOf(TimelineService.ID)),
                 get<CoroutineScope>(),
             )
             // W-1 app-side (drive-synced-thumbnails.md §15.11): the moment detail draws the

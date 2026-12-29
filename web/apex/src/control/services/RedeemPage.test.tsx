@@ -15,7 +15,7 @@ function renderPage(client: PublisherClient) {
       <MemoryRouter initialEntries={['/control/services/redeem']}>
         <Routes>
           <Route path="/control/services/redeem" element={<RedeemPage />} />
-          <Route path="/control/services" element={<p>services</p>} />
+          <Route path="/add-device" element={<p>add a device</p>} />
         </Routes>
       </MemoryRouter>
     </PublisherClientProvider>,
@@ -29,13 +29,13 @@ async function redeem(code: string) {
 }
 
 describe('RedeemPage', () => {
-  it('returns to Services once the plan is saved', async () => {
+  it('goes on to adding a device once the plan is saved', async () => {
     const client = new MockPublisherClient()
     const spy = vi.spyOn(client, 'redeem')
     renderPage(client)
     await redeem('CODE-1')
     expect(spy).toHaveBeenCalledWith('CODE-1')
-    expect(await screen.findByText('services')).toBeInTheDocument()
+    expect(await screen.findByText('add a device')).toBeInTheDocument()
   })
 
   it('says an invalid code is invalid', async () => {

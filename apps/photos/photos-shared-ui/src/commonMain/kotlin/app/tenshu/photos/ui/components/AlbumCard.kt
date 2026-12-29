@@ -91,10 +91,12 @@ fun CoverImage(
         pixelWidth = pixelWidth,
         pixelHeight = pixelHeight,
     )
-    val bitmap: ImageBitmap? by produceState<ImageBitmap?>(null, coverPath, requestPx) {
+    val decoded = LocalDecodedPreviews.current
+    val loaded: LoadedPreview? by produceState<LoadedPreview?>(null, coverPath, requestPx) {
         if (requestPx == 0) return@produceState
-        value = coverPath?.let { loadPreview(it, requestPx) }?.decodePreviewBitmap()
+        value = LoadedPreview(coverPath?.let { loadPreview(it, requestPx) }?.decodePreviewBitmap()?.also { decoded?.hold(coverPath, it) })
     }
+    val bitmap = drawnPreview(coverPath, loaded)
     Box(
         modifier
             .onSizeChanged { coverEdgePx = maxOf(it.width, it.height) }

@@ -74,6 +74,7 @@ class EntitlementMintClientTest {
             baseUrl = "http://commerce.test",
             httpClient = httpClientFor(engine),
             sessionTokenProvider = { "sess-token-123" },
+            onSessionRefused = {},
         )
 
         // email/productId args are ignored — the account behind the session decides them.
@@ -98,6 +99,7 @@ class EntitlementMintClientTest {
             baseUrl = "http://commerce.test",
             httpClient = httpClientFor(engine),
             sessionTokenProvider = { null },
+            onSessionRefused = {},
         )
 
         assertNull(client.mint(ownerId = "owner-1", email = "alice@example.com", productId = "tenshu.drive.premium"))
@@ -111,6 +113,7 @@ class EntitlementMintClientTest {
             baseUrl = "http://commerce.test",
             httpClient = httpClientFor(engine),
             sessionTokenProvider = { "stale-session" },
+            onSessionRefused = {},
         )
 
         assertNull(client.mint(ownerId = "owner-1", email = null, productId = "tenshu.drive.premium"))

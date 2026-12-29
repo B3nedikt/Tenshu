@@ -154,6 +154,29 @@ class DataIdMigratorJournalTest {
         assertTrue(testProxy.owedTombstones().isEmpty(), "and the retry is cleared once it did")
     }
 
+    /** The emitter refuses a type of a held service by throwing: that retry stays, the rest go out. */
+    @Test
+    fun resume_keepsARefusedTombstoneOwed_andStillEmitsTheOthers() = runTest {
+        val testProxy = createFileProxy(backgroundScope)
+        val hashes = listOf("/a.txt", "/c.txt").map { path ->
+            testProxy.upload(path)
+            val oldDataId = DataId.StringDataId.create(type = File.ID, keyValue = path)
+            val newHash = DataId.StringDataId.create(type = File.ID, keyValue = "$path.moved").getDataIdHash().toString()
+            DataIdMigrator(testProxy.sessionContext, RecordingTombstoneEmitter(emits = false)).migrate(oldDataId, newHash, File.ID)
+            oldDataId.getDataIdHash().toString()
+        }
+        assertEquals(2, testProxy.owedTombstones().size, "precondition: both retries were kept")
+
+        // Whichever marker comes first: refusing either must leave the other going out.
+        hashes.forEach { refused ->
+            val online = RecordingTombstoneEmitter(refuses = { it == refused })
+            runCatching { DataIdMigrator(testProxy.sessionContext, online).resumeIncompleteMigrations() }
+            val owedNow = testProxy.owedTombstones().map { it.oldDataId.getDataIdHash().toString() }
+            assertEquals(listOf(refused).filter { it in owedNow }, owedNow, "only the refused one may stay owed")
+        }
+        assertTrue(testProxy.owedTombstones().isEmpty(), "each went out on the pass that did not refuse it")
+    }
+
     /**
      * ⚠⚠ An owed tombstone is bound to the realm it was authored in, and the marker cannot say so:
      * the retry exists *because* there was no realm to name the target in, so no `ownerId` was
@@ -326,6 +349,8 @@ class DataIdMigratorJournalTest {
     private class RecordingTombstoneEmitter(
         private val emits: Boolean = true,
         ownerId: String = OWNER_ID,
+        /** Names, by hash, the targets the emitter refuses by throwing: a type of a held service. */
+        private val refuses: (String) -> Boolean = { false },
     ) : TombstoneEmitter {
         /** ⚠ The phase-2 journal is scoped to this — a fake with no realm keeps no retries at all. */
         var ownerId: String = ownerId
@@ -345,6 +370,7 @@ class DataIdMigratorJournalTest {
         val calls = mutableListOf<Pair<String, String>>()
         override fun emit(targetEntityIdHash: String, targetEntityType: String, revokedDeviceId: String?): String? {
             if (!emits) return null
+            check(!refuses(targetEntityIdHash)) { "held" }
             calls += targetEntityIdHash to targetEntityType
             return "block-${++emitCount}"
         }

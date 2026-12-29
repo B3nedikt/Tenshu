@@ -75,7 +75,8 @@ class BucketReselectResetsCursorTest {
         advanceUntilIdle()
 
         assertEquals(
-            listOf("clearCursor:bucket-1", "setSelectedBuckets"),
+            // Twice: the bucket's photo watermark, and its video watermark.
+            listOf("clearCursor:bucket-1", "clearCursor:bucket-1", "setSelectedBuckets"),
             prefs.calls.filter { it.startsWith("clearCursor") || it == "setSelectedBuckets" },
             "Writing the selection is itself a drain trigger, so clearing after it races a " +
                 "drain that reads the OLD cursor, finds nothing, and parks at UP_TO_DATE with " +

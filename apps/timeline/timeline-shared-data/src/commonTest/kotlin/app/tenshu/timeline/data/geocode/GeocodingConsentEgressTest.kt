@@ -5,6 +5,15 @@ import app.tenshu.timeline.data.ImportedMovementTrace
 import app.tenshu.timeline.data.ImportedTimeline
 import app.tenshu.timeline.data.TimelineImportWriter
 import app.tenshu.timeline.data.TimelineProjectionRepository
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import app.tenshu.timeline.data.capture.MOVEMENT_CLASSIFIER_VERSION
 import app.tenshu.timeline.data.capture.MovementMode
 import kotlinx.coroutines.CoroutineScope
@@ -39,9 +48,13 @@ import org.tenshu.timeline.client.timelineServiceClientModule
 import org.tenshu.timeline.common.timelineServiceCommonModule
 import org.tenshu.timeline.proxy.initTimelineService
 import org.tenshu.timeline.proxy.timelineServiceProxyImplementationFactory
+import org.tenshu.timeline.proxy.transit.TransitStopResolver
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 
 /**
  * **With place-name lookups off, no coordinate reaches the third-party geocoder** — not from the
@@ -68,24 +81,30 @@ class GeocodingConsentEgressTest {
     private val origin = 481_272_000L to 116_045_000L
     private val destination = 481_425_000L to 115_775_000L
 
-    /** What crossed the last seam before the network. */
+    /**
+     * What crossed the last seam before the network. ⚠ Safe under concurrency: Control asks a
+     * leg's two stops in parallel, and a plain list dropped one of them.
+     */
     private class RecordingEgress : ProxyReverseGeocoderEgress {
-        val stopLookups = mutableListOf<Pair<Double, Double>>()
-        val candidateLookups = mutableListOf<Pair<Double, Double>>()
-        val placeLookups = mutableListOf<Pair<Double, Double>>()
+        private val stops = MutableStateFlow<List<Pair<Double, Double>>>(emptyList())
+        private val candidateCalls = MutableStateFlow<List<Pair<Double, Double>>>(emptyList())
+        private val placeCalls = MutableStateFlow<List<Pair<Double, Double>>>(emptyList())
+        val stopLookups get() = stops.value
+        val candidateLookups get() = candidateCalls.value
+        val placeLookups get() = placeCalls.value
 
         override suspend fun label(lat: Double, lng: Double): String? {
-            placeLookups += lat to lng
+            placeCalls.update { it + (lat to lng) }
             return "Somewhere"
         }
 
         override suspend fun candidates(lat: Double, lng: Double): List<String> {
-            candidateLookups += lat to lng
+            candidateCalls.update { it + (lat to lng) }
             return listOf("Café Kreutzkamm", "Odeonsplatz")
         }
 
         override suspend fun transitStop(lat: Double, lng: Double, withinM: Double): String? {
-            stopLookups += lat to lng
+            stops.update { it + (lat to lng) }
             return if (lat > 48.14) "Odeonsplatz" else "München Ost"
         }
 
@@ -99,7 +118,10 @@ class GeocodingConsentEgressTest {
         seedTransitLeg(client, proxy)
 
         val repo = repository(client, FakePlaceGeocodingControl(initiallyEnabled = false))
-        val leg = repo.homeDays().first().flatMap { it.moments }.single { it.id == LEG_MOMENT_ID }
+        // ⚠ Wait for Control's answer first: the feed's first frame goes out before any lookup
+        // runs, so reading it alone would pass with the lookup never attempted.
+        awaitStops(repo)
+        val leg = assertNotNull(repo.moment(LEG_MOMENT_ID))
 
         assertEquals(emptyList(), egress.stopLookups, "a transit endpoint was sent to the geocoder with the opt-in off")
         // ⚠ Degrades, never fails: the leg is still on the feed, just without stop names.
@@ -115,24 +137,122 @@ class GeocodingConsentEgressTest {
         seedTransitLeg(client, proxy)
 
         val repo = repository(client, consent = null)
-        repo.homeDays().first()
+        awaitStops(repo)
         repo.placeSuggestions(destination.first, destination.second)
 
         assertEquals(0, egress.total, "lookups reached the geocoder with no opt-in bound at all")
     }
 
     @Test
-    fun withTheOptInOnTheFallbackStillNamesTheStops() = runTest {
+    fun withTheOptInOnControlNamesTheStopsOnceForEveryReader() = runTest {
         val egress = RecordingEgress()
+        val (proxy, client) = stack(this, egress)
+        seedTransitLeg(client, proxy)
+        val consent = FakePlaceGeocodingControl(initiallyEnabled = true)
+
+        // The names land on a later frame than the first: Control patches them into the stream.
+        val leg = namedLeg(repository(client, consent))
+        assertEquals("München Ost", leg.originPlace)
+        assertEquals("Odeonsplatz", leg.destinationPlace)
+
+        // ⚠ A second reader (another repository, as after Timeline restarts) gets Control's memo:
+        // the coordinates are not sent again.
+        namedLeg(repository(client, consent))
+        assertEquals(2, egress.stopLookups.size, "one lookup per endpoint, kept in Control thereafter")
+    }
+
+    @Test
+    fun namesLandingOneTraceAtATimeDoNotReprojectHomeForEachTrace() = runTest {
+        // ⚠⚠ Control patches the traces list once per trace as its names resolve, walks included.
+        // Before the read coalesced them, a phone's Home re-projected ~140 times in the ~10 s after
+        // its first frame (`timeline-home-load-performance.md` §6.2).
+        val (proxy, client) = stack(this, RecordingEgress())
+        seedTransitLeg(client, proxy, walks = 24)
+
+        val repo = repository(client, FakePlaceGeocodingControl(initiallyEnabled = true))
+        val projections = MutableStateFlow(0)
+        val feed = backgroundScope.launch(Dispatchers.Default) { repo.homeDays().collect { projections.update { it + 1 } } }
+        withContext(Dispatchers.Default) {
+            withTimeout(10.seconds) { while (!repo.stopsAnswered(LEG_TRACE_ID)) kotlinx.coroutines.delay(10) }
+            kotlinx.coroutines.delay(1_000)
+        }
+        feed.cancelAndJoin()
+
+        assertTrue(projections.value <= 6, "Home re-projected ${projections.value} times for 25 traces' names")
+        assertNotNull(namedLeg(repo).originPlace)
+    }
+
+    @Test
+    fun aWalkThatEndsBesideAStationIsNeverNamedAfterIt() = runTest {
+        // ⚠⚠ The transit gate is the whole safety argument (§32.14), and it now lives in Control's
+        // `resolveTransitStops`, the only place that can see the trace's mode.
+        val egress = RecordingEgress()
+        val (proxy, client) = stack(this, egress)
+        seedTransitLeg(client, proxy, mode = MovementMode.WALK)
+
+        val repo = repository(client, FakePlaceGeocodingControl(initiallyEnabled = true))
+        awaitStops(repo)
+
+        assertEquals(emptyList(), egress.stopLookups, "a walk's endpoint was sent to the geocoder")
+        assertEquals(null, assertNotNull(repo.moment(LEG_MOMENT_ID)).originPlace)
+    }
+
+    @Test
+    fun optingInLaterNamesTheLegsWithoutAColdStart() = runTest {
+        val egress = RecordingEgress()
+        val (proxy, client) = stack(this, egress)
+        seedTransitLeg(client, proxy)
+        val consent = FakePlaceGeocodingControl(initiallyEnabled = false)
+        val repo = repository(client, consent)
+
+        awaitStops(repo)
+        assertEquals(emptyList(), egress.stopLookups)
+
+        // The opt-in is the property's parameter, so changing it resubscribes under the new answer.
+        consent.setEnabled(true)
+        assertEquals("München Ost", namedLeg(repo).originPlace)
+    }
+
+    @Test
+    fun aLookupThatNeverAnswersDoesNotHoldTheFeed() = runTest {
+        // ⚠⚠ The defect behind timeline-home-load-performance.md: the feed waited for every leg's
+        // names, so one hung call kept Home blank. The first frame must not wait for any lookup.
+        val egress = object : ProxyReverseGeocoderEgress {
+            override suspend fun label(lat: Double, lng: Double): String? = null
+            override suspend fun candidates(lat: Double, lng: Double): List<String> = emptyList()
+            override suspend fun transitStop(lat: Double, lng: Double, withinM: Double): String? = awaitCancellation()
+        }
         val (proxy, client) = stack(this, egress)
         seedTransitLeg(client, proxy)
 
         val repo = repository(client, FakePlaceGeocodingControl(initiallyEnabled = true))
+        val started = TimeSource.Monotonic.markNow()
         val leg = repo.homeDays().first().flatMap { it.moments }.single { it.id == LEG_MOMENT_ID }
+        val waited = started.elapsedNow()
 
-        assertEquals("München Ost", leg.originPlace)
-        assertEquals("Odeonsplatz", leg.destinationPlace)
-        assertEquals(2, egress.stopLookups.size, "one lookup per endpoint, cached thereafter")
+        // ⚠ Wall clock, not the test's virtual one: the lookups run on `Dispatchers.Default`, where
+        // their timeout (8 s) is real. A feed that waited for them would still emit once they gave
+        // up, only late, so the check is that the frame came well before that.
+        assertTrue(waited < 4.seconds, "the first frame waited $waited for a lookup")
+        assertEquals(null, leg.originPlace)
+    }
+
+    /** Collects the feed until Control has answered for the seeded leg. */
+    private suspend fun kotlinx.coroutines.test.TestScope.awaitStops(repo: TimelineProjectionRepository) {
+        val feed = backgroundScope.launch(Dispatchers.Default) { repo.homeDays().collect {} }
+        withContext(Dispatchers.Default) {
+            withTimeout(10.seconds) { while (!repo.stopsAnswered(LEG_TRACE_ID)) kotlinx.coroutines.delay(10) }
+        }
+        feed.cancelAndJoin()
+    }
+
+    /** The seeded leg, once both of its stops are named. */
+    private suspend fun namedLeg(repo: TimelineProjectionRepository) = withContext(Dispatchers.Default) {
+        withTimeout(10.seconds) {
+            repo.homeDays()
+                .map { days -> days.flatMap { it.moments }.single { it.id == LEG_MOMENT_ID } }
+                .first { it.originPlace != null && it.destinationPlace != null }
+        }
     }
 
     @Test
@@ -174,7 +294,10 @@ class GeocodingConsentEgressTest {
 
     // ── fixtures ──────────────────────────────────────────────────────────────
 
-    private fun repository(client: TenshuClient, consent: PlaceGeocodingControl?) =
+    private fun repository(
+        client: TenshuClient,
+        consent: PlaceGeocodingControl?,
+    ) =
         TimelineProjectionRepository(
             client,
             geocodingConsent = consent,
@@ -182,14 +305,19 @@ class GeocodingConsentEgressTest {
         )
 
     /** One transit trace plus the movement moment that points at it — no bracketing visits. */
-    private suspend fun seedTransitLeg(client: TenshuClient, proxy: TestProxy) {
+    private suspend fun seedTransitLeg(
+        client: TenshuClient,
+        proxy: TestProxy,
+        mode: String = MovementMode.TRANSIT,
+        walks: Int = 0,
+    ) {
         val t0 = 1_800_000_000_000L
         TimelineImportWriter(client, proxy.tContext, beforeEachWrite = app.tenshu.reachability.OPEN_REALM_GATE).write(
             ImportedTimeline(
                 traces = listOf(
                     ImportedMovementTrace(
                         traceId = LEG_TRACE_ID,
-                        mode = MovementMode.TRANSIT,
+                        mode = mode,
                         distanceM = 3_000,
                         startMs = t0,
                         endMs = t0 + 10 * 60_000,
@@ -208,7 +336,18 @@ class GeocodingConsentEgressTest {
                         endLatE7 = destination.first,
                         endLngE7 = destination.second,
                     ),
-                ),
+                ) + (1..walks).map { i ->
+                    ImportedMovementTrace(
+                        traceId = "cap-trace:walk-$i", mode = MovementMode.WALK, distanceM = 800,
+                        startMs = t0 - i * 3_600_000L, endMs = t0 - i * 3_600_000L + 600_000,
+                        pointCount = 2, minLatE7 = origin.first, minLngE7 = origin.second,
+                        maxLatE7 = origin.first, maxLngE7 = origin.second, polyline = ByteArray(0),
+                        classifierVersion = MOVEMENT_CLASSIFIER_VERSION.toLong(), modeConfidence = 80,
+                        medianSpeedMmPerS = 1_300, rawPointCount = 2,
+                        startLatE7 = origin.first, startLngE7 = origin.second,
+                        endLatE7 = origin.first, endLngE7 = origin.second,
+                    )
+                },
                 moments = listOf(
                     ImportedMoment(
                         momentId = LEG_MOMENT_ID,
@@ -235,11 +374,13 @@ class GeocodingConsentEgressTest {
         val store = FakeRegionStore()
         val streaming = StreamingRegionSource(catalogSource = catalog, store = store, fetcher = FakeRegionRangeFetcher())
         val progress = RegionDownloadProgressHolder()
+        // ⚠ One per proxy, as in Control: it is the memo every reader shares.
+        val transitStops = TransitStopResolver()
         val proxy = TestProxy(
             schemaRegistry = registry,
             coroutineScope = scope,
             implementationFactoryOverride = { id, p ->
-                timelineServiceProxyImplementationFactory(id)
+                timelineServiceProxyImplementationFactory(id, transitStops)
                     ?: placeServiceProxyImplementationFactory(id)
                     ?: healthServiceProxyImplementationFactory(id, p.fileDatabase)
                     ?: mapRegionServiceProxyImplementationFactory(

@@ -1,16 +1,17 @@
 package app.tenshu.photos.data
 
+import app.tenshu.ingest.DeviceIdentity
 import app.tenshu.photos.settings.PhotosPreferences
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 import org.tenshu.core.common.TenshuClient
 import org.tenshu.core.file.GetStoredThumbnail
-import org.tenshu.core.getOrNull
 import org.tenshu.file.client.declareWantedThumbnailClassesAtLaunch
 import org.tenshu.preference.client.preferenceService
 import org.tenshu.preference.client.readOnceForDevice
-import org.tenshu.sync.client.syncService
-import org.tenshu.sync.getSyncStatus
 
 /**
  * The thumbnail rungs Photos draws, and so asks every device to backfill (W-1,
@@ -38,8 +39,8 @@ fun photosWantedThumbnailClasses(playVideosInGrid: Boolean, motionPlaybackSuppor
     }
 
 /**
- * Declare [photosWantedThumbnailClasses] for this device, once, at launch — the call every Photos
- * shell makes. [motionPlaybackSupported] is the shell's answer (Android `MediaPlayer`, desktop
+ * Declare [photosWantedThumbnailClasses] for this device at launch, and again when it is paired
+ * anew (a new device, with no declaration yet) — the call every Photos shell makes. [motionPlaybackSupported] is the shell's answer (Android `MediaPlayer`, desktop
  * AVFoundation, iOS `AVPlayer`), since only the shell knows what it can draw.
  */
 fun CoroutineScope.declarePhotosWantedThumbnailClasses(
@@ -50,17 +51,21 @@ fun CoroutineScope.declarePhotosWantedThumbnailClasses(
      * is still being built. ⚠ Required: a shell with no realm probe (iOS) passes `{ null }` explicitly.
      */
     realmGate: () -> app.tenshu.reachability.ControlReachability?,
-): Job = declareWantedThumbnailClassesAtLaunch(
-    preferences = client.preferenceService,
-    deviceId = {
-        client.syncService.getSyncStatus().getOrNull()?.deviceId?.get()?.takeIf { it.isNotBlank() }
-    },
-    awaitWritable = { realmGate()?.awaitRealmWritable() },
-    beforeWrite = { realmGate()?.refuseIfRealmWritesHeld() },
-    retryAfter = { it is app.tenshu.reachability.RealmWritesHeldException },
-) { deviceId ->
-    photosWantedThumbnailClasses(
-        playVideosInGrid = client.preferenceService.readOnceForDevice(PhotosPreferences.PlayVideosInGrid, deviceId),
-        motionPlaybackSupported = motionPlaybackSupported,
-    )
+): Job = launch {
+    DeviceIdentity(client).ids().collectLatest { device ->
+        coroutineScope {
+            declareWantedThumbnailClassesAtLaunch(
+                preferences = client.preferenceService,
+                deviceId = { device },
+                awaitWritable = { realmGate()?.awaitRealmWritable() },
+                beforeWrite = { realmGate()?.refuseIfRealmWritesHeld() },
+                retryAfter = { it is app.tenshu.reachability.RealmWritesHeldException },
+            ) { deviceId ->
+                photosWantedThumbnailClasses(
+                    playVideosInGrid = client.preferenceService.readOnceForDevice(PhotosPreferences.PlayVideosInGrid, deviceId),
+                    motionPlaybackSupported = motionPlaybackSupported,
+                )
+            }
+        }
+    }
 }

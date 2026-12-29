@@ -100,16 +100,16 @@ class RealmSchemaEpochSerializationTest {
      * would sit above stored v1 rows.
      */
     @Test
-    fun syncService_reportsFloorOneAndCurrentOne() {
+    fun syncService_reportsFloorOneAndCurrentTwo() {
         assertEquals(
-            1,
+            2,
             registry.currentVersionVector(context).toMap()[SyncService.ID],
-            "SyncService's declared schema version (release baseline)",
+            "SyncService's declared schema version",
         )
         assertEquals(
             1,
             registry.currentVersionFloors(context).toMap()[SyncService.ID],
-            "the floor is DERIVED from the registered chain — with none, it equals the current version",
+            "the floor is DERIVED from the registered chain: one step, from v1",
         )
         assertEquals(
             TENSHU_STORAGE_FORMAT_VERSION,

@@ -99,6 +99,25 @@ class ThumbnailLadderParityTest {
         renders.forEach { assertIs<ThumbnailClassMinter.Render.Declined>(it) }
     }
 
+    /**
+     * ⚠⚠ A file over the decode budget is a failure to whoever asked for a mint, through the real
+     * dispatch: a decline is recorded for good by the view mint, and this file is only too large
+     * to render this way.
+     */
+    @Test
+    fun aFileOverTheDecodeBudget_isAFailedRender_notADecline() = runTest {
+        val proxy = createFileProxy(backgroundScope)
+        proxy.fileDatabase.writeRawByteArray("/big.png", LadderFixtures.stripes(64))
+        proxy.additionalImplementations[GetPreview.ID] =
+            JvmGetPreviewImplementation(org.tenshu.core.common.proxy.NoOpPreviewCache, fileDatabase = proxy.fileDatabase, maxDecodeBytes = 16)
+
+        val render = ThumbnailClassMinter(proxy.fileDatabase).renderStill(
+            proxy.sessionContext, "/big.png", 256, GetPreview.Params.FORMAT_JPEG, 1 shl 20,
+        )
+
+        assertIs<ThumbnailClassMinter.Render.Failed>(render)
+    }
+
     @Test
     fun pdfsVideosAndOtherFilesAreLeftToThePerRungPath() {
         val rungs = ThumbnailClasses.STILLS.map {

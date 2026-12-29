@@ -7,11 +7,10 @@ import TenshuSdk
 // used/limit bytes + account email, flattened Kotlin-side to scalars so no
 // SKIE-bridged composite leaks into SwiftUI (the SyncDashboardView discipline).
 //
-// Deliberately NO purchase affordances: signup/checkout are S2, gated on the
-// external-purchase-vs-IAP decision (App Store rules) — and no disconnect or
-// change-identity either, which Android's card carries beside those buttons. What an
-// unfunded device gets is where storage comes from, plus S2-pre's sign-in: the one
-// action here, and the only route out of §3.5's dead end.
+// A signed-in account buys its plan here through the App Store (`StorePlansSections`,
+// commerce-store-link-out.md P5). No disconnect or change-identity, which Android's card
+// carries. An unfunded device gets where storage comes from, plus S2-pre's sign-in: the
+// only route out of §3.5's dead end.
 @MainActor
 final class ServicesModel: ObservableObject {
     @Published var planKey = "free"
@@ -67,6 +66,7 @@ final class ServicesModel: ObservableObject {
         // iOS-only user: with StorageSyncGate shut, their realm never syncs and there is no second
         // device to be rescued from (ios-services-status-and-purchase.md §3.5). S2-pre gives this
         // device its own way out; the copy names it rather than pointing off-device.
+        case "signInEnded": return String(localized: "Your sign-in on this device has ended. Sign in again to keep your storage plan up to date, unless you deleted the account.")
         case "none": return "No storage plan yet. Sign in to your Tenshu account, or create a free one, to start syncing this device."
         // ⚠⚠ Signed in, but nothing funds this realm. `servicesStatusSnapshot` reports
         // `localAccount` the moment a `PublisherAccount` exists locally, independently of whether
@@ -89,7 +89,9 @@ final class ServicesModel: ObservableObject {
     ///
     /// Still silent where it should be: `syncedRealm` and a local account with a plan both carry a
     /// funded `planKey`, so neither offers sign-in.
-    var canSignIn: Bool { isUnfunded }
+    /// ⚠ `signInEnded` is the exception: the plan is still funded for a few days, and signing in again is
+    /// what keeps it so.
+    var canSignIn: Bool { isUnfunded || sourceKey == "signInEnded" }
 
     /// No funded storage was read for this realm. `planKey` is `"none"` exactly when
     /// `servicesStatusSnapshot` found no entitlement — every funded tier maps to its own key.
@@ -112,6 +114,8 @@ final class ServicesModel: ObservableObject {
 
 struct ServicesView: View {
     @StateObject private var model = ServicesModel()
+    @Environment(\.scenePhase) private var scenePhase
+    @StateObject private var plans = StorePlansModel()
 
     var body: some View {
         List {
@@ -139,6 +143,21 @@ struct ServicesView: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            // A purchase names its account, so plans are for a signed-in device alone.
+            if model.accountEmail != nil {
+                StorePlansSections(model: plans)
+            }
+            // Guideline 5.1.1(v): an app that creates accounts lets them be deleted from inside it. Last on
+            // the page, and three steps deep (`AccountDeletionView`), so nobody deletes by mistake.
+            if model.accountEmail != nil {
+                Section {
+                    NavigationLink {
+                        AccountDeletionView()
+                    } label: {
+                        Text(AccountDeletionStrings.title).foregroundStyle(.red)
+                    }
+                }
+            }
             // S2-pre: the way out of §3.5's dead end. Offered only when this device has no plan of
             // its own AND is not already covered by the realm — a device inheriting storage through
             // a paired realm manages the account where it lives, and signing in here would say
@@ -157,5 +176,13 @@ struct ServicesView: View {
         }
         .navigationTitle("Storage")
         .task { await model.observe() }
+        // Again when the account changes: what may be bought is the account's, and a purchase names it.
+        .task(id: model.accountEmail) {
+            if model.accountEmail != nil { await plans.load() }
+        }
+        // Back in front: a renewal or a lapse happened while the app was away, and the card must not show the old plan.
+        .onChange(of: scenePhase) { phase in
+            if phase == .active, model.accountEmail != nil { Task { await plans.load() } }
+        }
     }
 }

@@ -58,7 +58,31 @@ val platformClientModule: Module = module {
         executor
     }
 
-    single<List<ModuleConfiguration>>(named("platformSchemaConfigs")) { emptyList() }
+    // The places map's regions (`photos-places-map.md` PM-3): desktop only, so the Android graph and APK
+    // are unchanged until the phone layout (PM-4). Control hosts the map-region proxy and there is no
+    // per-app service allowlist, so registering the client half meets a proxy that already knows it.
+    single<List<ModuleConfiguration>>(named("platformSchemaConfigs")) {
+        listOf(
+            org.tenshu.mapregion.common.mapRegionServiceCommonModule,
+            org.tenshu.mapregion.client.mapRegionServiceClientModule,
+        )
+    }
+
+    // ⚠⚠ The stream half is asked only after the user moves the map (§5); the installed half reads
+    // regions already on this device. ⚠⚠ No stager: an installed region is read in place through Control,
+    // never copied into Photos (`maps-region-delivery.md` §7.2). A copy staged by an older build, under
+    // `photos/map-regions`, is no longer read.
+    single<app.tenshu.photos.ui.screens.places.PlacesMapTiles> {
+        TerminusPlacesMapTiles(app.tenshu.mapregion.app.RegionTerminus(get<TenshuClient>(), stager = null))
+    }
+
+    // *Apple Maps* for the places map (`photos-feature-onboarding.md` §21, AP-2): macOS only, and only in a
+    // build that carries the map bridge, so the row never promises a map this build cannot draw. Windows and
+    // Linux never get it (AP-D2). ⚠⚠ Device-local, in this app's own Preferences node, never a Control
+    // preference (D3). Binding it reads no native code: the bridge loads only when a map is created.
+    if (placesAppleMapsHere(System.getProperty("os.name").orEmpty(), app.tenshu.ui.map.applePlacesMapAvailable())) {
+        single<app.tenshu.photos.settings.PlacesAppleMapsSettings> { app.tenshu.photos.settings.MacPlacesAppleMaps() }
+    }
 
     // §36 step 2: the last Collections tab drawn, kept in Photos' own data directory — never read
     // through Control, which is exactly what is slow when this is needed.
@@ -72,3 +96,7 @@ val platformClientModule: Module = module {
         DefaultTenshuClient(get()).apply { init() }
     }
 }
+
+/** Whether this desktop offers Apple Maps for the places map: macOS with the map bridge in the build. */
+internal fun placesAppleMapsHere(osName: String, bridgeInBuild: Boolean): Boolean =
+    osName.startsWith("Mac", ignoreCase = true) && bridgeInBuild

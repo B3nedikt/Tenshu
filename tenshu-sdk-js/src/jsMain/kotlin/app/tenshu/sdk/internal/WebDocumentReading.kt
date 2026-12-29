@@ -116,8 +116,10 @@ internal object WebDocumentReading {
                 source = read.kind.asSource(),
                 truncated = read.truncated,
                 mentionText = read.mentionText ?: read.text,
-                mentionsFromPixels = read.kind == TextKind.OCR && read.mentionText == null,
+                mentionsFromPixels = read.kind == TextKind.OCR && (read.mentionText == null || read.mentionTextFromPixels),
                 mentionsNeedATotal = read.mentionsNeedATotal,
+                layerGiven = read.layerGiven,
+                layer = read.layer,
             )
             is IndexText.Failed -> DocumentText.Failed(read.reason)
             is IndexText.ReadFailed -> DocumentText.ReadFailed(read.reason)

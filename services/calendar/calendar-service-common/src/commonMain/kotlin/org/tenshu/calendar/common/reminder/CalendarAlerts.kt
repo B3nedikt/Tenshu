@@ -5,6 +5,7 @@ import app.tenshu.notify.AlertChannel
 import app.tenshu.notify.AlertImportance
 import app.tenshu.notify.AppAlert
 import app.tenshu.notify.ScheduledAlert
+import kotlin.time.Instant
 
 /**
  * Turns a planned reminder into something the OS can hold (CA-5b).
@@ -51,17 +52,36 @@ object CalendarAlerts {
      * days — so anything added here could not be taken back. That is why this
      * function reads nothing but the planned reminder.
      */
-    fun scheduledAlert(due: DueReminder): ScheduledAlert = ScheduledAlert(
+    fun scheduledAlert(due: DueReminder): ScheduledAlert = scheduledAlert(
+        alertId = due.key,
+        title = due.title,
+        body = due.body,
+        tapPayload = tapPayload(due),
+        fireAt = due.fireAt,
+    )
+
+    /**
+     * The same alert from its parts, for a side that was handed the plan and not the reminder
+     * (`PlannedReminderAlert`). One function builds both, so the alert a holder shows cannot
+     * differ in channel or buttons from the one the proxy would have.
+     */
+    fun scheduledAlert(
+        alertId: String,
+        title: String,
+        body: String,
+        tapPayload: String,
+        fireAt: Instant,
+    ): ScheduledAlert = ScheduledAlert(
         alert = AppAlert(
-            id = due.key,
+            id = alertId,
             channel = Channel,
-            title = due.title,
-            body = due.body,
-            tapPayload = tapPayload(due),
+            title = title,
+            body = body,
+            tapPayload = tapPayload,
             actions = ACTIONS,
             targetApp = ANDROID_PACKAGE,
         ),
-        deliverAt = due.fireAt,
+        deliverAt = fireAt,
     )
 
     /**

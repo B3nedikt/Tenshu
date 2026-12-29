@@ -100,6 +100,15 @@ if ! curl -fSL --retry 4 --retry-delay 2 -o "$ZIP" "$DIST_URL"; then
   exit 0   # best-effort: never brick session startup
 fi
 
+# The wrapper trusts a distribution that is already unpacked, so its checksum is checked here.
+EXPECTED=$(sed -n 's/^distributionSha256Sum=//p' "$PROPS" | tr -d '\r')
+ACTUAL=$(python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$ZIP")
+if [ -z "$EXPECTED" ] || [ "$ACTUAL" != "$EXPECTED" ]; then
+  log "CHECKSUM MISMATCH: got ${ACTUAL:-nothing}, the wrapper expects ${EXPECTED:-nothing} — not installing"
+  rm -f "$ZIP"
+  exit 0   # the wrapper then downloads and checks it itself
+fi
+
 log "extracting"
 if command -v unzip >/dev/null 2>&1; then
   unzip -q -o "$ZIP" -d "$CACHE_DIR"

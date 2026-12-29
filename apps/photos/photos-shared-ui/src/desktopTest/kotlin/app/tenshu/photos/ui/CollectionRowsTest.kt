@@ -177,7 +177,8 @@ class CollectionRowsTest {
             CollectionSection.PEOPLE,
             CollectionsUiState(years = listOf(year2026), peopleStatus = PeopleStatus.Unavailable(Reasons.NOT_INDEXED)),
         )
-        waitUntil { onAllNodesWithText("People appear after", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        // ⚠ The desktop's own line ([indexingRemedyHere]): *Index now*, not a charger.
+        waitUntil { onAllNodesWithText(app.tenshu.photos.ui.screens.collections.NOT_INDEXED_INDEX_NOW_IN_CONTROL).fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Test

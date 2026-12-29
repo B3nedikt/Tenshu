@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -18,7 +17,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import app.tenshu.control.shared.resources.Res
 import app.tenshu.control.shared.resources.forget_device_acknowledge
@@ -28,6 +26,8 @@ import app.tenshu.control.shared.resources.forget_device_confirm
 import app.tenshu.control.shared.resources.forget_device_phrase_warning
 import app.tenshu.control.shared.resources.forget_device_title
 import app.tenshu.control.shared.resources.forget_device_working
+import app.tenshu.control.ui.screens.sync.NumberedPhrase
+import app.tenshu.ui.chrome.AppDialog
 import org.jetbrains.compose.resources.stringResource
 
 /**
@@ -70,13 +70,13 @@ internal fun ForgetDeviceDialog(
     /** True from the moment confirm is pressed until the op returns — see the KDoc above. */
     working: Boolean = false,
 ) {
-    AlertDialog(
+    AppDialog(
         // ⚠ No dismissal once the work has started: it is already irreversible, and letting the
         // dialog go would put the user back on a Settings screen for a realm that is being torn
         // down under it.
         onDismissRequest = { if (!working) onDismiss() },
-        title = { Text(stringResource(Res.string.forget_device_title)) },
-        text = {
+        title = stringResource(Res.string.forget_device_title),
+        content = {
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 if (working) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -96,10 +96,9 @@ internal fun ForgetDeviceDialog(
                     // Shown, not hidden behind a reveal: at this moment the phrase is about to stop
                     // existing on this device, so a second tap between the user and it is friction
                     // with no upside.
-                    Text(
-                        text = phrase,
-                        style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
-                    )
+                    // Numbered and wrapped to the dialog's width; the dialog body scrolls, so the
+                    // last word and the acknowledgement stay reachable at large text.
+                    NumberedPhrase(phrase = phrase, wordStyle = MaterialTheme.typography.bodyLarge)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()

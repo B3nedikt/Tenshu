@@ -123,6 +123,25 @@ interface DeviceState : Composite {
          */
         const val NO_TEMPERATURE_DECI_C = -1_000_000L
 
+        /** [extras] key: the hue the light shows, in degrees `0`..`359`. With [HomeDevice.CAP_COLOR]. */
+        const val EXTRA_COLOR_HUE = "colorHue"
+
+        /** [extras] key: the saturation the light shows, in percent. With [HomeDevice.CAP_COLOR]. */
+        const val EXTRA_COLOR_SATURATION = "colorSaturation"
+
+        /**
+         * [extras] key: which of the two the light is showing now,
+         * [COLOR_MODE_TEMP] or [COLOR_MODE_COLOR]. A light holds both values
+         * at all times and shows one of them.
+         */
+        const val EXTRA_COLOR_MODE = "colorMode"
+
+        /** The light shows a white tone: [colorTempMireds] is what is seen. */
+        const val COLOR_MODE_TEMP = "colorTemp"
+
+        /** The light shows a colour: [colorOrNull] is what is seen. */
+        const val COLOR_MODE_COLOR = "color"
+
         const val OUTCOME_OK = "ok"
         const val OUTCOME_FAILED = "failed"
         const val OUTCOME_UNSUPPORTED = "unsupported"
@@ -149,7 +168,7 @@ interface DeviceState : Composite {
                 string(Fields.LAST_COMMAND_ID)
                 string(Fields.LAST_COMMAND_OUTCOME)
                 int(Fields.FRESH_AS_OF)
-                genericData(Fields.EXTRAS)
+                genericData(Fields.EXTRAS, of = TString.Schema)
             }
         )
 

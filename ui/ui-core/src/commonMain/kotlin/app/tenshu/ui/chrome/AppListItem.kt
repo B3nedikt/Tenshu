@@ -2,6 +2,7 @@ package app.tenshu.ui.chrome
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.MoreVert
@@ -14,6 +15,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import app.tenshu.ui.preview.PreviewBox
 import androidx.compose.ui.tooling.preview.Preview
 
@@ -99,6 +101,57 @@ fun AppListItem(
     }
 }
 
+/**
+ * A list row that is one switch: the whole row toggles, and a screen reader announces it as a
+ * switch named by its headline, with its state.
+ *
+ * ### When to use
+ *
+ * For an on/off setting. Do not build one from [AppListItem] with a `Switch` in
+ * `trailingContent`: that is two focus stops, a row and a switch, and the switch has no name.
+ *
+ * ### Variants
+ *
+ *  - With [supportingText] for the current state or what the setting does.
+ *  - `enabled = false`: the row and its switch are both disabled.
+ *
+ * ### Accessibility
+ *
+ * The row carries `Role.Switch` and merges the headline and supporting text into the switch's
+ * name; the drawn `Switch` takes no input of its own (`onCheckedChange = null`).
+ *
+ * @param onCheckedChange called with the new value when the row is toggled.
+ */
+@Composable
+fun AppSwitchListItem(
+    headline: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    supportingText: String? = null,
+    enabled: Boolean = true,
+    leadingContent: (@Composable () -> Unit)? = null,
+    colors: ListItemColors = ListItemDefaults.colors(),
+) {
+    // ⚠ The toggle goes on the ListItem, inside the Surface: a Surface merges its own content,
+    // so a toggle around it would not take the headline as its name.
+    Surface(modifier = modifier, color = colors.containerColor) {
+        ListItem(
+            modifier = Modifier.toggleable(
+                value = checked,
+                enabled = enabled,
+                role = Role.Switch,
+                onValueChange = onCheckedChange,
+            ),
+            headlineContent = { Text(text = headline) },
+            supportingContent = supportingText?.let { { Text(text = it) } },
+            leadingContent = leadingContent,
+            trailingContent = { Switch(checked = checked, onCheckedChange = null, enabled = enabled) },
+            colors = colors,
+        )
+    }
+}
+
 @Preview
 @Composable
 private fun AppListItemPlainPreview() = PreviewBox {
@@ -146,4 +199,21 @@ private fun AppListItemDarkPreview() = PreviewBox(useDarkTheme = true) {
         supportingText = "Updated 2 hours ago",
         onClick = {},
     )
+}
+
+@Preview
+@Composable
+private fun AppSwitchListItemPreview() = PreviewBox {
+    AppSwitchListItem(
+        headline = "Sync on Wi-Fi only",
+        supportingText = "Uses no mobile data",
+        checked = true,
+        onCheckedChange = {},
+    )
+}
+
+@Preview
+@Composable
+private fun AppSwitchListItemDarkPreview() = PreviewBox(useDarkTheme = true) {
+    AppSwitchListItem(headline = "Unlock with fingerprint", checked = false, onCheckedChange = {}, enabled = false)
 }

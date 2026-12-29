@@ -24,6 +24,8 @@ import org.tenshu.core.file.ContentId
 import org.tenshu.core.file.Data
 import org.tenshu.core.file.File
 import org.tenshu.core.file.Folder
+import org.tenshu.core.common.content.contentSegmentBytes
+import org.tenshu.core.common.content.contentSegmentCount
 import org.tenshu.core.file.shared.SharedFile
 import org.tenshu.core.file.shared.SharedFileMetadata
 import org.tenshu.core.file.shared.SharedFileThumbnails
@@ -173,6 +175,8 @@ internal class ShareFolderIntoRealmImplementation(
         val fileContentEmitter = syncBlockEmitterHolder?.fileContentEmitter
         // contentId → the thumbnail classes copied for it, which its rows list (`drive-shared-placements.md` §11.3).
         val thumbnails = mutableMapOf<String, Set<String>>()
+        // contentId → its size as its index states it, for content stored as segments (`file-large-file-segments.md`).
+        val segmentedSizes = mutableMapOf<String, Long>()
         fileContentEmitter?.let { emitter ->
             contentShares.forEach { share ->
                 if (emitter.contentResolvability(share.fileId, share.contentId) != ContentResolvability.RESOLVABLE) {
@@ -188,11 +192,11 @@ internal class ShareFolderIntoRealmImplementation(
                 }
             }
             val copies = contentShares.map { share ->
-                emitter.copyContentToRealm(
+                emitter.copyContentOrSegmentsToRealm(
                     contentId = share.contentId,
                     targetRealmOwnerId = realmId.get(),
                     targetPropertyId = SharedFile.DATA_PROPERTY_ID,
-                ) ?: throw TenshuException(
+                )?.also { copy -> copy.segmentedSize?.let { segmentedSizes[share.contentId] = it } } ?: throw TenshuException(
                     GenericError.create(
                         context = sessionContext.context,
                         message = "Cannot share this folder: a file's content could not be copied " +
@@ -234,7 +238,17 @@ internal class ShareFolderIntoRealmImplementation(
         rows.forEach { planned ->
             sessionContext.saveData(
                 Entity.create<SharedFile>(context = sessionContext.context, composite = planned.row) {
-                    planned.metadata.applyTo(this)
+                    // ⚠⚠ A row naming segmented content carries the index's size, whatever the personal row said: its
+                    // segment edges follow from it, and the relay frees a segment no row names. And a row naming one
+                    // object carries no size over the cut, which would name segments that do not exist.
+                    val size = segmentedSizes[planned.row.contentId.get()]
+                    val personal = planned.metadata.size
+                    val cut = sessionContext.context.contentSegmentBytes()
+                    when {
+                        size != null -> planned.metadata.copy(size = size)
+                        personal != null && contentSegmentCount(personal, cut) > 0 -> planned.metadata.copy(size = null)
+                        else -> planned.metadata
+                    }.applyTo(this)
                     planned.row.contentId.get().takeIf { it.isNotEmpty() }?.let { contentId ->
                         SharedFileThumbnails.applyTo(this, thumbnails[contentId].orEmpty())
                     }

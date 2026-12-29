@@ -56,6 +56,13 @@ class WaitingWillFixTest {
         )
     }
 
+    /** A held service waits for an update, not for a retry. */
+    @Test
+    fun aHeldServiceIsNotFixedByWaiting() {
+        assertFalse(waitingWillFix(UnreachableReason.Held(UpdateTarget.CONTROL, listOf("tenshu/health"))))
+        assertFalse(waitingWillFix(UnreachableReason.Held(update = null)))
+    }
+
     /** ⚠ An unknown host still means "update something" — it must not fall back to the retry claim. */
     @Test
     fun aFenceWithNoNamedAppIsStillNotFixedByWaiting() {

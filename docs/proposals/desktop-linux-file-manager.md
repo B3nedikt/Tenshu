@@ -1,6 +1,7 @@
 # Drive in the Linux file manager: a FUSE mount served by Control
 
-**Status:** v0.9, 2026-12-07 (v0.9: **F6 built** as `drive-shared-placements.md` PL2, as-built in its §12: a member's
+**Status:** v0.10, 2026-12-21 (v0.10: a first whole-feature review, §15: three write-path defects fixed, the rest
+listed open; v0.9: **F6 built** as `drive-shared-placements.md` PL2, as-built in its §12: a member's
 placements in the mount, read-only, removed by `rmdir` or the extension's *Remove from Tenshu Drive*, with a shared
 emblem for them and the owner's shared folders; T-C-21 (e); v0.8: **F5 done**, §14: F1 to F4 re-run on the packaged suite, as a user installs
 it; Control's package now depends on `fuse3` and libfuse; v0.7: **F4 built**, as-built in §13: the Nautilus extension over a same-user socket
@@ -678,11 +679,31 @@ Measured 2026-12-06 on the same VM (Ubuntu 24.04, libfuse 3.14, GLib 2.80, Libre
   - **Temp names** (`LinuxDriveWrites.isTemporary`: Windows' list plus `.goutputstream-*`, `.#*`, `*~`, Vim's `.*.sw?`)
     are never uploaded; renamed to a real name they are, and a rename over an existing file is checked against what
     was last served at the **target** (§3.6). A file only this mount has is dropped from staging when deleted.
+    ⚠ A file with such a name is **kept on this device**: sealed in staging at its close like any other write, drawn
+    again at the next start, and shown as not synced (§13.1's `unsynced`). The list cannot tell an editor's
+    `.goutputstream-*` from a user's own `thesis.part`, so neither is thrown away; what a crashed program left
+    behind stays until it is deleted in the mount. Switching the mount off keeps staging, and so these.
+  - **An upload the realm refuses for good** (`LinuxDriveWrites.isLastingRefusal`: the plan has no room,
+    `over_quota`; the folder to write into is not there, `not_found`) is **held**, not tried again every 30 s: its
+    bytes stay sealed in staging, the file stays drawn and readable, the log says so once, and the extension shows
+    it as not synced. It is tried again (a) at the next start, (b) when it is written or renamed again, (c) for
+    room: on each new listing and every 30 s, **only if** the plan's figures now have room for it (where the
+    figures are not known, on each new listing), (d) for a missing folder: on each new listing, unless a file
+    stands where the folder would be. ⚠ Never unconditionally by the clock: each try reads the whole file into the
+    heap. Every other failure (the relay unreachable, a row not caught up) is still tried again after 30 s.
+  - **A write is never refused for room at the time it is made.** The figures lag (another device's bytes, the
+    queue), and refusing a save that would have fit loses more than holding one that does not. What says "full"
+    beforehand is `statfs`; a realm write that answers `over_quota` inside a call is `ENOSPC`, not `EIO`
+    (`LinuxDriveWrites.errnoOf`). ⚠ No call the mount answers synchronously reaches the quota check today (the
+    upload is after the close), so that errno is the rule, not something a program was seen to get.
+  - **An open for writing that writes nothing** (`touch`, an editor that opens read-write and saves elsewhere) is
+    forgotten when its last handle closes, with its staging directory (`dropUnused`).
   - **Renames, folders and deletes** go to the realm when they happen, one realm write at a time in the order they
     came. A delete outside `/Trash` is held until the mount has been quiet for 3 s (at most a minute from the first),
     then moved to `/Trash/<contentId>-<name>`; a folder removed in that time moves whole, an empty one too (the
     listing lags, so "empty" is not proof). A held delete under a folder that is renamed follows the folder.
-    Inside `/Trash` a delete is for good.
+    Inside `/Trash` a delete is for good. A folder that a rename replaces goes to `/Trash` as well, never
+    `deleteFile`; and a folder that leaves its path whole takes the deletes held under it along (§15.1).
   - Each such change is laid over every listing as a patch until a listing shows it (2 min at most), because the
     listing lags the replica. ⚠⚠ A folder move's patch carries the moved rows and is laid down **before** the realm
     move: a listing during the move held the folder at neither path, and one arriving before the inodes were carried
@@ -691,13 +712,17 @@ Measured 2026-12-06 on the same VM (Ubuntu 24.04, libfuse 3.14, GLib 2.80, Libre
   - ⚠⚠ No kernel notification is sent while a change the kernel asked for is unanswered, nor under the tree lock or
     the realm-write lock: the kernel holds the folder's lock across `unlink` and `rename`, and a notification about
     that folder waits for the same lock.
-  - `statfs` reports the staging volume's free space (F1's 0 free would make file managers refuse every copy).
+  - `statfs` reports the staging volume's free space (F1's 0 free would make file managers refuse every copy), or
+    what the plan has room for where that is less and known: the limit less what the relay holds and what is queued
+    to reach it, 0 while the relay refuses writes (`StorageCapacityHolder`, the figures the file-service measures an
+    upload against). With no plan, or before the figures are known, the disk's: an upload is then local-first.
   - `.Trash` and `.Trash-<uid>` are refused at the top (`EPERM`, §5.4).
 - `LinuxDriveIntegration` mounts writable with staging at `drive-mount-staging`, next to the cache. Switching off
   deletes the cache, **not** staging: an edit not uploaded yet waits there, encrypted, for the next start.
 - ⚠ **The write limit is a third of Control's heap**, not 2 GiB (§3.6): the upload holds the whole file in the heap,
   so a file past `min(2 GiB, heap / 3)` fails its crossing write with `EFBIG`, and one already larger cannot be opened
-  for writing unless emptied. With a 3 GiB heap (the JVM default on the VM), that is 1 GiB.
+  for writing unless emptied. With a 3 GiB heap (the JVM default on the VM), that is 1 GiB. One upload's bytes are
+  in the heap at a time (§15.1).
 
 ### 12.2 Staging and "last served at"
 
@@ -707,7 +732,9 @@ Measured 2026-12-06 on the same VM (Ubuntu 24.04, libfuse 3.14, GLib 2.80, Libre
   next start upload it under the conflict rule. A file still open when Control stops is not sealed, and goes.
 - The version served at each path (20,000 paths, most recent kept) is one sealed file in staging, saved 5 s after a
   change and at stop. A read open records it; an upload through the mount records its own result. A write open does
-  **not**, so `O_TRUNC` over a file another device changed meanwhile still meets the check.
+  **not**, so `O_TRUNC` over a file another device changed meanwhile still meets the check. A **read** through a
+  handle open for writing does, with the version that handle was opened on: the program has those bytes, as one that
+  opened to read has. A handle opened with `O_TRUNC` reads only its own staged bytes, so it never records.
 - Where nothing was ever served at a path (a `cp` over a file never opened, an rsync), the check is against the
   version the path held when the edit began: a blind overwrite is what the user asked for.
 - ⚠⚠ **What the check does not cover.** "Last served" is per path, not per program: an editor reads v1, another device
@@ -769,8 +796,9 @@ The Nautilus extension (§5.6), and the pinning F3 left (§12.5) behind its *Kee
   1000 paths each), `drive` (is Drive connected to Control) and `open` (one path). Every answer is a word per path;
   no bytes, no names, and a path outside the mount is answered `outside` (threat model T-C-21, Linux (d)).
 - **Residency words**, from the mount (`LinuxDriveMount.statusOf`): `online` (no byte here), `local` (every byte in
-  the cache), `keeping` (kept, not all here yet), `kept`, `syncing` (a write not in the realm yet), `none` (a folder
-  not kept, which shows no emblem).
+  the cache), `keeping` (kept, not all here yet), `kept`, `syncing` (a write not in the realm yet), `unsynced` (only on
+  this device and not on its way: a temporary name, or an upload held because the realm refused it, §12.1), `none`
+  (a folder not kept, which shows no emblem).
 - **Pinning** (`LinuxDrivePins`): kept paths, a folder covering what is under it, held in staging as a sealed record
   (`pins`, the staging key and its own associated data, so a same-user edit fails and keeps nothing). Pins follow
   renames and are dropped by deletes made through the mount, and are deleted with the cache when the switch goes off.
@@ -782,8 +810,9 @@ The Nautilus extension (§5.6), and the pinning F3 left (§12.5) behind its *Kee
   back; a file open through the mount keeps its copy.
 - **The extension** (`packaging/linux/control/nautilus/tenshu-drive.py`, `nautilus-python` 4): emblems (a cloud for
   online, an outlined check for local, a filled one for kept, the stock `emblem-synchronizing` while keeping or
-  syncing, re-asked every 2 s until settled); *Keep on This Device*, *Free Up Space* and *Open in Tenshu Drive* in the
-  context menu, each shown only where it would do something. The `.deb` installs it with three emblems in hicolor
+  syncing, re-asked every 2 s until settled, a struck-through grey cloud for `unsynced`, which offers none of the
+  menu items); *Keep on This Device*, *Free Up Space* and *Open in Tenshu Drive* in the
+  context menu, each shown only where it would do something. The `.deb` installs it with its emblems in hicolor
   and `Recommends: python3-nautilus` (Ubuntu does not install that by default).
 - **Open in Tenshu Drive**: the extension starts Drive from its `.desktop` file when `drive` answers `not-running`
   (from the click, so the desktop lets it come to the front), then asks `open`. Control waits up to 20 s for Drive to
@@ -870,3 +899,144 @@ suite at 1.0.6, on the F-series test realm against the local stack.
 - **Starting Drive from the menu**: the run used a test data root, which a Drive started from its `.desktop` file
   does not get, so the launch path was checked only as far as the file resolving.
 - Still open from §10.6: x86-64 and libfuse 3.17.
+
+---
+
+## 15. Review, 2026-12-21
+
+The first read of the whole feature, F0 to F6, after the phases were each checked on their own. Until then
+`LinuxDriveMount` had no test of its own: its rules were only ever watched on the VM, on a realm of 15 to 368 rows.
+It has one now (§15.3).
+
+### 15.1 Found and fixed
+
+- ⚠⚠ **A held delete names a path, and the path can be taken before the delete is carried out.**
+  `rm -rf build && mv build.new build` within the 3 s hold: the rename carried out the delete held at `/build` and
+  left the ones held for `/build/a`, `/build/b` in place. When the hold ran out they were carried out against the
+  **new** folder's files of the same names, which went to `/Trash`; until then the same paths were hidden in the
+  mount. Now a folder that leaves its path whole takes everything held under it along, and the patches that hid
+  those paths go with it (`LinuxDriveHeldDeletes`, `trash`). The timed flush takes its set under the realm-write
+  lock, so a rename cannot slip between the taking and the carrying out.
+- ⚠⚠ **A rename over a folder deleted the folder for good, recursively.** The `ENOTEMPTY` check reads the tree as
+  drawn, where a file whose delete is still held is hidden and a file another device just added is not listed yet,
+  so "empty" passed and `deleteFile` took what was in it past the Trash. It needs a rename onto the folder itself
+  (`mv -T`, or a program's `rename`); `mv e d` moves into `d`. The replaced folder now goes to `/Trash` like every
+  other folder that looks empty (§12.1).
+- ⚠⚠ **Every pending upload held its whole file in the heap at once.** The bytes were read before the wait for the
+  realm-write lock, so three or four large files closed together, each up to a third of the heap, ran Control out of
+  memory; sealed, they were all read again at the next start, which failed the same way. One upload's bytes are
+  read at a time now (`uploads`).
+
+- **A start waited for its first listing without end.** Found by the harness (§15.3), not by the review: in about
+  1 start in 300 of a fresh test graph the first listing never answers, and `start()` blocked Control's start on
+  it. The listing is now asked again after 5 s, then 30 s, then 120 s, and a start that still has none fails and is
+  retried by `LinuxDriveIntegration` like any other failed start. 5 of 5 unanswered listings answered when asked a
+  second time; 1,500 starts in a row with the bound had none left waiting. ⚠ Why the first one is lost is open
+  (§15.2).
+
+Found by the same review, confirmed from the code and with a test that failed first (`LinuxDriveMountTest`):
+
+- **A refused upload was retried every 30 s without end**, over quota included, each try reading the whole file
+  into the heap, with only a log line; `statfs` reported the disk, not the plan, and quota was answered as `EIO`.
+  An upload refused for good is now held with its bytes and tried again when something changed that could help;
+  `statfs` reports the plan's room where it is less; quota is `ENOSPC` (§12.1 has the rules).
+- **An open for writing that never wrote** (`touch` on an existing file) left its `Pending` for the life of the
+  mount: the next save was checked against the version of that open (a false conflict copy), and a file another
+  device then deleted stayed drawn. It is forgotten at its last close now, with its staging directory.
+- **A read through a read-write handle was not "served".** A program that opened `O_RDWR`, read, and saved by
+  temp-file-and-rename after another device changed the file had no base on record, so the save went over the
+  newer version. The read records the version now (§12.2).
+- **A user's own file with a temp name** (`thesis.part`, `data.tmp`) was never uploaded and was gone at the next
+  start, with no notice. It is still never uploaded under that name, and is now kept on this device across restarts
+  and shown as not synced (§12.1).
+
+Found by those tests under load (the full gate, then 8 to 20 busy loops beside the test), neither by the review:
+
+- **A file closed just before a stop was not there at the next start.** A close seals from a coroutine of its own,
+  and `stop()` cancelled the scope without waiting for it; where the upload at stop also failed (or was held),
+  nothing was sealed and the edit was gone. `stop()` now seals whatever is still to upload. Seen 1 run in 6
+  under load, as `anUploadHeldForRoom_isTriedAtTheNextStart`.
+- **A write whose upload job was replaced while uploading was never uploaded.** `scheduleCommit` cancelled the job
+  under way and started the next at once; the next found the write still `COMMITTING`, returned, and the first then
+  put the write back with no job left. It needs a rename or a close to land just as the settle wait ends (an
+  editor's save can). The new job now waits for the one it replaces. Seen 1 run in 9 under load, as the read-write
+  save test with no upload and no log line.
+
+Checked by `LinuxDriveHeldDeletesTest` (the held-delete rules) and, each through the mount and into a realm, by
+`LinuxDriveMountTest` (§15.3): the folder removed and replaced inside the hold, the folder renamed onto an emptied
+one, and three uploads set off together. Each of those three tests goes red with its fix taken out (for the first,
+the half in `LinuxDriveHeldDeletes` is the one the test needs: with only `trash`'s half taken out it stays green).
+⚠ **None of the three was watched on a real mount**: the test VM no longer exists.
+
+### 15.2 Found and open
+
+From reading, none reproduced, except the two the harness met (marked).
+
+- **The not-synced emblem and the held upload were never seen in Nautilus or against a relay.** The harness shows
+  the word the socket answers and the plan's figures as a test sets them; the emblem's drawing, the menu without its
+  items, and a real `507` from the relay (`relayRejected`) are unwatched.
+- **A file held for room is not announced** beyond the log line and the emblem: no notification, nothing in
+  Control's status. A user without Nautilus sees a file that looks like any other.
+- **Temp-named files are never cleaned up**: a program that crashes leaves its `.~lock.*#` or `*.tmp` in staging
+  (encrypted, on this device only) until someone deletes it in the mount.
+- **Every create, delete and rename rebuilds the whole tree** on the one FUSE loop thread; `rm -r` of thousands of
+  files in a large realm is unmeasured.
+- **A listing that is empty but not failed** drops the whole cache, kept files included (they download again; no
+  realm data or pin is lost).
+- **A row with neither content hash nor content id** reads as "not in the realm": `EIO` on read, a delete that
+  answers and removes nothing. Whether such rows exist after the release reset is not known.
+- **A commit that landed but was not recorded** (Control killed, or the 10 s stop budget) uploads the same bytes
+  again at the next start, as a conflict copy.
+- **A file whose content stream cannot be opened fails its read with `EIO`, though §9.2 and §10.6 say its local
+  bytes are served.** `openStream` answers "no stream" only where `bracketed` returns null, and it never does: a
+  stream that does not open throws. So the whole-file read of bytes that are "only on this machine" in `fetch` is
+  never reached. Seen in the harness, where no stream opens (§15.3). Whether production has a file with local bytes
+  and no stream (uploaded with the relay unreachable) was not checked.
+- **A rename of a folder onto an emptied one answered `EIO` once**, in the full gate, 0.19 s into
+  `aFolderRenamedOntoAnEmptiedOneInsideTheHold_sendsWhatWasInItToTheTrash`. The mount's log of that run was not
+  kept, and it did not happen again in about 40 runs under load with the log kept. Unexplained; a realm move that
+  answers "not caught up yet" is one way.
+- **A first listing can stay unanswered.** In a fresh test graph, when the graph before it was taken down right
+  after a listing's collector was cancelled, the next graph's first `flow().first()` over the file tree got no
+  answer in 1 to 5 of 1,200 graphs; never with no collector before it, and it needs no mount. The cause is not
+  found, and neither is whether it can happen in one long-lived Control. `start()` asks again (§15.1); `watch()`
+  collects with no such bound.
+- **A rename over a realm file is two steps**: the target is in `/Trash` before the move, and stays there when the
+  move fails.
+- **The mount log names realm paths in plaintext** on disk, and is not removed at switch-off, though the cache
+  hashes its directory names so as not to.
+- **x86-64 is released with the mount switch shown**, against §10.6's gate; libfuse 3.17 is still unverified.
+- §3.5 says the cache checks chunks against the content hash; §10.2 says it does not. §10.2 is the code.
+
+### 15.3 The mount without FUSE
+
+`LinuxDriveMountTest` drives `LinuxDriveMount` with no FUSE device, so it runs wherever the desktop tests do, macOS
+included. The test plays the kernel: it calls the mount's `FuseFileSystem` methods (`lookup`, `create`, `write`,
+`release`, `unlink`, `rename`, ...) and reads the answers and, afterwards, the realm. The mount runs over the
+file-service of the desktop integration graph (`startAppIntegrationKoin`), with a real cache and real staging in a
+temporary directory. Three things had to be put in the mount's hands for that:
+
+- **The kernel** (`LinuxDriveKernel`): the mount point's check, the mount, and the three notifications. `Fuse` is
+  libfuse through `LinuxFuseMount`, and the default. The test's mounts nothing and records what the kernel would have
+  been told. Everything else in `start()` is the same code either way.
+- **The waits** (`LinuxDriveWaits`): the 1 s settle before an upload, the 30 s before a failed upload is tried again,
+  and the 3 s delete hold are three named waits. `Timed` delays, and is the default. The test ends each wait itself,
+  so "inside the hold" and "after it" are states it sets rather than races against a shortened timer.
+  ⚠ `DELETE_LONGEST_HOLD_MILLIS` and the patches' two minutes still read the clock.
+- **An answer with no kernel behind it**: `FuseReply`'s and `FuseRead`'s constructors and `FuseAnswer` are public in
+  `:linux-helpers`. A `-test-utils` module could not have reached `internal` declarations either, and the module has
+  no test-fixtures source set; the three types are plain data with no FFM type in them.
+
+`LinuxDriveMount.join()` waits for a stopped mount's coroutines; a test calls it so that nothing of one test's mount
+runs into the next test's graph.
+
+`LinuxDriveUploadWatch` is the one seam that only a test uses: it is told when an upload's bytes are in the heap and
+when they are let go, which is how "one at a time" is observed without measuring the heap.
+
+⚠⚠ **What it does not show.**
+- Anything the kernel does between a program and those calls: which calls an `open` or a `rename` becomes, the page
+  cache, and the locks the kernel holds across a call, which are the reason for the notification rule (§12.1). Only a
+  real mount shows those (§12.3).
+- **Reads from the relay.** The integration graph has no realm to sync with, so no content stream opens in it. A read
+  of a realm file is answered only from the cache, which the test fills as an earlier read would have.
+- Placements (PL2): the graph has no executor for the shared-realm reads, so the mount logs that and draws none.

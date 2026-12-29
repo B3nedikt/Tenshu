@@ -336,7 +336,7 @@ role host disambiguates intent. iOS mirrors this in
 - **Web needs a QR *render* component.** Today `web/apex/src/onboarding/widgets/` has only
   `QrScanner` — there is no display component and no `qrcode` dependency. This is the same cheap-win
   gap that also affects the join-flow host dialog
-  ([`PairNewDeviceDialog.tsx`](../../web/apex/src/control/devices/PairNewDeviceDialog.tsx) shows the
+  (the devices page showed the
   pairing URI as raw mono text). Add one small `qrcode` renderer, used by both.
 - **SDK** [`Pairing.kt`](../../tenshu-sdk-js/src/jsMain/kotlin/app/tenshu/sdk/Pairing.kt) gains
   `Pairing.offer()` returning an `OfferPairingSession` symmetric to the existing `submit()`/`show()`.
@@ -364,7 +364,7 @@ relay phase** (Phase 2), per House Rule #2 — not as a trailing doc phase.
   renders the `tenshu://offer?…` URI via a new `QrDisplay` widget over the `qrcode` npm dep, observes
   the session). A new `pairing.offerTerminal` orchestrator step handles `paired`/`denied`/`expired`/
   `error` — `paired` shows the SAS for post-hoc comparison and continues into the shared passkey tail
-  (symmetric with the join flow). `PairNewDeviceDialog`'s host `ShowingStep` now renders the same
+  (symmetric with the join flow). The host side (`addDevice/AddDevicePage.tsx`) renders the same
   `QrDisplay` above the raw URI.
 - **Native (responder).** The role-aware scanner's `Offer` branch (previously an
   `OfferNotYetSupported` stub — enum value removed) now drives the responder flow:
@@ -448,7 +448,7 @@ Canonical handoff. If anything here contradicts §1–§7, §1–§7 wins.
 | [`tenshu-sdk-js/.../sdk/Pairing.kt`](../../tenshu-sdk-js/src/jsMain/kotlin/app/tenshu/sdk/Pairing.kt) | Add `Pairing.offer()` → `OfferPairingSession { observe, cancel }`. |
 | `web/sdk/src/onboarding.ts` + `@tenshu/sdk` types | `OfferPairingSession` / `OfferPairingStatus` TS contract. |
 | [`web/apex/src/onboarding/screens/PairingScreens.tsx`](../../web/apex/src/onboarding/screens/PairingScreens.tsx) | Add "Show QR" (offerer) tab beside scan/paste. |
-| `web/apex/src/onboarding/widgets/` (new `QrDisplay.tsx`) | `qrcode`-based render component; also used by [`PairNewDeviceDialog.tsx`](../../web/apex/src/control/devices/PairNewDeviceDialog.tsx). |
+| `web/apex/src/onboarding/widgets/` (new `QrDisplay.tsx`) | `qrcode`-based render component; also used by [`AddDevicePage.tsx`](../../web/apex/src/addDevice/AddDevicePage.tsx). |
 | [`apps/control/control-shared/.../sync/PairingWizardScreen.kt`](../../apps/control/control-shared/src/commonMain/kotlin/app/tenshu/control/ui/screens/sync/PairingWizardScreen.kt) + `PairingWizardViewModel.kt` | Role-aware scanner dispatch (legacy/`join`→joiner, `offer`→responder); responder approval screen. |
 | [`ios/control-ios/Sources/PairingView.swift`](../../ios/control-ios/Sources/PairingView.swift) | Mirror the role-aware scanner + responder screens natively. |
 | [`docs/sync/threat-model.md`](../sync/threat-model.md) | Add T-P1..T-P3 (with P2). |

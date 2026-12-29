@@ -7,11 +7,24 @@
       libraries merge in INTERNET, so strip it — House Rule #1 enforced at the OS boundary
       rather than by convention.
 
-      ⚠ SCHEDULE_EXACT_ALARM is NOT declared here: CA-5's reminders are armed by *Control*,
-      which owns the AlarmManager (calendar-app.md Q6) — declaring it here would be the wrong
-      process asking.
     -->
     <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
+
+    <!--
+      Calendar holds its own reminders as exact alarms and posts them
+      (calendar-reminders-fire-in-calendar.md §6). OS facilities belong to the app that uses
+      them, the READ_CALENDAR rule below.
+
+      USE_EXACT_ALARM is granted at install on Android 13 and up and cannot be revoked: a
+      calendar is the case the permission exists for. Android 12 and 12L have only
+      SCHEDULE_EXACT_ALARM, granted at install there but revocable. Below 12 nothing is needed.
+      ⚠ Until the user allows notifications Calendar confirms nothing and Control posts.
+    -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission
+        android:name="android.permission.SCHEDULE_EXACT_ALARM"
+        android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!--
       READ_CALENDAR arrived with *Copy from this phone* (calendar-external-sources.md CX-1), and
@@ -24,6 +37,7 @@
     <!--
       CX-1b: the daily *Keep in sync* job is persisted across reboots, which JobScheduler only
       allows with this. Declared here rather than relied on from a merged library manifest.
+      Also what delivers BOOT_COMPLETED to ReminderHandoffBootReceiver.
     -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
@@ -46,7 +60,8 @@
 
         <activity
             android:name=".MainActivity"
-            android:exported="true">
+            android:exported="true"
+            android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -125,5 +140,42 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/calendar_widget_info" />
         </receiver>
+
+        <!-- Control's "the reminder plan changed". exported=true because Control is another
+             package, and no permission because none can be shared: each first-party app has
+             its own Play signing key. It carries nothing; a forged one costs one fetch. -->
+        <receiver
+            android:name=".reminders.ReminderPlanChangedReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="app.tenshu.calendar.action.REMINDER_PLAN_CHANGED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- A reboot and an update both drop this app's alarms. exported=false: only the
+             system sends either broadcast. -->
+        <receiver
+            android:name=".reminders.ReminderHandoffBootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- A held reminder's alarm, and the buttons on a reminder this app posted.
+             exported=false: only this app's own PendingIntents fire them. -->
+        <receiver
+            android:name="app.tenshu.notify.HeldAlertReceiver"
+            android:exported="false" />
+        <receiver
+            android:name="app.tenshu.notify.AlertActionReceiver"
+            android:exported="false" />
+
+        <!-- Renews the handoff's lease twice a day. Only the OS may bind it. -->
+        <service
+            android:name=".reminders.ReminderRefreshJobService"
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            android:exported="false" />
     </application>
 </manifest>

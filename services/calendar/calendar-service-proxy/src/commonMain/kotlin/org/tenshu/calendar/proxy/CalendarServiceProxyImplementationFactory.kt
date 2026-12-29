@@ -1,5 +1,7 @@
 package org.tenshu.calendar.proxy
 
+import org.tenshu.calendar.proxy.impl.EventDayOfImplementation
+import org.tenshu.calendar.EventDayOf
 import org.tenshu.calendar.DeleteCalendar
 import org.tenshu.calendar.DeleteReminder
 import org.tenshu.calendar.DeleteEvent
@@ -37,6 +39,12 @@ import org.tenshu.calendar.proxy.impl.SubscriptionRefresher
 import org.tenshu.calendar.proxy.impl.SetReminderStateImplementation
 import org.tenshu.calendar.DeliverDueReminders
 import org.tenshu.calendar.QueryOccurrences
+import org.tenshu.calendar.ActOnReminderAlert
+import org.tenshu.calendar.ConfirmReminderHandoff
+import org.tenshu.calendar.PlannedReminderAlerts
+import org.tenshu.calendar.proxy.impl.ActOnReminderAlertImplementation
+import org.tenshu.calendar.proxy.impl.ConfirmReminderHandoffImplementation
+import org.tenshu.calendar.proxy.impl.PlannedReminderAlertsImplementation
 import org.tenshu.calendar.proxy.impl.QueryOccurrencesImplementation
 import org.tenshu.calendar.proxy.impl.DeliverDueRemindersImplementation
 import app.tenshu.notify.NoopNotificationPresenter
@@ -72,10 +80,23 @@ fun calendarServiceProxyImplementationFactory(
     nowEpochMs: () -> Long = { 0L },
     zoneId: () -> String = { "UTC" },
     tombstoneEmitter: TombstoneEmitter? = null,
+    /**
+     * Which reminder firings this device was waiting for, and which it has shown.
+     *
+     * ⚠⚠ No default, on purpose. This function runs once per operation lookup, so a default
+     * would hand every run a new, empty ledger and nothing would ever be recorded. The host
+     * owns one instance and passes it each time.
+     */
+    reminderDeliveryLedger: ReminderDeliveryLedger,
+    /** What can be seen of the app that holds alerts on this device. No default, as above. */
+    reminderHolderState: ReminderHolderState,
+    /** Tells that app the plan changed. No default, as above. */
+    reminderPlanSignal: ReminderPlanSignal,
 ): OperationImplementation? = when (id) {
     // CA-8: the window read. ⚠ Takes no constructor argument — it is a pure fold over the
     // store, with no clock and no presenter (`mia-query-layer.md` §15.1).
     QueryOccurrences.ID -> QueryOccurrencesImplementation()
+    EventDayOf.ID -> EventDayOfImplementation()
     SaveCalendar.ID -> SaveCalendarImplementation()
     DeleteCalendar.ID -> DeleteCalendarImplementation(tombstoneEmitter)
     SaveEvent.ID -> SaveEventImplementation()
@@ -97,6 +118,16 @@ fun calendarServiceProxyImplementationFactory(
     DeleteReminder.ID -> DeleteReminderImplementation(tombstoneEmitter)
     SetReminderState.ID -> SetReminderStateImplementation()
     DeliverDueReminders.ID ->
-        DeliverDueRemindersImplementation(presenter, nowEpochMs, zoneId)
+        DeliverDueRemindersImplementation(
+            presenter = presenter,
+            ledger = reminderDeliveryLedger,
+            holder = reminderHolderState,
+            signal = reminderPlanSignal,
+            nowEpochMs = nowEpochMs,
+            zoneId = zoneId,
+        )
+    PlannedReminderAlerts.ID -> PlannedReminderAlertsImplementation(reminderDeliveryLedger, nowEpochMs, zoneId)
+    ConfirmReminderHandoff.ID -> ConfirmReminderHandoffImplementation(reminderDeliveryLedger, nowEpochMs)
+    ActOnReminderAlert.ID -> ActOnReminderAlertImplementation(nowEpochMs)
     else -> null
 }

@@ -42,6 +42,7 @@ import app.tenshu.control.bridge.registerFileMethods
 import app.tenshu.control.bridge.registerFileWriteMethods
 import app.tenshu.control.bridge.registerPairingApprovalMethod
 import app.tenshu.control.bridge.registerCalendarReminderMethods
+import app.tenshu.control.bridge.registerFeatureSetupNoticeMethods
 import app.tenshu.control.bridge.registerPendingRequestMethods
 import app.tenshu.control.bridge.registerWindowMethods
 import app.tenshu.control.lifecycle.DesktopControlSettings
@@ -191,7 +192,7 @@ fun main() {
     // itself (drive-synced-folders-phase2.md §4.2) —
     // Drive-desktop only registers + shows settings. Walks each enabled folder
     // source's watched paths and uploads new files through the in-process client.
-    FolderWatcher(koinApp.koin.get(), koinApp.koin.get(), grants = koinApp.koin.get()).start()
+    FolderWatcher(koinApp.koin.get(), koinApp.koin.get(), grants = koinApp.koin.get(), offered = koinApp.koin.get()).start()
 
     // Daemon/window lifecycle split (docs/proposals/desktop-macos-integration.md
     // §4). With the Swift tray as the persistent presence, the
@@ -238,6 +239,7 @@ fun main() {
         stagingDir = DesktopAppPaths.sharedFile("fileprovider-staging"),
         // A member's placements beside the personal realm (drive-shared-placements.md PL3).
         koin = koinApp.koin,
+        kept = DesktopAppPaths.sharedFile("fileprovider-kept.txt"),
     )
     // ⚠⚠ Not on Linux (`bridgeServesFileMethods`): these hand out and accept file plaintext, nothing
     // there calls them, and the Linux peer gate is the weakest of the three (threat model T-C-15).
@@ -252,6 +254,7 @@ fun main() {
     // it and posts a system notification when one arrives — OS-level elevation so
     // the user is alerted with Control backgrounded.
     nativeBridgeServer.registerPendingRequestMethods(koinApp.koin)
+    nativeBridgeServer.registerFeatureSetupNoticeMethods(koinApp.koin)
     // The tray polls this and hands each reminder to macOS as a
     // `UNCalendarNotificationTrigger`, so it fires with Control not running.
     nativeBridgeServer.registerCalendarReminderMethods(koinApp.koin)
@@ -418,6 +421,10 @@ fun main() {
         } else {
             null
         }
+        // §25: setup notices on every Linux desktop, tray host or not.
+        if (isLinuxDesktop) {
+            LinuxFeatureSetupNotices(koin = koinApp.koin, onOpen = { windowController.show() })
+        }
 
         // Always emit the Window — never conditionally removed — so toggling
         // `visible` to false hides it without dropping the window count to zero
@@ -453,7 +460,17 @@ fun main() {
             // taskbar button.
             LaunchedEffect(Unit) {
                 windowController.raiseRequested.collect {
+                    val wasMinimized = windowState.isMinimized ||
+                        (window.extendedState and java.awt.Frame.ICONIFIED) != 0
                     windowState.isMinimized = false
+                    // ⚠⚠ Linux: GNOME refuses to restore a minimized XWayland window at the request of an
+                    // app that is not in front, so clearing the flag leaves it minimized (both Compose and
+                    // AWT know it is; measured in the VM, 2026-12-18). Mapping it again is what does
+                    // restore it, as a window closed to the tray comes back: hide, then show.
+                    if (wasMinimized && window.isVisible && isLinuxDesktop) {
+                        window.isVisible = false
+                        window.isVisible = true
+                    }
                     if (window.isVisible) {
                         window.toFront()
                         window.requestFocus()
@@ -797,3 +814,6 @@ private fun ProcessHandle.awaitExit(): Boolean = runCatching {
 }.getOrDefault(false)
 
 private const val TRAY_TERMINATION_TIMEOUT_SECONDS = 5L
+
+/** Running on Linux: where the notices post in-process (§25) and a minimized window is restored by re-showing it. */
+private val isLinuxDesktop: Boolean = System.getProperty("os.name").orEmpty().startsWith("Linux", ignoreCase = true)

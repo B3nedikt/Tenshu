@@ -1,5 +1,8 @@
 # Synced Folders — automatic per-folder upload (OneDrive / Google-Photos-style)
 
+> ⚠ `uploadPlatformFileCancellable`, named below, is gone: the per-file upload is the plain
+> `uploadPlatformFile` inside the drain's task ([`file-remove-bg-upload-variants.md`](file-remove-bg-upload-variants.md) §9).
+
 - **Status:** **Phase 1 MERGED** (in-process auto-backup, Android +
   Desktop). commonMain seams
   (`MediaSourceProvider`, `BackupEnvironment`, `BackupPreferences`,
@@ -236,6 +239,71 @@ at an unlisted path — re-ensuring every drain keeps the self-heal. The residua
 ensure→upload race window (chain deleted mid-drain) is the same one the
 interactive folder-upload flow already accepts.
 
+### 3.5a Videos keep a watermark of their own (2026-12-23, BUILT)
+
+A bucket has **two** watermarks: the photos' under the source's id, the videos' under
+`BackupCursors.videoSource(sourceId)` (`"<sourceId>#video"`), both in the one device-local cursor
+blob. The drain lists photos past the first and videos past the second
+(`MediaSourceProvider.listNewVideos`), merges the two oldest-first, and each item moves only its
+own kind's watermark.
+
+**Why.** Under one watermark, turning videos on after photos had been backed up left every video
+older than the newest photo behind the watermark for good, on Android and iPhone alike: both
+cursors order the two kinds in one sequence (`_ID`; creation date + identifier). The two fixes
+that keep one watermark were rejected:
+
+- **Forget the watermark when videos are turned on.** Every photo of the bucket is listed and
+  looked up again (a hash each on iPhone, where no photo is sized), and the reset is a write to a
+  blob a running drain also writes: a drain in this app, or in the other app on the same iPhone,
+  writes its own watermark back a moment later and the reset is gone.
+- **Reset inside the engine, under its drain mutex.** Closes the race within one process, not
+  across Drive and Photos on one iPhone (the drain right is a lease, and the screen that flips the
+  switch may be the app that does not hold it), and still re-reads every photo.
+
+With two watermarks the switch writes **no cursor at all**. A missing video watermark means "no
+video offered yet", so the next drain offers every video; the photos' watermark is untouched, so
+no photo is read again; and there is nothing for a concurrent drain to undo. The engine drains on
+the switch itself (it collects `source.includeVideo`), so no screen has to remember to. A video
+that fails holds the videos' watermark only; photos behind it keep moving. The run of failures
+that stops a bucket is counted **per kind** for the same reason: videos turned on late are the
+older items and come before every new photo, so five that keep failing end the bucket's videos
+for that drain and never its photos.
+
+⚠ **Turning videos off and on again offers only videos newer than the last one backed up**, which
+is the point of keeping the watermark while the switch is off.
+
+⚠⚠ **A device that had videos on before the split** has one watermark that covered both kinds,
+and nothing in the blob says so. The device preference `drive.backup.videoWatermarks` is the
+mark: absent (false) with videos already on means *shared*, and the drain copies each bucket's
+photo watermark to its video watermark once, then sets the mark. `setVideos(true)` sets the mark
+**before** the switch unless the stored switch already reads on, and the drain reads the switch
+**before** the mark, so a drain can never see "on" with a mark still unset for a device that only
+now turned videos on. A mark that cannot be read leaves videos alone for that drain
+(`VideoWatermarks.UNREADABLE`). Residue: a pre-split device whose switch goes off and on before
+any drain settled it is offered every video once; those already backed up are skipped by content
+or path, not uploaded twice. ⚠ That is also the only repair for such a device: the copy keeps
+whatever the shared watermark had already left behind, deliberately, since offering every video
+of every pre-split device again on update is the larger cost; re-selecting the folder does the
+same per folder.
+
+⚠⚠ **`setVideos(true)` writes the switch only once the mark reads back**, with one device id for
+both rows. The switch on without the mark is exactly the pre-split state, so a mark that did not
+land (the device's identity resolving between two writes) must take the switch with it.
+
+⚠⚠ **Builds from before the split share these rows** (Drive and Photos on one device, updated
+separately):
+- *iPhone.* An older build honours the switch and reads a whole video with no size limit
+  (open-Q4), so iPhone stores its switch in a row of its own,
+  `IngestPreferences.BackupVideosSizeLimited`: an older build never sees it on.
+- *Android.* An older build that turns videos on writes the switch with no mark, which a newer
+  build reads as pre-split and settles by copying: the videos older than the photos are then left
+  out, as they were before this change. Accepted: the Android apps ship together.
+
+Pinned by `VideoWatermarkTest` (engine: older videos offered, no photo read, the switch flipped
+mid-drain, the other app draining, off and on, a failed video, the pre-split device) and
+`VideoWatermarkRowsTest` (the mark against the real preference store), both in the desktop gate,
+plus `SyncedFolderControllerTest.turningVideosOnInTheSettingsScreen_…` for the Android screen.
+
 ### 3.6 Storage availability is a hard gate
 
 Per the user's requirement and ADR 0019: auto-upload **must not run** unless
@@ -422,6 +490,13 @@ interface MediaSourceProvider {
   `listNewItems` is an mtime-watermarked `walkTopDown`. Desktop has no default
   buckets, so §3.7's "default-on" is Android/iOS only — desktop users add
   directories explicitly (the Syncthing model).
+- ⚠ **Camera raw backs up** (maintainer decision, 2026-12-23; `desktop-windows-port.md` §3.13): no
+  switch, no setting. Both desktop walks (`DesktopMediaSourceProvider`, Control's `FolderScanner`) take
+  their image set plus `:file-service`'s `isCameraRawName` — never a second copy of the raw list. Android's
+  gallery source sees a raw only when `MediaStore` files it under `Images` (by its MIME table); a chosen
+  document-tree folder takes every file. iOS's PhotoKit source reads an asset's **first** resource only, so
+  the raw half of a RAW+JPEG asset (its `alternatePhoto`) is not backed up there — read from the code,
+  not seen on a device; owed, needs the Mac.
 
 ### 4.2 Config — new `DrivePreferences` (all `PreferenceScope.DEVICE`)
 
@@ -620,6 +695,28 @@ indexing, and the v1 settings screen graduates into Photos' Settings tab.
    metered-data cost** (a multi-GB video against the user's plan / on
    cellular), not emit stability. Recommendation: images default-on, video an
    explicit opt-in toggle, framed as a cost choice.
+
+   **iPhone (2026-12-23).** The switch exists in Drive and Photos (*Include videos*, off until
+   the user turns it on). ⚠⚠ The iPhone upload is **not** bounded at all: PhotoKit hands the
+   original over as one `NSData`, copied into one `ByteArray`, and the backup reads it twice
+   (the duplicate hash, then the upload op). So a video **larger than 256 MiB is skipped, not
+   attempted** (`IosPhotoLibrary.MAX_ORIGINAL_BYTES`, `BackupSource.maxVideoBytes`): each read
+   holds the bytes twice while copying out of the `NSMutableData`, and the first array may not be
+   collected when the second read starts, so the worst case is about three times the file,
+   768 MiB at the limit, under the roughly 2 GiB a foreground app gets on a 4 GB iPhone. Past
+   2 GiB the copy cannot be expressed at all (`length.toInt()`). The size comes from
+   `PHAssetResource`'s `fileSize`, read by key: PhotoKit has **no public** size for an asset, and
+   this property is undocumented (tech-debt *"iPhone backup reads a video's size from an
+   undocumented PhotoKit property"*). A video whose size cannot be had is attempted, the read
+   itself gives up at the first byte past the limit, and the source says so afterwards
+   (`BackupSource.foundTooLarge`), so it is left out like the others and not read to the limit
+   again by every drain. A skipped video moves the videos' watermark
+   on (holding it would list every later video again on each drain) and is counted in the run's
+   summary, "2 videos too large to back up"; the screen says the limit under the switch.
+   ⚠ **Owed by the streaming phase** (`file-streaming-upload.md` P5): the videos this skipped sit
+   *behind* the videos' watermark, so lifting the limit must offer videos larger than the old
+   constant again, not just raise the number. **Videos on by default at turn-on waits for that
+   phase**: a default that silently leaves out the long videos is the wrong one to ship first.
 5. **Cross-device content dedup — agreed follow-up (later).** Two phones backing
    up the same WhatsApp image produce two realm files at different
    `/Backup/<device>/` paths (today dedup is **path-derived** via `dataId`).

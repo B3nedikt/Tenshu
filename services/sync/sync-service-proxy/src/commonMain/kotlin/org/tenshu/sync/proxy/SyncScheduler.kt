@@ -4,6 +4,8 @@ import org.tenshu.core.common.proxy.db.ObjectStore
 import org.tenshu.core.common.proxy.db.pulledHistoryComplete
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -50,12 +52,20 @@ import org.tenshu.sync.TombstonesResponse
 import org.tenshu.sync.common.ContentBlobStore
 import org.tenshu.sync.common.ContentRefusal
 import org.tenshu.sync.common.ContentRefusedException
+import org.tenshu.sync.common.RecordedVersionCap
 import org.tenshu.sync.common.SyncGate
 import org.tenshu.sync.common.SyncManager
 import org.tenshu.sync.common.SyncRelay
 import org.tenshu.core.common.util.runCatchingCancellable
 import org.tenshu.sync.common.hlcTipCanonicalMessage
+import kotlin.concurrent.atomics.AtomicInt
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.concurrent.atomics.decrementAndFetch
+import kotlin.concurrent.atomics.incrementAndFetch
 import kotlin.math.max
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeSource
 
 /**
  * Periodically pulls [SyncBlock]s from the backend and triggers processing.
@@ -276,6 +286,12 @@ class SyncScheduler(
      */
     private val onEnabled: suspend () -> Boolean = { true },
     /**
+     * Drops what [onEnabled] would replay, returning how many items: the saves and content held while
+     * the realm was locked. Production wiring points this at `SyncObserver.discardHeldWork`, for
+     * `ForgetThisDevice` once it has wiped the store. Default: nothing held, ever.
+     */
+    private val dropHeldWork: () -> Int = { 0 },
+    /**
      * Push file content the metered **content** gate deferred, returning how many emits are still
      * waiting (`sync-metered-plane-split.md` §4). Production wiring points this at
      * `SyncObserver.drainDeferredContent`; the `Boolean` carries the user's one-shot *"upload over
@@ -350,6 +366,14 @@ class SyncScheduler(
      * tick end. `null` (test and legacy wirings) ⇒ nothing is published.
      */
     private val catchUp: SyncCatchUp? = null,
+    /**
+     * The hold the processors set blocks aside into (`core-schema-fence-relaxation.md` §4.3). The
+     * scheduler replays its ledger and lets it speak in the fence verdict. `null` (test and legacy
+     * wirings) ⇒ every service the epoch puts ahead fences its realm, and nothing is replayed.
+     */
+    private val schemaHold: SchemaHold? = null,
+    /** What this runtime stamps below its declared version: the list its `SyncObserver` has. */
+    versionCaps: List<RecordedVersionCap> = emptyList(),
 ) {
 
     /** The resolver the pairing flusher shares ([flushPendingBlocks]); see [freedContentResolver]. */
@@ -497,6 +521,15 @@ class SyncScheduler(
      */
     private val sharedRealmBackoff = mutableMapOf<String, RejectionBackoff>()
 
+    /**
+     * Holds a **shared** realm's block pushes after the relay refused one for entitlement, per realm owner.
+     *
+     * ⚠⚠ Not [entitlementBackoff]: a shared realm presents its own credential, so neither says anything about the
+     * other. Not [sharedRealmBackoff] either: pulls need no entitlement, and that window stops them too.
+     */
+    private val sharedPushHold =
+        ContentEntitlementHold(nowMs, credentialOf = { realmId -> storedCredential(sessionContext, realmId) })
+
     private val pendingBlocksRef = ArrayDatabaseReference(
         arrayId = DataId.RelationDataId.create(
             context = sessionContext.context,
@@ -560,7 +593,55 @@ class SyncScheduler(
         sharedRealmIds = { realmRegistry?.sharedRealms()?.map { it.ownerId } ?: emptyList() },
         // Control's tray, OS notification and desktop log read the verdict from here.
         onVerdictChanged = { syncHealthHolder?.onSchemaFence(it) },
+        hold = schemaHold,
+        onHoldChanged = { syncHealthHolder?.onSchemaHold(it) },
     )
+
+    /**
+     * How long one tick keeps handing kept blocks back before it leaves the rest to the next.
+     * A test sets it, so that what it asserts does not depend on how fast the machine is.
+     */
+    internal var heldReplayBudget: Duration = 250.milliseconds
+
+    /**
+     * Hand slices of each realm's ledger back to its processor
+     * (`core-schema-fence-relaxation.md` §4.4). Before the fence verdict, which reads what is left.
+     * Bounded per tick: an unbounded pass at start is an iOS launch-watchdog kill.
+     */
+    private fun replayHeldBlocks() {
+        val hold = schemaHold ?: return
+        // Each realm on its own: a block whose apply throws stops that realm's replay for this
+        // tick, and neither the other realms nor the pull below. What it left in the ledger keeps
+        // its service held, or its realm fenced, so the pull cannot overtake it.
+        fun replay(realmId: String?, processor: SyncProcessor): Boolean = try {
+            hold.replay(realmId, HELD_REPLAY_PER_SLICE, processor::replayHeldBlock)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            println("SyncScheduler -> replaying kept blocks of ${realmId ?: "the personal realm"} failed: $e")
+            false
+        }
+        // What a sibling process set aside or replayed since the last tick (an iOS shared replica).
+        try {
+            hold.refresh()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            println("SyncScheduler -> reading the ledger of kept blocks failed, tried again next tick: $e")
+        }
+        // Slice after slice while there is work, so an updated device is released within a tick
+        // or two and not after one tick per slice. Bounded in time, for the watchdog above.
+        val started = TimeSource.Monotonic.markNow()
+        // A realm that answered "no more" is not asked again this tick: it is done, or waiting.
+        var pending: List<Pair<String?, SyncProcessor>> = buildList {
+            add(null to syncProcessor)
+            realmRegistry?.sharedRuntimesWithRelay()?.forEach { runtime -> runtime.processor?.let { add(runtime.context.ownerId to it) } }
+        }
+        do {
+            pending = pending.filter { (realmId, processor) -> replay(realmId, processor) }
+        } while (pending.isNotEmpty() && started.elapsedNow() < heldReplayBudget)
+        if (pending.isNotEmpty()) wakeSignal.wake()
+    }
 
     /**
      * C1 targeted entitlement fetch (`sync-device-catch-up.md` §5.3). Fired only at an entitlement
@@ -586,6 +667,7 @@ class SyncScheduler(
         syncManager = syncManager,
         cryptoManager = cryptoManager,
         queues = listOf(pendingBlocksRef),
+        versionCaps = versionCaps,
     )
 
     /**
@@ -762,7 +844,7 @@ class SyncScheduler(
             }
             while (isActive) {
                 try {
-                    tickMutex.withLock { tickOnce() }
+                    tickMutex.withLock { runTick() }
                 } catch (e: Exception) {
                     if (e is CancellationException) throw e
                     e.printStackTrace()
@@ -799,7 +881,83 @@ class SyncScheduler(
      * it for its `Result`. Suspends until the drain (or any in-flight tick ahead of
      * it) completes.
      */
-    suspend fun drainNow() = tickMutex.withLock { tickOnce() }
+    suspend fun drainNow() = tickMutex.withLock { runTick() }
+
+    /**
+     * One [tickOnce], as a job [whileQuiet] can end. Call under [tickMutex]. Returns normally when
+     * [whileQuiet] ended it: to the caller that is a cycle with nothing done, not a cancellation.
+     */
+    @OptIn(ExperimentalAtomicApi::class)
+    private suspend fun runTick() {
+        var completed = false
+        coroutineScope {
+            launch(start = CoroutineStart.UNDISPATCHED) {
+                // ⚠ Published before the check, as [whileQuiet] asks before it reads: one of them sees the other.
+                runningTick = coroutineContext[Job]
+                try {
+                    if (quietRequests.load() == 0) {
+                        tickOnce()
+                        completed = true
+                    }
+                } finally {
+                    runningTick = null
+                }
+            }
+        }
+        if (!completed) {
+            // The callers read these after the cycle; an ended one has no verdict of its own.
+            tickOnline = null
+            tickWriteRefused = false
+            tickAccepted = 0
+            tickBacklog = false
+        }
+    }
+
+    @kotlin.concurrent.Volatile
+    private var runningTick: Job? = null
+
+    @OptIn(ExperimentalAtomicApi::class)
+    private val quietRequests = AtomicInt(0)
+
+    /** Drops the work held for the next unlock edge ([dropHeldWork]), and returns how many items. */
+    fun discardHeldWork(): Int = dropHeldWork()
+
+    /**
+     * Runs [block] with no sync cycle in flight, and none starting until it returns. A running cycle
+     * is cancelled and waited for, so a long upload does not hold [block] up.
+     *
+     * ⚠⚠ For a caller that takes the store away (`ForgetThisDevice`). A cycle that runs across the
+     * wipe writes the cursor it read before it, which makes the emptied store read as one that has
+     * pulled its history, and its clean-ups then take a missing folder for a deleted one and
+     * tombstone the files in it on every device.
+     *
+     * ⚠ Never from inside a cycle: it waits for that cycle to end.
+     */
+    @OptIn(ExperimentalAtomicApi::class)
+    suspend fun <T> whileQuiet(block: suspend () -> T): T {
+        quietRequests.incrementAndFetch()
+        var asking = true
+        try {
+            runningTick?.cancel()
+            return tickMutex.withLock {
+                try {
+                    block()
+                } finally {
+                    // The realm may be another one now, or a replay was cut short: the next enabled
+                    // cycle runs [onEnabled] again.
+                    enabledLatch = false
+                    backgroundLiveness?.setActive(false)
+                    // ⚠ Before the lock goes, or the cycle waiting for it would still see the request and do nothing.
+                    asking = false
+                    quietRequests.decrementAndFetch()
+                }
+            }
+        } finally {
+            if (asking) quietRequests.decrementAndFetch()
+            // The cycle that was ended is owed: not after the idle interval, now.
+            wakeSignal.wake()
+        }
+    }
 
     /**
      * The relay is refusing this device's identity: its sync traffic met a `401` that no repair has
@@ -821,7 +979,7 @@ class SyncScheduler(
      * [tickMutex] hold as the tick, so the answer is this tick's.
      */
     suspend fun drainNowReportingBacklog(): Boolean = tickMutex.withLock {
-        tickOnce()
+        runTick()
         tickBacklog
     }
 
@@ -833,7 +991,7 @@ class SyncScheduler(
      * polling loop's next one. `tickOnline == null` (nothing to send, no relay call) is not a failure.
      */
     suspend fun drainNowStalled(): SyncPushDrain = tickMutex.withLock {
-        tickOnce()
+        runTick()
         // ⚠⚠ Chunks that landed since the last call count as sent, whichever path sent them. An
         // automatic backup uploads inside the client's call, and the drain answers that entry
         // "someone already emitting": counting the drain alone reads a ten-minute video as two
@@ -863,7 +1021,7 @@ class SyncScheduler(
     /**
      * Eager re-drive hook (`enforcement-followup-tracks.md` §6a): an external signal that the entitlement write
      * block may have cleared — a per-device commerce token became available, the account was
-     * (re)bound, or enforcement was relaxed. Drops the `402` backoff window and wakes the loop so
+     * (re)bound, or enforcement was relaxed. Drops every `402` window, shared realms' included, and wakes the loop so
      * stranded writes re-push on the next tick instead of waiting one out (or a process restart).
      *
      * Complements the two in-loop triggers (a successful push, and reconnect detection in
@@ -873,6 +1031,7 @@ class SyncScheduler(
      */
     fun notifyEntitlementCredentialChanged() {
         entitlementBackoff.reset()
+        sharedPushHold.releaseAll()
         retryContentEntitlement()
         wakeSignal.wake()
     }
@@ -1037,6 +1196,8 @@ class SyncScheduler(
             // storage"). `getUnlockStatus().isLocked` distinguishes the two `!isEnabled()` cases:
             // a sealed realm (wrapper present, keys absent) vs a device that never onboarded.
             reportSyncHealth()
+            // The hold's row needs no keys, and a forgotten device has just emptied the hold.
+            schemaPullFence.publishHold()
             // A realm that locked mid-catch-up pulls nothing; the flag must not outlive it.
             catchUp?.settle(false)
             return
@@ -1049,6 +1210,7 @@ class SyncScheduler(
             tickOnline = null
             tickAuthorized = null
             reportSyncHealth()
+            schemaPullFence.publishHold()
             catchUp?.settle(false)
             return
         }
@@ -1242,8 +1404,10 @@ class SyncScheduler(
         // the deferred *content* the gate is actually holding (§4).
         // ⚠⚠ Consumed only by a tick that runs the content drain. While the unlock edge is not
         // consumed step 1c is skipped, and taking the override here would log it as used with
-        // nothing uploaded: it stays set for the tick that drains.
-        val forced = enabledLatch && forceDrainRequested.compareAndSet(expect = true, update = false)
+        // nothing uploaded: it stays set for the tick that drains. ⚠ Likewise while the storage gate
+        // is shut, which skips step 1c as a whole.
+        val forced = enabledLatch && storageGate.shouldSync() &&
+            forceDrainRequested.compareAndSet(expect = true, update = false)
         if (forced) {
             println("SyncScheduler: consuming the forceDrainOnce override — uploading deferred content over the metered network")
         }
@@ -1528,7 +1692,8 @@ class SyncScheduler(
         // and deliberately AFTER the push drain above: pull-fenced, push-allowed (§7.3), so
         // this device's pending old-format writes still reach peers, which upcast them
         // (§8.2). See [SchemaPullFence] for what it deliberately does not fence on
-        // (unknown services, core-version skew).
+        // (unknown services).
+        replayHeldBlocks()
         val schemaFenced = schemaPullFence.evaluate()
         // ⚠⚠ The `401` backoff gates the PULL too — unlike the entitlement backoff, which
         // deliberately keeps pulling (that is how the `Entitlement` row that clears it arrives). A
@@ -1567,6 +1732,7 @@ class SyncScheduler(
             // two-lane path is the fallback for a relay without `/sync/log`, and is what the
             // merged path degrades to — never an error.
             raiseBeforePull()
+            val pullStartedAt = nowMs()
             val personalPullToken = realmRegistry?.personalPulls?.begin()
             val forward =
                 if (mergedLaneSupported && mergedLaneWired()) pullMergedLog()
@@ -1588,10 +1754,12 @@ class SyncScheduler(
             // where a backward walk runs at all — it has met the live tail (so no gap below it). ⚠ On the two-lane
             // fallback there is no walk ([backfillOnce] returns at once and never sets the cursor): the forward
             // lanes walk up from where this device left off, so they alone are the whole stream.
-            if (personalPullToken != null) {
-                val backfillDone = !(mergedLaneSupported && mergedLaneWired()) || syncManager.backfillCursor == 0L
-                realmRegistry.personalPulls.finish(personalPullToken, complete = forward.caughtUp && backfillDone)
-            }
+            val backfillDone = !(mergedLaneSupported && mergedLaneWired()) || syncManager.backfillCursor == 0L
+            // ⚠ Not caught up while the ledger keeps rows the pull passed without applying them:
+            // "complete" is read as "everything served is applied" by whatever waits on a pull.
+            val caughtUp = forward.caughtUp && backfillDone && schemaHold?.keepsUnappliedRows(null) != true
+            if (personalPullToken != null) realmRegistry.personalPulls.finish(personalPullToken, complete = caughtUp)
+            if (caughtUp) syncHealthHolder?.onCaughtUp(pullStartedAt)
             // Catching up on a backlog: keep ticking instead of waiting out the poll
             // interval, or a large history would drain one page per interval (a 49k-block
             // backlog at the cold cadence is hours). The loop still re-evaluates every gate
@@ -1637,6 +1805,8 @@ class SyncScheduler(
         // per-realm cursor — the personal `lastSyncTimestamp` is never touched by
         // shared traffic. The verdicts were computed by the `evaluate()` above.
         pullSharedRealms()
+        // A pull is where a block first holds a service: say so now, not on the next tick.
+        schemaPullFence.publishHold()
 
         // 3. Service piggyback checks (see [addSyncCycleHook]). Self-gating
         // and isolated: one failing hook neither breaks the cycle nor the
@@ -1768,6 +1938,7 @@ class SyncScheduler(
         // tick) leaves `previousOnline` untouched.
         if (previousOnline == false && tickOnline == true) {
             entitlementBackoff.reset()
+            sharedPushHold.releaseAll()
             retryContentEntitlement()
             // The network came back: a content plane waiting out the outage tries again (§5.7).
             retryContentPlane()
@@ -2086,19 +2257,19 @@ class SyncScheduler(
     /** ⭐ `content-plane-cr2-b3-wire-spec.md` §11: one tagger (one HKDF per realm) for every shared-realm drain. */
     private val sharedPropertyTags = ContentPropertyTagger(syncManager) { realmRegistry }
 
+    /** Test seam: end [realmId]'s refusal window. */
+    internal fun resetSharedRealmBackoffForTest(realmId: String) {
+        realmRegistry?.runtimeFor(realmId)?.let { sharedRealmBackoff[it.context.deviceId]?.onCleared() }
+    }
+
     /**
      * Push each shared realm's per-realm outbound queue to that realm's own
      * relay. Unlike the personal drain, this calls the realm's
      * [org.tenshu.sync.common.SyncRelay] directly (not the DI `PushBlock` op,
      * which is bound to the personal relay) — so a shared realm's blocks reach
      * its own ownerId stream, isolated from the personal one. Failed pushes stay
-     * queued for the next tick.
+     * queued: for the next tick, or for the end of [sharedPushHold] after an entitlement refusal.
      */
-    /** Test seam: end [realmId]'s refusal window. */
-    internal fun resetSharedRealmBackoffForTest(realmId: String) {
-        realmRegistry?.runtimeFor(realmId)?.let { sharedRealmBackoff[it.context.deviceId]?.onCleared() }
-    }
-
     internal suspend fun drainSharedRealms() {
         val registry = realmRegistry ?: return
         // A device that started locked could not open its realms until now.
@@ -2108,15 +2279,23 @@ class SyncScheduler(
             // A realm that refused this device's token refuses its pushes too. Restore brings such a
             // realm back on every start, so without this each queued block is a doomed request per tick.
             if (sharedRealmBackoff[runtime.context.deviceId]?.isBackingOff() == true) return@forEach
+            val realmId = runtime.context.ownerId
+            if (sharedPushHold.isHolding(realmId)) return@forEach
+            val refusalsAtStart = sharedPushHold.refusals(realmId)
             val relay = runtime.relay ?: return@forEach
-            val ref = sharedPendingBlocksRef(runtime.context.ownerId)
+            val ref = sharedPendingBlocksRef(realmId)
+            // Before this realm's first drain: nothing queued under an older schema is pushed
+            // as it was sealed. ⚠ A failed repair never costs the realm its drain.
+            try {
+                pendingBlockRestamper.restampShared(realmId, ref, runtime.context)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                println("SyncScheduler -> shared realm queue repair failed; draining as queued: $t")
+            }
             val pending = sessionContext.database.getArrayData(ref) ?: return@forEach
-            // ⚠ This drain has NO backoff of its own: a shared realm's entitlement belongs to that
-            // realm's owner, so the personal `entitlementBackoff` would be the wrong instance to
-            // consult and a per-realm one is a design question (recorded in tech-debt). What it can
-            // do cheaply is refuse to fan out: a rejection is realm-wide, so stop this realm's pass
-            // at the first one and let the next tick retry, rather than emitting one doomed request
-            // per queued block. Other realms in the loop are unaffected.
+            // A rejection is realm-wide, so this realm's pass stops at the first one rather than emitting one
+            // doomed request per queued block. Other realms in the loop are unaffected.
             for (data in pending.toList()) {
                 // ⚠ A realm unregistered mid-pass — "Forget this device" (§7i.5) — pushes nothing
                 // more under the identity it was registered with.
@@ -2129,13 +2308,23 @@ class SyncScheduler(
                     .wireEdges(block, PendingBlockEdgeStore(sessionContext).edgesOf(block.blockId.get()))
                     ?: continue
                 when (val outcome = pushSharedResolving(registry, runtime.context.ownerId, relay, block, edges)) {
-                    SharedPush.Accepted, SharedPush.Dropped -> retireBlock(ref, block)
+                    SharedPush.Accepted -> {
+                        sharedPushHold.accepted(realmId, refusalsAtStart)
+                        retireBlock(ref, block)
+                    }
+                    SharedPush.Dropped -> retireBlock(ref, block)
                     SharedPush.Held -> Unit
                     is SharedPush.Failed -> {
                         val doomed = TenshuException(outcome.error)
                         // §6.2: an owner device that has not heard of a stop learns it from the refusal.
                         if (doomed.isRealmStoppedRejection()) registry.onRealmStopped(runtime.context.ownerId)
-                        if (doomed.isEntitlementRejection() || doomed.isRelayUnauthorized()) break
+                        if (doomed.isEntitlementRejection()) {
+                            if (sharedPushHold.refused(realmId)) {
+                                println("SyncScheduler -> shared realm $realmId refuses pushes for entitlement; backing off")
+                            }
+                            break
+                        }
+                        if (doomed.isRelayUnauthorized()) break
                     }
                 }
             }
@@ -2289,7 +2478,10 @@ class SyncScheduler(
             }
             runtime.cursor = response.nextCursor.get()
             // GR-7's caught-up gate: applied, cursor moved, and nothing more waiting.
-            runtime.pulls.finish(pullToken, complete = !PullOutcome.isFullPage(blocks.size))
+            runtime.pulls.finish(
+                pullToken,
+                complete = !PullOutcome.isFullPage(blocks.size) && schemaHold?.keepsUnappliedRows(runtime.context.ownerId) != true,
+            )
             // A shared realm needs no ceiling arithmetic (unlike the personal pull): it has
             // one lane, so the relay's page cap just makes this a prefix and the cursor lands
             // on the last block actually delivered. Only ask for another tick, so a large
@@ -2774,9 +2966,14 @@ class SyncScheduler(
             mergedLaneSupported = false
             return pullSeparateLanes()
         }
-        val advanced = max(since, outcome.cursor)
-        syncManager.lastSyncTimestamp = advanced
-        syncManager.lastTombstoneSyncTimestamp = advanced
+        // ⚠⚠ Only a pull that was answered moves the cursors. [since] was read before the request: written
+        // back after a failed one, it lands in whatever store is there now, wiped or not, and a cursor
+        // above zero with no first-pull marker reads as a store that has pulled its history.
+        if (outcome.answered) {
+            val advanced = max(since, outcome.cursor)
+            syncManager.lastSyncTimestamp = advanced
+            syncManager.lastTombstoneSyncTimestamp = advanced
+        }
         return ForwardPull(backlog = outcome.hasMore, answered = outcome.answered)
     }
 
@@ -2811,8 +3008,9 @@ class SyncScheduler(
         val tombstonesSince = syncManager.lastTombstoneSyncTimestamp
         val blocks = pullChanges(blocksSince)
         val tombstones = pullTombstones(tombstonesSince)
-        syncManager.lastSyncTimestamp = max(blocksSince, blocks.cursor)
-        syncManager.lastTombstoneSyncTimestamp = max(tombstonesSince, tombstones.cursor)
+        // ⚠ As in [pullMergedLog]: a lane that was not answered writes nothing.
+        if (blocks.answered) syncManager.lastSyncTimestamp = max(blocksSince, blocks.cursor)
+        if (tombstones.answered) syncManager.lastTombstoneSyncTimestamp = max(tombstonesSince, tombstones.cursor)
         return ForwardPull(
             backlog = blocks.truncated || tombstones.truncated,
             // BOTH lanes: a block page that arrived beside a tombstone page that failed is not a
@@ -3097,6 +3295,9 @@ class SyncScheduler(
     }
 
     private companion object {
+        /** Ledger blocks handed back per realm per slice: see [replayHeldBlocks]. */
+        const val HELD_REPLAY_PER_SLICE = 64
+
         /** Pushed-tombstone ids dropped per array rewrite — see [drainPendingTombstones]. */
         const val DRAIN_REMOVE_BATCH = 100
 

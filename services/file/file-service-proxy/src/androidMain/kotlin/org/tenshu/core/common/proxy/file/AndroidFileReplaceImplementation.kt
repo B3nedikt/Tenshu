@@ -1,5 +1,6 @@
 package org.tenshu.core.common.proxy.file
 
+import org.tenshu.core.number.TInteger
 import org.tenshu.core.Data
 import org.tenshu.core.TResult
 import org.tenshu.core.TString
@@ -11,16 +12,14 @@ import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.read
 import org.tenshu.core.file.system.ReplaceSourceFile
-import org.tenshu.file.impl.UploadFileImplementation
 import org.tenshu.file.proxy.MotionThumbnailRenderer
 import org.tenshu.files.util.ParcelFileDescriptorCache
 import org.tenshu.storage.proxy.StorageCapacityHolder
 import org.tenshu.sync.common.SyncBlockEmitterHolder
-import java.io.FileInputStream
 
 /** Android counterpart of [org.tenshu.file.impl.ReplaceFileImplementation]:
- *  reads bytes from the cached FD then delegates to the shared upload core
- *  with `replaceExisting = true` (in-place overwrite, no tombstone). */
+ *  the descriptor is read as [AndroidFileUploadImplementation] reads it, by range where it is a
+ *  plain file, and stored with `replaceExisting = true` (in-place overwrite, no tombstone). */
 internal class AndroidFileReplaceImplementation(
     private val fileDatabase: FileDatabase,
     private val fileDescriptorCache: ParcelFileDescriptorCache,
@@ -41,29 +40,20 @@ internal class AndroidFileReplaceImplementation(
         val parentPath: TString = params.read(ReplaceSourceFile.Params.PARENT_PATH)
         val fileName: TString = params.read(ReplaceSourceFile.Params.FILE_NAME)
         val uri: TString = params.read(ReplaceSourceFile.Params.URI)
+        // The replacing file's own date — see `ReplaceFile`. Absent, the content is stamped `now`.
+        val sourceModifiedAt: Long? = (params?.get(ReplaceSourceFile.Params.SOURCE_MODIFIED_AT) as? TInteger)?.get()
 
-        // Sender-scoped, and consumed on read — see the twin in AndroidFileUploadImplementation.
-        val clientId = sessionContext.clientId
-            ?: error("Replace has no client identity — refusing to read a descriptor for ${uri.get()}")
-        val parcelFileDescriptor = fileDescriptorCache.getFrom(clientId, uri.get())
-            ?: error("File descriptor not found for ${uri.get()}")
-
-        val fileBytes = try {
-            FileInputStream(parcelFileDescriptor.fileDescriptor)
-                .use(FileInputStream::readBytes)
-        } finally {
-            fileDescriptorCache.removeFrom(clientId, uri.get())
-        }
-
-        val result = UploadFileImplementation(
-            fileDatabase, syncBlockEmitterHolder, deviceId, storageCapacityHolder,
+        val result = AndroidFileUploadImplementation(
+            fileDatabase, fileDescriptorCache, syncBlockEmitterHolder, deviceId, storageCapacityHolder,
             motionThumbnailRenderer = motionThumbnailRenderer,
         ).uploadFile(
             sessionContext = sessionContext,
             parentPath = parentPath.get(),
             fileName = fileName.get(),
-            data = fileBytes,
-            replaceExisting = true
+            contentUri = uri.get(),
+            clientSourceModifiedAt = sourceModifiedAt,
+            replaceExisting = true,
+            dateFromDescriptor = false,
         )
         if (result is TResult.Failure<*>) {
             throw TenshuException(result.error)

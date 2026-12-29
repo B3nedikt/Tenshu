@@ -68,7 +68,7 @@ jobs:
           apt-get install -y -qq --no-install-recommends \
             openjdk-21-jdk-headless git ca-certificates curl unzip python3
 
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
       # The plugin fetches the platform and build-tools by itself once the licence is accepted.
       # ⚠ Writing this hash IS accepting the Android SDK licence, for this run.
@@ -153,7 +153,7 @@ jobs:
             echo "R8: \`$(grep -h '^android.r8.versionOverride' gradle.properties || echo "the plugin's own")\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: ${{ inputs.app }}-${{ inputs.version_code }}-linux
           path: out/

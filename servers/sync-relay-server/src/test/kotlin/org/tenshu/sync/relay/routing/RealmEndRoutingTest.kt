@@ -32,6 +32,8 @@ import org.tenshu.sync.relay.RealmEnds
 import org.tenshu.sync.relay.RelayConfig
 import org.tenshu.sync.relay.auth.KnownDevicesStore
 import org.tenshu.sync.relay.auth.MasterDelegationVerifier
+import org.tenshu.sync.relay.mailbox.ContentBlobRegistry
+import org.tenshu.sync.relay.mailbox.ContentBlobStore
 import org.tenshu.sync.relay.mailbox.MembershipStore
 import org.tenshu.sync.relay.mailbox.RealmEndRegistry
 import org.tenshu.sync.relay.mailbox.RealmEndStore
@@ -77,6 +79,7 @@ class RealmEndRoutingTest {
     private fun ApplicationTestBuilder.relay(
         issuer: Boolean = false,
         membership: org.tenshu.sync.relay.mailbox.MembershipRegistry = MembershipStore(),
+        content: ContentBlobRegistry = ContentBlobStore(),
     ): Relay {
         val relay = Relay(RealmEndStore(), KnownDevicesStore(), RealmStore())
         application {
@@ -88,6 +91,7 @@ class RealmEndRoutingTest {
                 knownDevices = relay.devices,
                 realmStore = relay.realms,
                 membershipStore = membership,
+                contentBlobStore = content,
                 realmEndStore = relay.records,
                 realmEndClock = { now },
                 realmEndsReady = { relay.ends = it },
@@ -436,7 +440,7 @@ class RealmEndRoutingTest {
     fun aShareOwnersPersonalToken_neverWitnessesTheShare_whichStillStops() = testApplication {
         val relay = relay(issuer = true)
         bootstrap()
-        val recorder = org.tenshu.sync.relay.auth.AccountWitnessRecorder(relay.witnesses)
+        val recorder = org.tenshu.sync.relay.auth.AccountWitnessRecorder(relay.witnesses) { _, _ -> true }
         val nowSec = System.currentTimeMillis() / 1000
         val personalToken = org.tenshu.core.common.security.EntitlementTokenClaims(
             ownerId = "personal-realm-of-the-owner",
@@ -667,6 +671,138 @@ class RealmEndRoutingTest {
 
     // ---- the hold, and after it -----------------------------------------------------------------------------
 
+    /**
+     * ⚠⚠ Deleting a share's bytes takes as long as the blob store does, and a cancel takes the same lock on a thread that
+     * answers requests, before it checks any signature. One that arrives meanwhile is told the realm is gone.
+     */
+    @Test
+    fun aCancelWhileTheBytesAreDeleted_isAnsweredAtOnce_thatTheRealmIsErased() = testApplication {
+        lateinit var ends: RealmEnds
+        var answer: RealmEnds.CancelOutcome? = null
+        val answered = java.util.concurrent.CountDownLatch(1)
+        var inTime = false
+        val content = ContentBlobStore()
+        val relay = relay(
+            content = object : ContentBlobRegistry by content {
+                override fun eraseOwnerBytes(ownerId: String): ContentBlobRegistry.ReclaimResult {
+                    val signature = stubEd25519Signature(masterKey, RealmDeletionCancel.message(realmId, 5_000L))
+                    kotlin.concurrent.thread {
+                        answer = ends.cancel(RealmDeletionCancel(realmId, 5_000L, signature))
+                        answered.countDown()
+                    }
+                    inTime = answered.await(10, java.util.concurrent.TimeUnit.SECONDS)
+                    return content.eraseOwnerBytes(ownerId)
+                }
+            },
+        )
+        bootstrap()
+        admit()
+        stop(deletedAt = 5_000L)
+        ends = relay.ends
+        now += hold
+
+        assertEquals(1, ends.sweep())
+
+        assertTrue(inTime, "the cancel waited for the blob store")
+        assertEquals(RealmEnds.CancelOutcome.ERASED, answer)
+        assertEquals(RealmEndRegistry.State.ERASED, relay.records.get(realmId)!!.state)
+    }
+
+    /** ⚠⚠ Commerce re-posts a stop every pass. Settling the record then would leave the bytes to nobody. */
+    @Test
+    fun aRePostedStop_doesNotEndTheRetriesOfAnErasureWhoseBytesFailed() = testApplication {
+        var attempts = 0
+        val content = ContentBlobStore()
+        val relay = relay(
+            content = object : ContentBlobRegistry by content {
+                override fun eraseOwnerBytes(ownerId: String): ContentBlobRegistry.ReclaimResult {
+                    if (attempts++ == 0) error("bucket unreachable")
+                    return content.eraseOwnerBytes(ownerId)
+                }
+            },
+        )
+        bootstrap()
+        admit()
+        stop(deletedAt = 5_000L)
+        now += hold
+        assertEquals(0, relay.ends.sweep())
+
+        assertEquals("erased", json(stop(deletedAt = 5_000L))["state"]!!.jsonPrimitive.content, "its rows are gone")
+        assertEquals(HttpStatusCode.Gone, cancel(deletedAt = 5_000L).status)
+
+        assertEquals(1, relay.ends.sweep())
+        assertEquals(2, attempts)
+        assertEquals(RealmEndRegistry.State.ERASED, relay.records.get(realmId)!!.state)
+    }
+
+    /**
+     * ⚠⚠ Each try against a blob store that is down waits with the database lock held, so a pass gives up after two in a
+     * row. ⚠ And the two that failed go last next time, or two realms that can never be erased would keep all others.
+     */
+    @Test
+    fun twoErasuresFailingInARow_endThePass_andGoLastInTheNext() = testApplication {
+        val tried = mutableListOf<String>()
+        var down = true
+        val content = ContentBlobStore()
+        val relay = relay(
+            content = object : ContentBlobRegistry by content {
+                override fun eraseOwnerBytes(ownerId: String): ContentBlobRegistry.ReclaimResult {
+                    tried += ownerId
+                    if (down || ownerId < "c") error("bucket unreachable")
+                    return content.eraseOwnerBytes(ownerId)
+                }
+            },
+        )
+        bootstrap()
+        val all = listOf("a", "b", "c", "d")
+        for (id in all) {
+            relay.records.put(
+                RealmEndRegistry.Record(
+                    realmId = id, masterPublicKey = byteArrayOf(1), deletedAt = 1L, signature = byteArrayOf(1),
+                    erasesAt = now, state = RealmEndRegistry.State.HOLDING, erasedAt = null, cancelledThrough = null,
+                ),
+            )
+        }
+
+        assertEquals(0, relay.ends.sweep())
+        assertEquals(2, tried.size)
+        val failed = tried.toSet()
+
+        down = false
+        tried.clear()
+        relay.ends.sweep()
+        assertEquals(all.toSet() - failed, tried.take(2).toSet(), "the ones that failed go last")
+        relay.ends.sweep()
+        assertEquals(listOf("c", "d"), all.filter { relay.records.get(it)!!.state == RealmEndRegistry.State.ERASED })
+    }
+
+    /** ⚠⚠ One timeout must not put a realm behind two that can never be erased for as long as the relay runs. */
+    @Test
+    fun aRealmThatFailedOnce_isErased_whileTwoOthersNeverCanBe() = testApplication {
+        val failsOnce = mutableSetOf("c")
+        val content = ContentBlobStore()
+        val relay = relay(
+            content = object : ContentBlobRegistry by content {
+                override fun eraseOwnerBytes(ownerId: String): ContentBlobRegistry.ReclaimResult {
+                    if (ownerId < "c" || failsOnce.remove(ownerId)) error("bucket unreachable")
+                    return content.eraseOwnerBytes(ownerId)
+                }
+            },
+        )
+        bootstrap()
+        for (id in listOf("a", "b", "c")) {
+            relay.records.put(
+                RealmEndRegistry.Record(
+                    realmId = id, masterPublicKey = byteArrayOf(1), deletedAt = 1L, signature = byteArrayOf(1),
+                    erasesAt = now, state = RealmEndRegistry.State.HOLDING, erasedAt = null, cancelledThrough = null,
+                ),
+            )
+        }
+        repeat(4) { relay.ends.sweep() }
+        assertEquals(emptySet(), failsOnce, "it was tried, and failed")
+        assertEquals(RealmEndRegistry.State.ERASED, relay.records.get("c")!!.state)
+    }
+
     @Test
     fun theSweepErasesOnlyPastTheHold_andTheRecordSurvivesTheErasure() = testApplication {
         val relay = relay()
@@ -703,7 +839,8 @@ class RealmEndRoutingTest {
     /**
      * ⚠⚠ Finding 6 of the share lifecycle's final review: a closure erased the realm on its master proof while a stop
      * held. The stop route and the cancel both say `erased`, so no owner device waits out a hold on nothing or restores a
-     * realm the relay no longer has; the record is marked as the sweep would have.
+     * realm the relay no longer has. ⚠ The record itself still says HOLDING, or the sweep would not come for bytes the
+     * closure could not delete.
      */
     @Test
     fun aRealmAClosureErasedDuringTheHold_isErased_toTheStopAndToTheCancel() = testApplication {
@@ -715,12 +852,15 @@ class RealmEndRoutingTest {
 
         val cancelled = cancel(deletedAt = 5_000L)
         assertEquals(HttpStatusCode.Gone, cancelled.status, cancelled.bodyAsText())
-        assertEquals(RealmEndRegistry.State.ERASED, relay.records.get(realmId)!!.state)
-        assertEquals(now, relay.records.get(realmId)!!.erasedAt)
 
         val again = stop(deletedAt = 5_000L)
         assertEquals(HttpStatusCode.OK, again.status, again.bodyAsText())
         assertEquals("erased", json(again)["state"]!!.jsonPrimitive.content)
+
+        now += hold
+        assertEquals(1, relay.ends.sweep())
+        assertEquals(RealmEndRegistry.State.ERASED, relay.records.get(realmId)!!.state)
+        assertEquals(now, relay.records.get(realmId)!!.erasedAt)
     }
 
     /** The stop route alone, before any cancel: a held stop re-posted after a closure's erasure is `erased`. */
@@ -736,7 +876,6 @@ class RealmEndRoutingTest {
 
         assertEquals(HttpStatusCode.OK, again.status, again.bodyAsText())
         assertEquals("erased", json(again)["state"]!!.jsonPrimitive.content)
-        assertEquals(RealmEndRegistry.State.ERASED, relay.records.get(realmId)!!.state)
         val answer = standing("""{"realmId":"$realmId","masterPublicKey":"${b64(masterKey)}"}""")
         assertTrue(answer["erased"]!!.jsonPrimitive.boolean, "standing now says so with the signed stop")
     }

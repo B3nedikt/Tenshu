@@ -81,6 +81,23 @@ applies in Vite `DEV`. So:
   the compose `build.args`. A *prebuilt* image ignores `relay_url` (it's already
   baked in) — cut the image against the right relay instead.
 
+## The site may not be ahead of the released apps
+
+⚠⚠ The site ships in minutes and the apps in days. If it records a newer data version than the
+released apps declare, its first such write stops **every** app of that account from receiving
+anything until the app is updated ([`core-schema-evolution.md`](../proposals/core-schema-evolution.md)
+§7.12). Both image scripts therefore run `scripts/check-web-schema-versions.py` first and refuse;
+run it yourself before an on-box build. It compares with the commit in `store/released-apps.json`. When it refuses:
+
+- **Only operations changed, or only new types were added:** add the service to `WebVersionCaps.kt`, naming the new types (none for operations).
+- **The type that changed is only what an operation returns:** read where its values go, then name it in the script's `RETURNED_ONLY`.
+- **An existing layout changed, or a constant or `valueProperty` was added:** release the apps first, then update `store/released-apps.json`.
+
+⚠ Rolling the site back is not a way out. A browser store written by newer code is wiped by older code
+(`StoreSchemaMigrator`), and an account already raised stays raised.
+
+`WEB_AHEAD_OF_APPS=1` skips the check, for the dev lab, whose apps come from the same commit.
+
 ## Hiding the site before launch (construction gate)
 
 To keep the apex behind a "putting on the finishing touches" curtain before marketing,
@@ -201,7 +218,8 @@ curl -fsS https://<domain>/      # => the apex index.html
 > it's available (`workflow_dispatch`) for the native-speed build.
 
 **Deploy it:** [`deploy/redeploy-apex.sh <apex_ip> [tag]`](../../deploy/redeploy-apex.sh)
-SSHes in, `docker compose pull`s the image, and restarts the stack. Pin the short
+SSHes in, `docker compose pull`s the image, restarts the stack, and fails if the box then does not
+serve the page over HTTPS. Pin the short
 sha rather than `:latest` so you know exactly what's running and can roll back.
 
 **GHCR auth on the box:** if the package is private (GHCR's default), log the

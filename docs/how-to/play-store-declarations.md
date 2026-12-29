@@ -46,11 +46,12 @@ beyond the manifest.
 | mia | `RECORD_AUDIO` | no (disclosure) | dictation with the on-device recogniser only; no audio leaves the device |
 | contacts | `READ_CONTACTS` | no (disclosure) | the app *is* a contacts app |
 | control, drive | `CAMERA` | no (disclosure) | QR scanning only — device pairing (Control) and contact-invite redemption (Drive); no photo capture |
-| control | `SCHEDULE_EXACT_ALARM` | no | ⚠ the gated one is `USE_EXACT_ALARM`, which we do **not** declare |
+| control | `SCHEDULE_EXACT_ALARM` | no | the gated one is `USE_EXACT_ALARM`, which Control does not declare |
+| calendar | `USE_EXACT_ALARM` | **yes** | event reminders at their time; declared in Play Console → App content → *Exact alarm permissions*, core functionality "Calendar" (answered 2026-12-28). ⚠ The form appears only once a bundle carrying the permission is on a track, and an upload is refused with HTTP 403 until then: upload that first bundle as a draft |
 | all | — | **Data safety form** | every app, regardless of permissions (§6) |
 
 ⚠ Not declared anywhere, and worth keeping that way: `QUERY_ALL_PACKAGES`, `MANAGE_EXTERNAL_STORAGE`,
-`USE_EXACT_ALARM`, `NEARBY_WIFI_DEVICES`, `READ_PHONE_STATE`. Each carries its own
+`NEARBY_WIFI_DEVICES`, `READ_PHONE_STATE`. Each carries its own
 policy gate, and none is needed.
 
 ---

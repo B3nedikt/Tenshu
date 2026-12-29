@@ -14,9 +14,13 @@ import app.tenshu.fit.shared.resources.fit_control_not_installed_unpublished
 import app.tenshu.fit.shared.resources.fit_control_open_action
 import app.tenshu.fit.shared.resources.fit_control_unreachable_text
 import app.tenshu.fit.shared.resources.fit_fenced_update_both
+import app.tenshu.fit.shared.resources.fit_held_update_both
 import app.tenshu.fit.shared.resources.fit_fenced_update_unknown
+import app.tenshu.fit.shared.resources.fit_held_update_unknown
 import app.tenshu.fit.shared.resources.fit_fenced_update_control
+import app.tenshu.fit.shared.resources.fit_held_update_control
 import app.tenshu.fit.shared.resources.fit_fenced_update_this_app
+import app.tenshu.fit.shared.resources.fit_held_update_this_app
 import app.tenshu.fit.shared.resources.fit_skew_update_both
 import app.tenshu.fit.shared.resources.fit_skew_update_control
 import app.tenshu.fit.shared.resources.fit_skew_update_this_app
@@ -87,6 +91,15 @@ fun ControlUnreachableBanner(
             // wrong under route 1 and "update Fit" is wrong on Android and desktop, so the honest
             // line points at Tenshu on this device without picking a binary.
             null -> stringResource(Res.string.fit_fenced_update_unknown)
+        }
+        is UnreachableReason.Held -> when (reason.update) {
+            UpdateTarget.CONTROL -> stringResource(Res.string.fit_held_update_control)
+            UpdateTarget.THIS_APP -> stringResource(Res.string.fit_held_update_this_app)
+            UpdateTarget.BOTH -> stringResource(Res.string.fit_held_update_both)
+            // ⚠⚠ No host declared itself. Name nothing rather than guess: "update Control" is
+            // wrong under route 1 and "update Fit" is wrong on Android and desktop, so the honest
+            // line points at Tenshu on this device without picking a binary.
+            null -> stringResource(Res.string.fit_held_update_unknown)
         }
         // ⚠ Normally behind the wall (ADR 0025 §Decision 8); worded anyway, never as an outage.
         // Never reaches a banner — the root shows AppControlCheckingGate first (ADR 0025 §8.6).

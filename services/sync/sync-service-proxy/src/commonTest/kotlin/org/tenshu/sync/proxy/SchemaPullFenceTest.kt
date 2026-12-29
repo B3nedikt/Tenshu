@@ -87,7 +87,12 @@ private val fenceTestModule = tModule {
     trait(THING_SCHEMA, THING_DATA_ID) { context, schema ->
         StringDataIdProviderImpl(context, schema as StringDataIdProviderSchema)
     }
-    registerService(service(id = FENCE_SERVICE_ID, version = FENCE_SERVICE_VERSION))
+    // ⚠ The API version is deliberately ahead: the fence compares the realm's epoch with this
+    // device's DATA version. Read as the API version, an epoch one above the data version would
+    // no longer fence (`core-schema-fence-relaxation.md` §3.3).
+    registerService(
+        service(id = FENCE_SERVICE_ID, version = FENCE_SERVICE_VERSION, apiVersion = FENCE_SERVICE_VERSION + 4)
+    )
 }
 
 /**

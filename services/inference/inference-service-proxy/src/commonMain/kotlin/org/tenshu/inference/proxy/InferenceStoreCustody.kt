@@ -206,6 +206,13 @@ class InferenceStoreCustody(
      * be handed it here, and `eraseAtRest`'s caller its file.
      */
     private val textIndex: TextIndex? = null,
+    /**
+     * Stops the pass that writes the vectors, and waits for it: what a fingerprint change asks, since
+     * it clears the vectors alone. ⚠ An owner whose [cancelPass] also stops a document pass
+     * (`photos-ios-text-search.md` PTS-D3) supplies the narrower one here, or a model's arrival stops
+     * a text pass whose index nothing is clearing.
+     */
+    private val cancelVectorPass: suspend () -> Unit = cancelPass,
 ) : InferenceStoreGate {
 
     override suspend fun open(fromPass: Boolean): Boolean = ensureCurrentRealm(fromPass)
@@ -353,7 +360,7 @@ class InferenceStoreCustody(
                 // ⚠ Only when something is about to be cleared: [usable] is read per image, and a
                 // check that changes nothing must not blink it.
                 realmState = InferenceStoreState.Unchecked
-                if (!fromPass) cancelPass()
+                if (!fromPass) cancelVectorPass()
                 embeddings.clear()
             }
             files.writeRawByteArray(

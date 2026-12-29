@@ -3,9 +3,6 @@ package app.tenshu.contacts.ui.components
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -23,6 +20,7 @@ import app.tenshu.contacts.shared.resources.contacts_edit_note
 import app.tenshu.contacts.shared.resources.contacts_edit_organisation
 import app.tenshu.contacts.shared.resources.contacts_edit_preserves_note
 import app.tenshu.contacts.ui.screens.detail.DetailFieldKind
+import app.tenshu.ui.chrome.AppDialog
 import app.tenshu.ui.input.AppTextField
 import app.tenshu.ui.theme.spacing
 import org.jetbrains.compose.resources.stringResource
@@ -51,12 +49,11 @@ fun ContactDetailsEditor(
     onSave: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    AppDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(Res.string.contacts_edit_details_title)) },
-        text = {
+        title = stringResource(Res.string.contacts_edit_details_title),
+        content = {
             Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.s),
             ) {
                 details.phones.forEachIndexed { index, field ->

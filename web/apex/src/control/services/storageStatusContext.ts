@@ -28,6 +28,8 @@ export interface StorageStatusResult {
    * gauge sit at zero looking authoritative.
    */
   readonly settled: boolean
+  /** The `revision` the last finished read was for; null before the first. */
+  readonly answered: number | null
 }
 
 /**
@@ -36,7 +38,7 @@ export interface StorageStatusResult {
  */
 export function useStorageStatus(revision = 0): StorageStatusResult {
   const read = useContext(StorageStatusContext)
-  const [result, setResult] = useState<StorageStatusResult>({ status: null, settled: false })
+  const [result, setResult] = useState<StorageStatusResult>({ status: null, settled: false, answered: null })
 
   useEffect(() => {
     if (read === null) return
@@ -48,13 +50,13 @@ export function useStorageStatus(revision = 0): StorageStatusResult {
     // flickering the card back through "Checking…".
     void read()
       .then(status => {
-        if (!cancelled) setResult({ status, settled: true })
+        if (!cancelled) setResult({ status, settled: true, answered: revision })
       })
       .catch(() => {
         // ⚠ A failed read settles as "no storage", never as a zeroed gauge: the
         // card's other states already say something true, and an error banner
         // for a display-only figure would be louder than the fact deserves.
-        if (!cancelled) setResult({ status: null, settled: true })
+        if (!cancelled) setResult({ status: null, settled: true, answered: revision })
       })
     return () => {
       cancelled = true
@@ -64,6 +66,6 @@ export function useStorageStatus(revision = 0): StorageStatusResult {
   // Derived at render, not written from the effect: with no reader configured
   // there is nothing to wait for, and a card that never settles is
   // indistinguishable from one still loading.
-  if (read === null) return { status: null, settled: true }
+  if (read === null) return { status: null, settled: true, answered: revision }
   return result
 }

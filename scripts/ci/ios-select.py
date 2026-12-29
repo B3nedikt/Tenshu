@@ -34,7 +34,7 @@ import affected_modules  # noqa: E402
 
 # ⚠⚠ Together exactly `ios-smoke.sh --build-only`'s default list; the workflow checks it. Drive
 # and Photos (the slowest shells) sit in different halves.
-HALVES = ["control drive fit timeline maps", "photos contacts home mia calendar"]
+HALVES = ["control drive fit timeline maps", "photos contacts home mia calendar mail"]
 APPS = [a for half in HALVES for a in half.split()]
 # This lane's own machinery: a change here can change what any job does.
 FULL_IF = [".github/workflows/ios.yml", "scripts/ci/", "scripts/ios-smoke.sh", "scripts/ios-build-sdk.sh",

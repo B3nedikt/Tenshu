@@ -32,6 +32,7 @@ internal sealed class Notifier
     private const string PairingTag = "pairing";
     private const string FenceTag = "schemaFence";
     private const string ReminderGroup = "reminder";
+    private const string FeatureSetupGroup = "featureSetup";
     private const string OpenArgument = "action=openControl";
 
     private static Strings S => Strings.Current;
@@ -47,6 +48,8 @@ internal sealed class Notifier
     /// <summary>Reminder keys this process showed at once because they were already due.</summary>
     private readonly HashSet<string> _shownNow = [];
     private readonly HashSet<string> _requests = [];
+    /// <summary>Setup keys this process posted. A notice still served after a restart is posted once more and replaces.</summary>
+    private readonly HashSet<string> _featureSetups = [];
     private string? _pairing;
     /// <summary>Null until this process's first known verdict: a previous agent's alert may still be on screen.</summary>
     private bool? _fenceAlerted;
@@ -116,6 +119,19 @@ internal sealed class Notifier
         }
         _requests.Clear();
         _requests.UnionWith(currentTags);
+    }
+
+    /// <summary>
+    /// "Photos turned on features" (photos-feature-onboarding.md §25, OB-D6): each setup an app asked for, posted once.
+    /// Nothing is withdrawn when one ages out of the daemon's ten-minute window: it is history the user may still read.
+    /// </summary>
+    public void ReconcileFeatureSetups(JsonObject result)
+    {
+        foreach (var (key, id, title) in TrayState.FeatureSetupNotices(result))
+        {
+            if (!_featureSetups.Add(key)) continue;
+            if (_available) Post(Key(id), FeatureSetupGroup, title, S.FeatureSetupBody);
+        }
     }
 
     /// <summary>One slot: the host pairing session is singular. The joiner id is a diff key only, never shown.</summary>

@@ -8,10 +8,12 @@ package app.tenshu.mapregion.app
  *
  * Compose-/`:ui-map`-free by construction (mirrors [RegionTerminus]) so an app's data/VM layer can
  * hold it without pulling the basemap engine; [readRange] is bound to the proxy's `streamRegionRange`
- * op by [RegionTerminus.renderableStream].
+ * op by [RegionTerminus.renderableStream]. [onDevice] is true where the region is downloaded to this
+ * device: the proxy then serves every range from disk, and no read reaches the tile host.
  */
 class RegionStreamHandle(
     val regionId: String,
     val totalSize: Long,
+    val onDevice: Boolean = false,
     val readRange: suspend (offset: Long, length: Int) -> ByteArray?,
 )

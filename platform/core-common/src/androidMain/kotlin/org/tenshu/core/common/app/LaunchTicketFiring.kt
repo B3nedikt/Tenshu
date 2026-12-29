@@ -33,11 +33,17 @@ private fun PendingIntent.fire(): Boolean = try {
     // ⚠ The sender grants its OWN background-activity-start privileges to the ticket. Since
     // Android 14 the creator's are not granted by default, and Control — a background proxy —
     // has none to give anyway; the foreground caller's are the only ones in play.
+    // ⚠ Android 16 split the grant in two and an app targeting 17 must use the new spelling.
+    // `ALLOW_IF_VISIBLE` is the narrow one and the one that fits: the caller is the visible app.
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+            ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOW_IF_VISIBLE
+        } else {
+            @Suppress("DEPRECATION")
+            ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+        }
         val options = ActivityOptions.makeBasic()
-            .setPendingIntentBackgroundActivityStartMode(
-                ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED,
-            )
+            .setPendingIntentBackgroundActivityStartMode(mode)
         send(null, 0, null, null, null, null, options.toBundle())
     } else {
         send()

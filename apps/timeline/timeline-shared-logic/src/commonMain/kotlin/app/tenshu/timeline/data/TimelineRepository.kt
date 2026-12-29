@@ -66,8 +66,18 @@ interface TimelineRepository {
     fun units(): kotlinx.coroutines.flow.Flow<org.tenshu.preference.MeasurementSystem> =
         kotlinx.coroutines.flow.flowOf(org.tenshu.preference.MeasurementSystem.METRIC)
 
-    /** The Home feed — day chapters, newest first. */
+    /**
+     * The Home feed — day chapters, newest first — over a window of recent days that only grows
+     * (`timeline-home-load-performance.md` §7). Every day it shows is exactly what the whole history
+     * would show for that day.
+     */
     fun homeDays(): Flow<List<Day>>
+
+    /** Whether days older than [homeDays]' window exist, so the feed can offer to show them. */
+    fun homeHasOlderDays(): Flow<Boolean> = kotlinx.coroutines.flow.flowOf(false)
+
+    /** Extend [homeDays]' window into older days. A no-op once it reaches the oldest moment. */
+    fun showOlderHomeDays() {}
 
     /** The auto-detected trip suggestion driving the Interlude card, or null once resolved. */
     fun tripSuggestion(): Flow<TripSuggestion?>

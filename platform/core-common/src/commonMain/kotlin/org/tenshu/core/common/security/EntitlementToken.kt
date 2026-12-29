@@ -41,7 +41,29 @@ data class EntitlementTokenClaims(
     val keyId: String? = null,
     /** The [AccountOwnerWitness] of the account this token was minted for; `null` when blinded. */
     val accountWitness: String? = null,
+    /**
+     * The [MailAccountKey] of the account, only in a token asked for with [MailAccountKey.TOKEN_PURPOSE].
+     * ⚠⚠ Never in a token the relay sees: one account's realms could be linked by it.
+     */
+    val mailAccountKey: String? = null,
 )
+
+/**
+ * An opaque value naming one commerce account to the **mail server's address registry**, whatever owner it is bound to
+ * (`mail-private-email-service.md` §3.10 *The address rules, per account*; threat model T-ML-12).
+ *
+ * ⚠⚠ The registry needs what [AccountOwnerWitness] avoids: an account that starts fresh on a new owner is still the
+ * account that holds the address, has its yearly number of new ones, and may take a released one back. So this value is
+ * the same across an account's realms, and is given to the mail server alone.
+ */
+object MailAccountKey {
+    private const val DOMAIN = "tenshu-mail-account-v1"
+
+    /** The `purpose` a token request names to get a token carrying this value. */
+    const val TOKEN_PURPOSE = "mail_address"
+
+    fun of(accountId: String): String = sha256("$DOMAIN\n$accountId".encodeToByteArray()).toHexLower()
+}
 
 /**
  * An opaque value naming one commerce account **for one owner** (threat model T-CB-15).
@@ -168,6 +190,7 @@ fun decodeEntitlementToken(
         expiresAtSec = exp,
         keyId = keyId,
         accountWitness = extractStringClaim(payloadJson, "wit"),
+        mailAccountKey = extractStringClaim(payloadJson, "mail"),
     )
 }
 
@@ -241,7 +264,10 @@ data class AccountClosureClaims(
     val expiresAtSec: Long,
     /** Issuer signing-key id for rotation; `null` = the issuer's default key. */
     val keyId: String? = null,
-    /** The closed account's [AccountOwnerWitness]. The relay erases only for a value it has seen. */
+    /**
+     * The closed account's [AccountOwnerWitness]. The relay erases only for a value it has seen.
+     * In an [AccountClosureScope.MAIL_ADDRESS] record, which the relay does not act on, its [MailAccountKey].
+     */
     val accountWitness: String? = null,
     /**
      * `null` for an account's own (personal) realm; [AccountClosureScope.SHARED_REALM] for a shared realm the closed
@@ -281,6 +307,13 @@ object AccountClosureScope {
 
     /** What members are shown of a [SHARED_REALM] closure: the same realm and closure time, no proof, never actionable. */
     const val SHARED_REALM_NOTICE = "shared_realm_notice"
+
+    /**
+     * A closed account's record for the **mail server** alone (`mail-private-email-service.md` §3.10 *M1b-3 as built*): it
+     * tombstones the account's mail address. ⚠⚠ Inert at the relay, which treats a scope it does not act on as a record
+     * that erases nothing, so commerce may mint it for a contested closure too.
+     */
+    const val MAIL_ADDRESS = "mail_address"
 }
 
 /** Encode and sign [claims]. Header is fixed at `{"alg":"EdDSA","typ":"JWT"}` (alg-pinning). */
@@ -399,7 +432,7 @@ private fun readMasterProof(payloadJson: String): RealmMasterProof? {
     }.getOrNull()
 }
 
-/** Payload uses short JWT-style names: `sub` (ownerId, omitted when blinded), `tier`, `quota`, `iat`, `exp`, `kid`, `wit`. */
+/** Payload uses short JWT-style names: `sub` (ownerId, omitted when blinded), `tier`, `quota`, `iat`, `exp`, `kid`, `wit`, `mail` (`MailAccountKey`). */
 private fun buildEntitlementPayloadJson(claims: EntitlementTokenClaims): String {
     val parts = mutableListOf<String>()
     claims.ownerId?.let { parts += "\"sub\":\"${escapeJson(it)}\"" }
@@ -409,6 +442,7 @@ private fun buildEntitlementPayloadJson(claims: EntitlementTokenClaims): String 
     parts += "\"exp\":${claims.expiresAtSec}"
     claims.keyId?.let { parts += "\"kid\":\"${escapeJson(it)}\"" }
     claims.accountWitness?.let { parts += "\"wit\":\"${escapeJson(it)}\"" }
+    claims.mailAccountKey?.let { parts += "\"mail\":\"${escapeJson(it)}\"" }
     return "{${parts.joinToString(",")}}"
 }
 

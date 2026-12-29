@@ -8,7 +8,7 @@ package org.tenshu.core.common.security
 // Backend per platform:
 //   - JVM (desktop + Android): BouncyCastle's
 //     `org.bouncycastle.crypto.modes.XChaCha20Poly1305`.
-//   - JS: `@noble/ciphers/chacha`'s `xchacha20poly1305`. Same author as
+//   - JS: `@noble/ciphers/chacha.js`'s `xchacha20poly1305`. Same author as
 //     `@noble/curves` / `@noble/hashes` already in core-common.
 //   - iOS: libsodium via cinterop (`CryptoBackendsModule.ios.kt`). CryptoKit
 //     was never an option here twice over: Swift-only, and its `ChaChaPoly`

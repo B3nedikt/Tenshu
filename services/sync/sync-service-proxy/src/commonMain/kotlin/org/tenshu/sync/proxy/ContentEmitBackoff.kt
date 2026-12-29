@@ -126,6 +126,19 @@ class ContentEmitBackoff(
         }
     }
 
+    /**
+     * [emitKey] could not be published for a reason that is this device's or this content's (the bytes are not
+     * there, the relay freed a piece): it waits, and the plane's count is left alone.
+     */
+    fun failedHere(emitKey: String) {
+        val jitter = random.nextDouble()
+        val now = nowMs()
+        update { current ->
+            val failures = (current.waits[emitKey]?.failures ?: 0) + 1
+            current.copy(waits = current.waits + (emitKey to Wait(failures, now + delayFor(failures, jitter))))
+        }
+    }
+
     /** The wait after the [failures]th failure in a row; [jitter] in [0, 1). */
     internal fun delayFor(failures: Int, jitter: Double): Long {
         val exponent = (failures - 1).coerceIn(0, MAX_EXPONENT)

@@ -1,11 +1,16 @@
 package org.tenshu.preference
 
+import org.tenshu.core.number.TInteger
+import org.tenshu.core.TByteArray
+import org.tenshu.core.TBoolean
 import org.tenshu.core.Composite
 import org.tenshu.core.Data
 import org.tenshu.core.TString
 import org.tenshu.core.entity.Entity
 import org.tenshu.core.schema.CompositeSchema
+import org.tenshu.core.schema.UnionType
 import org.tenshu.core.schema.composite
+import org.tenshu.core.schema.unionType
 
 /**
  * Abstract super-composite for every stored preference row. Concrete subtypes
@@ -43,6 +48,20 @@ interface Setting : Composite {
 
     companion object {
         const val ID = "tenshu/preference/setting"
+
+        /**
+         * Every type a preference value may have, on [RealmSetting] and [DeviceSetting] alike:
+         * the primitives, and whatever its owner marked a [PreferenceValue]. A write of anything
+         * else is refused.
+         */
+        val VALUE_HOLDS: UnionType = unionType(
+            TBoolean.Schema,
+            TInteger.Schema,
+            TString.Schema,
+            TByteArray.Schema,
+            PreferenceValue.Schema,
+            PreferenceValue.ConstantRoot,
+        )
 
         val Schema: CompositeSchema = composite(
             id = ID,

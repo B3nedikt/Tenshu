@@ -1,11 +1,12 @@
 package app.tenshu.control.ui.screens.services
 
+import app.tenshu.ui.layout.AppContentMaxWidth
+import androidx.compose.foundation.layout.PaddingValues
+import app.tenshu.ui.layout.AppScrollingPage
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -25,21 +26,28 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.tenshu.control.data.BillingPeriod
+import androidx.compose.ui.platform.testTag
 import app.tenshu.control.data.PublisherAccount
 import app.tenshu.control.shared.resources.Res
-import app.tenshu.control.shared.resources.services_change_identity
 import app.tenshu.control.shared.resources.services_delete_account
 import app.tenshu.control.shared.resources.services_disconnect
 import app.tenshu.control.shared.resources.services_get_more_storage
 import app.tenshu.control.shared.resources.services_identity_email
 import app.tenshu.control.shared.resources.services_identity_rei
 import app.tenshu.control.shared.resources.services_manage_subscription
+import app.tenshu.control.shared.resources.services_plan_billed_by_apple
+import app.tenshu.control.shared.resources.services_plan_ends_on
+import app.tenshu.control.shared.resources.services_plan_paid_until
+import app.tenshu.control.shared.resources.services_plan_renews_on
+import app.tenshu.control.shared.resources.services_plan_renews_on_for
 import app.tenshu.control.shared.resources.services_plan_basic
 import app.tenshu.control.shared.resources.services_plan_free
 import app.tenshu.control.shared.resources.services_plan_label
 import app.tenshu.control.shared.resources.services_plan_premium
 import app.tenshu.control.shared.resources.services_relay_empty_body
 import app.tenshu.control.shared.resources.services_relay_title
+import app.tenshu.control.shared.resources.services_sign_in_ended_body
 import app.tenshu.control.shared.resources.services_sign_in_to_manage
 import app.tenshu.control.shared.resources.services_sign_up
 import app.tenshu.control.shared.resources.services_storage_pending
@@ -50,7 +58,6 @@ import app.tenshu.control.shared.resources.services_synced_manage_hint
 import app.tenshu.control.shared.resources.services_title
 import app.tenshu.control.ui.common.rememberOpenExternalUrlLauncher
 import app.tenshu.ui.chrome.AppTopAppBar
-import app.tenshu.ui.layout.appContentWidth
 import org.jetbrains.compose.resources.stringResource
 import org.tenshu.storage.common.formatStorageBytes
 
@@ -70,7 +77,6 @@ fun ServicesScreen(
     onSignUp: () -> Unit,
     onSignIn: () -> Unit,
     onGetMoreStorage: () -> Unit,
-    onChangeIdentityMethod: () -> Unit,
     onDisconnect: () -> Unit,
     /** Opens the account-deletion flow (§9.7). Offered only on a device signed in with an email. */
     onDeleteAccount: (() -> Unit)?,
@@ -87,6 +93,8 @@ fun ServicesScreen(
     val portalUrl by viewModel.portalUrl.collectAsStateWithLifecycle()
     val portalNotice by viewModel.portalNotice.collectAsStateWithLifecycle()
     val portalBusy by viewModel.portalBusy.collectAsStateWithLifecycle()
+    val planPeriod by viewModel.planPeriod.collectAsStateWithLifecycle()
+    val billedBy by viewModel.billedBy.collectAsStateWithLifecycle()
 
     val urlLauncher = rememberOpenExternalUrlLauncher()
     // One-shot: open the returned billing-portal URL, then clear it so a recomposition doesn't reopen.
@@ -103,28 +111,51 @@ fun ServicesScreen(
         onSignUp = onSignUp,
         onSignIn = onSignIn,
         onGetMoreStorage = onGetMoreStorage,
-        onChangeIdentityMethod = onChangeIdentityMethod,
         onDisconnect = onDisconnect,
         onDeleteAccount = onDeleteAccount,
         onManageSubscription = manageSubscriptionAction(
             showManageSubscription = showManageSubscription,
             canOpenBrowser = urlLauncher.canOpen,
             openPortal = viewModel::openBillingPortal,
+            billedBy = billedBy,
+            openPlaySubscriptions = { urlLauncher.open(PLAY_SUBSCRIPTIONS_URL) },
         ),
         portalNotice = portalNotice,
         portalBusy = portalBusy,
+        planPeriod = planPeriod,
+        billedBy = billedBy,
     )
 }
 
 /**
- * The Manage subscription action, or null to hide the button: only where this build may link to
- * the billing portal and a browser can open it.
+ * The Manage subscription action, or null to hide the button. It leads to whoever bills the plan
+ * ([billedBy], commerce's word for it):
+ * - **Not known yet** (null): nowhere. ⚠ Never the portal on a guess: Stripe holds no subscription of
+ *   a store's to cancel.
+ * - **Google**: Play's own subscriptions page, in any build.
+ * - **Apple**: nowhere from here; the card says where instead.
+ * - **Anything else**: the Stripe billing portal, only where this build may link to it.
  */
 internal fun manageSubscriptionAction(
     showManageSubscription: Boolean,
     canOpenBrowser: Boolean,
     openPortal: () -> Unit,
-): (() -> Unit)? = if (showManageSubscription && canOpenBrowser) openPortal else null
+    billedBy: String?,
+    openPlaySubscriptions: () -> Unit,
+): (() -> Unit)? = when {
+    !canOpenBrowser || billedBy == null -> null
+    billedBy == BILLED_BY_GOOGLE -> openPlaySubscriptions
+    billedBy == BILLED_BY_APPLE -> null
+    showManageSubscription -> openPortal
+    else -> null
+}
+
+private const val BILLED_BY_GOOGLE = "Google"
+private const val BILLED_BY_APPLE = "Apple"
+
+/** Where Play lists this app's subscriptions; opens the Play Store app on Android, the site elsewhere. */
+internal const val PLAY_SUBSCRIPTIONS_URL =
+    "https://play.google.com/store/account/subscriptions?package=app.tenshu.control.android"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -132,39 +163,41 @@ fun ServicesScreenContent(
     cardState: ServicesCardState,
     onSignUp: () -> Unit,
     onGetMoreStorage: () -> Unit,
-    onChangeIdentityMethod: () -> Unit,
     onDisconnect: () -> Unit,
     onSignIn: () -> Unit = {},
     onManageSubscription: (() -> Unit)? = null,
     onDeleteAccount: (() -> Unit)? = null,
     portalNotice: String? = null,
     portalBusy: Boolean = false,
+    planPeriod: BillingPeriod? = null,
+    billedBy: String? = planPeriod?.billedBy,
+    nowMs: Long = kotlin.time.Clock.System.now().toEpochMilliseconds(),
 ) {
     Scaffold(topBar = { AppTopAppBar(title = stringResource(Res.string.services_title)) }) { padding ->
-        Box(
-            modifier = Modifier.fillMaxSize().padding(padding),
-            contentAlignment = Alignment.TopCenter,
+        AppScrollingPage(
+            innerPadding = padding,
+            maxWidth = AppContentMaxWidth,
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalAlignment = Alignment.Start,
         ) {
-            Column(
-                modifier = Modifier.fillMaxSize().appContentWidth().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                // Nothing to show only when there is neither funded storage nor a session here.
-                if (cardState.storage == null && !cardState.signedInHere) {
-                    TenshuRelayEmptyCard(onSignUp = onSignUp)
-                } else {
-                    TenshuRelayCard(
-                        cardState = cardState,
-                        onSignIn = onSignIn,
-                        onGetMoreStorage = onGetMoreStorage,
-                        onChangeIdentityMethod = onChangeIdentityMethod,
-                        onDisconnect = onDisconnect,
-                        onManageSubscription = onManageSubscription,
-                        onDeleteAccount = onDeleteAccount,
-                        portalNotice = portalNotice,
-                        portalBusy = portalBusy,
-                    )
-                }
+            // Nothing to show only when there is neither funded storage nor a session here.
+            if (cardState.storage == null && !cardState.signedInHere) {
+                TenshuRelayEmptyCard(onSignUp = onSignUp)
+            } else {
+                TenshuRelayCard(
+                    cardState = cardState,
+                    onSignIn = onSignIn,
+                    onGetMoreStorage = onGetMoreStorage,
+                    onDisconnect = onDisconnect,
+                    onManageSubscription = onManageSubscription,
+                    onDeleteAccount = onDeleteAccount,
+                    portalNotice = portalNotice,
+                    portalBusy = portalBusy,
+                    planPeriod = planPeriod,
+                    billedBy = billedBy,
+                    nowMs = nowMs,
+                )
             }
         }
     }
@@ -201,12 +234,14 @@ private fun TenshuRelayCard(
     cardState: ServicesCardState,
     onSignIn: () -> Unit,
     onGetMoreStorage: () -> Unit,
-    onChangeIdentityMethod: () -> Unit,
     onDisconnect: () -> Unit,
     onManageSubscription: (() -> Unit)?,
     onDeleteAccount: (() -> Unit)?,
     portalNotice: String?,
     portalBusy: Boolean,
+    planPeriod: BillingPeriod?,
+    billedBy: String?,
+    nowMs: Long,
 ) {
     val storage = cardState.storage
     Card(modifier = Modifier.fillMaxWidth()) {
@@ -224,6 +259,39 @@ private fun TenshuRelayCard(
                     text = stringResource(Res.string.services_plan_label, syncedPlanLabelText(storage.plan)),
                     style = MaterialTheme.typography.bodyMedium,
                 )
+                // Only a date that is this plan's, and still ahead: one kept from before commerce went
+                // out of reach must not read "Renews on" a day that has passed.
+                val periodEnd = planPeriod?.takeIf { it.isFor(storage.plan) }?.periodEnd?.takeIf { it > nowMs }
+                if (periodEnd != null && planPeriod != null) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    val day = formatPlanPeriodDate(periodEnd, withTime = periodEnd - nowMs < PLAN_PERIOD_SHOWS_TIME_WITHIN_MS)
+                    val price = planPeriod.renewalPriceMicros?.let { micros ->
+                        planPeriod.renewalCurrency?.let { formatPlanPrice(micros, it) }
+                    }
+                    Text(
+                        // Unknown is its own wording: "ends" would be wrong for a plan that renews.
+                        text = when (planPeriod.renews) {
+                            true ->
+                                if (price != null) stringResource(Res.string.services_plan_renews_on_for, day, price)
+                                else stringResource(Res.string.services_plan_renews_on, day)
+                            false -> stringResource(Res.string.services_plan_ends_on, day)
+                            null -> stringResource(Res.string.services_plan_paid_until, day)
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag(PLAN_PERIOD_TAG),
+                    )
+                }
+                // Apple's subscriptions are managed on an Apple device alone: say so where a button would be.
+                // On who bills alone, not on the date above: the button is hidden on the same word.
+                if (billedBy == BILLED_BY_APPLE) {
+                    Text(
+                        text = stringResource(Res.string.services_plan_billed_by_apple),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag(PLAN_BILLED_ELSEWHERE_TAG),
+                    )
+                }
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
                     text = storageLabelText(storage.usedBytes, storage.limitBytes),
@@ -275,7 +343,9 @@ private fun TenshuRelayCard(
             } else {
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = stringResource(Res.string.services_synced_body),
+                    text = stringResource(
+                        if (cardState.signInEnded) Res.string.services_sign_in_ended_body else Res.string.services_synced_body,
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -315,9 +385,6 @@ private fun TenshuRelayCard(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                    }
-                    OutlinedButton(onClick = onChangeIdentityMethod, modifier = Modifier.fillMaxWidth()) {
-                        Text(stringResource(Res.string.services_change_identity))
                     }
                     OutlinedButton(onClick = onDisconnect, modifier = Modifier.fillMaxWidth()) {
                         Text(stringResource(Res.string.services_disconnect))
@@ -368,3 +435,7 @@ private fun storageLabelText(usedBytes: Long, limitBytes: Long): String =
         formatStorageBytes(usedBytes),
         formatStorageBytes(limitBytes),
     )
+
+/** The row that says when the plan renews or ends. */
+const val PLAN_PERIOD_TAG = "services_plan_period"
+const val PLAN_BILLED_ELSEWHERE_TAG = "services_plan_billed_elsewhere"

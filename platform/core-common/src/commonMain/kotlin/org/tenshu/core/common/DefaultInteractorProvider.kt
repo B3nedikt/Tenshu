@@ -75,9 +75,12 @@ class DefaultInteractorProvider(
     /**
      * A live stream plus the callstack that created it. Retaining `startTask` is what makes
      * [resubscribeAll] possible: re-sending it re-registers the stream on a restarted proxy, and
-     * because `streamId` is derived deterministically from the callstack
-     * (`LocalRequestChain.createStreamId`) the *same* [interactor] — with all its callbacks — is
-     * what the new elements route back to. See `core-client-resubscription.md` §2.2.
+     * because the start carries the stream's id the *same* [interactor] — with all its callbacks —
+     * is what the new elements route back to. See `core-client-resubscription.md` §2.2.
+     *
+     * ⚠ An id is minted per subscription (`mintStreamId`), so an entry is shared only by callers
+     * that subscribe one request object twice; no observer reaches another's entry by building the
+     * same chain (`IdenticalObserversStreamIdTest`).
      */
     private class StreamEntry(
         val interactor: StreamInteractorImpl<*>,
@@ -192,7 +195,7 @@ class DefaultInteractorProvider(
             terminal.isBackground() -> buildCancellableTaskInteractor(
                 ro,
                 // TS-5: a withTask block covers Background ops too — the TASK's id
-                // becomes the L2 correlation id (folder upload's Bg upload variants).
+                // becomes the L2 correlation id.
                 withTaskId = currentCoroutineContext()[WithTaskElement]?.taskId,
                 // ⚠ Captured HERE, the last point that still runs in the caller's context: the call
                 // itself runs in `clientScope`, which would otherwise drop the user-started mark.
@@ -205,8 +208,9 @@ class DefaultInteractorProvider(
     /**
      * Routes [element] to the interactor registered under its stream id.
      *
-     * ⚠⚠ By stream id **and receipt**. The id is a callstack hash, so a subscription of the same
-     * chain registered after an earlier one ended has the same id — and that earlier one's
+     * ⚠⚠ By stream id **and receipt**. An id can be registered again after an earlier
+     * subscription under it ended (one request object subscribed twice; ids were callstack hashes
+     * until 2026-12, when every re-subscribe did this) — and that earlier one's
      * elements may still be queued in front of this call (the consumer lags). An element received
      * at or before the current interactor's registration cannot be its own (its start is sent
      * after it registers, see [StreamElementReceipts]), so it is dropped: handed on, a dead
@@ -255,7 +259,7 @@ class DefaultInteractorProvider(
                 // before.
                 val withTask = currentCoroutineContext()[WithTaskElement]
                 if (withTask != null && executor is CancellableRemoteTaskExecutor) {
-                    return executor.executeAsyncCancellable(task, withTask.taskId) as TResult<T>
+                    return stoppingWithCaller(executor, task, withTask.taskId) as TResult<T>
                 }
                 if (withTask != null && executor is CancellableLocalTaskExecutor) {
                     // In-process runtimes (JS SDK, iOS route-1, test harness):
@@ -280,6 +284,46 @@ class DefaultInteractorProvider(
                 }
             }
         }
+
+    /**
+     * A task's call over the wire, stopped in the proxy when its caller is cancelled — what lets a
+     * bulk loop call a plain op and have stop reach the file in flight
+     * (`file-remove-bg-upload-variants.md` R1). Only inside `withTask`: any other plain call is
+     * not stopped by its caller, and a write started from a closing screen relies on that.
+     *
+     * The call runs in [clientScope] and the caller awaits it. On Android a call in flight is one
+     * blocking transaction that does not answer cancellation, so a caller suspended in it could
+     * not unwind, and nothing would tell the proxy.
+     *
+     * ⚠ The cancel goes out only while this call is outstanding: the proxy parks a cancel it finds
+     * no call for and stops the task's **next** call with it. `await` can throw for the caller's
+     * cancellation after the call has ended, hence the check.
+     * ⚠ The deferred is cancelled too: a stopped call is never answered over the socket, and would
+     * otherwise wait in [clientScope] for good.
+     */
+    private suspend fun stoppingWithCaller(
+        executor: CancellableRemoteTaskExecutor,
+        task: TList<Data>,
+        taskId: String,
+    ): TResult<Data> {
+        // Read here: the call below runs in `clientScope`, which has none of the caller's context.
+        val userInitiated = currentCoroutineContext()[UserInitiatedElement] != null
+        val call = clientScope.async(
+            if (userInitiated) UserInitiatedElement else EmptyCoroutineContext,
+        ) {
+            executor.executeAsyncCancellable(task, taskId)
+        }
+        try {
+            return call.await()
+        } catch (e: CancellationException) {
+            if (!call.isCompleted) {
+                // The wait first: Android answers a stopped call with nothing, which must not be read as a reply.
+                call.cancel()
+                executor.cancel(taskId)
+            }
+            throw e
+        }
+    }
 
     /**
      * [withTaskId] (TS-5, `core-task-composite.md` §5): when the op was
@@ -384,8 +428,8 @@ class DefaultInteractorProvider(
 
         if (isNew) {
             // ⚠⚠ A start that THROWS must still seed the stream. The entry is already registered
-            // (above), under a stream id derived from the callstack, so an entry left with no initial
-            // result is found again by every later subscribe of the same chain — `isNew` false, no
+            // (above), so an entry left with no initial result is found again by every later
+            // subscribe of its id (a joiner of the same request object) — `isNew` false, no
             // start sent, a callback waiting on a seed that never comes: the read hung for ever. And
             // the throw escaped into the collector's scope, which aborts a K/N process when it has no
             // handler. It throws in practice: the first in-process call mints the session, and a
@@ -483,9 +527,10 @@ class DefaultInteractorProvider(
 
     /**
      * ⚠⚠ A subscription that **overlaps** the previous one's end waits for that end's round trip
-     * before sending its start. Stream ids are callstack hashes, and a closed interactor is replaced
-     * at once, before its `EndStream` has reached the proxy — so two collectors of one chain, one
-     * ending while the other subscribes (a screen transition), raced it there:
+     * before sending its start. A closed interactor is replaced at once, before its `EndStream` has
+     * reached the proxy — so two subscriptions of one id, one ending while the other subscribes,
+     * raced it there. (Since ids are minted per subscription, only one request object subscribed
+     * twice reaches this; while they were callstack hashes, every screen transition did.)
      * - the proxy removes a listener **by stream id** (`ListStreamEndImplementation`), so an end it
      *   processed after the new start removed the *new* subscription's listener: its snapshot
      *   arrived and its updates never did — a silently frozen list;

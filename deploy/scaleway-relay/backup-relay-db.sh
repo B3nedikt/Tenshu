@@ -20,10 +20,15 @@ set -euo pipefail
 
 ENV_FILE=${ENV_FILE:-/opt/tenshu/deploy.env}
 DB=${DB:-/mnt/relay_data/relay.db}
-# ⚠ The temp snapshot goes on the DATA volume, never the root one. Root is 20 GB and holds every
-# docker image layer; the data volume has the room. Writing a ~110 MB snapshot plus its gzip to a
-# root volume that a docker pull is also filling is how a backup job takes the service down with it.
-WORK=${WORK:-/mnt/relay_data/.backup-work}
+# ⚠⚠ Never on the data volume: the relay's container writes there. This script runs as root on the host, so
+# whoever took over the container could put a symlink in its way and have it write or delete anywhere on the box.
+# ⚠ The root disk is small and holds every docker image layer, so the free space is checked before the
+# snapshot: a backup that fills it takes the service down, one that fails says so (box-health.md).
+WORK=${WORK:-/var/lib/tenshu-relay-backup}
+# Kept free on that disk beyond the snapshot and its gzip.
+MIN_FREE_MIB=${MIN_FREE_MIB:-1024}
+# The container can put a view in the file that never ends, so reading it has a limit.
+READ_LIMIT=${READ_LIMIT:-1h}
 LOG=${LOG:-/var/log/tenshu-relay-backup.log}
 
 exec >>"$LOG" 2>&1
@@ -40,15 +45,21 @@ ping_health() {
   curl -fsS -m 10 --retry 3 -o /dev/null "${BACKUP_PING_URL}$1" || echo "  (health ping failed)"
 }
 # The work dir is emptied on every run, not just on success: a snapshot left behind by a failed
-# upload is ~110 MB of data-volume space that nothing else will ever reclaim. Set before the env file is
+# upload is disk space that nothing else will ever reclaim. Set before the env file is
 # read, so a missing or incomplete deploy.env reports /fail too.
-trap 'status=$?; rm -rf "$WORK"; if [ "$status" -eq 0 ]; then ping_health ""; else ping_health /fail; fi' EXIT
+# ⚠⚠ systemd ends a run that takes too long with TERM, and a closed terminal one by hand with HUP. Without this line the
+# next trap sees the status of the last command that finished, which is 0, and reports a hung backup as a good one.
+trap 'exit 143' TERM HUP INT
+# ⚠⚠ Deleted at the end, so only ever a folder of this script's own, never $WORK: that can be set to a whole disk.
+RUN_DIR=
+trap 'status=$?; [ -z "$RUN_DIR" ] || rm -rf "$RUN_DIR"; if [ "$status" -eq 0 ]; then ping_health ""; else ping_health /fail; fi' EXIT
 echo "=== $(date -u +%Y-%m-%dT%H:%M:%SZ) starting ==="
 
 set -a
 # shellcheck source=/dev/null
 . "$ENV_FILE"
 set +a
+RUN_DIR="${WORK%/}/tenshu-backup-run"
 : "${BACKUP_S3_ENDPOINT:?BACKUP_S3_ENDPOINT unset in $ENV_FILE}"
 : "${BACKUP_S3_BUCKET:?BACKUP_S3_BUCKET unset in $ENV_FILE}"
 : "${BACKUP_S3_REGION:?BACKUP_S3_REGION unset in $ENV_FILE}"
@@ -69,7 +80,7 @@ set +a
 # (deploy/scaleway-backup-access grants it on the primary bucket only — the second region is never listed).
 RESET_EPOCH_FILE=${RESET_EPOCH_FILE:-/opt/tenshu/reset-epoch}
 upload() {
-python3 - "$1" "$2" "$3" "relay-db/" "$RESET_EPOCH_FILE" "tenshu-relay-backup.service" <<'PY'
+python3 -I - "$1" "$2" "$3" "relay-db/" "$RESET_EPOCH_FILE" "tenshu-relay-backup.service" <<'PY'
 import base64, hashlib, os, sys, boto3
 from botocore.config import Config
 src, key, target, prefix, epoch_file, unit = sys.argv[1:7]
@@ -135,32 +146,89 @@ PY
 }
 
 STAMP=$(date -u +%Y%m%dT%H%M%SZ)
-SNAP="$WORK/relay-$STAMP.db"
-mkdir -p "$WORK"
+SNAP="$RUN_DIR/relay-$STAMP.db"
+rm -rf "$RUN_DIR"
+install -d -m 700 "$RUN_DIR"
+# ⚠⚠ The database is the container's to write, its schema included, so whoever took the container over decides what
+# opening it does. Three rules follow, and each closes a way to root on this box:
+# - Never the `sqlite3` command: its `edit()` runs a shell command, and a view or a CHECK in the file can call it.
+#   Python's module has no such function.
+# - Never as root: a crafted journal beside the file makes whoever opens it for writing delete any path it names. So: a
+#   uid that owns nothing else here, the live file read-only, and an empty environment instead of this one with its keys.
+# - $RUN_DIR is taken back before root reads from it: a link put there in time would be followed.
+AS_READER=()
+if [ "$(id -u)" = 0 ]; then
+  chown 10001:10001 "$RUN_DIR"
+  AS_READER=(setpriv --reuid=10001 --regid=10001 --clear-groups)
+fi
+# A pipe put in its place would hold whoever opens it.
+[ -f "$DB" ] || { echo "  FAILED: $DB is not a plain file"; exit 1; }
+DB_MIB=$(( $(stat -c %s "$DB") / 1048576 ))
+FREE_MIB=$(df -Pm "$RUN_DIR" | awk 'NR==2 {print $4}')
+NEED_MIB=$(( DB_MIB * 2 + MIN_FREE_MIB ))
+if [ "$FREE_MIB" -lt "$NEED_MIB" ]; then
+  echo "  FAILED: $WORK has ${FREE_MIB} MiB free and the snapshot needs ${NEED_MIB}: free the disk (docker image prune -a), or set WORK to a directory no container can write to"
+  exit 1
+fi
 
 # ⚠ Retry on SQLITE_BUSY. VACUUM INTO reads the whole database; a concurrent writer can still make it
 # fail, and losing a night's backup to one transient lock is not acceptable when the retry is free.
+#
+# The checks: integrity_check, the migration ledger matches the live one, and the identity table reads. A torn or
+# foreign file fails here rather than on the day it is restored. Exit 1 is worth another try, 2 is not.
+REPORT=""
 for attempt in 1 2 3; do
-  if sqlite3 "$DB" "VACUUM INTO '$SNAP';" ; then break; fi
-  echo "  VACUUM INTO failed (attempt $attempt) — retrying in 30s"
+  code=0
+  REPORT=$(${AS_READER[@]+"${AS_READER[@]}"} env -i PATH="$PATH" timeout -k 10 "$READ_LIMIT" python3 -I - "$DB" "$SNAP" <<'PY'
+import sqlite3, sys, time, urllib.parse
+live_path, snap_path = sys.argv[1], sys.argv[2]
+
+def refuse(why):
+    print(f"  FAILED: {why}, refusing to upload", file=sys.stderr)
+    sys.exit(2)
+
+def schema_of(db):
+    return db.execute("SELECT COALESCE(MAX(version), 0) FROM schema_version").fetchone()[0]
+
+try:
+    live = sqlite3.connect("file:" + urllib.parse.quote(live_path) + "?mode=ro", uri=True, isolation_level=None, timeout=10)
+    live.execute("VACUUM INTO ?", (snap_path,))
+    live_schema = schema_of(live)
+    live.close()
+except sqlite3.Error as e:
+    print(f"  VACUUM INTO: {e}", file=sys.stderr)
+    sys.exit(1)
+try:
+    snap = sqlite3.connect(snap_path, isolation_level=None)
+    # ⚠⚠ Marks the COPY, never the live file: a relay that starts on a database with this table knows it was restored, and
+    # frees no content, because the references made after this moment are missing from it.
+    snap.execute("CREATE TABLE IF NOT EXISTS snapshot_mark (taken_at_ms INTEGER NOT NULL)")
+    snap.execute("INSERT INTO snapshot_mark(taken_at_ms) VALUES (?)", (int(time.time() * 1000),))
+    if snap.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+        refuse("the snapshot fails integrity_check")
+    schema = schema_of(snap)
+    if not isinstance(schema, int) or schema < 1 or schema != live_schema:
+        refuse(f"the snapshot's schema_version {schema!r} does not match the live database's {live_schema!r}")
+    snap.execute("SELECT COUNT(*) FROM realm").fetchone()
+    print(int(snap.execute("SELECT COUNT(*) FROM sync_block").fetchone()[0]))
+    snap.close()
+except sqlite3.Error as e:
+    refuse(f"the snapshot does not read ({e})")
+PY
+  ) || code=$?
+  [ "$code" = 0 ] && break
+  [ "$code" = 2 ] && exit 1
+  # 124, or 137 when it had to be killed.
+  case "$code" in 124|137) echo "  FAILED: reading $DB took longer than $READ_LIMIT"; exit 1 ;; esac
+  echo "  the snapshot failed (attempt $attempt), retrying in 30s"
   rm -f "$SNAP"
-  [ "$attempt" = 3 ] && { echo "  FAILED: could not snapshot after 3 attempts"; exit 1; }
+  [ "$attempt" = 3 ] && { echo "  FAILED: could not snapshot after 3 attempts (is $DB readable by uid 10001, its directory included, with its -wal and -shm beside it?)"; exit 1; }
   sleep 30
 done
-
+chown "$(id -u):$(id -g)" "$RUN_DIR"
+{ [ -f "$SNAP" ] && [ ! -L "$SNAP" ]; } || { echo "  FAILED: $SNAP is not a plain file"; exit 1; }
 SNAP_BYTES=$(stat -c %s "$SNAP")
-sqlite3 "$SNAP" "PRAGMA integrity_check;" | head -1 | grep -qx "ok" || {
-  echo "  FAILED: snapshot fails integrity_check — refusing to upload"; exit 1; }
-# Sanity: the snapshot is a whole relay database — its migration ledger matches the live one and the
-# identity table reads. A torn or foreign file fails here rather than on the day it is restored.
-SNAP_SCHEMA=$(sqlite3 "$SNAP" "SELECT COALESCE(MAX(version), 0) FROM schema_version;" 2>/dev/null || echo "")
-LIVE_SCHEMA=$(sqlite3 "$DB" "SELECT COALESCE(MAX(version), 0) FROM schema_version;" 2>/dev/null || echo "")
-if [ -z "$SNAP_SCHEMA" ] || [ "$SNAP_SCHEMA" -lt 1 ] || [ "$SNAP_SCHEMA" != "$LIVE_SCHEMA" ]; then
-  echo "  FAILED: snapshot schema_version '${SNAP_SCHEMA}' does not match the live database's '${LIVE_SCHEMA}'"; exit 1
-fi
-sqlite3 "$SNAP" "SELECT COUNT(*) FROM realm;" >/dev/null 2>&1 || {
-  echo "  FAILED: the snapshot's realm table is unreadable — refusing to upload"; exit 1; }
-BLOCKS=$(sqlite3 "$SNAP" "SELECT COUNT(*) FROM sync_block;")
+BLOCKS=$REPORT
 
 gzip -6 "$SNAP"
 GZ="$SNAP.gz"

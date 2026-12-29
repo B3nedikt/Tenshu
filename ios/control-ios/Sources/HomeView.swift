@@ -46,6 +46,7 @@ struct HomeView: View {
     /// NT-1: the actionable tier. Held here (not inside the pinned section) so the toolbar
     /// badge and the pinned cards read one observation rather than two that could disagree.
     @StateObject private var notifications = NotificationsModel()
+    @StateObject private var signInEnded = SignInEndedModel()
 
     var body: some View {
         NavigationStack {
@@ -53,6 +54,7 @@ struct HomeView: View {
                 // `ios-standalone-first-launch.md` §4.6: a phone a Tenshu app set up before Control
                 // was installed. Nothing on any other phone.
                 StandalonePromptsSection()
+                SignInEndedSection(model: signInEnded)
                 // Unresolved requests sit *above* the ambient feed, so a user lands on them
                 // without navigating — the Compose `PinnedRequests` slot. Renders nothing
                 // when there is nothing to act on.
@@ -66,6 +68,7 @@ struct HomeView: View {
             }
             .listStyle(.plain)
             .standalonePromptDestinations()
+            .signInEndedDestination()
             .overlay {
                 // Empty is ambiguous on its own: `settled` is what separates "nothing has
                 // happened yet" from "the first page has not landed".
@@ -108,6 +111,7 @@ struct HomeView: View {
         .task { await model.observe() }
         .task { await model.observeSettled() }
         .task { await notifications.observe() }
+        .task { await signInEnded.observe() }
     }
 
     // Mirrors the Compose `AppEmptyState` on this screen: the same History glyph and the same

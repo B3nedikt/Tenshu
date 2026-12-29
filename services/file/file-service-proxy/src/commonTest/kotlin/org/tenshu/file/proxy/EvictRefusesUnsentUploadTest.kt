@@ -57,9 +57,28 @@ class EvictRefusesUnsentUploadTest {
         )
     }
 
+    /** ⚠⚠ No journal knows of an edit that was cut off, and it is nowhere else either. */
+    @Test
+    fun evictingAnEditThatWasCutOffIsRefused() = runTest {
+        val proxy = createFileProxy(backgroundScope)
+        upload(proxy, "edited.bin")
+        LocalFileWrites.Write(proxy.fileDatabase, "/edited.bin").begins()
+        proxy.fileDatabase.writeRawByteArray("/edited.bin", byteArrayOf(9, 9, 9, 9))
+
+        val result = runCatching { evict(proxy, "/edited.bin") }
+
+        assertTrue(result.exceptionOrNull()?.message?.contains(ContentPinnedError.ID) == true)
+        assertNotNull(proxy.fileDatabase.readBytes("/edited.bin"))
+    }
+
     /** Answers only about what the test put in [queuedFor]; everything else is unowed. */
     private class QueuedUploadEmitter : FileContentSyncEmitter {
         val queuedFor = mutableSetOf<Pair<String, String>>()
+
+        /** Paths whose bytes are owed, whatever their row names. */
+        val queuedAt = mutableSetOf<String>()
+
+        override suspend fun hasQueuedContentAt(filePath: String): Boolean = filePath in queuedAt
 
         override suspend fun emitFileContent(targetEntityId: DataId, propertyId: String, filePath: String) = true
 
@@ -67,6 +86,26 @@ class EvictRefusesUnsentUploadTest {
 
         override suspend fun hasQueuedContentFor(targetEntityId: DataId, propertyId: String): Boolean =
             (targetEntityId as DataId.StringDataId).keyValue.get() to propertyId in queuedFor
+    }
+
+    /**
+     * ⚠⚠ The row names another device's content, because this device's edit lost against it. The edit's bytes are
+     * still here and still owed: the other device makes its conflict copy from them.
+     */
+    @Test
+    fun evictingAVersionThatLostAndHasNotGoneOutIsRefused() = runTest {
+        val emitter = QueuedUploadEmitter()
+        val proxy = createFileProxy(
+            backgroundScope,
+            syncBlockEmitterHolder = SyncBlockEmitterHolder().apply { fileContentEmitter = emitter },
+        )
+        upload(proxy, "lost.bin")
+        emitter.queuedAt += "/lost.bin"
+
+        val result = runCatching { evict(proxy, "/lost.bin") }
+
+        assertTrue(result.exceptionOrNull()?.message?.contains(ContentPinnedError.ID) == true)
+        assertNotNull(proxy.fileDatabase.readBytes("/lost.bin"))
     }
 
     @Test

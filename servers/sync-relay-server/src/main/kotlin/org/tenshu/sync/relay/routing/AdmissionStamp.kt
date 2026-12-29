@@ -19,7 +19,8 @@ import org.tenshu.core.common.util.decodeHlcStamp
  * ⚠ Understating stays possible and harmless: it only makes the device easier to revoke.
  */
 internal fun admissionStamp(raw: String?, nowEpochMillis: Long = System.currentTimeMillis()): HlcStamp? {
-    val stamp = decodeHlcStamp(raw) ?: return null
+    // ⚠ The stamp is stored with the device, and its id part is the caller's to choose.
+    val stamp = decodeHlcStamp(raw)?.takeIf { it.deviceId.length <= MAX_PAIRING_REQUEST_FIELD_LENGTH } ?: return null
     return if (stamp.physicalTime > nowEpochMillis) {
         HlcStamp(physicalTime = nowEpochMillis, logicalCounter = 0L, deviceId = stamp.deviceId)
     } else {

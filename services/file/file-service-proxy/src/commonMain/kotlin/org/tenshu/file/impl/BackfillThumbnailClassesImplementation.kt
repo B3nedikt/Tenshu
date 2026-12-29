@@ -12,6 +12,7 @@ import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.file.ContentId
 import org.tenshu.core.file.File
+import org.tenshu.core.file.FileCategory
 import org.tenshu.core.file.GetPreview
 import org.tenshu.core.file.ThumbnailPreferences
 import org.tenshu.core.file.fileCategoryForName
@@ -47,6 +48,11 @@ import org.tenshu.sync.common.SyncBlockEmitterHolder
  *   still, the [MotionThumbnailRenderer] seam for a clip, and the same write + `emitFileContent`.
  * - **Gating:** `XLARGE` for what `GetPreview` can render (an image, a video's poster, a PDF page);
  *   `MOTION` for a video, and only on a platform with a renderer wired (Android, §4.4).
+ * - **`LIST` and `LARGE` are repaired** where no device minted them (`file-streaming-upload.md` D4):
+ *   the relay is asked before the render ([mintedElsewhere]), because a thumbnail this device never
+ *   pulled is also absent here.
+ * - ⚠⚠ **Nothing over [maxWholeFileBytes] is minted.** Every render here reads the file whole
+ *   (`GetPreview`, the clip encoder), and such a file reaches the store since uploads are streamed.
  *
  * No-op without a [deviceId] (test / pre-sync wirings — there is no row to key a marker on) or
  * without an [objectStore] (a narrowed harness); a store that cannot enumerate reports itself so
@@ -59,6 +65,14 @@ internal class BackfillThumbnailClassesImplementation(
     private val syncBlockEmitterHolder: SyncBlockEmitterHolder? = null,
     private val storageCapacityHolder: StorageCapacityHolder? = null,
     motionThumbnailRenderer: MotionThumbnailRenderer? = null,
+    /**
+     * Whether this platform's `GetPreview` can take a frame out of a video. ⚠ `false` where it
+     * cannot (Linux) keeps the pass from asking the relay about every video it holds, only
+     * to have the render decline. Asked once a run, and only when a video is met.
+     */
+    videoStills: () -> Boolean = { true },
+    /** The largest file a render may read whole: the upload's own budget. */
+    private val maxWholeFileBytes: Long = UploadFileImplementation.DERIVED_FROM_WHOLE_FILE_MAX_BYTES,
     private val maxFilesPerRun: Int = ThumbnailClassBackfill.DEFAULT_MAX_FILES_PER_RUN,
     private val maxBytesPerRun: Long = ThumbnailClassBackfill.DEFAULT_MAX_BYTES_PER_RUN,
     private val report: (String) -> Unit = ::println,
@@ -66,12 +80,17 @@ internal class BackfillThumbnailClassesImplementation(
 
     private val minter = ThumbnailClassMinter(fileDatabase, syncBlockEmitterHolder, motionThumbnailRenderer)
 
+    private val videoStills: Boolean by lazy(videoStills)
+
     /** The last run's outcome, for tests. */
     var lastOutcome: ThumbnailClassBackfill.Outcome? = null
         private set
 
     /** Relay checks spent on eviction sentinels in the current run — see [MAX_REVALIDATIONS_PER_RUN]. */
     private var revalidationsThisRun = 0
+
+    /** Relay questions spent on default classes in the current run: see [MAX_DEFAULT_QUESTIONS_PER_RUN]. */
+    private var defaultQuestionsThisRun = 0
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun <T : Data?> execute(
@@ -87,6 +106,7 @@ internal class BackfillThumbnailClassesImplementation(
         // implementation per dispatch, but nothing forces it to, and a memoised one would otherwise
         // believe every sentinel past the first 50 for good.
         revalidationsThisRun = 0
+        defaultQuestionsThisRun = 0
         lastOutcome = ThumbnailClassBackfill(
             wantedClasses = { sessionContext.wantedThumbnailClassesInRealm(store) },
             candidates = { candidates(sessionContext, store) },
@@ -100,6 +120,7 @@ internal class BackfillThumbnailClassesImplementation(
             canPublish = {
                 syncBlockEmitterHolder?.fileContentEmitter?.canPublishContentNow() ?: true
             },
+            defaultClasses = DEFAULT_CLASSES,
             maxFilesPerRun = maxFilesPerRun,
             maxBytesPerRun = maxBytesPerRun,
             report = report,
@@ -126,11 +147,13 @@ internal class BackfillThumbnailClassesImplementation(
             val contentId = runCatching {
                 (sessionContext.resolveProperty(stored, propertyRef(File.ContentId.id)) as? TString)?.get()
             }.getOrNull()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            val size = fileDatabase.fileSize(path)
             ThumbnailClassBackfill.Candidate(
                 path = path,
                 contentId = contentId,
                 category = fileCategoryForName(path.substringAfterLast('/')),
-                hasLocalBytes = fileDatabase.fileSize(path) != null,
+                hasLocalBytes = size != null,
+                size = size ?: 0L,
             )
         }
     }
@@ -143,11 +166,66 @@ internal class BackfillThumbnailClassesImplementation(
         for (thumbnailClass in FileBytesPropertyWriter.THUMBNAIL_CLASSES) {
             val blobHere =
                 fileDatabase.fileSize(FileBytesPropertyWriter.thumbnailPath(candidate.contentId, thumbnailClass)) != null
-            if (blobHere || evictedDeliberately(sessionContext, candidate, thumbnailClass)) {
-                present += thumbnailClass
+            val elsewhere = when {
+                blobHere -> false
+                thumbnailClass in DEFAULT_CLASSES -> mintedElsewhere(sessionContext, candidate, thumbnailClass)
+                else -> evictedDeliberately(sessionContext, candidate, thumbnailClass)
             }
+            if (blobHere || elsewhere) present += thumbnailClass
         }
         return present
+    }
+
+    /**
+     * Whether another device already minted default class [thumbnailClass] for this file, so that
+     * it is absent here only because nothing pulled it.
+     *
+     * ⚠⚠ **Only a definite "not on the relay" lets the class be minted.** An unreachable relay, or a
+     * run that has spent its checks, answers `true`: the class waits a tick, where a wrong `false`
+     * would render and publish a second copy of every thumbnail this device holds the original for.
+     *
+     * A class found there is marked ([ThumbnailCacheSidecars.markElsewhere]) and never asked after
+     * again. ⚠ Deliberately not revalidated, unlike an eviction: a weekly re-ask of every answer
+     * would spend each run's questions on the files at the head of the walk for good, and the ones
+     * behind them would never be asked at all.
+     *
+     * ⚠ The questions are its own ([MAX_DEFAULT_QUESTIONS_PER_RUN]), so they take none from the
+     * eviction sentinels' revalidation.
+     *
+     * ⚠ Asked only where a mint could follow: not for a class this device cannot render, nor for one
+     * it already declined. Both answer `false`, and the walk's own gates drop them.
+     */
+    private suspend fun mintedElsewhere(
+        sessionContext: SessionContext,
+        candidate: ThumbnailClassBackfill.Candidate,
+        thumbnailClass: String,
+    ): Boolean {
+        if (!canMint(thumbnailClass, candidate)) return false
+        if (isDeclined(candidate, thumbnailClass)) return false
+        if (ThumbnailCacheSidecars.isElsewhere(fileDatabase, candidate.contentId, thumbnailClass)) return true
+        // No content plane: nothing but this device could hold the class.
+        val emitter = syncBlockEmitterHolder?.fileContentEmitter ?: return false
+        if (defaultQuestionsThisRun >= MAX_DEFAULT_QUESTIONS_PER_RUN) return true
+        defaultQuestionsThisRun++
+        val resolvability = try {
+            emitter.contentResolvability(
+                targetEntityId = fileDataId(sessionContext, candidate.path),
+                contentId = FileBytesPropertyWriter.derivedThumbnailContentId(candidate.contentId, thumbnailClass),
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            // A question that could not be asked is no answer, and must not end the pass.
+            ContentResolvability.UNKNOWN
+        }
+        return when (resolvability) {
+            ContentResolvability.ABSENT -> false
+            ContentResolvability.RESOLVABLE -> {
+                ThumbnailCacheSidecars.markElsewhere(fileDatabase, candidate.contentId, thumbnailClass)
+                true
+            }
+            ContentResolvability.UNKNOWN -> true
+        }
     }
 
     /**
@@ -218,12 +296,14 @@ internal class BackfillThumbnailClassesImplementation(
      * earlier "no" is worth asking again, and the re-try overwrites the sentinel either way.
      */
     private fun declinedClasses(candidate: ThumbnailClassBackfill.Candidate): Set<String> =
-        ThumbnailPreferences.DECLARABLE_CLASSES.filterTo(mutableSetOf()) { thumbnailClass ->
-            val sentinel = thumbnailDeclinePath(candidate.contentId, thumbnailClass)
-            // A stat first: the read happens only for a file that was actually declined.
-            fileDatabase.fileSize(sentinel) != null &&
-                fileDatabase.readBytes(sentinel)?.get()?.decodeToString() == ThumbnailClassBackfill.MINT_FORMAT
-        }
+        (DEFAULT_CLASSES + ThumbnailPreferences.DECLARABLE_CLASSES).filterTo(mutableSetOf()) { isDeclined(candidate, it) }
+
+    private fun isDeclined(candidate: ThumbnailClassBackfill.Candidate, thumbnailClass: String): Boolean {
+        val sentinel = thumbnailDeclinePath(candidate.contentId, thumbnailClass)
+        // A stat first: the read happens only for a file that was actually declined.
+        return fileDatabase.fileSize(sentinel) != null &&
+            fileDatabase.readBytes(sentinel)?.get()?.decodeToString() == ThumbnailClassBackfill.MINT_FORMAT
+    }
 
     /**
      * ⚠⚠ **A write that fails is named, never swallowed.** The record is what makes a decline
@@ -254,9 +334,15 @@ internal class BackfillThumbnailClassesImplementation(
      * (`drive-xxlarge-thumbnail-rung.md` §3).
      */
     private fun canMint(thumbnailClass: String, candidate: ThumbnailClassBackfill.Candidate): Boolean {
-        val rung = ThumbnailClasses.forClass(thumbnailClass)?.takeIf { it.backfilled } ?: return false
+        val rung = mintedHere(thumbnailClass) ?: return false
+        if (candidate.size > maxWholeFileBytes) return false
+        if (rung is ThumbnailClass.Still && candidate.category == FileCategory.Video && !videoStills) return false
         return rung.canCarry(candidate.category, candidate.path, minter.canRenderMotion)
     }
+
+    /** The class's rung when this pass mints it: one a device declares, or a default. */
+    private fun mintedHere(thumbnailClass: String): ThumbnailClass? =
+        ThumbnailClasses.forClass(thumbnailClass)?.takeIf { it.backfilled || it.id in DEFAULT_CLASSES }
 
     /**
      * The quota check for one blob of [thumbnailClass], at its cap rather than its likely size —
@@ -278,8 +364,7 @@ internal class BackfillThumbnailClassesImplementation(
         candidate: ThumbnailClassBackfill.Candidate,
         thumbnailClass: String,
     ): ThumbnailClassBackfill.Mint {
-        val rung = ThumbnailClasses.forClass(thumbnailClass)?.takeIf { it.backfilled }
-            ?: return ThumbnailClassBackfill.Mint.Declined
+        val rung = mintedHere(thumbnailClass) ?: return ThumbnailClassBackfill.Mint.Declined
         val rendered = when (rung) {
             is ThumbnailClass.Still -> minter.renderStill(
                 sessionContext, filePath = candidate.path,
@@ -287,8 +372,8 @@ internal class BackfillThumbnailClassesImplementation(
                 maxBytes = rung.maxBytes,
             )
             is ThumbnailClass.Motion -> {
-                // ⚠ The whole video is read into memory for the encoder, as the upload path holds
-                // it anyway — one file at a time, released before the next.
+                // ⚠ The whole video is read into memory for the encoder, one file at a time and
+                // released before the next. [canMint] keeps a file over the budget from reaching here.
                 val bytes = fileDatabase.readBytes(candidate.path)?.get()
                     ?: return ThumbnailClassBackfill.Mint.Declined
                 minter.renderMotion(
@@ -335,6 +420,16 @@ internal class BackfillThumbnailClassesImplementation(
          * cost of deferring is a class staying evicted, which is what it already is.
          */
         const val MAX_REVALIDATIONS_PER_RUN = 50
+
+        /**
+         * Default classes asked after in one pass ([mintedElsewhere]), each the cost above. An
+         * answer that the relay has the class is kept for good, so these go to files not yet asked.
+         * ⚠ A file the relay has no thumbnail for and whose render keeps failing is asked again
+         * every run, and enough of them at the head of the walk hold the rest back.
+         */
+        const val MAX_DEFAULT_QUESTIONS_PER_RUN = 50
+
+        private val DEFAULT_CLASSES: Set<String> = ThumbnailClasses.DEFAULTS.mapTo(linkedSetOf()) { it.id }
 
         /**
          * Where a recorded decline lives: beside the class's own blob, keyed by the file's

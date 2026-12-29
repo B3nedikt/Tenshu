@@ -107,7 +107,8 @@ empty, because no mail server is deployed
 ([`mail-private-email-service.md`](../proposals/mail-private-email-service.md) §3.6). The local
 mail server runs **without** `DEV_MODE`, so it takes only a real entitlement token for sending,
 as a deployed one would; collecting needs no credential. An Android emulator build needs
-`-Ptenshu.mailUrl=http://10.0.2.2:8083` beside the relay and commerce origins.
+`-Ptenshu.mailUrl=http://localhost:8083` beside the relay and commerce origins, each with
+`adb reverse tcp:<port> tcp:<port>` (`10.0.2.2` times out on an Android 17 image).
 
 Onboard as a new user. This bootstraps a genesis realm against your local relay.
 
@@ -205,8 +206,8 @@ Enter an email (use the same one you signed up with, so the purchase binds to yo
 press **Pay**.
 
 ⚠ **Expect the browser to complain about `tenshu://checkout-result`.** The success redirect is a
-deep-link Control does not register yet (the Layer-2 deep-link is still open in
-`commerce-accounts-and-sessions.md`). That is cosmetic and does not affect the outcome: fulfilment
+deep-link Control on desktop does not register (Android does; the desktop half of the Layer-2
+deep-link is still open in `commerce-accounts-and-sessions.md`). That is cosmetic and does not affect the outcome: fulfilment
 is confirmed by the synced entitlement, never by the browser return. Close the tab.
 
 What happened behind that click, all of it real:
@@ -312,7 +313,7 @@ the code's remaining validity. Re-run `oathtool` per request rather than reusing
 | Ports already bound | A previous stack was SIGKILLed, so its trap never ran. Kill the leftover `java -jar …-all.jar` processes by pid. |
 | Checkout page 404s on reload after paying | Correct: the session is consumed on confirm so a reload cannot mint a second event. |
 | Closing an account did not cancel its subscription | The inline cancel is best-effort; an hourly sweep retries for 30 days. `grep -i 'subscription-cancel' .tenshu-local/commerce.log`. The close itself always stands — a Stripe outage cannot veto it. |
-| Browser error on `tenshu://checkout-result` | Expected — see §8. |
+| Browser error on `tenshu://checkout-result` | Expected on desktop — see §8. |
 
 ---
 

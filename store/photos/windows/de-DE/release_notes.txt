@@ -1,1 +1,1 @@
-Die erste Version von Tenshu Photos für Windows.
+Solange Personen noch leer ist, sagt dir Photos jetzt, wie du das Durchsehen deiner Fotos auf diesem PC startest. Dazu Fehlerbehebungen und Verbesserungen.

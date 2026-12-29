@@ -70,8 +70,11 @@ class FuseException(val errno: Int, message: String) : Exception(message)
 /**
  * A read waiting for its bytes. Answer it exactly once, from any thread: [reply] or [fail]. The kernel and
  * the calling program wait until then, so a read must not be left unanswered.
+ *
+ * Constructed by the session for each kernel read. The constructor is public so that a [FuseFileSystem] can be
+ * driven with no mount (its tests live in the module that implements it): [answer] gets the bytes, or null and the errno.
  */
-class FuseRead internal constructor(
+class FuseRead(
     val inode: Long,
     val handle: Long,
     val offset: Long,
@@ -182,8 +185,11 @@ data class FuseMountOptions(
 /**
  * The answer to one request that changes the mount: exactly one of these, once, from any thread. A second is
  * ignored, as is one that comes after the mount ended (the kernel has failed the request by then).
+ *
+ * Constructed by the session for each kernel request; public, like [FuseRead]'s constructor and for the same reason:
+ * [send] gets the one [FuseAnswer].
  */
-class FuseReply internal constructor(private val send: (FuseAnswer) -> Unit) {
+class FuseReply(private val send: (FuseAnswer) -> Unit) {
     private val answered = AtomicBoolean(false)
 
     fun ok() = answer(FuseAnswer.Ok)
@@ -198,7 +204,8 @@ class FuseReply internal constructor(private val send: (FuseAnswer) -> Unit) {
     }
 }
 
-internal sealed interface FuseAnswer {
+/** What a [FuseReply] was answered with. */
+sealed interface FuseAnswer {
     data object Ok : FuseAnswer
     data class Entry(val attributes: FuseAttributes) : FuseAnswer
     data class Attr(val attributes: FuseAttributes) : FuseAnswer

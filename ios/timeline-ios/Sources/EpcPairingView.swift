@@ -77,6 +77,7 @@ struct EpcPairingView: View {
             } label: {
                 Label("Scan QR code", systemImage: "qrcode.viewfinder")
                     .frame(maxWidth: .infinity)
+                    .onProminentButton()
             }
             .buttonStyle(.borderedProminent)
 
@@ -111,7 +112,7 @@ struct EpcPairingView: View {
 
             // Confirm → install the live client across the whole app (Tier 2). Reject → drop the
             // channel: a SAS mismatch means a MITM, so we tear down rather than use it.
-            Button("Codes match — use this connection") { confirm(sas: sas) }
+            Button { confirm(sas: sas) } label: { Text("Codes match — use this connection").onProminentButton() }
                 .buttonStyle(.borderedProminent)
                 .accessibilityIdentifier("epc-confirm")
                 .padding(.top, 8)

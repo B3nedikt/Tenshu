@@ -49,6 +49,13 @@ internal class FaceGroupsImplementation(
     private val limitParam: String = org.tenshu.inference.FaceGroups.Params.LIMIT,
     /** The backend that makes this store's vectors, or `null` for none here; its stamp gates the model-change clear. */
     private val backendFor: () -> Any? = { registry.backendFor(capability) },
+    /**
+     * What is served over the live rows, once every gate above has passed — [clusterFaces] at
+     * [clustering] (People's and pets' groups). ⚠ PT-5a's `petGroupingCandidates` swaps in the candidate
+     * rule HERE, and only here, so its gates, its withdrawal-first deletion and its refusals are this
+     * op's byte for byte (`photos-pets.md` §11.5).
+     */
+    private val group: suspend (SessionContext, List<FaceRow>) -> List<FaceCluster> = { _, rows -> clusterFaces(rows, clustering) },
 ) : AsyncOperationImplementation {
 
     @Suppress("UNCHECKED_CAST")
@@ -172,7 +179,7 @@ internal class FaceGroupsImplementation(
         // `minFaces` drop any. "Only them" needs the true count, not the count of returned rows.
         val facesByPath = liveRows.associate { it.filePath to it.faces }
 
-        val grouped = clusterFaces(liveRows, clustering)
+        val grouped = group(sessionContext, liveRows)
             // ⚠ Groups, not faces — the cap drops whole people, never half of one. `clusterFaces`
             // returns largest first, so what is dropped is the least-evidenced group.
             .take(limit.toInt())

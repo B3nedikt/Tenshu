@@ -119,18 +119,18 @@ werden synchronisiert, und Dateien, die du dort löschst, landen in Drive im Ord
 ::: web
 1. **Öffne [tenshu.app/start](/start)** in deinem Browser. Im Browser ist Tenshu Control Teil der
    Website, es gibt also nichts zu installieren.
-   ![Die Seite „Willkommen bei Tenshu“, mit „Kostenlos registrieren“, „Ich habe Tenshu schon“ und „Erst mal lokal ausprobieren“](shot:control/01-welcome)
-2. **Richte Tenshu ein.** Wähle **Kostenlos registrieren**. Sichere deine Wiederherstellungsphrase:
-   Schreib die 24 Wörter auf Papier oder bewahre sie in einem Passwortmanager auf. Mach keinen
-   Screenshot.
-   ![Die Seite „Speichere deine Wiederherstellungsphrase“ mit 24 nummerierten Wörtern](shot:control/03-recovery-phrase)
+   ![Die Seite „Willkommen bei Tenshu“, mit „Konto erstellen“, „Ich nutze Tenshu bereits“ und „Ohne Konto nutzen“](shot:control/01-welcome)
+2. **Richte Tenshu ein.** Wähle **Konto erstellen**, richte einen Passkey ein und wähle einen Tarif.
+   Für den Anfang reicht Free. Danach bietet Tenshu an, dein Handy oder deinen Computer
+   hinzuzufügen. Das geht auch später.
+   ![Die Registrierungsseite](shot:control/11-sign-up)
 3. **Öffne Drive.** Gehe zu [tenshu.app/drive](/drive).
    ![Tenshu Drive im Browser, mit einer leeren Dateiliste und der Schaltfläche „Upload“](shot:07-empty)
 4. **Lade eine Datei hoch.** Klicke auf **Upload** (Hochladen) und wähle eine Datei.
    ![Tenshu Drive im Browser, während eine Datei hochgeladen wird](shot:08-uploading)
 5. **Sieh sie auf einem anderen Gerät.** Richte Tenshu Control auf deinem Telefon oder Computer
    ein und wähle **Ich habe Tenshu auf einem anderen Gerät**. Öffne im Browser **Geräte** →
-   **Neues Gerät koppeln**. Prüfe, dass beide denselben Code anzeigen. Öffne Drive auf dem anderen
+   **Gerät hinzufügen**. Prüfe, dass beide denselben Code anzeigen. Öffne Drive auf dem anderen
    Gerät. Deine Datei erscheint innerhalb weniger Minuten.
    ![Die Seite „Geräte“ im Browser beim Hinzufügen eines neuen Geräts](shot:control/09-add-device)
 :::
@@ -266,7 +266,7 @@ Anmeldung starten** ein. Schickt dich der Schalter zu Windows, aktiviere Tenshu 
 
 Tenshu bewahrt die Schlüssel dieses Browsers in seinen Websitedaten auf. Wenn du sie löschst,
 gehört dieser Browser nicht mehr zu deinem Realm. Dateien, die du synchronisiert hast, sind
-weiterhin auf deinen anderen Geräten. Wähle **Ich habe Tenshu schon** auf
+weiterhin auf deinen anderen Geräten. Wähle **Ich nutze Tenshu bereits** auf
 [tenshu.app/start](/start), um diesen Browser erneut hinzuzufügen.
 :::
 

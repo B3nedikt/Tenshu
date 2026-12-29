@@ -11,7 +11,7 @@ output "s3_endpoint" {
   value = local.s3_endpoint
 }
 
-# ⚠ The two outputs below are the deploy.env lines that deploy/ovh-migrate writes over the Scaleway
+# ⚠ The outputs below are the deploy.env lines that deploy/ovh-migrate writes over the Scaleway
 # values it copied. They hold secret keys: read them with `terraform output -raw`, never print them
 # into a log or a ticket.
 output "relay_env_overrides" {
@@ -44,5 +44,17 @@ output "commerce_env_overrides" {
     BACKUP_S3_REGION=${local.s3_region}
     BACKUP_S3_ACCESS_KEY=${ovh_cloud_project_user_s3_credential.s3["commerce_backup"].access_key_id}
     BACKUP_S3_SECRET_KEY=${ovh_cloud_project_user_s3_credential.s3["commerce_backup"].secret_access_key}
+  EOT
+}
+
+output "mail_env_overrides" {
+  description = "deploy.env lines for the mail box: registry backups on OVH (deploy/ovh-mail/README.md)."
+  sensitive   = true
+  value       = <<-EOT
+    BACKUP_S3_ENDPOINT=${local.s3_endpoint}
+    BACKUP_S3_BUCKET=${local.buckets.mail_backup}
+    BACKUP_S3_REGION=${local.s3_region}
+    BACKUP_S3_ACCESS_KEY=${ovh_cloud_project_user_s3_credential.s3["mail_backup"].access_key_id}
+    BACKUP_S3_SECRET_KEY=${ovh_cloud_project_user_s3_credential.s3["mail_backup"].secret_access_key}
   EOT
 }

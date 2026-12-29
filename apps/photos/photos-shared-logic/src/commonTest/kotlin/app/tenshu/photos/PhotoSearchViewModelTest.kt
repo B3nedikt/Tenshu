@@ -5,6 +5,7 @@ import app.tenshu.photos.model.Photo
 import app.tenshu.photos.model.PhotoHitSource
 import app.tenshu.photos.model.SemanticSearchStatus
 import app.tenshu.photos.ui.screens.search.DescriptionSearch
+import app.tenshu.photos.ui.screens.search.PhotoSearchCopy
 import app.tenshu.photos.ui.screens.search.PhotoSearchLayout
 import app.tenshu.photos.ui.screens.search.PhotoSearchViewModel
 import kotlinx.coroutines.CompletableDeferred
@@ -38,7 +39,12 @@ class PhotoSearchViewModelTest {
 
     private val dispatcher = StandardTestDispatcher()
 
-    @BeforeTest fun setUp() = Dispatchers.setMain(dispatcher)
+    // ⚠ The country table built before any search (PS-2): the view model's own load runs on another
+    // thread, which `advanceUntilIdle` does not wait for.
+    @BeforeTest fun setUp() {
+        app.tenshu.photos.model.CountryTable.Bundled.loadNow()
+        Dispatchers.setMain(dispatcher)
+    }
 
     @AfterTest fun tearDown() = Dispatchers.resetMain()
 
@@ -319,7 +325,7 @@ class PhotoSearchViewModelTest {
         val state = vm.state.value
         assertTrue(state.settled, "the bound ends the wait")
         assertEquals(
-            setOf(PhotoHitSource.NAME, PhotoHitSource.LABEL, PhotoHitSource.SEMANTIC), state.couldNotLook,
+            setOf(PhotoHitSource.NAME, PhotoHitSource.CAPTION, PhotoHitSource.PLACE, PhotoHitSource.COUNTRY, PhotoHitSource.LABEL, PhotoHitSource.TEXT, PhotoHitSource.SEMANTIC), state.couldNotLook,
             "the sources behind an unanswered one are not asked — and say so",
         )
         assertEquals(0, repo.labelSearches, "not asked")
@@ -444,7 +450,11 @@ class PhotoSearchViewModelTest {
         vm.onQueryChanged("giraffe")
         testScheduler.advanceUntilIdle()
         assertEquals(PhotoSearchLayout.Body.Empty("No photos match \"giraffe\"."), vm.state.value.layout.body)
-        assertEquals(listOf(off), vm.state.value.layout.notes, "⚠ nothing matched AND a source is off: both are said")
+        // PS-1: this library has no places, and an empty answer says why search by place found none.
+        assertEquals(
+            listOf(off, PhotoSearchCopy.NO_PLACES), vm.state.value.layout.notes,
+            "⚠ nothing matched AND a source is off: both are said",
+        )
 
         vm.onQueryChanged("")
         assertEquals(SemanticSearchStatus.NotBuiltHere("iPhone"), vm.state.value.semanticStatus, "idle keeps it")

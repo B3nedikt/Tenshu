@@ -1,8 +1,8 @@
 package app.tenshu.control.integration.utils
 
 import app.tenshu.control.di.dataModule
-import app.tenshu.control.di.platformProxyModule
-import app.tenshu.control.di.proxyModule
+import app.tenshu.control.di.buildPlatformProxyModule
+import app.tenshu.control.di.buildProxyModule
 import app.tenshu.control.di.viewModelsModule
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -41,6 +41,9 @@ import org.tenshu.notifications.proxy.notificationServiceProxyImplementationFact
 import org.tenshu.sync.common.SyncManager
 import org.tenshu.sync.common.SyncRelay
 
+/** The name a test binds a `StorageCapacityHolder` under for the file-service's uploads to be measured against it. */
+const val UPLOAD_QUOTA = "testUploadQuota"
+
 fun startAppIntegrationKoin(
     clientId: String = "app.tenshu.drive.test",
     additionalModules: List<Module> = emptyList(),
@@ -55,8 +58,10 @@ fun startAppIntegrationKoin(
         allowOverride(true)
         modules(
             dataModule,
-            platformProxyModule,
-            proxyModule,
+            // ⚠⚠ Built per start: a Koin module holds its singles' instances, so with the shared values a straggler of
+            // the graph before could leave this one a schema registry without any service's schemas.
+            buildPlatformProxyModule(),
+            buildProxyModule(),
             viewModelsModule,
             module {
                 single(named("platformPackageName")) { clientId }
@@ -72,6 +77,14 @@ fun startAppIntegrationKoin(
                 // directory and leak state between runs.
                 single<FileDatabase> { InMemoryFileDatabase() }
 
+                // ⚠ And for the directory apps stage uploads in: the platform module's is under the
+                // developer's real data root.
+                single {
+                    org.tenshu.core.common.storage.AppUploadStaging(
+                        java.nio.file.Files.createTempDirectory("upload-staging").toFile().apply { deleteOnExit() },
+                    )
+                }
+
                 // ⚠ And for the wrapping key on Linux: the platform module would ask the session
                 // bus's Secret Service, which on a developer's desktop is their own login keyring
                 // (a test item in it, or its unlock prompt in front of the run). No service means
@@ -86,6 +99,9 @@ fun startAppIntegrationKoin(
                     val fileDatabase: FileDatabase = get()
                     val syncManager: SyncManager = get()
                     val cryptoManager: org.tenshu.core.security.SyncCryptoManager = get()
+                    // Only where a test binds one ([UPLOAD_QUOTA]): the graph's own holder knows of no plan, which
+                    // refuses every share.
+                    val storageCapacityHolder: org.tenshu.storage.proxy.StorageCapacityHolder? = getOrNull(named(UPLOAD_QUOTA))
 
                     // Lazy provider breaks the circular dependency.
                     val syncRelayProvider = { get<SyncRelay>() }
@@ -99,7 +115,18 @@ fun startAppIntegrationKoin(
                                 cryptoManager
                             )
                             ?: identityProxyImplementationFactory(operationType)
-                            ?: fileServiceProxyImplementationFactory(operationType, fileDatabase)
+                            ?: fileServiceProxyImplementationFactory(
+                                operationType,
+                                fileDatabase,
+                                storageCapacityHolder = storageCapacityHolder,
+                            )
+                            // The desktop's upload by name, over the module's own `OfferedSourceFiles`.
+                            ?: org.tenshu.file.proxy.jvmFileServiceProxyImplementationFactory(
+                                operationType,
+                                fileDatabase,
+                                offeredSourceFiles = get<org.tenshu.file.proxy.OfferedSourceFiles>(),
+                                storageCapacityHolder = storageCapacityHolder,
+                            )
                             ?: notificationServiceProxyImplementationFactory(operationType)
                             ?: org.tenshu.preference.proxy.preferenceServiceProxyImplementationFactory(
                                 operationType

@@ -46,6 +46,8 @@ interface MiaService : Service {
         // the bump is for the wire, which every client crosses in lockstep.
         // v3 — the `previewMiaHit` op (`mia-query-layer.md` §27): the thumbnail of a photo Mia
         // cited. Empty migration again: still no rows, only the wire moves.
-        val Schema: ServiceSchema = service(id = ID, version = 3)
+        // API floor 2: v2 added fields to `MiaAnswer` and `MiaAction` in place; v3 only added an op
+        // (`core-schema-fence-relaxation.md` §3.10).
+        val Schema: ServiceSchema = service(id = ID, version = 3, apiFloor = 2)
     }
 }

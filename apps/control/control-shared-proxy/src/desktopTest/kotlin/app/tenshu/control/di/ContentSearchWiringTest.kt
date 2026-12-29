@@ -247,7 +247,8 @@ class ContentSearchWiringTest {
             assertEquals("pdfTextLayer", extractors.forName("Invoice 2024-113.PDF")?.id)
             assertEquals("plainText", extractors.forName("notes.txt")?.id)
             assertEquals("office", extractors.forName("Budget 2024.xlsx")?.id)
-            assertEquals(null, extractors.forName("photo.jpg"))
+            // A photo is read for its caption alone: no plain reader takes its pixels (CAP-D4).
+            assertEquals("embeddedCaption", extractors.forName("photo.jpg")?.id)
         } finally {
             koin.close()
         }
@@ -311,14 +312,14 @@ class ContentSearchWiringTest {
     }
 
     /**
-     * ⚠⚠ iOS has ONE index and it is **Drive's** (`drive-content-search.md` §21): on route 1 each
-     * app runs its own graph, so the index is bound only by `ownedTextIndexModule`, which Drive's
-     * runtime alone installs, behind its own realm custody. The shared module binds none, and its
-     * factory resolves search and the pass from whatever the graph binds, so every other app
-     * answers `noIndex`.
+     * ⚠⚠ iOS has two indexes, each in its own app's container: **Drive's** (`drive-content-search.md`
+     * §21), bound by `ownedTextIndexModule` behind its own realm custody, and **Photos'**
+     * (`photos-ios-text-search.md`), photos only, bound by `photosTextIndexModule` under the custody
+     * Photos' stores already have. The shared module binds none, and its factory resolves search and
+     * the pass from whatever the graph binds, so every other app answers `noIndex`.
      */
     @Test
-    fun `ios binds the text index only in drive's graph, behind a custody that clears it`() {
+    fun `ios binds the text index only in drive's and photos' graphs, behind a custody that clears it`() {
         val text = module("ios")
         val owned = file("src/iosMain/kotlin/app/tenshu/control/di/OwnedInferenceStores.kt").readText()
         val drive = file("src/iosMain/kotlin/app/tenshu/control/di/OwnedTextIndex.kt").readText()
@@ -360,7 +361,28 @@ class ContentSearchWiringTest {
         )
         assertTrue("ownedTextIndexModule(" in driveRuntime.readText(), "Drive's runtime does not install its index")
         assertTrue("OwnedTextIndex.relinquish(" in driveRuntime.readText(), "Drive's sign-out does not take its index")
-        assertFalse("ownedTextIndexModule" in photosRuntime.readText(), "Photos' graph would hold a second index")
+        // Photos (PTS-D1…D3): its own module, never Drive's, under its stores' custody.
+        assertFalse("ownedTextIndexModule" in photosRuntime.readText(), "Photos' graph would hold Drive's index and custody")
+        assertTrue("photosTextIndexModule(" in photosRuntime.readText(), "Photos' runtime does not install its index")
+        val photosModule = Regex("""fun photosTextIndexModule\((.*?)\n}""", RegexOption.DOT_MATCHES_ALL).find(drive)?.value
+        assertTrue(photosModule != null, "the Photos module scan is stale")
+        assertTrue(Regex("""single<TextIndex>\s*\{\s*Fts5TextIndex\(OwnedTextIndex\.indexPath\(root\)\)""").containsMatchIn(photosModule), "Photos binds no FTS5 index under its root")
+        assertTrue("single<DocumentWalkScope>" in photosModule, "Photos' pass would walk every document (PTS-D2)")
+        assertTrue("listOf(IosImageOcrTextExtractor(ocr))" in photosModule && "IosPdfTextExtractor" !in photosModule, "Photos reads more than images")
+        assertTrue("InferenceStoreCustody(" !in photosModule, "Photos' index must join its stores' custody, not bring one")
+        val photosCustody = calls(owned, "InferenceStoreCustody(").firstOrNull { "files =" in it }
+        assertTrue(photosCustody != null && Regex("""textIndex\s*=\s*getOrNull\(\)""").containsMatchIn(photosCustody), "Photos' custody is not handed its index")
+        assertTrue("get<DocumentPassRunner>().cancelRunningPass()" in photosCustody, "a realm change would clear the index under a running document pass")
+        assertTrue("OwnedTextIndex.indexFiles" in owned, "a sign-out without a graph leaves Photos' index")
+        assertTrue("documents?.cancelRunningPass()" in owned, "a stopped Photos graph's document pass keeps writing")
+        // PTS-D2/D6, in the common module every graph runs: the walk asks the graph's scope, and the
+        // setup counts a platform's OCR reader as needing no model (Vision is no inference backend).
+        val common = file("src/commonMain/kotlin/app/tenshu/control/di/ProxyModule.kt").readText()
+        assertTrue("walks = getOrNull<DocumentWalkScope>()" in common, "the document walk ignores the graph's scope")
+        assertTrue(
+            Regex("""runsWithoutModel = \{[^}]*TEXT_IN_IMAGES && ocrTextExtractors\(\) != null""").containsMatchIn(common),
+            "the setup refuses text in images where Vision reads it: the sheet says *Finish setting this up* (§21.4)",
+        )
         // ⚠ What no simulator test reaches: UIKit's activation, a real battery, a graph stop.
         assertTrue(
             Regex("""IosIndexingSignals\.observe\(\)\s*\n\s*ForegroundIndexingConditions""").containsMatchIn(drive),

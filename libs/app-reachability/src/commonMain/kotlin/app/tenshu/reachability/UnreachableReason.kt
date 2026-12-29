@@ -133,6 +133,22 @@ sealed interface UnreachableReason {
         /** The services whose versions are behind the realm. Diagnostic detail, never the headline. */
         val serviceIds: List<String> = emptyList(),
     ) : UnreachableReason
+
+    /**
+     * **Partly behind.** A service this app uses is held (`core-schema-fence-relaxation.md`
+     * §4.6): another device wrote it at a version this build cannot read. Its new rows wait for
+     * an update and this device does not write it. Everything else on the device keeps syncing.
+     *
+     * ⚠⚠ Not [Fenced], and it must not borrow its words: *"new changes aren't arriving"* is
+     * false here for every other app, and for this one what is shown is stale, never empty.
+     * Like [Fenced] nothing is unreachable: `ControlReachability.state` stays `true`.
+     */
+    data class Held(
+        /** As [Fenced.update]: `null` when no host said which binary owns the runtime. */
+        val update: UpdateTarget?,
+        /** The held services this app uses. Diagnostic detail, never the headline. */
+        val serviceIds: List<String> = emptyList(),
+    ) : UnreachableReason
 }
 
 /**

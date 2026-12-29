@@ -737,7 +737,8 @@ tasks.register("embedMasNativeLibraries") {
         val nativeSuffixes = setOf(".dylib", ".jnilib", ".so", ".dll")
         val onnxPrefix = "ai/onnxruntime/native/"
         val skikoArm64 = appContents.resolve("libskiko-macos-arm64.dylib")
-        // The live map's engine and its LWJGL loader (`desktop-basemap-renderer.md` §4a).
+        // The live map's engine and its LWJGL loader (`desktop-basemap-renderer.md` §4a). ⚠ The engine's
+        // property is Tenshu's: maplibre-compose 0.22's loader reads none, so `StagedMapLibreNative` loads it.
         val mapLibreEntry = "META-INF/maplibre-native-ffi/natives-macos-arm64/libmaplibre-native-c.dylib"
         val mapLibreTarget = "native/maplibre/libmaplibre-native-c.dylib"
         val lwjglEntry = "macos/arm64/org/lwjgl/liblwjgl.dylib"
@@ -854,7 +855,7 @@ tasks.register("embedMasNativeLibraries") {
             }
             if (hasMapLibre) {
                 ZipFile(jar).use { zip -> extract(zip, mapLibreEntry, appContents.resolve(mapLibreTarget)) }
-                nativeProperties["org.maplibre.nativeffi.library.path"] = mapLibreTarget
+                nativeProperties["tenshu.maplibre.library"] = mapLibreTarget
                 rewriteJar(jar) { it == mapLibreEntry }
             }
             if (hasLwjgl) {
@@ -887,7 +888,7 @@ tasks.register("embedMasNativeLibraries") {
             nativeProperties["androidx.sqlite.driver.bundled.path"] = "native/sqlite"
         }
         if (appContents.resolve(mapLibreTarget).isFile) {
-            nativeProperties["org.maplibre.nativeffi.library.path"] = mapLibreTarget
+            nativeProperties["tenshu.maplibre.library"] = mapLibreTarget
         }
         if (appContents.resolve(mapViewTarget).isFile) {
             nativeProperties["tenshu.mapview.library"] = mapViewTarget

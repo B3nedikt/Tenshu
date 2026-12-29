@@ -25,6 +25,8 @@ import org.tenshu.calendar.client.calendarServiceClientModule
  */
 class CalendarOperationCoverageTest {
 
+    private val ledger = InMemoryReminderDeliveryLedger()
+
     /**
      * The op ids the client module registers — i.e. everything a caller can
      * actually invoke.
@@ -47,7 +49,7 @@ class CalendarOperationCoverageTest {
     @Test
     fun every_declared_operation_has_a_proxy_implementation() {
         val missing = declaredOperationIds()
-            .filter { calendarServiceProxyImplementationFactory(it) == null }
+            .filter { calendarServiceProxyImplementationFactory(it, reminderDeliveryLedger = ledger, reminderHolderState = NoReminderHolder, reminderPlanSignal = NoReminderPlanSignal) == null }
 
         assertTrue(
             missing.isEmpty(),
@@ -61,8 +63,8 @@ class CalendarOperationCoverageTest {
         // ⚠ Returning an implementation for a foreign id would break the
         // `?:`-chained factory in Control's platform module, which relies on
         // null meaning "not mine, ask the next one".
-        assertTrue(calendarServiceProxyImplementationFactory("tenshu/sync/service/drainSync") == null)
-        assertTrue(calendarServiceProxyImplementationFactory("") == null)
+        assertTrue(calendarServiceProxyImplementationFactory("tenshu/sync/service/drainSync", reminderDeliveryLedger = ledger, reminderHolderState = NoReminderHolder, reminderPlanSignal = NoReminderPlanSignal) == null)
+        assertTrue(calendarServiceProxyImplementationFactory("", reminderDeliveryLedger = ledger, reminderHolderState = NoReminderHolder, reminderPlanSignal = NoReminderPlanSignal) == null)
     }
 
     @Test
@@ -75,7 +77,7 @@ class CalendarOperationCoverageTest {
             "tenshu/calendar/service/setReminderState",
         ).forEach { id ->
             assertTrue(id in ids, "$id is not registered client-side")
-            assertNotNull(calendarServiceProxyImplementationFactory(id), "$id has no implementation")
+            assertNotNull(calendarServiceProxyImplementationFactory(id, reminderDeliveryLedger = ledger, reminderHolderState = NoReminderHolder, reminderPlanSignal = NoReminderPlanSignal), "$id has no implementation")
         }
     }
 }

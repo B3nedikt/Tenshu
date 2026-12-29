@@ -41,6 +41,7 @@ fun Route.configureInviteRouting(
     config: RelayConfig,
     jwtAuthenticator: JwtAuthenticator,
     inviteStore: InviteRegistry,
+    diskFloor: org.tenshu.sync.relay.storage.DiskFloor? = null,
 ) {
     route("/sync/invite") {
         post {
@@ -61,6 +62,7 @@ fun Route.configureInviteRouting(
                 call.respond(HttpStatusCode.BadRequest, "expiresAtMillis is in the past")
                 return@post
             }
+            if (refuseNewRowUnderDiskFloor(call, diskFloor)) return@post
             // §3: the relay caps any requested expiry at 7 days.
             val expiresAt = minOf(requested, now + MAX_INVITE_TTL_MS)
             when (
@@ -124,6 +126,7 @@ fun Route.configureInviteRouting(
                 )
                 return@post
             }
+            if (refuseNewRowUnderDiskFloor(call, diskFloor)) return@post
             when (inviteStore.postResponse(body.inviteId, sealed)) {
                 InviteRegistry.ResponseResult.POSTED -> call.respond(HttpStatusCode.NoContent)
                 InviteRegistry.ResponseResult.UNKNOWN ->
@@ -173,6 +176,7 @@ fun Route.configureInviteRouting(
                 )
                 return@post
             }
+            if (refuseNewRowUnderDiskFloor(call, diskFloor)) return@post
             when (inviteStore.postAck(body.inviteId, ownerId, sealed)) {
                 InviteRegistry.AckResult.POSTED -> call.respond(HttpStatusCode.NoContent)
                 InviteRegistry.AckResult.UNKNOWN ->

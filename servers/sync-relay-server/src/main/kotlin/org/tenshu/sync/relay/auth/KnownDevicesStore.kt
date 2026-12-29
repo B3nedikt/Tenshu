@@ -83,6 +83,8 @@ class KnownDevicesStore : DeviceRegistry {
         removed += DeviceKey(ownerId, deviceId)
     }
 
+    override fun hasRemovals(ownerId: String, count: Int): Boolean = removed.count { it.ownerId == ownerId } >= count
+
     override fun wasRemoved(ownerId: String, deviceId: String): Boolean =
         DeviceKey(ownerId, deviceId) in removed
 

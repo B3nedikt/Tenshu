@@ -85,6 +85,13 @@ interface SyncRepository {
      * repository has no opinion, and silence is the honest answer.
      */
     fun schemaFence(): Flow<List<String>?> = kotlinx.coroutines.flow.flowOf(null)
+
+    /**
+     * The services this device holds (`core-schema-fence-relaxation.md` §4.6): their new rows wait
+     * for a Control update and everything else keeps syncing. `null` until the proxy has written
+     * the row, empty when nothing is held. Defaulted to "unknown", as [schemaFence] is.
+     */
+    fun schemaHold(): Flow<List<String>?> = kotlinx.coroutines.flow.flowOf(null)
     suspend fun getPendingPairingRequests(): TResult<TList<PairingRequest>>
     suspend fun startPairing(): TResult<SyncStatus>
     suspend fun stopPairing(): TResult<SyncStatus>

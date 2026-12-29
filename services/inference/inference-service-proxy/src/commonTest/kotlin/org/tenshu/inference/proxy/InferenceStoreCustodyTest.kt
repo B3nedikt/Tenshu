@@ -208,6 +208,33 @@ class InferenceStoreCustodyTest {
         assertEquals(0, text.indexedCount(), "and a relinquish takes it")
     }
 
+    /** ⚠⚠ A model's arrival clears the vectors alone, so it stops their pass alone (PTS-D3). */
+    @Test
+    fun aFingerprintChangeStopsTheVectorPassAlone_aRealmChangeStopsBoth() = runTest {
+        val text = InMemoryTextIndex()
+        val stopped = mutableListOf<String>()
+        fun withBoth() = InferenceStoreCustody(
+            files = disk, embeddings = embeddings(), faces = faces(),
+            cancelPass = { stopped += "both" },
+            readRealm = { reading ?: realm?.let { RealmReading.Of(it) } ?: RealmReading.None },
+            textIndex = text,
+            cancelVectorPass = { stopped += "vectors" },
+        )
+        assertTrue(withBoth().ensureCurrentRealm())
+        stopped.clear()
+        assertTrue(text.put(text.generation(), "c1", ExtractorStamp("plainText", 1), "apricots", "textLayer", false))
+
+        assertEquals(FingerprintOutcome.Applied(vectorsCleared = true), withBoth().applyFingerprint(fingerprint()))
+        assertEquals(listOf("vectors"), stopped, "a model's arrival stopped the document pass")
+        assertEquals(1, text.indexedCount(), "and the words stay")
+
+        stopped.clear()
+        realm = InferenceRealm("owner-b")
+        assertTrue(withBoth().ensureCurrentRealm())
+        assertEquals(listOf("both"), stopped, "a realm change must stop the document pass before its index is cleared")
+        assertEquals(0, text.indexedCount())
+    }
+
     @Test
     fun aMismatchStopsThePassBeforeItClears() = runTest {
         indexedForOwnerA()

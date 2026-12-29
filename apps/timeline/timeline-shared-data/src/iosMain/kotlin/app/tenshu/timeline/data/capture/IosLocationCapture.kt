@@ -96,11 +96,15 @@ class IosLocationCapture(
      * drain as it is, which is every build with the SQLite switch off.
      */
     private val entry: suspend (drain: suspend () -> Unit) -> Unit = { drain -> drain() },
+    /** The stay opened at the user's request (§41), in a store of its own beside the open move's. */
+    currentPlaceJournal: OpenMoveJournal = iosOpenMoveJournal("current_place_journal"),
 ) {
     // Explicitly open (ADR 0025 §8.6): iOS route-1 wires no realm probe, so there is no gate to hold.
     private val visitWriter = CapturedVisitWriter(client, context, visitConfig, writesHeld = { false })
     private val moveWriter = CapturedMoveWriter(client, context, moveConfig, writesHeld = { false })
     private val session = EventDrivenCaptureSession(visitConfig, moveConfig, journal)
+    private val currentPlace = CurrentPlaceVisit(visitConfig, currentPlaceJournal)
+    private val currentLocation = IosCurrentLocationFix()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -117,9 +121,22 @@ class IosLocationCapture(
     private var manager: CLLocationManager? = null
     private var delegate: CaptureDelegate? = null
 
+    // Main queue only. Set by [stop] and [detach]: nothing new is queued for a spent capture.
+    private var ended = false
+
     /** Begin monitoring (idempotent). Requests Always authorization when still undetermined. */
     fun start() {
-        scope.launch { drainInEntries(work, entry) }
+        // The stay a previous process opened (§41) is still the live row: iOS has reported no move
+        // away from it since. Never over a journey or a stay this process already knows of.
+        // ⚠ Before the queue and outside any entry: it reads the stay's own journal and sets
+        // in-memory state, and an entry refused at launch would drop it with the task.
+        scope.launch {
+            drainInEntries(work, entry, beforeFirst = {
+                if (OngoingMoveState.current.value == null && OngoingVisitState.current.value == null) {
+                    currentPlace.ongoing?.let { OngoingVisitState.set(it) }
+                }
+            })
+        }
         dispatch_async(dispatch_get_main_queue()) {
             if (manager != null) return@dispatch_async
             val d = CaptureDelegate()
@@ -139,6 +156,45 @@ class IosLocationCapture(
     }
 
     /**
+     * Open a visit for where the device is now (§41, [CurrentPlaceVisit]): one fix, written as a
+     * stay that began at this call. [onDone] is told once, on any thread, whether the place is now
+     * in the timeline.
+     *
+     * [automatic] is the capture opt-in asking on the user's behalf, which declines when the device
+     * reports travel: a switch turned on aboard a train must not put a place on the track. The
+     * explicit *Add this place* is the user's own statement and is taken as given.
+     */
+    fun recordCurrentPlace(automatic: Boolean, onDone: (Boolean) -> Unit) {
+        currentLocation.request { fix, moving ->
+            // ⚠ On the main queue, as [ended] is. A fix that arrives after the user turned capture
+            // off is dropped here: the worker still drains what is queued before its stop task.
+            if (ended || fix == null || (automatic && moving)) {
+                onDone(false)
+                return@request
+            }
+            val queued = work.trySend {
+                openCurrentPlace(fix)
+                onDone(true)
+            }
+            if (queued.isFailure) onDone(false) // the capture was stopped while the fix was taken
+        }
+    }
+
+    private suspend fun openCurrentPlace(fix: CapturedFix) {
+        val live = OngoingVisitState.current.value
+        // The platform already has this stay open: it is in the timeline. ⚠ Not the stay opened
+        // here: its row may never have been written, and [CurrentPlaceVisit.begin] writes it again.
+        if (live != null && live.arrivalMs != currentPlace.ongoing?.arrivalMs &&
+            visitConfig.holdsInCluster(CapturedFix(live.latE7, live.lngE7, live.arrivalMs), fix)
+        ) return
+        // As a platform dwell does: the journey that led here ends here.
+        session.onDwellBoundary(fix).forEach { recordMove(it) }
+        currentPlace.begin(fix, nowMs()).forEach { writeVisit(it) }
+        currentPlace.ongoing?.let { OngoingVisitState.set(it) }
+        Diagnostics.i("capture", "visit opened where the device is", code = "current_place_opened")
+    }
+
+    /**
      * ⚠ S0b-3 (`ios-shared-store-sqlite.md` B.16 (228)): this capture's graph was stopped (its
      * store fenced or released). The delegate, the worker and its scope go **without** the
      * session's end, which would write the open move through the stopped graph; the open move stays
@@ -155,6 +211,7 @@ class IosLocationCapture(
      */
     fun detach() {
         dispatch_async(dispatch_get_main_queue()) {
+            ended = true
             manager?.let {
                 it.delegate = null
                 parkedLocationMonitor.park(it)
@@ -171,6 +228,7 @@ class IosLocationCapture(
         // ⚠⚠ (238) An opt-out stops a parked manager too, never through the stopped graph.
         stopParkedLocationMonitoring()
         dispatch_async(dispatch_get_main_queue()) {
+            ended = true
             manager?.let {
                 it.stopMonitoringVisits()
                 it.stopMonitoringSignificantLocationChanges()
@@ -180,6 +238,7 @@ class IosLocationCapture(
             delegate = null
             work.trySend {
                 session.onEnd().forEach { event -> moveWriter.write(event.move) }
+                currentPlace.end(nowMs()).forEach { writeVisit(it) }
                 OngoingVisitState.clear()
                 OngoingMoveState.clear()
                 work.close() // the worker loop drains and exits; the instance is spent
@@ -189,9 +248,10 @@ class IosLocationCapture(
 
     private inner class CaptureDelegate : NSObject(), CLLocationManagerDelegateProtocol {
         override fun locationManager(manager: CLLocationManager, didUpdateLocations: List<*>) {
-            val fixes = didUpdateLocations.filterIsInstance<CLLocation>().map { it.toFix() }
+            val fixes = didUpdateLocations.filterIsInstance<CLLocation>().map { it.toCapturedFix() }
             work.trySend {
                 fixes.forEach { fix ->
+                    if (currentPlace.onFix(fix)) OngoingVisitState.clear() // left the stay opened in §41
                     session.onFix(fix).forEach { event ->
                         when (event) {
                             is CaptureEvent.Move -> recordMove(event)
@@ -234,13 +294,32 @@ class IosLocationCapture(
         session.onDwellBoundary(centroid).forEach { recordMove(it) }
         // A dwell of either flavour ends the journey that led here (engine parity).
         OngoingMoveState.clear()
-        val captured = CapturedVisit(
-            latE7 = visit.latE7,
-            lngE7 = visit.lngE7,
-            arrivalMs = visit.arrivalMs,
-            departureMs = visit.departureMs,
-            accuracyM = visit.accuracyM,
+        // ⚠ A stay the user opened by hand (§41) is this same stay: the report is rewritten onto it,
+        // or it would be a second row.
+        val written = currentPlace.onPlatformVisit(
+            CapturedVisit(
+                latE7 = visit.latE7,
+                lngE7 = visit.lngE7,
+                arrivalMs = visit.arrivalMs,
+                departureMs = visit.departureMs,
+                accuracyM = visit.accuracyM,
+            ),
+            arrivalKnown = visit.arrivalKnown,
+            ongoing = visit.ongoing,
         )
+        written.forEach { writeVisit(it) }
+        val reported = written.last()
+        if (visit.ongoing) {
+            Diagnostics.i("capture", "dwell confirmed (ongoing)", code = "dwell_ongoing")
+            OngoingVisitState.set(OngoingVisit(reported.latE7, reported.lngE7, reported.arrivalMs))
+        } else {
+            Diagnostics.i("capture", "dwell closed", code = "dwell_closed")
+            OngoingVisitState.clear()
+            session.onFix(centroid.copy(timestampMs = visit.departureMs))
+        }
+    }
+
+    private suspend fun writeVisit(captured: CapturedVisit) {
         // Wi-Fi recognition (§4.5), the `LocationCaptureEngine` hook's iOS twin: offer the
         // grid-snapped candidate to the fingerprint store and take back whatever place the network
         // says this is. ⚠ Both emits of one visit run this — they are the same content-addressed
@@ -249,18 +328,10 @@ class IosLocationCapture(
         // recognises it.
         val placeId = wifi?.resolvePlaceId(
             candidatePlaceId = VisitDetector.placeIdOf(captured, visitConfig),
-            latE7 = visit.latE7,
-            lngE7 = visit.lngE7,
+            latE7 = captured.latE7,
+            lngE7 = captured.lngE7,
         )
         visitWriter.write(captured, placeIdOverride = placeId)
-        if (visit.ongoing) {
-            Diagnostics.i("capture", "dwell confirmed (ongoing)", code = "dwell_ongoing")
-            OngoingVisitState.set(OngoingVisit(visit.latE7, visit.lngE7, visit.arrivalMs))
-        } else {
-            Diagnostics.i("capture", "dwell closed", code = "dwell_closed")
-            OngoingVisitState.clear()
-            session.onFix(centroid.copy(timestampMs = visit.departureMs))
-        }
     }
 
     private suspend fun recordMove(event: CaptureEvent.Move) {
@@ -283,6 +354,8 @@ class IosLocationCapture(
         val departureMs: Long,
         val accuracyM: Int,
         val ongoing: Boolean,
+        /** False when iOS gave no arrival and [arrivalMs] stands in for it. */
+        val arrivalKnown: Boolean,
     )
 
     /**
@@ -293,7 +366,7 @@ class IosLocationCapture(
      * `minDwellMs` before departure; a visit with *neither* bound carries no usable time → dropped.
      */
     private fun CLVisit.toVisitEvent(): VisitEvent? {
-        val nowMs = (NSDate().timeIntervalSince1970 * 1000).roundToLong()
+        val nowMs = nowMs()
         val arrivalRaw = (arrivalDate.timeIntervalSince1970 * 1000).roundToLong()
         val departureRaw = (departureDate.timeIntervalSince1970 * 1000).roundToLong()
         val ongoing = departureRaw > nowMs + SENTINEL_SLACK_MS
@@ -309,18 +382,11 @@ class IosLocationCapture(
             departureMs = departureMs,
             accuracyM = horizontalAccuracy.roundToInt().coerceAtLeast(0),
             ongoing = ongoing,
+            arrivalKnown = arrivalKnown,
         )
     }
 
-    private fun CLLocation.toFix(): CapturedFix {
-        val (lat, lng) = coordinate.useContents { latitude to longitude }
-        return CapturedFix(
-            latE7 = (lat * 1e7).roundToLong(),
-            lngE7 = (lng * 1e7).roundToLong(),
-            timestampMs = (timestamp.timeIntervalSince1970 * 1000).roundToLong(),
-            accuracyM = horizontalAccuracy.takeIf { it >= 0 }?.roundToInt() ?: 0,
-        )
-    }
+    private fun nowMs(): Long = (NSDate().timeIntervalSince1970 * 1000).roundToLong()
 
     private companion object {
         /** Anything this far past "now" is Apple's distant-future sentinel, not a real departure. */
@@ -343,7 +409,10 @@ internal suspend fun drainInEntries(
     work: ReceiveChannel<suspend () -> Unit>,
     entry: suspend (drain: suspend () -> Unit) -> Unit,
     idleMs: Long = CAPTURE_ENTRY_IDLE_MS,
+    /** Runs once, before any queued task and inside no entry: for work that touches no store. */
+    beforeFirst: suspend () -> Unit = {},
 ) {
+    beforeFirst()
     while (true) {
         val first = work.receiveCatching().getOrNull() ?: return
         entry {

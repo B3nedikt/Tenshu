@@ -142,6 +142,24 @@ class RestContentRefusalTest {
         assertTrue(manyIds.all(message::contains), "every id survives: $message")
     }
 
+    /**
+     * ⚠ A request is bounded by its references too: three files near the upload limit pass the
+     * relay's per-request cap long before 512 descriptions, and it refuses such a request whole.
+     */
+    @Test
+    fun aDescribeIsSplitByReferences_notOnlyByDescriptions() = runTest {
+        fun large(id: String) = ContentDescription(id, List(4_000) { "$id-$it" })
+
+        val outcome = store(HttpStatusCode.OK to "").describe(listOf(large("a"), large("b"), large("c")))
+
+        assertEquals(DescribeOutcome.Described, outcome)
+        val sent = seen.map { request ->
+            Json.parseToJsonElement((request.body as TextContent).text).jsonObject.getValue("contents").jsonArray
+                .map { it.jsonObject.getValue("contentId").jsonPrimitive.content }
+        }
+        assertEquals(listOf(listOf("a", "b"), listOf("c")), sent)
+    }
+
     @Test
     fun aDescribeNamingFreedContent_isRefused_andTheRestIsResentWithoutIt() = runTest {
         val outcome = store(

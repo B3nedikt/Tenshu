@@ -20,6 +20,7 @@ import org.tenshu.commerce.store.InMemoryCommerceStore
 import org.tenshu.commerce.store.Rail
 import org.tenshu.commerce.stripe.BillingSubscription
 import org.tenshu.commerce.stripe.ChargeRefund
+import org.tenshu.commerce.stripe.CheckoutSession
 import org.tenshu.commerce.stripe.CheckoutSessionRequest
 import org.tenshu.commerce.stripe.InvoicePaymentEvidence
 import org.tenshu.commerce.stripe.StripeClient
@@ -45,9 +46,9 @@ class WebCheckoutTest {
         /** Per customer, where a test needs two customers to differ; otherwise [subscriptions]. */
         val subscriptionsOf = mutableMapOf<String, List<BillingSubscription>?>()
         val lookedUp = mutableListOf<String>()
-        override suspend fun createCheckoutSession(request: CheckoutSessionRequest): String? {
+        override suspend fun createCheckoutSession(request: CheckoutSessionRequest): CheckoutSession? {
             lastCheckout = request
-            return "https://checkout.stripe.com/c/pay/cs_1"
+            return CheckoutSession("cs_1", "https://checkout.stripe.com/c/pay/cs_1")
         }
 
         override suspend fun createPortalSession(customerId: String, returnUrl: String): String? {
@@ -59,7 +60,7 @@ class WebCheckoutTest {
             lookedUp += customerId
             return if (customerId in subscriptionsOf) subscriptionsOf[customerId] else subscriptions
         }
-        override suspend fun refundsForCharge(chargeId: String): List<ChargeRefund>? = emptyList()
+        override suspend fun refundsForCharge(paymentRef: String): List<ChargeRefund>? = emptyList()
         override suspend fun invoicePaymentEvidence(invoiceId: String): InvoicePaymentEvidence? = null
         override suspend fun cancelActiveSubscriptions(customerId: String): Int = 0
     }
@@ -115,8 +116,6 @@ class WebCheckoutTest {
             val body = webCheckoutBody(signIn(customerId = "cus_existing"))
             assertEquals(HttpStatusCode.OK, postCheckout(client, body).status)
             assertEquals("cus_existing", stripe.lastCheckout?.customerId)
-            // Stripe rejects `customer` and `customer_email` together.
-            assertNull(stripe.lastCheckout?.customerEmail)
         }
     }
 

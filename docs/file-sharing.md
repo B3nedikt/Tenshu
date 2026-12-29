@@ -77,8 +77,8 @@ operation RevokeShareLink {
 ```
 
 `ShareLink` runs the full re-encrypt + upload + record + save flow described
-below; `RevokeShareLink` flips the Eager `revoked` flag locally and `DELETE`s
-the relay record.
+below; `RevokeShareLink` `DELETE`s the relay record, then flips the Eager
+`revoked` flag locally (§5).
 
 ## 2. URL shape
 
@@ -198,12 +198,16 @@ Lives at `web/apex/src/routes/share/[shareId].tsx`.
 
 `RevokeShareLink` (sharer-side op):
 
-1. Flips the local `Share` entity's `revoked = true` (Eager-syncs to every
-   realm device, so the share disappears — or shows as Revoked — across
-   *My shares* / Control inventory immediately).
-2. Sends `DELETE /share/{shareId}` to the relay (JWT-authenticated, scoped
-   to `ownerId`).
-3. Relay sets `revokedAt = now()` and schedules chunk GC under the same
+1. Sends `DELETE /share/{shareId}` to the relay (JWT-authenticated, scoped
+   to `ownerId`). ⚠⚠ This comes first, and its failure fails the op: the relay
+   is what serves the link, so a row shown as revoked while the relay still
+   serves it tells the sharer something false, and no screen offers a revoked
+   row again. The link stays listed as active and the screen says it may still
+   work. The relay's own 404 (`Share not found`) counts as done.
+2. Flips the local `Share` entity's `revoked = true` (Eager-syncs to every
+   realm device, so the share disappears, or shows as Revoked, across
+   *My shares* / Control inventory).
+3. Relay-side, the `DELETE` sets `revokedAt = now()` and schedules chunk GC under the same
    retention/orphan policy as the content plane
    ([ADR 0017](adr/0017-file-content-two-plane-channel.md) Decision 6) —
    chunks linger up to the retention window past `revokedAt`, then sweep.

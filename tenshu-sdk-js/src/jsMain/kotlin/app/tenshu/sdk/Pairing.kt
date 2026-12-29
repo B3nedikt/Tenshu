@@ -20,6 +20,7 @@ import org.tenshu.core.TBoolean
 import org.tenshu.core.TResult
 import org.tenshu.core.collection.list.TList
 import org.tenshu.core.collection.list.toList
+import org.tenshu.sync.GetPendingPairingRequests
 import org.tenshu.sync.PairingDeviceRemovedError
 import org.tenshu.sync.PairingApproverRevokedError
 import org.tenshu.sync.PairingRequest
@@ -94,7 +95,7 @@ import kotlin.js.Promise
 //     | {kind: 'showing', pairingUri: string}
 //     | {kind: 'request', deviceId, deviceName, sas | null}
 //     | {kind: 'paired'} | {kind: 'cancelled'}
-//     | {kind: 'error', message: string}
+//     | {kind: 'error', message: string, cause: 'network' | 'unrecognized' | 'other'}
 //
 // Polling cadence matches `SyncDashboardViewModel` (2 s) so an incoming
 // request from a peer device surfaces within roughly the same window
@@ -284,7 +285,7 @@ private fun buildHostPairingSession(pairingUri: String): dynamic {
                 client.syncService.getPendingPairingRequests()
             } catch (t: Throwable) {
                 val msg = t.message ?: t::class.simpleName ?: "polling error"
-                emit(errorStatus(msg), isTerminal = true)
+                emit(droppedStatus(msg), isTerminal = true)
                 return@launch
             }
             when (result) {
@@ -309,7 +310,7 @@ private fun buildHostPairingSession(pairingUri: String): dynamic {
                 }
 
                 is TResult.Failure<*> -> {
-                    emit(errorStatus(result.error.errorMessage()), isTerminal = true)
+                    emit(droppedStatus(result.error.errorMessage()), isTerminal = true)
                     return@launch
                 }
             }
@@ -396,6 +397,23 @@ private fun requestStatus(deviceId: String, deviceName: String, sas: String?): d
     s.deviceName = deviceName
     s.sas = sas
     return s
+}
+
+private fun droppedStatus(message: String): dynamic {
+    val s: dynamic = errorStatus(message)
+    s.cause = pollDropCause(message)
+    return s
+}
+
+/**
+ * Why a host poll failed, for the page to tell "check your connection" from "connect this browser
+ * again". ⚠ The refusal is tested first: its message quotes the relay's own, which can contain
+ * "fetch" and so read as a network error.
+ */
+internal fun pollDropCause(message: String): String = when {
+    GetPendingPairingRequests.ERROR_DEVICE_UNRECOGNIZED in message -> "unrecognized"
+    looksLikeNetworkError(message) -> "network"
+    else -> "other"
 }
 
 private fun cancelledStatus(): dynamic {

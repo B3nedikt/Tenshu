@@ -147,6 +147,23 @@ abstract class ContentEdgeRegistryContract {
     }
 
     @Test
+    fun aRemovalStampedPastTheLatestAllowed_isBounded_butStillClearsAHolderWhoseOwnClockRanAhead() = withStore { s ->
+        s.write("ordinary", hlc(1_000), "file/data" to "a")
+        // A realm one fast clock dragged ahead: its edges are stamped past the bound too.
+        s.write("dragged", hlc(50_000), "file/data" to "b")
+
+        assertEquals(2, s.removeHolders("owner", listOf("ordinary", "dragged"), hlc(90_000), latestMs = 5_000))
+
+        assertEquals(hlc(5_000), s.watermark("owner", "ordinary"))
+        assertEquals(hlc(50_000), s.watermark("owner", "dragged"), "no further than the write it removes")
+        assertTrue(s.referencedContentIds("owner").isEmpty())
+        // A write above the removal itself is a recreate, however far ahead the bound was passed.
+        s.write("recreated", hlc(95_000), "file/data" to "c")
+        s.removeHolders("owner", listOf("recreated"), hlc(90_000), latestMs = 5_000)
+        assertEquals(setOf("c"), s.referencedContentIds("owner"))
+    }
+
+    @Test
     fun aRemovalOfAHolderWithNoRegistersStillSetsItsWatermark() = withStore { s ->
         // The reap that names a child the relay never saw a push for: its push may still be in flight.
         s.removeHolders("owner", listOf("ghost"), hlc(5_000))

@@ -8,7 +8,15 @@ It holds the support pages and the support hub's Getting started page (§4.7).
 content/apps/<app>/support/<lang>.md            →   dist/apps/<app>/support/<platform>/<lang>/index.html
 content/support/getting-started/<lang>.md       →   dist/apps/support/getting-started/<lang>/index.html
 (support-pages/hub.ts, no Markdown)             →   dist/apps/support/<lang>/index.html  (the hub)
+content/how-it-works/overview/<lang>.md         →   dist/how-it-works/<lang>/index.html
+content/how-it-works/pairing/<lang>.md          →   dist/how-it-works/pairing/<lang>/index.html
 ```
+
+The How it works pages (`support-pages/howItWorks.ts`) are the technical explanation for curious
+readers. ⚠ **Every list item cites a source, or the build fails**, and says no more than its
+source does: each one is a public promise, so a threat-model amendment that weakens one must
+change the page in the same PR. A page exists in the languages that have a file; English is
+required. Test: `pnpm -F apex exec vitest run support-pages/howItWorks`.
 
 ⚠ Nothing is written at `/support`: it is reserved for a possible support app.
 

@@ -1,5 +1,7 @@
 package app.tenshu.calendar.ui.screens
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -317,10 +319,12 @@ private fun Decision(step: ExternalCopyStep.Deciding, viewModel: ExternalCopyVie
         }
     }
     Row(
-        Modifier.fillMaxWidth().clickable { remind = !remind }.padding(start = 8.dp),
+        Modifier.fillMaxWidth().toggleable(value = remind, role = Role.Checkbox) { remind = it }
+            .heightIn(min = 48.dp).padding(start = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Checkbox(checked = remind, onCheckedChange = { remind = it })
+        Checkbox(checked = remind, onCheckedChange = null)
         Column(Modifier.weight(1f)) {
             Text(stringResource(Res.string.calendar_copy_remind_too), style = MaterialTheme.typography.bodyMedium)
             // ⚠ Off by default, and the copy says why (§5.7): reminders on would arrive twice.

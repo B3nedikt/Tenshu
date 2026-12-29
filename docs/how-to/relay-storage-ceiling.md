@@ -1,7 +1,8 @@
 # Cost brakes: the relay storage ceiling and the signup cap
 
 Two operator settings put an upper bound on the backend's only cost that grows with users: stored
-bytes. Both are **off unless set**.
+bytes. Both are **off unless set**. A third, the free-disk floor, guards the relay's own disk and is on by default
+(below).
 
 | Setting | Service | What happens past it |
 |---|---|---|
@@ -45,6 +46,28 @@ small overshoot.
 
 `/register` answers `202` either way, and the paused notice costs the same SMTP round trip as a code,
 so the route still reveals nothing about whether an address has an account.
+
+## The free-disk floor
+
+⚠ The ceiling counts what is in object storage. The sync log and all tables live in `relay.db`, on the box's data
+volume, and nothing above bounds them. A full volume fails every write, the ones that delete included, so the relay
+stops earlier: with less than `MIN_FREE_DISK_MIB` free (default 512, `0` = no floor) pushes, tombstones, uploads and new
+shares get `507` + `{"error":"relay_disk_floor"}` and `/health` answers `503`. Clients keep what they could not push and
+retry. Under half the floor new devices, realms, invitations and grants are refused too. Reads, removals (a realm's first 256;
+a device the relay knows always), erasures and the sweeps go on. "Free" is the volume's free space plus the free pages
+inside `relay.db`: SQLite keeps what a delete frees and reuses it, so `df` alone can stay low while the relay accepts
+pushes again. At least 128 MiB (or the floor, if it is lower) must be free on the volume itself.
+
+⚠ **On a small self-hosted volume** with less than 512 MiB free today, set a lower `MIN_FREE_DISK_MIB` before updating, or
+the relay refuses pushes from its first start.
+
+⚠⚠ Never open `relay.db` from inside the relay's own process other than through its one connection. Closing any other
+descriptor drops SQLite's lock on the file, and another process that opens the database for writing (a `sqlite3` by hand) can then delete the WAL the relay is
+writing.
+
+The relay logs one line each way: `The database can grow by … bytes (… on the volume), under the floor of …; pushes and
+uploads are refused with 507` and `… again; writes accepted`. What to do: grow the volume, or find what filled it (`du -sh` on the volume; a WAL
+far larger than the database; old `*.db` copies beside it). Pushes resume by themselves within seconds.
 
 ## Sizing
 

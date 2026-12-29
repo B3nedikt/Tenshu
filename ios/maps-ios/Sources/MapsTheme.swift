@@ -4,6 +4,9 @@ import TenshuSdk
 // Maps' shared SwiftUI chrome — the twin of `:maps-shared-ui`'s `components/` + `theme/` packages
 // (`maps-app.md` §6 Ph4 / handoff §3–§4). Everything here is presentation only; every value it
 // renders comes from `:maps-shared-logic`.
+//
+// Every Maps screen is an inset grouped `List` or a `Form`: margins, section spacing, row insets and
+// corner radii are the system's, so there are no layout constants here.
 
 // MARK: - Glyphs
 
@@ -18,27 +21,13 @@ enum MapsGlyph {
         case .cafe: return "cup.and.saucer"
         case .restaurant: return "fork.knife"
         case .park: return "tree"
-        case .store: return "bag"
+        // ⚠ Not a shop glyph: `store` is what a place with no confirmed role projects as
+        // (`MapsPlaceProjection`), so on real data it means "a place", which is a pin.
+        case .store: return "mappin"
         case .culture: return "building.columns"
         case .transit: return "tram"
         case .viewpoint: return "mountain.2"
         }
-    }
-
-    /// Provenance glyph on a "For you" card (`MapsIcons.forReason`).
-    static func reason(_ kind: ReasonKind) -> String {
-        switch kind {
-        case .timeline: return "clock.arrow.circlepath"
-        case .contact: return "person.2"
-        case .curated: return "sparkles"
-        }
-    }
-
-    /// The category's own display name — the Compose surface renders `place.category.name` raw, so
-    /// this is the same string, title-cased for a Swift enum's lowercase export.
-    static func categoryName(_ category: PlaceCategory) -> String {
-        let raw = category.name
-        return raw.prefix(1).uppercased() + raw.dropFirst().lowercased()
     }
 }
 
@@ -50,7 +39,8 @@ enum MapsGlyph {
 /// where the tint is on by default, so this mirrors the default rather than the option.
 struct CategoryAvatar: View {
     let category: PlaceCategory
-    var size: CGFloat = 48
+    /// Grows with the text beside it.
+    @ScaledMetric(relativeTo: .body) private var size: CGFloat = 40
 
     var body: some View {
         ZStack {
@@ -65,25 +55,23 @@ struct CategoryAvatar: View {
 
 // MARK: - Primitives
 
-/// The rounded surface every Maps list item and section sits on (`MapsCard`).
-struct MapsCard<Content: View>: View {
-    @ViewBuilder var content: () -> Content
-
-    var body: some View {
-        content()
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
-    }
-}
-
-/// A small-caps section eyebrow (`Eyebrow` / `SectionLabel`).
-struct MapsEyebrow: View {
-    let text: String
-    var body: some View {
-        Text(text.uppercased())
-            .font(.caption2.weight(.semibold))
-            .tracking(1.4)
-            .foregroundStyle(.secondary)
+extension MapsPlace {
+    /// What to print beside the name: the place's own label, else the role the user confirmed. Nil
+    /// when the name already says it, so a place called "Home" does not read "Home, Home".
+    /// ⚠ No other category is printed: `store` stands for "unknown" (`MapsPlaceProjection`).
+    var roleText: String? {
+        let role: String?
+        if let label, label != "Home", label != "Work" {
+            role = label
+        } else if category == .home {
+            role = String(localized: "Home")
+        } else if category == .work {
+            role = String(localized: "Work")
+        } else {
+            role = label
+        }
+        guard let role, role.localizedCaseInsensitiveCompare(name) != .orderedSame else { return nil }
+        return role
     }
 }
 
@@ -100,34 +88,35 @@ struct MapsLabelChip: View {
     }
 }
 
-/// The lock-and-line honesty cue every Maps surface ends with (`TrustCue`).
-struct MapsTrustCue: View {
+/// The place's own name, or a stand-in for one nobody has named.
+struct MapsPlaceName: View {
+    let place: MapsPlace
     var body: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "lock").font(.caption2)
-            Text("Places are yours. They stay on your devices, end-to-end encrypted.")
-                .font(.caption2)
-        }
-        .foregroundStyle(.secondary)
-        .frame(maxWidth: .infinity)
-        .multilineTextAlignment(.center)
+        if place.name.isEmpty { Text("Unnamed place") } else { Text(verbatim: place.name) }
     }
 }
 
-/// A quiet informational strip (`DetailNote`).
-struct MapsNote: View {
+/// What a screen or a section says when it has nothing to show: an honest line, never invented rows
+/// (D4). The system view for this is iOS 17+; the deployment target is 16.0.
+struct MapsEmptyNote: View {
+    let title: LocalizedStringKey
     let systemImage: String
-    let text: String
+    var text: LocalizedStringKey? = nil
 
     var body: some View {
-        HStack(alignment: .top, spacing: 8) {
-            Image(systemName: systemImage).font(.caption)
-            Text(text).font(.caption)
-            Spacer(minLength: 0)
+        VStack(spacing: 8) {
+            Image(systemName: systemImage)
+                .font(.largeTitle)
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            Text(title).font(.headline)
+            if let text {
+                Text(text).font(.subheadline).foregroundStyle(.secondary)
+            }
         }
-        .foregroundStyle(.secondary)
-        .padding(12)
-        .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12))
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical)
     }
 }
 

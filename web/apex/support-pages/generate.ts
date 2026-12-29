@@ -102,6 +102,7 @@ import {
   loadLinuxRelease,
   type LinuxRelease,
 } from './linuxDownload.ts'
+import { HOW_IT_WORKS_COPY, HOW_IT_WORKS_PAGES, howItWorksNeutralUrl, howItWorksUrl, type HowItWorksSlug } from './howItWorks.ts'
 import { PLATFORMS as APP_PLATFORMS, type AppPlatform, type Releases } from './platforms.ts'
 import { APP_PAGES, APP_PAGE_LANGUAGES, DEFAULT_PLATFORM, appPageHtml, appPageNeutralUrl, appPageUrl, type AppPageSet } from './appPages.ts'
 import {
@@ -125,6 +126,7 @@ export const APEX_DIR = resolve(HERE, '..')
 export const CONTENT_DIR = join(APEX_DIR, 'content', 'apps')
 /** The Getting started page's content, `<lang>.md` (§4.7). Not an app, so not under `apps/`. */
 export const GETTING_STARTED_DIR = join(APEX_DIR, 'content', 'support', 'getting-started')
+export const HOW_IT_WORKS_DIR = join(APEX_DIR, 'content', 'how-it-works')
 /** Vite copies `public/` into `dist/` verbatim — the icons the pages link. */
 export const PUBLIC_DIR = join(APEX_DIR, 'public')
 /**
@@ -163,7 +165,7 @@ export type ChromeRenderer = (opts: {
   /** The language pickers' links: this page in each of its languages; empty for none. */
   readonly languages: readonly { readonly lang: string; readonly name: string; readonly href: string; readonly current: boolean }[]
   /** The header entry marked current: "Support" (the default), "Pricing", or none (the legal pages). */
-  readonly current?: 'support' | 'pricing' | null
+  readonly current?: 'support' | 'pricing' | 'docs' | null
 }) => {
   /** The landing page's root classes, for <body>. */
   readonly bodyClass: string
@@ -307,9 +309,26 @@ export interface HubPage {
   readonly screenshotSlots: readonly ShotSlot[]
 }
 
+/** A "How it works" page (howItWorks.ts), one per page and language. */
+export interface HowItWorksPage {
+  readonly slug: HowItWorksSlug
+  readonly lang: string
+  readonly file: string
+  readonly url: string
+  readonly html: string
+  /** Every `<li>` of the article, with the sources it cites: each has at least one. */
+  readonly claims: readonly { readonly text: string; readonly sources: readonly SourceRef[] }[]
+  readonly sources: readonly SourceRef[]
+  /** The front matter's `checked:` date (YYYY-MM-DD), shown on the page; the comparison page's. */
+  readonly checked: string | null
+  /** `reviewed: false` marks a machine translation no native speaker has read yet. */
+  readonly reviewed: boolean
+}
+
 export interface SupportSite {
   readonly pages: readonly Page[]
   readonly hubPages: readonly HubPage[]
+  readonly howItWorksPages: readonly HowItWorksPage[]
   /** Every file to write, pages and redirects and the stylesheet, relative to the output root. */
   readonly files: readonly Output[]
 }
@@ -684,7 +703,9 @@ function renderBody(
     sources.push({ path, label })
     return (
       `<span class="source">${escapeHtml(chrome.source)}: ` +
-      `<a data-source="${escapeHtml(path)}" href="${REPO_BLOB_BASE}${escapeHtml(path)}">${escapeHtml(label)}</a></span>`
+      // A repo path links into the public repository; an https URL (the comparison page's
+      // competitor pages, howItWorks.ts) links where it says.
+      `<a data-source="${escapeHtml(path)}" href="${/^https:\/\//.test(path) ? '' : REPO_BLOB_BASE}${escapeHtml(path)}">${escapeHtml(label)}</a></span>`
     )
   })
   if (/\{source:/.test(withSources)) throw new Error(`${where}: malformed {source: path | label}`)
@@ -934,6 +955,7 @@ export interface BuildOptions {
   readonly chrome: ChromeRenderer
   readonly contentDir?: string
   readonly gettingStartedDir?: string
+  readonly howItWorksDir?: string
   readonly storeDir?: string
 }
 
@@ -941,6 +963,7 @@ export async function buildSupportSite({
   chrome: renderChrome,
   contentDir = CONTENT_DIR,
   gettingStartedDir = GETTING_STARTED_DIR,
+  howItWorksDir = HOW_IT_WORKS_DIR,
   storeDir = STORE_DIR,
 }: BuildOptions): Promise<SupportSite> {
   const content = loadContent(contentDir)
@@ -1096,6 +1119,8 @@ export async function buildSupportSite({
   const hub = buildHub({ renderChrome, cssHref, manifests, byApp, gettingStartedDir })
   files.push(...hub.files)
   files.push(...buildLicenses(renderChrome, cssHref))
+  const howItWorks = buildHowItWorks({ renderChrome, cssHref, manifests, dir: howItWorksDir })
+  files.push(...howItWorks.files)
 
   // The stylesheet last: it holds the classes the pages use, and its hash names it.
   const css = await buildCss(files.map((f) => f.content))
@@ -1108,6 +1133,7 @@ export async function buildSupportSite({
   return {
     pages: pages.map((page) => ({ ...page, html: finish(page.html) })),
     hubPages: hub.pages.map((page) => ({ ...page, html: finish(page.html) })),
+    howItWorksPages: howItWorks.pages.map((page) => ({ ...page, html: finish(page.html) })),
     files: [{ file: cssFile, content: css }, ...files.map((f) => ({ ...f, content: f.file.endsWith('.html') ? finish(f.content) : link(f.content) }))],
   }
 }
@@ -1776,6 +1802,87 @@ function buildHub(opts: {
 }
 
 /**
+ * The "How it works" pages (howItWorks.ts): Markdown like Getting started, one page per page and
+ * language, in the languages that have a file. ⚠ Every `<li>` cites a source, or the build fails:
+ * these pages are claims from top to bottom.
+ */
+function buildHowItWorks(opts: {
+  renderChrome: ChromeRenderer
+  cssHref: string
+  manifests: ShotManifests
+  dir: string
+}): { files: Output[]; pages: HowItWorksPage[] } {
+  const { renderChrome, cssHref, manifests, dir } = opts
+  const files: Output[] = []
+  const pages: HowItWorksPage[] = []
+  for (const { slug } of HOW_IT_WORKS_PAGES) {
+    const folder = join(dir, slug)
+    const languages = HUB_LANGUAGES.filter((l) => existsSync(join(folder, `${l}.md`)))
+    if (!languages.includes('en')) throw new Error(`content/how-it-works/${slug}/en.md: missing (English is the original)`)
+    const url = (lang: string) => howItWorksUrl(slug, lang)
+    const alternates = languages.map((l) => `<link rel="alternate" hreflang="${l}" href="${SITE_ORIGIN}${url(l)}">`).join('\n')
+    for (const lang of languages) {
+      const where = `content/how-it-works/${slug}/${lang}.md`
+      const { raw, body } = readFrontMatter(readFileSync(join(folder, `${lang}.md`), 'utf8'), where)
+      if (raw['lang'] !== lang) throw new Error(`${where}: front matter lang "${raw['lang']}" ≠ file name`)
+      for (const key of ['title', 'description', 'heading']) if (!raw[key]) throw new Error(`${where}: front matter needs "${key}"`)
+      const checked = raw['checked'] ?? null
+      if (checked !== null && !/^\d{4}-\d{2}-\d{2}$/.test(checked)) throw new Error(`${where}: checked must be YYYY-MM-DD`)
+      const reviewed = raw['reviewed'] ?? 'true'
+      if (reviewed !== 'true' && reviewed !== 'false') throw new Error(`${where}: reviewed must be true or false`)
+      const chrome = CHROME[lang]!
+      const rendered = renderBody(body, GETTING_STARTED_SHOT.app, HUB_SHOT_PLATFORM, lang, manifests, chrome, where)
+      const claims = (rendered.html.match(/<li>[\s\S]*?<\/li>/g) ?? []).map((block) => {
+        const sources = [...block.matchAll(/data-source="([^"]+)"[^>]*>([^<]*)</g)].map((m) => ({ path: m[1]!, label: m[2]! }))
+        const text = stripTags(block)
+        if (sources.length === 0) throw new Error(`${where}: claim without a source: "${text}"`)
+        return { text, sources }
+      })
+      const languagePicker = languages.map((l) => ({ lang: l, name: CHROME[l]!.languageName, href: url(l), current: l === lang }))
+      const shared = renderChrome({ lang, url: url(lang), supportHref: hubUrl(lang), languages: languagePicker, current: 'docs' })
+      const section = HOW_IT_WORKS_COPY[lang]!.section
+      const crumbs = slug === 'overview' ? '' : breadcrumb(HUB_COPY[lang]!.breadcrumb, [{ text: section, href: howItWorksUrl('overview', lang) }, { text: raw['heading']! }])
+      const html = [
+        head({ lang, title: raw['title']!, description: raw['description']!, css: cssHref, canonical: url(lang), extra: alternates }),
+        `<body class="${shared.bodyClass}">`,
+        siteHeader(chrome, shared),
+        `<main id="main" class="${MAIN_CLASSES}">`,
+        crumbs,
+        '<div class="page-head">',
+        `<h1 class="${H1_CLASSES}">${escapeHtml(raw['heading']!)}</h1>`,
+        // No language picker here: with no platform switcher beside it, it only repeated the
+        // footer's (siteFooter).
+        '</div>',
+        checked
+          ? `<p class="page-checked"><time datetime="${checked}">${escapeHtml(HOW_IT_WORKS_COPY[lang]!.checked.replace('{date}', new Date(`${checked}T00:00:00Z`).toLocaleDateString(lang, { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })))}</time></p>`
+          : '',
+        `<nav class="toc" aria-label="${escapeHtml(chrome.onThisPage)}"><span class="switcher__label">${escapeHtml(chrome.onThisPage)}</span><ol>` +
+          rendered.toc.map((t) => `<li><a href="#${t.id}">${t.text}</a></li>`).join('') +
+          '</ol></nav>',
+        `<article class="prose how-it-works">\n${wrapSections(rendered.html)}</article>`,
+        '</main>',
+        siteFooter(shared),
+        '</body>',
+        '</html>',
+        '',
+      ]
+        .filter((line, i, all) => line !== '' || i === all.length - 1)
+        .join('\n')
+      const file = `${url(lang).slice(1)}/index.html`
+      files.push({ file, content: html })
+      pages.push({ slug, lang, file, url: url(lang), html, claims, sources: rendered.sources, checked, reviewed: reviewed === 'true' })
+    }
+    const neutral = howItWorksNeutralUrl(slug)
+    const heading = readFrontMatter(readFileSync(join(folder, 'en.md'), 'utf8'), `content/how-it-works/${slug}/en.md`).raw['heading']!
+    files.push({
+      file: `${neutral.slice(1)}/index.html`,
+      content: languageRedirectPage({ renderChrome, cssHref, title: `${heading} · Tenshu`, heading, url, entry: neutral, crumbs: [], languages, current: 'docs' }),
+    })
+  }
+  return { files, pages }
+}
+
+/**
  * `/apps/support` and `/apps/support/getting-started`: pick a language — the one stored from a
  * language picker, then the browser's list — and redirect, like the apps' redirect pages. Without
  * JavaScript, a list of the languages. noindex either way.
@@ -1788,19 +1895,23 @@ function languageRedirectPage(opts: {
   url: (lang: string) => string
   entry: string
   crumbs: readonly { text: string; href?: string }[]
+  /** The languages the page exists in; default every hub language. */
+  languages?: readonly string[]
+  /** The header entry marked current; default: Support (the hub's entry page). */
+  current?: 'support' | 'pricing' | 'docs' | null
 }): string {
-  const { renderChrome, cssHref, title, heading, url, entry, crumbs } = opts
-  const shared = renderChrome({ lang: 'en', url: entry, supportHref: HUB_ENTRY_URL, languages: [] })
+  const { renderChrome, cssHref, title, heading, url, entry, crumbs, languages = HUB_LANGUAGES, current } = opts
+  const shared = renderChrome({ lang: 'en', url: entry, supportHref: HUB_ENTRY_URL, languages: [], current })
   const target = url('__LANG__')
   const [before, after] = target.split('__LANG__') as [string, string]
   const script =
-    `(function(){var t=${scriptJson([...HUB_LANGUAGES])};` +
+    `(function(){var t=${scriptJson([...languages])};` +
     REDIRECT_LOGIC +
     `var s=null;try{s=localStorage.getItem(${scriptJson(LANGUAGE_STORAGE_KEY)})}catch(_){}` +
     `var n=navigator.languages&&navigator.languages.length?navigator.languages:[navigator.language||'en'];` +
     `var l=pick(s?[s].concat(Array.prototype.slice.call(n)):n,t);` +
     `location.replace(${scriptJson(before)}+l+${scriptJson(after)}+location.hash);})();`
-  const links = HUB_LANGUAGES.map((l) => `<li><a href="${url(l)}" hreflang="${l}" lang="${l}">${escapeHtml(CHROME[l]!.languageName)}</a></li>`).join('')
+  const links = languages.map((l) => `<li><a href="${url(l)}" hreflang="${l}" lang="${l}">${escapeHtml(CHROME[l]!.languageName)}</a></li>`).join('')
   return [
     head({ lang: 'en', title, css: cssHref, extra: `<meta name="robots" content="noindex">\n<script>${script}</script>` }),
     `<body class="${shared.bodyClass}">`,

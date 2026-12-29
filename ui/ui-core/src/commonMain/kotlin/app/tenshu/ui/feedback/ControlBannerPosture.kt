@@ -40,7 +40,7 @@ fun controlBannerIcon(reason: UnreachableReason?): ImageVector = when (reason) {
     // ⚠ Not cloud-off: nothing is wrong with the network, and waiting does not fix it. The fix is a
     // setting on the phone.
     UnreachableReason.Blocked -> Icons.Default.Settings
-    is UnreachableReason.Skew, is UnreachableReason.Fenced -> Icons.Default.SystemUpdateAlt
+    is UnreachableReason.Skew, is UnreachableReason.Fenced, is UnreachableReason.Held -> Icons.Default.SystemUpdateAlt
 }
 
 /**
@@ -147,5 +147,6 @@ internal fun bannerActionKind(
 internal fun updatePageFor(reason: UnreachableReason?, updatePages: AppUpdatePages): String? = when (reason) {
     is UnreachableReason.Skew -> updatePages.pageFor(reason.update)
     is UnreachableReason.Fenced -> updatePages.pageFor(reason.update)
+    is UnreachableReason.Held -> updatePages.pageFor(reason.update)
     else -> null
 }

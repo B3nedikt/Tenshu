@@ -3,7 +3,7 @@
 # prebuild phase (which sets TENSHU_SDK_VARIANT and PLATFORM_NAME) and by scripts/ios-archive.sh.
 #
 #   scripts/ios-build-sdk.sh control    that app's own framework, `:tenshu-sdk-ios-control`
-#   scripts/ios-build-sdk.sh drive      likewise, `:tenshu-sdk-ios-drive`, and so on for all ten apps
+#   scripts/ios-build-sdk.sh drive      likewise, `:tenshu-sdk-ios-drive`, and so on for all eleven apps
 #                                       (docs/proposals/ios-per-app-frameworks.md)
 #
 # ⚠ The app is required. With no argument this used to build the shared umbrella `:tenshu-sdk-ios`,
@@ -25,10 +25,10 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-APPS="control drive calendar contacts home mia maps photos timeline fit"
+APPS="control drive calendar contacts home mia maps photos timeline fit mail"
 APP="${1:-}"
 case "$APP" in
-  control|drive|calendar|contacts|home|mia|maps|photos|timeline|fit) module=":tenshu-sdk-ios-${APP}" ;;
+  control|drive|calendar|contacts|home|mia|maps|photos|timeline|fit|mail) module=":tenshu-sdk-ios-${APP}" ;;
   "") echo "ios-build-sdk: name the app whose framework to build (one of: $APPS)" >&2; exit 2 ;;
   *) echo "ios-build-sdk: '$APP' is not an iOS app with a framework (one of: $APPS)" >&2; exit 2 ;;
 esac

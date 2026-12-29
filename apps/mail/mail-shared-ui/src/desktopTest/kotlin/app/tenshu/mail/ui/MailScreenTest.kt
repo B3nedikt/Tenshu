@@ -15,6 +15,8 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasSetTextAction
@@ -27,6 +29,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.v2.runComposeUiTest
 import app.tenshu.mail.data.MailRepository
@@ -130,6 +134,41 @@ class MailScreenTest {
             onNodeWithText("Mark as read", useUnmergedTree = true).performClick()
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag("mark-all-read", useUnmergedTree = true).fetchSemanticsNodes().isEmpty() }
             assertTrue(runBlocking { repository.messages().first() }.all { it.read })
+        }
+    }
+
+    /**
+     * ⚠⚠ While Control builds the thread index the screen says the mail is being made ready, never
+     * "Nothing here", and withholds the counts (`mail-mailbox-thread-index.md` §10.3). Once the
+     * build is stamped, an empty folder is empty.
+     */
+    @Test
+    fun a_mailbox_whose_index_is_being_built_says_so_and_an_empty_one_once_built_is_empty() {
+        val repository = FakeMailRepository()
+        repository.indexState.value = app.tenshu.mail.model.MailIndexState(generation = 0L, leaseUntilEpochMs = Long.MAX_VALUE)
+        mailScreenTest(repository) {
+            awaitText("Getting your mail ready")
+            onNodeWithTag("mail-counting", useUnmergedTree = true).assertIsDisplayed()
+            assertTrue(onAllNodesWithText("Nothing here", useUnmergedTree = true).fetchSemanticsNodes().isEmpty(), "a build under way read as an empty folder")
+
+            repository.indexState.value = app.tenshu.mail.model.MailIndexState(generation = 1L, leaseUntilEpochMs = 0L)
+            awaitText("Nothing here")
+            assertTrue(onAllNodesWithText("Getting your mail ready", substring = true, useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+            assertTrue(onAllNodesWithTag("mail-counting", useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+        }
+    }
+
+    /** A build that has stopped says so, and "Show mail so far" shows what is there, said to be incomplete. */
+    @Test
+    fun a_build_that_stopped_offers_the_mail_so_far() {
+        val repository = FakeMailRepository(listOf(inbox))
+        repository.indexState.value = app.tenshu.mail.model.MailIndexState(generation = 0L, leaseUntilEpochMs = 0L)
+        mailScreenTest(repository) {
+            awaitText("Your mail is not ready yet")
+            assertTrue(onAllNodesWithText("Lunch on Friday", useUnmergedTree = true).fetchSemanticsNodes().isEmpty(), "a partial index was shown as the folder")
+            onNodeWithText("Show mail so far", useUnmergedTree = true).performClick()
+            awaitText("Lunch on Friday")
+            onNodeWithTag("mail-index-incomplete", useUnmergedTree = true).assertIsDisplayed()
         }
     }
 
@@ -511,7 +550,7 @@ class MailScreenTest {
         }
         mailScreenTest(repository, files = files) {
             awaitText("Lunch on Friday")
-            onNodeWithText("Import mail…", useUnmergedTree = true).performClick()
+            onNodeWithText("Import mail…", useUnmergedTree = true).performScrollTo().performClick()
             awaitText("Imported: 2.")
             assertEquals(listOf("Subject: one\n\n1\n", "Subject: two\n\n2\n"), repository.imported.map { it.decodeToString() })
         }
@@ -535,7 +574,7 @@ class MailScreenTest {
             }
             mailScreenTest(repository, files = files) {
                 awaitText("Lunch on Friday")
-                onNodeWithText("Import mail…", useUnmergedTree = true).performClick()
+                onNodeWithText("Import mail…", useUnmergedTree = true).performScrollTo().performClick()
                 awaitText("Is this your address?")
                 assertTrue(repository.imported.isEmpty())
                 onNodeWithText(if (mine) "Yes, it's mine" else "No").performClick()
@@ -564,14 +603,14 @@ class MailScreenTest {
         val unreadable = FakeMailRepository(listOf(inbox)).apply { ownReadFails = true }
         mailScreenTest(unreadable, files = files) {
             awaitText("Lunch on Friday")
-            onNodeWithText("Import mail…", useUnmergedTree = true).performClick()
+            onNodeWithText("Import mail…", useUnmergedTree = true).performScrollTo().performClick()
             awaitText("Your addresses could not be read, so nothing was imported. Try again.")
             assertTrue(unreadable.imported.isEmpty())
         }
         val unsaved = FakeMailRepository(listOf(inbox)).apply { ownWriteFails = true }
         mailScreenTest(unsaved, files = files) {
             awaitText("Lunch on Friday")
-            onNodeWithText("Import mail…", useUnmergedTree = true).performClick()
+            onNodeWithText("Import mail…", useUnmergedTree = true).performScrollTo().performClick()
             awaitText("Is this your address?")
             onNodeWithText("Yes, it's mine").performClick()
             awaitText("Imported: 1.")
@@ -584,12 +623,197 @@ class MailScreenTest {
     @Test
     fun the_users_own_addresses_are_added_and_removed() = mailScreenTest(FakeMailRepository(listOf(inbox))) {
         awaitText("Lunch on Friday")
-        onNodeWithText("Your addresses…").performClick()
+        onNodeWithText("Your addresses…").performScrollTo().performClick()
         onNodeWithTag("mail-own-address-field").performTextInput("Me@Example.org")
         onNodeWithText("Add").performClick()
         awaitText("me@example.org")
         onNodeWithContentDescription("Remove me@example.org").performClick()
         waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("me@example.org").fetchSemanticsNodes().isEmpty() }
+    }
+
+    /**
+     * An address to receive internet mail at is registered from its dialog: a name, on `tenshu.me`
+     * alone, and each of the registry's refusals says why.
+     */
+    @Test
+    fun an_address_is_registered_to_receive_internet_mail() {
+        val repository = FakeMailRepository(listOf(inbox))
+        mailScreenTest(repository) {
+            awaitText("Lunch on Friday")
+            onNodeWithText("Receive internet mail…").performScrollTo().performClick()
+            awaitText("No address yet.")
+            // The one domain on offer.
+            onNodeWithTag("mail-receiving-domain").assertTextEquals("@tenshu.me")
+            onNodeWithTag("mail-receiving-field").performTextInput("Me.B")
+            onNodeWithTag("mail-receiving-register").performClick()
+            awaitText("Registered. Mail to this address now reaches your Inbox.")
+            awaitText("me.b@tenshu.me")
+            assertEquals(listOf("me.b@tenshu.me"), repository.registerCalls)
+            // The field is cleared for the next address.
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodes(hasTestTag("mail-receiving-field") and hasText("Me.B")).fetchSemanticsNodes().isEmpty()
+            }
+
+            // A second in a row clears the field too, though it ends as the first did.
+            onNodeWithTag("mail-receiving-field").performTextInput("me2")
+            onNodeWithTag("mail-receiving-register").performClick()
+            awaitText("me2@tenshu.me")
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodes(hasTestTag("mail-receiving-field") and hasText("me2")).fetchSemanticsNodes().isEmpty()
+            }
+
+            // Each of the registry's refusals, in its own words.
+            for ((answer, words) in listOf(
+                app.tenshu.mail.model.AddressRegistration.TAKEN to "This address is not available. Someone has it, or it was given up before, and a given-up address never goes to anyone else.",
+                app.tenshu.mail.model.AddressRegistration.LIMIT to "Your account already has me.b@tenshu.me, and each account has one address for now. If its mail does not arrive here, register that address on this device.",
+                app.tenshu.mail.model.AddressRegistration.YEARLY_LIMIT to "You have registered as many new addresses as one account can in a year. You can still take back one you gave up in the last 30 days.",
+                app.tenshu.mail.model.AddressRegistration.RESERVED to "That name is reserved. Choose another.",
+                app.tenshu.mail.model.AddressRegistration.NOT_ALLOWED to "The mail server does not hand out this address. Check the name and try again.",
+            )) {
+                repository.registration = answer
+                onNodeWithTag("mail-receiving-field").performTextClearance()
+                onNodeWithTag("mail-receiving-field").performTextInput("ana")
+                onNodeWithTag("mail-receiving-register").performClick()
+                awaitText(words)
+            }
+
+            // Closed and opened again: the last outcome is not shown.
+            onNodeWithText("Done").performClick()
+            onNodeWithText("Receive internet mail…").performScrollTo().performClick()
+            awaitText("me.b@tenshu.me")
+            assertTrue(onAllNodesWithTag("mail-receiving-outcome").fetchSemanticsNodes().isEmpty())
+
+            // Removed: off the list, and said so.
+            val before = onAllNodesWithTag("mail-receiving-address").fetchSemanticsNodes().size
+            onAllNodesWithTag("mail-receiving-release")[0].performClick()
+            // ⚠⚠ It asks first, and says what removing means: given up, the user's to take back for 30 days, then nobody's.
+            awaitText("Give up me.b@tenshu.me? New mail to it will be refused from then on. You can take it back for 30 days. After that nobody can register it again, not even you.")
+            assertTrue(repository.releaseCalls.isEmpty())
+            onNodeWithTag("mail-receiving-release-confirm").performClick()
+            awaitText("Removed. New mail to this address is refused; mail already on its way still arrives. The account that gave an address up can register it again for 30 days after that.")
+            assertEquals(listOf("me.b@tenshu.me"), repository.releaseCalls)
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag("mail-receiving-address").fetchSemanticsNodes().size == before - 1 }
+        }
+    }
+
+    /** The registry's rules are said as the name is typed, and nothing is asked until it passes them. */
+    @Test
+    fun the_name_field_says_what_the_rules_refuse_before_asking() {
+        val repository = FakeMailRepository(listOf(inbox))
+        mailScreenTest(repository) {
+            awaitText("Lunch on Friday")
+            onNodeWithText("Receive internet mail…").performScrollTo().performClick()
+            awaitText("No address yet.")
+            for ((typed, words) in listOf(
+                "an" to "Use at least 3 letters or digits.",
+                "a.b" to "Use at least 3 letters or digits.",
+                "a".repeat(41) to "Use at most 40 characters.",
+                "ana+news" to "Use only the letters a to z, digits, and . _ or -.",
+                "ana@tenshu.me" to "Use only the letters a to z, digits, and . _ or -.",
+                ".ana" to "Start and end with a letter or a digit.",
+                "ana..b" to "Put a letter or a digit between two of . _ and -.",
+                "Ad.Min" to "That name is reserved. Choose another.",
+            )) {
+                onNodeWithTag("mail-receiving-field").performTextClearance()
+                onNodeWithTag("mail-receiving-field").performTextInput(typed)
+                onNodeWithTag("mail-receiving-rule").assertTextEquals(words)
+                onNodeWithTag("mail-receiving-register").assertIsNotEnabled()
+            }
+            onNodeWithTag("mail-receiving-field").performTextClearance()
+            assertTrue(onAllNodesWithTag("mail-receiving-rule").fetchSemanticsNodes().isEmpty(), "an empty field says nothing")
+            onNodeWithTag("mail-receiving-field").performTextInput("ana.b")
+            assertTrue(onAllNodesWithTag("mail-receiving-rule").fetchSemanticsNodes().isEmpty())
+            onNodeWithTag("mail-receiving-register").assertIsEnabled()
+            assertTrue(repository.registerCalls.isEmpty(), "nothing was asked of the registry")
+        }
+    }
+
+    /** *Rotate key* asks first, and only the confirmation rotates. */
+    @Test
+    fun the_inbox_key_is_rotated_only_after_the_user_confirms() {
+        val repository = FakeMailRepository(listOf(inbox))
+        repository.receiving.value = setOf("me@example.org")
+        mailScreenTest(repository) {
+            awaitText("Lunch on Friday")
+            onNodeWithText("Receive internet mail…").performScrollTo().performClick()
+            awaitText("me@example.org")
+
+            onNodeWithTag("mail-receiving-rotate").performClick()
+            awaitText("Rotate the inbox key?")
+            onNodeWithText("Cancel").performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag("mail-receiving-rotate-confirm").fetchSemanticsNodes().isEmpty() }
+            assertEquals(0, repository.rotateCalls, "cancelled: nothing rotated")
+
+            onNodeWithTag("mail-receiving-rotate").performClick()
+            onNodeWithTag("mail-receiving-rotate-confirm").performClick()
+            awaitText("Key rotated.")
+            assertEquals(1, repository.rotateCalls)
+        }
+    }
+
+    /** Held internet mail is said whatever else the check did: nothing else shows it. */
+    @Test
+    fun a_check_says_how_much_internet_mail_could_not_be_opened() {
+        val repository = FakeMailRepository(listOf(inbox))
+        repository.syncSummary = repository.syncSummary.copy(received = 1, held = 2)
+        mailScreenTest(repository) {
+            awaitText("Lunch on Friday")
+            onNodeWithContentDescription("Check for mail").performClick()
+            awaitText("1 received, 0 delivered. Messages that could not be opened on this device: 2.")
+        }
+    }
+
+    /** ⚠⚠ Verified only on a DMARC pass; a failed check names the address it could not confirm. */
+    @Test
+    fun a_message_from_the_internet_shows_what_the_sender_check_found() {
+        val from = app.tenshu.mail.model.MailPerson("", "bank@bank.example", "Your Bank")
+        val failed = inbox.copy(
+            summary = inbox.summary.copy(sender = from),
+            senderCheck = app.tenshu.mail.model.SenderCheck.FAILED,
+            senderResults = mapOf("spf" to "fail", "dkim" to "none", "dmarc" to "fail", "arc" to "none"),
+        )
+        mailScreenTest(FakeMailRepository(listOf(failed))) {
+            awaitText("Lunch on Friday")
+            onNodeWithText("Lunch on Friday", useUnmergedTree = true).performClick()
+            awaitText("The sender check failed: this message may not be from bank@bank.example.")
+            awaitText("SPF fail, DKIM none, DMARC fail")
+        }
+        // ⚠⚠ A pass names the domain DMARC vouched for, never the display name.
+        val verified = failed.copy(senderCheck = app.tenshu.mail.model.SenderCheck.VERIFIED)
+        mailScreenTest(FakeMailRepository(listOf(verified))) {
+            awaitText("Lunch on Friday")
+            onNodeWithText("Lunch on Friday", useUnmergedTree = true).performClick()
+            awaitText("Verified: sent from bank.example")
+        }
+        // A contact's message is not the edge's to judge: no line at all.
+        mailScreenTest(FakeMailRepository(listOf(inbox))) {
+            awaitText("Lunch on Friday")
+            onNodeWithText("Lunch on Friday", useUnmergedTree = true).performClick()
+            awaitText("Are you free at noon?")
+            assertTrue(onAllNodesWithTag("mail-sender-check", useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+        }
+    }
+
+    /** "Report spam" files the received mail in Spam, read; "Not spam" there takes it back. */
+    @Test
+    fun report_spam_files_received_mail_in_spam_and_not_spam_takes_it_back() {
+        val repository = FakeMailRepository(listOf(inbox))
+        mailScreenTest(repository) {
+            awaitText("Lunch on Friday")
+            onNodeWithText("Lunch on Friday", useUnmergedTree = true).performClick()
+            awaitText("Are you free at noon?")
+            onNodeWithContentDescription("Report spam").performClick()
+            waitUntil(timeoutMillis = 5_000) { repository.stored.value.single().summary.folder == MailFolder.SPAM }
+            assertTrue(repository.stored.value.single().summary.read, "never unread in Spam")
+
+            onNodeWithText("Spam", useUnmergedTree = true).performClick()
+            // The folder's rows are paged in after the switch, not drawn with it.
+            awaitText("Lunch on Friday")
+            onNodeWithText("Lunch on Friday", useUnmergedTree = true).performClick()
+            awaitText("Are you free at noon?")
+            onNodeWithContentDescription("Not spam").performClick()
+            waitUntil(timeoutMillis = 5_000) { repository.stored.value.single().summary.folder == MailFolder.INBOX }
+        }
     }
 
     @Test

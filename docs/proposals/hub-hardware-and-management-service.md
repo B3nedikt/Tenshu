@@ -1,6 +1,6 @@
     # Tenshu Hub — Hardware Basis, Prototyping Plan & Hub Management Service Stub
 
-**Status:** Prototype track **H1–H4 all implemented** (2026-07-24; see the as-built notes in §13) — the `:hub` module, `:hub-management-service{,-common,-client,-proxy}`, and the systemd deploy unit all exist. ⚠ §8's `HubManagementService` stub is superseded by the platform-native as-built shape (§13 H4 / the note at §8): synced `HubStatus` / `HubCommand` rows, not remote operations. ⚠ **No phase has had its on-Pi pass** — H1–H4 are proven against an in-process relay only (§13 lists what each pass owes), and no run on hardware is recorded in this doc or in `hub-pi-deploy.md`. The hardware basis below remains intent, not a committed design.
+**Status:** Prototype track **H1–H4 all implemented** (2026-07-24; see the as-built notes in §13) — the `:hub` module, `:hub-management-service{,-common,-client,-proxy}`, and the systemd deploy unit all exist. ⚠ §8's `HubManagementService` stub is superseded by the platform-native as-built shape (§13 H4 / the note at §8): synced `HubStatus` / `HubCommand` rows, not remote operations. **H1 had its on-Pi pass on 2026-12-27** (Pi 5, Raspberry Pi OS trixie, LUKS data disk, production relay): pairing over the terminal QR, the systemd unit, and the paired identity surviving a reboot. ⚠ **H2–H4 have not had theirs** — they are still proven against an in-process relay only (§13 lists what each pass owes); the H3 replica was seen filling, not checked for completeness. The hardware basis below remains intent, not a committed design.
 The Hub is a vision-doc feature (`whitepaper.adoc` §Mia; `milestones.md` §"Tenshu Hub").
 This proposal records *intent* — a hardware basis, a prototyping sequence, and a first-cut
 service interface — so the next person picking this up has a starting shape. It is **not**
@@ -803,7 +803,8 @@ with none of the below.
   `TestClient` phone approves; post-pairing folder row converges into the hub's store).
   ⚠ H1 inherited the desktop in-memory `FileDatabase` — content bytes were not durable
   (metadata/state was); durable content is H3's concern. (Desktop itself stopped being
-  in-memory on 2026-08-03; the H1-era statement is kept for history.) On-Pi pass pending.
+  in-memory on 2026-08-03; the H1-era statement is kept for history.) On-Pi pass: done 2026-12-27 —
+  it corrected the how-to's unlock-after-reboot step and added its Ethernet-and-Wi-Fi warning.
 - **H2 — headless pairing** (§11): printed-URI format + provisioning script (QR PDF,
   optional NTAG write), `/sync/pairing/hub-offer` mailbox, hub offer loop + arming
   button/LED, phone scanner branch, threat-model amendment.
@@ -896,6 +897,11 @@ with none of the below.
     surface; LUKS on the NVMe as the ops mitigation — now a section in
     `docs/how-to/hub-pi-deploy.md` — and the "retain ciphertext, decrypt on demand" hub
     mode noted as a future option, not built).
+  - *A power cut during a download* (2026-12-17): a fetched file is synced to the disk before it gets its name, because
+    presence is all the keeper asks. What an interrupted fetch left is dropped by the next one.
+  - *A realm larger than the disk* (2026-12-17): the keeper stops at the free-space floor, so the copy is partial. The
+    hub says so in its own journal only; a "copy incomplete" on the status row needs a new field there, and with it a
+    version bump every device has to follow.
   - *Open*: the on-Pi pass (LUKS + weeks-long residency soak, §12.2's C-full benchmark);
     the store-and-forward relay-outage buffer stays its own orthogonal slice (§7 step 3).
 - **H4 — `HubManagementService` v1** (§8 stub: `getHubStatus` + `restartHub`) so Home's
@@ -931,8 +937,8 @@ with none of the below.
     the always-moving `freshAsOf`/`lastBackupPassAt` never cause a write by
     themselves, so routine passes emit no blocks) + command executor
     (`hubCommands.flow()` → pure `HubCommandGate` decision table → durable
-    `ConsumedCommandJournal` (`consumed-commands.log`, written **before**
-    execution = at-MOST-once) → execute → force-publish outcome).
+    `ConsumedCommandJournal` (`consumed-commands.log`, synced to the disk **before**
+    execution = at-MOST-once, through a power cut too) → execute → force-publish outcome).
     `RunBackupNow` → `HubRuntime.runBackupPassNow()`; `RestartHub(mode="proxy")`
     → publish `restarting` + clean shutdown + `exitProcess(10)` (`EXIT_RESTART`;
     unit switched `Restart=on-failure`→`always` with the code documented);
