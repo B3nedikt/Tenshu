@@ -14,6 +14,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import org.tenshu.core.common.delegate.SecureStorageDelegate
@@ -22,6 +24,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.tenshu.core.common.util.runCatchingCancellable
 import org.tenshu.identity.EntitlementSignature
+import kotlin.concurrent.Volatile
 import kotlin.io.encoding.Base64
 
 /**
@@ -50,7 +53,7 @@ class CommercePublisherClient(
     private val privacyVersion: String = PRIVACY_VERSION,
     /**
      * Told the session token every time it is persisted (sign-in) and `null` every time it is dropped
-     * (sign-out, account deletion, an unreadable stored session). iOS mirrors it into the shared Keychain
+     * (sign-out, account deletion, a sign-in commerce refuses, an unreadable stored session). iOS mirrors it into the shared Keychain
      * group so a co-resident first-party app can request a shared realm's allowance
      * (`CommerceSessionBridge`); every other platform leaves it a no-op.
      */
@@ -59,8 +62,16 @@ class CommercePublisherClient(
 
     private val stored: StoredSession? = loadSession()
 
-    private val _account = MutableStateFlow(stored?.let(::accountFor))
+    private val _account = MutableStateFlow(stored?.takeIf { it.sessionToken != null }?.let(::accountFor))
     override val account: StateFlow<PublisherAccount?> = _account.asStateFlow()
+
+    private val _endedSignIn = MutableStateFlow(
+        stored?.takeIf { it.sessionToken == null }?.let { EndedSignIn(it.email, it.noticeDismissed) },
+    )
+    override val endedSignIn: StateFlow<EndedSignIn?> = _endedSignIn.asStateFlow()
+
+    /** Held while the session changes: a background refusal and a sign-in can arrive together. */
+    private val sessionLock = Mutex()
 
     private val _redeemed = MutableSharedFlow<EntitlementSignature.SignedEntitlement>(
         replay = 1,
@@ -69,6 +80,7 @@ class CommercePublisherClient(
     override val redeemedEntitlements: Flow<EntitlementSignature.SignedEntitlement> =
         _redeemed.asSharedFlow()
 
+    @Volatile
     private var sessionToken: String? = stored?.sessionToken
     private var pendingEmail: String? = null
     private var pendingDisplayName: String? = null
@@ -128,17 +140,20 @@ class CommercePublisherClient(
             HttpStatusCode.OK -> {
                 val token = runCatchingCancellable { response.body<VerifyResponse>() }.getOrNull()?.sessionToken
                     ?: return PublisherClient.VerifyResult.Error(GENERIC)
-                persistSession(StoredSession(email = email, sessionToken = token))
-                sessionToken = token
-                // Identity only — plan and usage come from the synced entitlement (D5), never from
-                // literals here.
-                _account.value = PublisherAccount(
-                    plan = PublisherAccount.Plan.Free,
-                    identityMethod = PublisherAccount.IdentityMethod.Email(email),
-                    displayName = pendingDisplayName,
-                )
-                pendingEmail = null
-                pendingDisplayName = null
+                sessionLock.withLock {
+                    persistSession(StoredSession(email = email, sessionToken = token))
+                    sessionToken = token
+                    _endedSignIn.value = null
+                    // Identity only — plan and usage come from the synced entitlement (D5), never from
+                    // literals here.
+                    _account.value = PublisherAccount(
+                        plan = PublisherAccount.Plan.Free,
+                        identityMethod = PublisherAccount.IdentityMethod.Email(email),
+                        displayName = pendingDisplayName,
+                    )
+                    pendingEmail = null
+                    pendingDisplayName = null
+                }
                 PublisherClient.VerifyResult.Verified
             }
             // 401 = unknown email / wrong / expired / exhausted OTP (the service answers uniformly).
@@ -152,6 +167,12 @@ class CommercePublisherClient(
         if (trimmed.isBlank()) return PublisherClient.RedeemResult.Invalid
         val ownerId = ownerIdProvider()?.takeIf { it.isNotBlank() }
             ?: return PublisherClient.RedeemResult.Error(NO_IDENTITY)
+        // ⚠⚠ Sent without a session, the code is spent and the account never learns of it (see
+        // [RedeemRequest.sessionToken]). So a user whose sign-in ended unasked signs in first, unless
+        // they dismissed the notice: then they have said they do not use that account here.
+        // ⚠ Both read under the lock: a refusal landing between two reads would look like "never signed in".
+        val (ended, token) = sessionLock.withLock { _endedSignIn.value to currentSessionToken() }
+        if (ended?.noticeDismissed == false) return PublisherClient.RedeemResult.Error(SIGN_IN_BEFORE_REDEEM)
 
         val response: HttpResponse = runCatchingCancellable {
             httpClient.post("${baseUrl.trimEnd('/')}$REDEEM_PATH") {
@@ -160,7 +181,7 @@ class CommercePublisherClient(
                     RedeemRequest(
                         code = trimmed,
                         ownerId = ownerId,
-                        sessionToken = currentSessionToken(),
+                        sessionToken = token,
                     ),
                 )
             }
@@ -175,6 +196,15 @@ class CommercePublisherClient(
                 PublisherClient.RedeemResult.Redeemed
             }
             HttpStatusCode.Forbidden -> PublisherClient.RedeemResult.Invalid
+            // ⚠ Not proof of a dead session on this route alone: a closed account gets it too.
+            HttpStatusCode.Unauthorized -> {
+                if (token != null && sessionIsDead(token)) {
+                    onSessionRefused(token)
+                    PublisherClient.RedeemResult.Error(SIGN_IN_BEFORE_REDEEM)
+                } else {
+                    PublisherClient.RedeemResult.Error(GENERIC)
+                }
+            }
             else -> PublisherClient.RedeemResult.Error(GENERIC)
         }
     }
@@ -214,7 +244,7 @@ class CommercePublisherClient(
             // A token the service no longer knows is dead; keeping it would leave the device
             // showing a signed-in account that can buy nothing.
             HttpStatusCode.Unauthorized -> {
-                forgetSession()
+                onSessionRefused(token)
                 PublisherClient.CheckoutResult.SignInRequired
             }
             // 409 = this customer already has a subscription billing. The body says which case.
@@ -229,6 +259,28 @@ class CommercePublisherClient(
             // 503 = the service has no Stripe rail configured (paid tiers unavailable on this relay).
             HttpStatusCode.ServiceUnavailable -> PublisherClient.CheckoutResult.Unavailable
             else -> PublisherClient.CheckoutResult.Error(GENERIC)
+        }
+    }
+
+    override suspend fun billingPeriod(): BillingPeriod? {
+        val token = currentSessionToken() ?: return null
+        val response: HttpResponse = runCatchingCancellable {
+            httpClient.post("${baseUrl.trimEnd('/')}$BILLING_PERIOD_PATH") {
+                contentType(ContentType.Application.Json)
+                setBody(BillingPeriodRequest(sessionToken = token))
+            }
+        }.getOrNull() ?: return null
+        return when (response.status) {
+            HttpStatusCode.OK -> runCatchingCancellable { response.body<BillingPeriodResponse>() }.getOrNull()
+                ?.let {
+                    BillingPeriod(it.billedBy, it.periodEnd, it.renews, it.productId, it.renewalPriceMicros, it.renewalCurrency)
+                }
+            HttpStatusCode.Unauthorized -> {
+                onSessionRefused(token)
+                null
+            }
+            // A commerce without the route answers 404: the page then shows no date.
+            else -> null
         }
     }
 
@@ -255,7 +307,7 @@ class CommercePublisherClient(
                 )
             }
             HttpStatusCode.Unauthorized -> {
-                forgetSession()
+                onSessionRefused(token)
                 PublisherClient.BillingResult.SignInRequired
             }
             // An older commerce without the route answers 404; treat it as "nothing to sell".
@@ -270,13 +322,19 @@ class CommercePublisherClient(
     ): PublisherClient.StoreVerifyResult {
         val path = when (rail) {
             BillingRail.GOOGLE_PLAY -> GOOGLE_VERIFY_PATH
-            else -> return PublisherClient.StoreVerifyResult.Retry(GENERIC)
+            BillingRail.APPLE -> APPLE_VERIFY_PATH
+            BillingRail.STRIPE -> return PublisherClient.StoreVerifyResult.Retry(GENERIC)
         }
         val token = currentSessionToken() ?: return PublisherClient.StoreVerifyResult.SignInRequired
         val response: HttpResponse = runCatchingCancellable {
             httpClient.post("${baseUrl.trimEnd('/')}$path") {
                 contentType(ContentType.Application.Json)
-                setBody(StoreVerifyRequest(sessionToken = token, purchaseToken = purchaseToken))
+                // Each store names what it hands over its own way: Play a purchase token, Apple the signed transaction.
+                if (rail == BillingRail.APPLE) {
+                    setBody(AppleVerifyRequest(sessionToken = token, signedTransaction = purchaseToken))
+                } else {
+                    setBody(StoreVerifyRequest(sessionToken = token, purchaseToken = purchaseToken))
+                }
             }
         }.getOrNull() ?: return PublisherClient.StoreVerifyResult.Retry(UNREACHABLE)
         return when {
@@ -288,7 +346,7 @@ class CommercePublisherClient(
                 PublisherClient.StoreVerifyResult.Verified(body.productId, body.validUntil)
             }
             response.status == HttpStatusCode.Unauthorized -> {
-                forgetSession()
+                onSessionRefused(token)
                 PublisherClient.StoreVerifyResult.SignInRequired
             }
             // 4xx other than auth is a refusal commerce will not change its mind about.
@@ -319,7 +377,7 @@ class CommercePublisherClient(
                 PublisherClient.PlanSyncResult.Synced(signed.productId)
             }
             HttpStatusCode.Unauthorized -> {
-                forgetSession()
+                onSessionRefused(token)
                 PublisherClient.PlanSyncResult.SignedOut
             }
             // 403 = no live entitlement, or the account is closed.
@@ -363,7 +421,10 @@ class CommercePublisherClient(
                     ?: return PublisherClient.PortalResult.Error(GENERIC)
                 PublisherClient.PortalResult.Ready(url)
             }
-            HttpStatusCode.Unauthorized -> PublisherClient.PortalResult.Unauthorized
+            HttpStatusCode.Unauthorized -> {
+                onSessionRefused(token)
+                PublisherClient.PortalResult.Unauthorized
+            }
             HttpStatusCode.Conflict -> PublisherClient.PortalResult.NoSubscription
             HttpStatusCode.ServiceUnavailable -> PublisherClient.PortalResult.Unavailable
             else -> PublisherClient.PortalResult.Error(GENERIC)
@@ -393,7 +454,11 @@ class CommercePublisherClient(
     }
 
     override suspend fun confirmAccountDeletion(code: String): PublisherClient.AccountDeletionResult {
-        val token = currentSessionToken() ?: return PublisherClient.AccountDeletionResult.SignInRequired
+        val token = currentSessionToken()
+            // A confirm whose response was lost, then a background refusal before the retry: the
+            // deletion most likely went through, so say that and not "sign in again".
+            ?: return if (_endedSignIn.value != null) PublisherClient.AccountDeletionResult.SignedOut
+            else PublisherClient.AccountDeletionResult.SignInRequired
         val response = runCatchingCancellable {
             httpClient.post("${baseUrl.trimEnd('/')}$DELETE_CONFIRM_PATH") {
                 contentType(ContentType.Application.Json)
@@ -453,14 +518,40 @@ class CommercePublisherClient(
         }
     }
 
-    /** Drops the session on this device only: for a session commerce has already ended (a `401`, an erasure). */
-    private fun forgetSession() {
+    /**
+     * Leaves nothing of the sign-in on this device: the user ended it themself (a disconnect, a
+     * deleted account), so nothing is left to ask them about.
+     */
+    private suspend fun forgetSession() = sessionLock.withLock {
         dropStoredSession()
         sessionToken = null
         pendingEmail = null
         pendingDisplayName = null
         lastHandedOn = null
+        _endedSignIn.value = null
         _account.value = null
+    }
+
+    override suspend fun onSessionRefused(token: String): Unit = sessionLock.withLock {
+        if (token != sessionToken) return@withLock
+        val email = (_account.value?.identityMethod as? PublisherAccount.IdentityMethod.Email)?.address.orEmpty()
+        // ⚠ The pending email stays: the user may be entering a sign-in code right now.
+        sessionToken = null
+        lastHandedOn = null
+        _endedSignIn.value = EndedSignIn(email)
+        _account.value = null
+        // ⚠ Never thrown into the background request that was refused. Unwritten, the next start finds
+        // the old token and is refused again.
+        runCatching { onSessionChanged(null) }
+        runCatching { storeRecord(StoredSession(email = email)) }
+    }
+
+    override suspend fun dismissEndedSignInNotice(): Unit = sessionLock.withLock {
+        val ended = _endedSignIn.value ?: return@withLock
+        _endedSignIn.value = ended.copy(noticeDismissed = true)
+        // ⚠ Called from a tap, where a thrown storage error crashes the app. Unwritten, the notice is back
+        // after a restart.
+        runCatching { storeRecord(StoredSession(email = ended.email, noticeDismissed = true)) }
     }
 
     private fun accountFor(session: StoredSession): PublisherAccount = PublisherAccount(
@@ -469,8 +560,11 @@ class CommercePublisherClient(
         displayName = null,
     )
 
-    private fun persistSession(session: StoredSession) {
+    private fun storeRecord(session: StoredSession) =
         storageDelegate.storeSecret(STORAGE_KEY, json.encodeToString(session))
+
+    private fun persistSession(session: StoredSession) {
+        storeRecord(session)
         onSessionChanged(session.sessionToken)
     }
 
@@ -486,8 +580,16 @@ class CommercePublisherClient(
             .also { if (it == null) dropStoredSession() }
     }
 
+    /**
+     * The one record under [STORAGE_KEY]. No [sessionToken] = the sign-in has ended ([EndedSignIn]).
+     * ⚠ One record and not two keys, so whatever clears the sign-in clears the notice with it.
+     */
     @Serializable
-    private data class StoredSession(val email: String, val sessionToken: String)
+    private data class StoredSession(
+        val email: String,
+        val sessionToken: String? = null,
+        val noticeDismissed: Boolean = false,
+    )
 
     companion object {
         const val FREE_TIER_LIMIT_BYTES: Long = 5L * 1024L * 1024L * 1024L // 5 GiB
@@ -533,17 +635,22 @@ class CommercePublisherClient(
          * the pre-move data (docs/how-to/move-to-ovh.md). `2026-11-18`: Cloudflare Turnstile on the
          * web sign-in form and the account-deletion page (commerce-accounts-and-sessions.md D16).
          * `2026-12-06`: on a computer, uninstalling the apps leaves Tenshu's data folder (and, on
-         * Windows, the Tenshu Drive folder with downloaded copies) for the user to delete. ⚠ A build
+         * Windows, the Tenshu Drive folder with downloaded copies) for the user to delete.
+         * `2026-12-15`: web-server logs keep no client IP address; a network-only exception of at
+         * most 48 hours during an attack (docs/how-to/server-logging.md *Incident switch*). ⚠ A build
          * released before a bump keeps sending the older date while its link opens the live page; the
          * superseded texts are in git history only.
          */
-        const val PRIVACY_VERSION: String = "2026-12-06"
+        const val PRIVACY_VERSION: String = "2026-12-15"
 
-        /** SecureStorageDelegate key for the persisted commerce session record (email + token). */
+        /** SecureStorageDelegate key for the persisted commerce session record. */
         const val STORAGE_KEY: String = "commerce_session"
 
         private const val UNREACHABLE = "Couldn't reach the account service. Check your connection and try again."
         private const val GENERIC = "Something went wrong. Please try again."
+        private const val SIGN_IN_BEFORE_REDEEM =
+            "Your sign-in has ended. Sign in again first, so the code is added to your account. " +
+                "If you deleted that account, dismiss the notice on the home screen and try again."
         private const val NO_IDENTITY = "Set up this device before binding an account."
 
         /**
@@ -580,7 +687,9 @@ class CommercePublisherClient(
         private const val PORTAL_PATH = "/commerce/portal"
         private const val MINT_PATH = "/commerce/entitlement/mint"
         private const val BILLING_PATH = "/commerce/account/billing"
+        private const val BILLING_PERIOD_PATH = "/commerce/account/billing/period"
         private const val GOOGLE_VERIFY_PATH = "/commerce/iap/google/verify"
+        private const val APPLE_VERIFY_PATH = "/commerce/iap/apple/verify"
 
         /** How far a record's window must have advanced before an unchanged plan is saved again. */
         private const val RENEWAL_STEP_MS = 12L * 60 * 60 * 1000
@@ -678,6 +787,19 @@ private data class PlanMintRequest(val sessionToken: String)
 private data class BillingRequest(val sessionToken: String, val rail: String)
 
 @Serializable
+private data class BillingPeriodRequest(val sessionToken: String)
+
+@Serializable
+private data class BillingPeriodResponse(
+    val billedBy: String? = null,
+    val periodEnd: Long? = null,
+    val renews: Boolean? = null,
+    val productId: String? = null,
+    val renewalPriceMicros: Long? = null,
+    val renewalCurrency: String? = null,
+)
+
+@Serializable
 private data class BillingResponse(
     val accountId: String,
     val productId: String? = null,
@@ -691,6 +813,9 @@ private data class BillingResponse(
 
 @Serializable
 private data class StoreVerifyRequest(val sessionToken: String, val purchaseToken: String)
+
+@Serializable
+private data class AppleVerifyRequest(val sessionToken: String, val signedTransaction: String)
 
 @Serializable
 private data class StoreVerifyResponse(val productId: String, val validUntil: Long)

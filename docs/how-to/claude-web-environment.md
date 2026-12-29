@@ -101,10 +101,10 @@ CHROME_BIN=/usr/bin/google-chrome-stable
 
 Paste [`scripts/cloud-setup.sh`](../../scripts/cloud-setup.sh) into the **Setup
 script** field. It installs JDK 17 **and** JDK 25, installs the Android SDK for
-`compileSdk 37` (`platform-tools`, `platforms;android-37.0`, `build-tools;37.0.0`),
+`compileSdk 37.2` (`platform-tools`, `platforms;android-37.2`, `build-tools;37.0.0`),
 warms the Gradle wrapper distribution, and then **verifies all four and says so**.
 
-⚠⚠ **The platform package carries a minor suffix: `platforms;android-37.0`, not
+⚠⚠ **The platform package carries a minor suffix: `platforms;android-37.2`, not
 `platforms;android-37`.** Google publishes minor platform revisions now (36.1, 37.0,
 37.1, …) and there is no bare `android-37`. Asking for one prints
 `Warning: Failed to find package` on stdout and **still exits 0** — which, combined
@@ -206,4 +206,4 @@ names the repo to attach.
   number in the script if Google rotates it (see the comment there). ⚠ A stale pin is
   **not** why a new platform fails to install — the package list is fetched from
   Google's repository at run time, so the pinned 11076708 bootstrap resolves
-  `platforms;android-37.0` fine (checked 2026-08-31). Suspect the package *name* first.
+  `platforms;android-37.0` fine (checked 2026-08-31; the 37.2 package the script now asks for has not been checked with it). Suspect the package *name* first.

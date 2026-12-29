@@ -2,6 +2,8 @@ package org.tenshu.sdk.ios
 
 import app.tenshu.reachability.SuiteSyncProblem
 import app.tenshu.reachability.UnreachableReason
+import app.tenshu.reachability.evaluateSuiteSyncProblem
+import org.tenshu.sync.SyncHealthStatus
 import org.tenshu.storage.common.RealmStorageState
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -40,6 +42,31 @@ class RealmStorageStripTest {
         assertNull(stripCopy(SuiteSyncProblem.None, controlInstalled = false))
     }
 
+    /** `ios-standalone-first-launch.md` §9.14: the standalone notice can be closed, and nothing else can. */
+    @Test
+    fun onlyTheStandaloneNotice_canBeClosed_andClosedIsSilence() {
+        assertTrue(assertNotNull(stripCopy(SuiteSyncProblem.NoPlan, controlInstalled = false)).dismissible)
+        assertNull(stripCopy(SuiteSyncProblem.NoPlan, controlInstalled = false, standaloneNoticeClosed = true))
+
+        // ⚠⚠ A closed notice silences no problem: with Control installed, no plan is said again.
+        val problems = listOf(
+            SuiteSyncProblem.NoPlan,
+            SuiteSyncProblem.Locked,
+            SuiteSyncProblem.DeviceUnrecognized,
+            SuiteSyncProblem.StorageFull(null),
+            SuiteSyncProblem.NeedsAttention,
+            SuiteSyncProblem.Offline,
+        )
+        for (problem in problems) {
+            val copy = assertNotNull(stripCopy(problem, controlInstalled = true, standaloneNoticeClosed = true), "$problem")
+            assertFalse(copy.dismissible, "$problem")
+        }
+        for (problem in problems - SuiteSyncProblem.NoPlan) {
+            val copy = assertNotNull(stripCopy(problem, controlInstalled = false, standaloneNoticeClosed = true), "$problem")
+            assertFalse(copy.dismissible, "$problem")
+        }
+    }
+
     @Test
     fun everyProblem_hasWords_andNoneOrControlHasNone() {
         val problems = listOf(
@@ -55,6 +82,49 @@ class RealmStorageStripTest {
         assertNull(stripText(SuiteSyncProblem.None))
         // Control's banner is each Swift root's own; this strip never repeats it.
         assertNull(stripText(SuiteSyncProblem.Control(UnreachableReason.Transport)))
+    }
+
+    /**
+     * `core-schema-fence-relaxation.md` §4.16: a held service of this app is said on the strip, as
+     * information with no button, and ranks where the fence does: below locked, above storage.
+     */
+    @Test
+    fun aHeldServiceOfThisApp_isSaid_withoutAButton_andNoneIsSilent() {
+        assertNull(heldReason(emptyList()))
+        val reason = assertNotNull(heldReason(listOf("tenshu/calendar/service")))
+        val held = evaluateSuiteSyncProblem(reason, connectivity = null, storage = RealmStorageState.NoPlan)
+
+        val copy = assertNotNull(stripCopy(held))
+        assertEquals(WAITING_FOR_UPDATE, copy.key)
+        assertTrue(copy.text.startsWith("Update this app to get everything."), copy.text)
+        assertNull(copy.actionLabel)
+        assertFalse(stripIsError(held))
+        assertEquals(
+            "locked",
+            stripCopy(evaluateSuiteSyncProblem(reason, SyncHealthStatus.CONNECTIVITY_LOCKED, RealmStorageState.Ok))?.key,
+        )
+    }
+
+    /**
+     * A fenced realm is said on the strip too, in the fence's words and not the hold's, and wins
+     * over a hold: nothing arrives at all.
+     */
+    @Test
+    fun aFencedRealm_isSaid_inItsOwnWords_andOutranksAHold() {
+        assertNull(behindReason(fenced = emptyList(), held = emptyList()))
+        val held = listOf("tenshu/calendar/service")
+        assertEquals(heldReason(held), behindReason(fenced = emptyList(), held = held))
+        val reason = assertNotNull(behindReason(fenced = listOf("tenshu/file/service"), held = held))
+        val fenced = evaluateSuiteSyncProblem(reason, connectivity = null, storage = RealmStorageState.NoPlan)
+
+        val copy = assertNotNull(stripCopy(fenced))
+        assertEquals(NEEDS_UPDATE, copy.key)
+        assertTrue(copy.text.startsWith("Update this app to keep syncing."), copy.text)
+        assertNull(copy.actionLabel)
+        assertEquals(
+            "locked",
+            stripCopy(evaluateSuiteSyncProblem(reason, SyncHealthStatus.CONNECTIVITY_LOCKED, RealmStorageState.Ok))?.key,
+        )
     }
 
     /** Offline and locked recover without a fault; no plan is not an error either. */

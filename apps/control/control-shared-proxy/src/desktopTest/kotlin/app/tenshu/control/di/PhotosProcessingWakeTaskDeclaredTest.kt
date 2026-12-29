@@ -41,7 +41,8 @@ class PhotosProcessingWakeTaskDeclaredTest {
 
     @Test
     fun theProcessingBackgroundModeIsDeclared() {
-        assertEquals(listOf("processing"), listUnder("UIBackgroundModes"))
+        // `fetch` is the backup's refresh wake (`photos-ios-standalone-library.md` §6).
+        assertEquals(listOf("processing", "fetch"), listUnder("UIBackgroundModes"))
     }
 
     /** ⚠⚠ D5: never on battery. Swift submits exactly these values. */

@@ -2,21 +2,24 @@
 # SKIE — Swift/Kotlin bridge applied to the :tenshu-sdk-ios-<app> frameworks only (root build)
 # (Flow→AsyncSequence, suspend→async, sealed→enum). COMPILER-VERSION-COUPLED:
 # Gate any Kotlin bump on SKIE support — see docs/tech-debt.md "SKIE ⨯ Kotlin
-# version pin". 0.10.15 supports Kotlin 2.0.0 … 2.4.20 — and ⚠ NOT 2.4.21: SKIE lists
-# each supported patch explicitly (`versionSupport.kotlin` in its gradle.properties), and
-# 2.4.21 is absent. The repo pin is at the TOP of that range, so headroom is zero again.
+# version pin". 0.10.17 supports Kotlin 2.0.0 … 2.5.0 (read from its `KotlinCompilerVersion`
+# table: … 2.4.20, 2.4.21, 2.5.0); 0.10.15 stopped at 2.4.20. SKIE lists each supported patch
+# explicitly, so 2.5.0 is the TOP of the range and headroom is zero again: 2.5.10 needs a newer SKIE.
 # Check https://skie.touchlab.co/changelog before bumping.
-skie = "0.10.15"
+skie = "0.10.17"
 
-kotlin = "2.4.20"
-ktor = "3.6.1"
-agp = "9.5.0"
-compose = "2026.09.00"
-jetbrains-compose = "1.12.1"
+kotlin = "2.5.0"
+ktor = "3.6.3"
+agp = "9.5.3"
+# ⚠ A PAIR: `compose` (the androidx BOM) and `jetbrains-compose` (CMP) move together. BOM 2026.11.01
+# maps androidx.compose.{ui,runtime,foundation} to 1.13.0, which CMP 1.13.0 wraps; 2026.12.00 is
+# 1.13.1 and would split the Android runtime from the KMP one (`cmp-version-upgrade.md` §15).
+compose = "2026.11.01"
+jetbrains-compose = "1.13.0"
 
 appcompat = "1.8.0"
-core-ktx = "1.19.1"
-garmin-fit = "21.218.0"
+core-ktx = "1.20.0"
+garmin-fit = "21.223.0"
 health-connect = "1.1.0"
 documentfile = "1.1.0"
 kotlinx-coroutines = "1.11.0"
@@ -26,7 +29,7 @@ kotlinx-coroutines = "1.11.0"
 # that high or the same lock runs on different versions per target.
 kotlinx-atomicfu = "0.33.0"
 kotlinx-datetime = "0.8.0"
-lifecycle-runtime-compose = "2.11.0"
+lifecycle-runtime-compose = "2.11.1"
 material3 = "1.4.0"
 biometric = "1.1.0"
 savedstate = "1.5.0"
@@ -34,39 +37,43 @@ androidx-sqlite = "2.7.1"
 # Pinned deliberately: compose-bom does NOT manage androidx.activity, and the KMP
 # UI modules apply no BOM at all, so an unversioned entry resolved to whatever
 # transitive constraint happened to win (1.12.0 in :ui-core vs 1.12.4 elsewhere).
-activity-compose = "1.13.0"
-navigationevent = "1.1.1"
+activity-compose = "1.13.1"
+navigationevent = "1.2.0"
 
 koin = "4.2.2"
 koin-test = "4.2.2"
 # ⚠ 2.14.0+ ships Java 21 bytecode (class major 65). Only `:drive-shared-ui` and `:drive-android`
 # use it, and `:drive-shared-ui` therefore runs its tests on a JDK 21 (its build file). A new
 # consumer on a 17 test JVM fails with `UnsupportedClassVersionError` at test time, not compile.
-zoomable = "2.16.0"
+zoomable = "2.17.0"
 junit = "4.13.2"
 junit-version = "1.3.0"
 espresso-core = "3.7.0"
-lifecycle-runtime-ktx = "2.11.0"
-kotlinx-io = "0.9.2"
-kotlin-test = "2.4.20"
+lifecycle-runtime-ktx = "2.11.1"
+kotlinx-io = "0.9.3"
+kotlin-test = "2.5.0"
 runner = "1.7.0"
 core = "1.7.0"
 androidx-test-core-ktx = "1.7.0"
 
-nav3 = "1.2.0"
-kotlinxSerialization = "1.11.0"
-# MapLibre Compose — live vector-tile basemap (Maps Ph7b). Android, iOS and macOS desktop.
+nav3 = "1.2.2"
+kotlinxSerialization = "1.13.0"
+# MapLibre Compose — live vector-tile basemap (Maps Ph7b). Android, iOS, and macOS, Linux and Windows desktop.
 # ⚠ Desktop goes through `:ui-map-maplibre`: the JVM artifact is Java 25 bytecode, `:ui-map` targets 17.
-# ⚠ 0.15 swapped the MapLibre Android SDK for `maplibre-native-ffi`, so the render
-# runtime is no longer transitive: Android must declare one explicitly (below), and
-# the iOS apps carry its linker flags in their project.yml. 0.17+ requires Kotlin 2.4.20
+# ⚠ 0.15 swapped the MapLibre Android SDK for `maplibre-native-ffi`. 0.17+ requires Kotlin 2.4.20
 # (SKIE-gated); 0.18+ requires iOS 15.5. ⚠ 0.20 raised the default max zoom of tile-URL
 # sources to 22 — irrelevant while the basemap comes from style JSON (`resolveBasemapSource`),
 # whose camera ceiling is `BASEMAP_MAX_ZOOM`.
-maplibreCompose = "0.20.0"
+# ⚠⚠ 0.22 requires Kotlin 2.5.0 and Compose 1.13.0. It renamed the desktop runtimes to one per OS and
+# CPU carrying every graphics API (below), folded the Android runtime into `maplibre-compose` itself,
+# and made the backend a per-map `RenderOptions.renderBackend` whose default is Vulkan where the
+# device has it (Android 1.1+, Linux, Windows). Tenshu pins OpenGL ES on Android and OpenGL on Linux
+# in code, and names Vulkan on Windows (`ui-map-agent.md`). Its JVM native loader no longer reads
+# `org.maplibre.nativeffi.library.path` (`desktop-basemap-renderer.md` §10).
+maplibreCompose = "0.22.0"
 paging = "3.5.3"
 work-manager = "2.12.0"
-robolectric = "4.17"
+robolectric = "4.18.1"
 glance = "1.2.0"
 qrose = "1.3.1"
 # ZXing core: pure-Java QR decoding for `:ui-qr-scanner` on Android. Replaced ML Kit, whose
@@ -79,7 +86,7 @@ camerax = "1.6.2"
 # Picked because Android's standard provider only adds Ed25519 at API 33+,
 # and minSdk = 24 — BC works on every API level we ship and is identical
 # code on desktop, so behaviour is uniform across JVM targets.
-bouncycastle = "1.86"
+bouncycastle = "1.87"
 
 # Apache PDFBox — desktop-only PDF page→bitmap rendering (drive-content-preview.md
 # §4). The JVM has no built-in PDF renderer; Android uses android.graphics.pdf
@@ -121,13 +128,13 @@ datatransportApi = "3.0.0"
 aboutlibraries = "15.3.0"
 
 # JVM servers (`:sync-relay-server`, `:commerce-service`).
-logback = "1.6.6"
-sqlite-jdbc = "3.53.4.0"
+logback = "1.6.10"
+sqlite-jdbc = "3.55.0.0"
 # D-Bus from the JVM, for the Linux desktop: the Secret Service key store today, the tray and
 # notifications later (`desktop-linux-port.md` §3.2, §3.4, §3.5). Pure Java, MIT; needs Java 17.
 # ⚠ The two artifacts move together: the transport is found by ServiceLoader and built against the core.
 dbus-java = "5.2.2"
-awssdk = "2.54.19"
+awssdk = "2.61.5"
 s3mock = "4.12.4"
 
 [libraries]
@@ -183,11 +190,16 @@ paho-mqtt-client = { module = "org.eclipse.paho:org.eclipse.paho.client.mqttv3",
 kotlinx-serialization-core = { module = "org.jetbrains.kotlinx:kotlinx-serialization-core", version.ref = "kotlinxSerialization" }
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinxSerialization" }
 maplibre-compose = { module = "org.maplibre.compose:maplibre-compose", version.ref = "maplibreCompose" }
-# The render backend, `runtimeOnly` on Android. OpenGL ES rather than Vulkan: it is
-# available on every API level this app ships to (minSdk 24) and on the smoke gate's
-# swiftshader emulator, where Vulkan is not.
-maplibre-compose-runtime = { module = "org.maplibre.compose:maplibre-compose-runtime-opengl-android", version.ref = "maplibreCompose" }
-maplibre-compose-runtime-metal-macos = { module = "org.maplibre.compose:maplibre-compose-runtime-metal-macos-arm64", version.ref = "maplibreCompose" }
+# Desktop runtimes: since 0.22 one per OS and CPU, carrying every graphics API (the backend is picked per
+# map in code). There is no Android runtime artifact any more: it is inside `maplibre-compose`.
+maplibre-compose-runtime-macos-arm64 = { module = "org.maplibre.compose:maplibre-compose-runtime-macos-arm64", version.ref = "maplibreCompose" }
+# Linux: drawn with OpenGL, because that is what Skiko presents a Compose window with there
+# (`photos-places-map.md` PM-0). ⚠ 0.22's default on Linux is Vulkan, so the backend is set in code.
+maplibre-compose-runtime-linux-arm64 = { module = "org.maplibre.compose:maplibre-compose-runtime-linux-arm64", version.ref = "maplibreCompose" }
+maplibre-compose-runtime-linux-x64 = { module = "org.maplibre.compose:maplibre-compose-runtime-linux-x64", version.ref = "maplibreCompose" }
+# Windows: drawn with Vulkan into the Direct3D 12 texture Skiko presents a Compose window with there
+# (`desktop-basemap-renderer.md` §11). x64 only: the MSIX packages are x64.
+maplibre-compose-runtime-windows-x64 = { module = "org.maplibre.compose:maplibre-compose-runtime-windows-x64", version.ref = "maplibreCompose" }
 
 paging-runtime = { module = "androidx.paging:paging-runtime", version.ref = "paging" }
 paging-common = { module = "androidx.paging:paging-common", version.ref = "paging" }
@@ -231,6 +243,8 @@ ktorClientJs = { module = "io.ktor:ktor-client-js", version.ref = "ktor" }
 # module consumes an HttpClient engine yet.
 ktorClientDarwin = { module = "io.ktor:ktor-client-darwin", version.ref = "ktor" }
 ktorClientMock = { module = "io.ktor:ktor-client-mock", version.ref = "ktor" }
+# A real IMAP server inside JVM tests (the Mail app's IMAP client). Test-only: never on a shipped classpath.
+greenmail = { module = "com.icegreen:greenmail", version = "2.1.18" }
 # The JVM jar: desktop Control (jvmMain) and the IN-3 desktop harness (jvmTest).
 onnxRuntime = { module = "com.microsoft.onnxruntime:onnxruntime", version.ref = "onnxRuntime" }
 # ⚠⚠ A DIFFERENT ARTIFACT, not a variant. `com.microsoft.onnxruntime:onnxruntime` is a JVM jar with
@@ -259,6 +273,8 @@ ktor-server-html-builder = { module = "io.ktor:ktor-server-html-builder-jvm", ve
 ktorClientCio = { module = "io.ktor:ktor-client-cio-jvm", version.ref = "ktor" }
 
 bouncycastle = { module = "org.bouncycastle:bcprov-jdk18on", version.ref = "bouncycastle" }
+# Certificates made inside tests (the IMAP client's TLS name check). Test-only.
+bouncycastlePkix = { module = "org.bouncycastle:bcpkix-jdk18on", version.ref = "bouncycastle" }
 
 logback-classic = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }
 sqlite-jdbc = { module = "org.xerial:sqlite-jdbc", version.ref = "sqlite-jdbc" }

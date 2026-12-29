@@ -2,6 +2,7 @@
   "footer": {
     "copyright": "© {year} Benedikt Löbbecke",
     "link": {
+      "howItWorks": "Fonctionnement",
       "whitepaper": "Livre blanc",
       "threatModel": "Modèle de menace",
       "github": "GitHub",
@@ -207,7 +208,7 @@
   },
   "open": {
     "heading": "Ouvert et extensible.",
-    "lede": "Tenshu est conçu pour que tout développeur puisse créer des applis privées et les faire connaître sans dépendre d’un seul gardien.",
+    "lede": "Tenshu est conçu pour que tout développeur puisse créer des applis privées et les faire connaître sans dépendre d’un seul gatekeeper.",
     "visionLink": "En savoir plus dans notre vision",
     "points": {
       "build": {
@@ -319,7 +320,7 @@
       "rei": {
         "name": "Tenshu Rei",
         "tagline": "La couche de confiance ouverte",
-        "body": "La confiance ne devrait pas dépendre d’un seul gardien. Rei la répartit entre de nombreuses parties indépendantes, dans des registres ouverts que personne ne contrôle seul."
+        "body": "La confiance ne devrait pas dépendre d’un seul gatekeeper. Rei la répartit entre de nombreuses parties indépendantes, dans des registres ouverts que personne ne contrôle seul."
       }
     },
     "closing": {

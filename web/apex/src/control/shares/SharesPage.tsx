@@ -14,6 +14,7 @@ export function SharesPage() {
   const [shares, setShares] = useState<readonly ShareListItem[] | null>(null)
   const [pendingRevoke, setPendingRevoke] = useState<ShareListItem | null>(null)
   const [revoking, setRevoking] = useState(false)
+  const [failed, setFailed] = useState(false)
 
   const load = useCallback(() => {
     void Shares.list()
@@ -29,13 +30,13 @@ export function SharesPage() {
     const target = pendingRevoke
     if (!target) return
     setRevoking(true)
-    try {
-      await Shares.revoke(target.shareId)
-    } finally {
-      setRevoking(false)
-      setPendingRevoke(null)
-      load()
-    }
+    setFailed(false)
+    // ⚠ `false` and a rejection both mean the link may still open, so the dialog stays and says so.
+    const ok = await Shares.revoke(target.shareId).catch(() => false)
+    setRevoking(false)
+    setFailed(!ok)
+    if (ok) setPendingRevoke(null)
+    load()
   }, [pendingRevoke, load])
 
   return (
@@ -53,8 +54,12 @@ export function SharesPage() {
         <RevokeDialog
           share={pendingRevoke}
           busy={revoking}
+          failed={failed}
           onConfirm={confirmRevoke}
-          onCancel={() => setPendingRevoke(null)}
+          onCancel={() => {
+            setPendingRevoke(null)
+            setFailed(false)
+          }}
         />
       )}
     </div>
@@ -141,11 +146,13 @@ function ShareRow({
 function RevokeDialog({
   share,
   busy,
+  failed,
   onConfirm,
   onCancel,
 }: {
   readonly share: ShareListItem
   readonly busy: boolean
+  readonly failed: boolean
   readonly onConfirm: () => void
   readonly onCancel: () => void
 }) {
@@ -162,6 +169,11 @@ function RevokeDialog({
         <p className="mt-2 text-sm text-text-2">
           {t('shares.revokeDialog.body', { fileName: share.fileName })}
         </p>
+        {failed && (
+          <p role="alert" className="mt-3 text-sm text-danger">
+            {t('shares.revokeDialog.failed')}
+          </p>
+        )}
         <div className="mt-6 flex justify-end gap-3">
           <button
             type="button"

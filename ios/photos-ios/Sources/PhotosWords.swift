@@ -47,6 +47,9 @@ enum PhotosDates {
         }
     }
 
+    /// A day, as a feed day header names it: the places map's day headers and its sheet's day.
+    static func day(_ epochMs: Int64) -> String { dayFormatter.string(from: date(epochMs)) }
+
     /// The viewer bar's title: short and year-less (`PhotoDates.shortDate`).
     static func short(_ epochMs: Int64) -> String { shortFormatter.string(from: date(epochMs)) }
 
@@ -225,6 +228,12 @@ enum PhotosWords {
         rule("{n} photos moved to the trash."),
         rule("{n} photo added to the album.", key: "%lld photos added to the album."),
         rule("{n} photos added to the album."),
+        rule("{n} photo saved to this device.", key: "%lld photos saved to this device."),
+        rule("{n} photos saved to this device."),
+        rule("None of the {n} photos could be saved to this device."),
+        rule("{n} saved to this device. {n} could not be."),
+        rule("{n} saved to this device. {n} could not be, and is still selected so you can try again."),
+        rule("{n} saved to this device. {n} could not be, and are still selected so you can try again."),
         rule("None of the {n} photos could be moved to the trash."),
         rule("None of the {n} photos could be added to the album."),
         rule("{n} moved to the trash. {n} could not be."),

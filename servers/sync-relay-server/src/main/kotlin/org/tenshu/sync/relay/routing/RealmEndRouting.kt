@@ -85,9 +85,12 @@ fun Route.configureRealmEndRouting(realmEnds: RealmEnds) {
  */
 internal suspend fun refuseStoppedRealm(call: ApplicationCall, ownerId: String, realmEnds: RealmEnds): Boolean {
     if (!realmEnds.isHolding(ownerId)) return false
-    call.respond(HttpStatusCode.PaymentRequired, mapOf("error" to REALM_STOPPED))
+    respondRealmStopped(call)
     return true
 }
+
+internal suspend fun respondRealmStopped(call: ApplicationCall) =
+    call.respond(HttpStatusCode.PaymentRequired, mapOf("error" to REALM_STOPPED))
 
 private fun decodeOrNull(value: String): ByteArray? = runCatching { Base64.getDecoder().decode(value) }.getOrNull()
 

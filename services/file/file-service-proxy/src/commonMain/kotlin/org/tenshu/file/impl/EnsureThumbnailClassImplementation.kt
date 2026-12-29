@@ -94,7 +94,9 @@ internal class EnsureThumbnailClassImplementation(
         // ⚠ Only a declarable class may be asked for. `LIST` and `LARGE` are minted at upload for
         // every file and are never absent in a way a download could fix.
         if (thumbnailClass !in ThumbnailPreferences.DECLARABLE_CLASSES) return null
-        val rung = ThumbnailClasses.forClass(thumbnailClass) as? ThumbnailClass.Still ?: return null
+        // A still rung, or `MOTION` (`photos-video-support.md` §17.6): the grid's rotation asks for a
+        // clip it missed, for a video this device holds.
+        val rung = ThumbnailClasses.forClass(thumbnailClass) ?: return null
 
         val dataId = DataId.StringDataId.create(
             context = sessionContext.context,
@@ -119,6 +121,12 @@ internal class EnsureThumbnailClassImplementation(
 
         // 2. Already declined at this quality — a stat, and no network.
         if (declined(contentId, thumbnailClass)) return null
+
+        // ⚠⚠ `MOTION`'s local gates come before the network ones: a device with no renderer (iOS,
+        // macOS, Linux), a video not held here, or one over the on-view size cap can never mint on this
+        // call, and the rotation asks again for every held video — two relay round trips each for nothing.
+        // ⚠ None records a decline: each is "not here, not now", and the backfill still owns the clip.
+        if (rung is ThumbnailClass.Motion && !canMintMotionHere(filePath)) return null
 
         // 3. Someone else may have published it — far cheaper than minting.
         pull(sessionContext, dataId, rung)
@@ -148,6 +156,17 @@ internal class EnsureThumbnailClassImplementation(
         // 5. Metered, unless the user asked for this picture.
         if (!userRequested && meteredNetwork.isMetered()) return null
 
+        // ⚠⚠ `MOTION` never fetches an original: the rotation asks on every turn it misses, and a clip
+        // is not worth a whole video's download — that is the backfill's job, on a holder of the
+        // bytes. So a clip is minted here only from bytes already on this device.
+        if (rung is ThumbnailClass.Motion) {
+            // Held and under the cap was checked above; read now, so a file gone meanwhile is a miss.
+            val video = fileDatabase.readBytes(filePath)?.get() ?: return null
+            val clip = minter.renderMotion(filePath.substringAfterLast('/'), video, rung.maxBytes)
+            return storeRendered(sessionContext, dataId, contentId, rung, thumbnailClass, clip)
+        }
+        rung as ThumbnailClass.Still
+
         // 6. ⚠⚠ **How big is the thing we are about to fetch?** The gates above bound the *rung*
         // (1 MiB against the relay's quota) and the network it travels over, and neither says
         // anything about the download itself. `canCarry` admits video and PDF for every still rung,
@@ -176,9 +195,24 @@ internal class EnsureThumbnailClassImplementation(
             format = GetPreview.Params.FORMAT_JPEG,
             maxBytes = rung.maxBytes,
         )
+        return storeRendered(sessionContext, dataId, contentId, rung, thumbnailClass, rendered)
+    }
+
+    /**
+     * Store and publish a render, or record its decline. ⚠ A decline is recorded, so the next open is a
+     * stat rather than another render; a failure (a throw — out of time or memory, a codec stack still
+     * starting) is not, so the next open tries again.
+     */
+    private suspend fun storeRendered(
+        sessionContext: SessionContext,
+        dataId: DataId,
+        contentId: String,
+        rung: ThumbnailClass,
+        thumbnailClass: String,
+        rendered: ThumbnailClassMinter.Render,
+    ): TByteArray? {
         val bytes = when (rendered) {
             is ThumbnailClassMinter.Render.Bytes -> rendered.bytes
-            // ⚠ A decline is recorded, so the next open is a stat rather than another download.
             ThumbnailClassMinter.Render.Declined -> {
                 recordDecline(contentId, thumbnailClass)
                 return null
@@ -225,7 +259,7 @@ internal class EnsureThumbnailClassImplementation(
     private suspend fun pull(
         sessionContext: SessionContext,
         dataId: DataId,
-        rung: ThumbnailClass.Still,
+        rung: ThumbnailClass,
     ) {
         val resolver = sessionContext.context.onDemandResolution() ?: return
         try {
@@ -302,7 +336,19 @@ internal class EnsureThumbnailClassImplementation(
         }
     }
 
-    private companion object {
+    /**
+     * Whether this call could mint a clip at all, from local facts only: a renderer, the video's bytes
+     * on this device, and a size the on-view mint will read into memory.
+     */
+    private fun canMintMotionHere(filePath: String): Boolean {
+        if (!ThumbnailClasses.MOTION.canCarry(fileCategoryForName(filePath.substringAfterLast('/')), filePath, minter.canRenderMotion)) {
+            return false
+        }
+        val held = fileDatabase.fileSize(filePath) ?: return false
+        return held <= MAX_HELD_VIDEO_BYTES_FOR_A_VIEW_CLIP
+    }
+
+    internal companion object {
         /**
          * ⚠ The largest original a *view* will fetch. Every photograph **§2** measured is far under
          * it — 6.7, 9.5 and 2.2 MB, and the 18 MB DSLR frame of §1 fits with room to spare — while a
@@ -314,9 +360,20 @@ internal class EnsureThumbnailClassImplementation(
          * *transfer* a single glance can start.
          */
         const val MAX_ORIGINAL_BYTES_FOR_A_VIEW_MINT: Long = 64L * 1024 * 1024
+
+        /**
+         * ⚠⚠ The largest held video a *view* turns into a clip (`photos-video-support.md` §17.6). The
+         * renderer's seam takes the whole video as one array, so this bounds the heap one scroll can
+         * claim in Control: a 1.5 GB phone recording would otherwise be an `OutOfMemoryError` mid-scroll.
+         * 64 MiB is a minute or so of phone 1080p — the short clips a grid is mostly made of.
+         *
+         * ⚠ Above it is *not now*, never a decline: nothing is recorded, and the backfill (idle and
+         * charging on a phone) still mints the clip.
+         */
+        const val MAX_HELD_VIDEO_BYTES_FOR_A_VIEW_CLIP: Long = 64L * 1024 * 1024
     }
 
-    private fun hasRoomFor(sessionContext: SessionContext, rung: ThumbnailClass.Still): Boolean = try {
+    private fun hasRoomFor(sessionContext: SessionContext, rung: ThumbnailClass): Boolean = try {
         storageCapacityHolder.ensureWithinQuota(sessionContext, rung.maxBytes.toLong())
         true
     } catch (e: CancellationException) {

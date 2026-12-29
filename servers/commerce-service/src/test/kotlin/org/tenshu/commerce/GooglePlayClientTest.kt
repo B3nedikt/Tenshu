@@ -55,7 +55,9 @@ class GooglePlayClientTest {
                         """{"subscriptionState":"SUBSCRIPTION_STATE_ACTIVE",
                             "acknowledgementState":"ACKNOWLEDGEMENT_STATE_PENDING",
                             "externalAccountIdentifiers":{"obfuscatedExternalAccountId":"acc-1"},
-                            "lineItems":[{"productId":"tenshu.drive.basic","expiryTime":"2026-11-23T10:00:00.5Z"}]}""",
+                            "lineItems":[{"productId":"tenshu.drive.basic","expiryTime":"2026-11-23T10:00:00.5Z",
+                              "autoRenewingPlan":{"autoRenewEnabled":true,
+                                "recurringPrice":{"currencyCode":"EUR","units":"3","nanos":490000000}}}]}""",
                         HttpStatusCode.OK, json,
                     )
                 }
@@ -67,6 +69,7 @@ class GooglePlayClientTest {
         assertEquals("acc-1", found.obfuscatedAccountId)
         assertEquals(1_795_428_000_500L, found.expiryMs)
         assertEquals(false, found.acknowledged)
+        assertEquals(3_490_000L to "EUR", found.recurringPriceMicros to found.currency)
         assertTrue(seen.any { it == "https://play.test/androidpublisher/v3/applications/app.tenshu.control.android/purchases/subscriptionsv2/tokens/tok-1" })
 
         client.subscription("tok-1")
@@ -84,6 +87,24 @@ class GooglePlayClientTest {
         assertEquals(PlayLookup.NotFound, client.subscription("bad"))
         status = HttpStatusCode.InternalServerError
         assertEquals(PlayLookup.Failed, client.subscription("bad"))
+    }
+
+    /** The answer as Google documents it for a purchase made in the Play Store's own subscription screen. */
+    @Test
+    fun aPurchaseMadeOutsideTheApp_saysWhatItContinues() = runBlocking {
+        val engine = MockEngine { request ->
+            if (request.url.host == "oauth2.test") return@MockEngine respond("""{"access_token":"t","expires_in":3600}""", HttpStatusCode.OK, json)
+            respond(
+                """{"subscriptionState":"SUBSCRIPTION_STATE_ACTIVE","outOfAppPurchaseContext":{"expiredPurchaseToken":"old-tok",
+                    "expiredExternalAccountIdentifiers":{"obfuscatedExternalAccountId":"acc-1"}},
+                    "lineItems":[{"productId":"tenshu.drive.basic","expiryTime":"2026-11-23T10:00:00Z"}]}""",
+                HttpStatusCode.OK, json,
+            )
+        }
+        val found = assertIs<PlayLookup.Found>(
+            RealGooglePlayClient(HttpClient(engine), serviceAccount, "p", "https://play.test").subscription("tok"),
+        ).subscription
+        assertEquals(listOf(null, "acc-1", "old-tok"), listOf(found.obfuscatedAccountId, found.lapsedAccountId, found.lapsedPurchaseToken))
     }
 
     @Test

@@ -233,4 +233,34 @@ class ContentSweepRoutingTest {
         val REF_B = "blob-" + "b".repeat(64)
         val REF_C = "blob-" + "c".repeat(64)
     }
+
+    /**
+     * ⚠⚠ Held content comes back whole when a push names it again. With the full credit an owner could upload a quota,
+     * drop its edges, upload another, and push all the edges back: one more quota stored and live each round.
+     */
+    @Test
+    fun heldBytesPastOneQuota_areCharged_byThePutAndByTheGauge() {
+        assertEquals(200L, quotaWithHeld(100, 100))
+        assertEquals(200L, quotaWithHeld(100, 5_000), "never past twice the quota")
+        assertEquals(0L, quotaWithHeld(0, 5_000))
+
+        val chunk = ByteArray(64) { 7 }
+        val chunkRef = "blob-" + sha256(chunk).joinToString("") { ((it.toInt() and 0xFF).toString(16)).padStart(2, '0') }
+        // 111 B stored, 100 B of it held, against a quota of 60: 51 B are charged.
+        relay(ContentSweepMode.ARMED, enforce = true) { plane ->
+            plane.heldScene()
+            val token = mintToken(quotaBytes = 60)
+            val put = client.put("/sync/content/$chunkRef") {
+                contentType(ContentType.Application.OctetStream)
+                header("X-Dev-Owner", owner)
+                header(ENTITLEMENT_HEADER, token)
+                setBody(chunk)
+            }
+            assertEquals(HttpStatusCode.InsufficientStorage, put.status)
+            val usage = client.get("/sync/usage") { header("X-Dev-Owner", owner); header(ENTITLEMENT_HEADER, token) }
+            val body = Json.parseToJsonElement(usage.bodyAsText()).jsonObject
+            assertEquals(51L, body.getValue("usedBytes").jsonPrimitive.long)
+            assertEquals(100L, body.getValue("heldBytes").jsonPrimitive.long)
+        }
+    }
 }

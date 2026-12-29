@@ -1,5 +1,6 @@
 package app.tenshu.photos.ui
 
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import app.tenshu.photos.shared.resources.Res
@@ -17,6 +18,9 @@ import app.tenshu.photos.time.DateWords
 import app.tenshu.photos.ui.screens.feed.FeedDensity
 import org.jetbrains.compose.resources.stringArrayResource
 import org.jetbrains.compose.resources.stringResource
+
+/** The app's [DateWords], read once by the shell: a grid's tiles would otherwise each read them. */
+val LocalDateWords = staticCompositionLocalOf<DateWords?> { null }
 
 /**
  * The [DateWords] [app.tenshu.photos.time.PhotoDates] spells dates with, in the app's language.

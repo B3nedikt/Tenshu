@@ -1,5 +1,9 @@
 package app.tenshu.contacts.ui
 
+import androidx.compose.foundation.layout.plus
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
 import app.tenshu.ui.feedback.appControlBlockedLabel
 import app.tenshu.ui.feedback.SyncActivityCapsule
 import app.tenshu.ui.feedback.rememberSyncActivity
@@ -16,7 +20,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
@@ -27,7 +30,6 @@ import org.tenshu.core.common.TenshuClient
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -46,9 +48,13 @@ import app.tenshu.contacts.shared.resources.contacts_control_not_set_up
 import app.tenshu.contacts.shared.resources.contacts_control_open_action
 import app.tenshu.contacts.shared.resources.contacts_skew_update_both
 import app.tenshu.contacts.shared.resources.contacts_fenced_update_unknown
+import app.tenshu.contacts.shared.resources.contacts_held_update_unknown
 import app.tenshu.contacts.shared.resources.contacts_fenced_update_both
+import app.tenshu.contacts.shared.resources.contacts_held_update_both
 import app.tenshu.contacts.shared.resources.contacts_fenced_update_this_app
+import app.tenshu.contacts.shared.resources.contacts_held_update_this_app
 import app.tenshu.contacts.shared.resources.contacts_fenced_update_control
+import app.tenshu.contacts.shared.resources.contacts_held_update_control
 import app.tenshu.contacts.shared.resources.contacts_skew_update_control
 import app.tenshu.contacts.shared.resources.contacts_skew_update_this_app
 import app.tenshu.reachability.UnreachableReason
@@ -56,6 +62,7 @@ import app.tenshu.reachability.UpdateTarget
 import app.tenshu.contacts.shared.resources.contacts_nav_contacts
 import app.tenshu.contacts.shared.resources.contacts_nav_you
 import app.tenshu.contacts.ui.navigation.Destination
+import app.tenshu.contacts.ui.navigation.rememberContactsNavState
 import app.tenshu.contacts.ui.screens.detail.ContactDetailScreen
 import app.tenshu.contacts.ui.screens.detail.ContactDetailViewModel
 import app.tenshu.contacts.ui.screens.importing.ContactImportViewModel
@@ -111,7 +118,8 @@ fun App(repository: ContactsRepository = koinInject()) {
     // Registration must not wait for a screen to issue an operation (agent.md §7): resolving the
     // client opens the session, and the client module announces on the scope it was wired with.
     AnnounceAtLaunch { GlobalContext.get().get<TenshuClient>() }
-    val backStack = remember { mutableStateListOf<Destination>(Destination.Contacts) }
+    val navState = rememberContactsNavState()
+    val backStack = navState.backStack
     fun pop() { if (backStack.size > 1) backStack.removeLastOrNull() }
     val topLevel = remember { listOf(Destination.Contacts, Destination.Profile) }
     // On a wide window a selected contact is drawn beside the list, not over it, so the screen
@@ -243,7 +251,10 @@ fun App(repository: ContactsRepository = koinInject()) {
                 // one (a storage one too), and a fenced device answers every read, so it stays
                 // "reachable" while showing one (SK-3).
                 if (syncProblem != SuiteSyncProblem.None) {
-                    Modifier.windowInsetsPadding(WindowInsets.statusBars)
+                    // Top and sides: in landscape the camera cutout is beside the banner.
+                    Modifier.windowInsetsPadding(
+                        WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+                    )
                 } else {
                     Modifier
                 }
@@ -274,6 +285,13 @@ fun App(repository: ContactsRepository = koinInject()) {
                             UpdateTarget.BOTH -> stringResource(Res.string.contacts_fenced_update_both)
                             // No host declared itself: name nothing rather than guess wrong on a platform.
                             null -> stringResource(Res.string.contacts_fenced_update_unknown)
+                        }
+                        is UnreachableReason.Held -> when (r.update) {
+                            UpdateTarget.CONTROL -> stringResource(Res.string.contacts_held_update_control)
+                            UpdateTarget.THIS_APP -> stringResource(Res.string.contacts_held_update_this_app)
+                            UpdateTarget.BOTH -> stringResource(Res.string.contacts_held_update_both)
+                            // No host declared itself: name nothing rather than guess wrong on a platform.
+                            null -> stringResource(Res.string.contacts_held_update_unknown)
                         }
                         // ⚠ Normally behind the wall (ADR 0025 §Decision 8); worded anyway, never as an outage.
                         // Never reaches a banner — the root shows AppControlCheckingGate first (ADR 0025 §8.6).

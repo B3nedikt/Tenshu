@@ -230,8 +230,8 @@ Rules that carry over or are new:
   sentence in five apps*, so it can no longer be tuned per app without either a parameter
   or a fork. `appName` + `purpose` are the sanctioned parameters (§Decision 2); anything
   beyond them should be argued for, not added.
-- ⚠ **Still owed before launch:** set `TENSHU_CONTROL_APP_STORE_ID` when Control ships
-  to the App Store. Until then every app correctly shows the TestFlight/Xcode wording.
+- `TENSHU_CONTROL_APP_STORE_ID` is set since 2026-12-29, when Control reached the App Store.
+  Empty, every app shows the "not on the App Store yet" wording.
 - ⚠ The deep-link scheme `tenshu-control://setup` must stay stable; it is now referenced
   from one place, which makes changing it cheap but makes an unnoticed change wider.
 - Mia and Home gained nothing from the first cut of §Decision 6 — neither had a route-1

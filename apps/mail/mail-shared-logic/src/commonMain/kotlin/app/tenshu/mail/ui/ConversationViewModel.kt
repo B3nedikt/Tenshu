@@ -2,6 +2,7 @@ package app.tenshu.mail.ui
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.tenshu.mail.model.MailAccountInfo
 import app.tenshu.mail.data.MailRepository
 import app.tenshu.mail.model.MailLabelInfo
 import app.tenshu.mail.model.MailMessageDetail
@@ -52,8 +53,20 @@ data class ConversationUiState(
     val starred: Boolean get() = messages.any { MailLabel.STARRED in it.summary.labels }
 }
 
-/** What a reply starts from. */
-data class MailReply(val threadId: String, val recipientFingerprints: List<String>, val subject: String)
+/**
+ * What a reply starts from.
+ * @param recipients contacts by fingerprint, or internet addresses (with `@`).
+ * @param fromAccountId the account the answered mail came to or went from, which the reply goes
+ *   from (§3.11 *Sending from an account*); `null` for Tenshu mail.
+ * @param replyToMessageId the message answered, whose headers the reply threads by.
+ */
+data class MailReply(
+    val threadId: String,
+    val recipients: List<String>,
+    val subject: String,
+    val fromAccountId: String? = null,
+    val replyToMessageId: String? = null,
+)
 
 /**
  * One conversation, as the folder or label it was opened from shows it. Its actions act on the
@@ -98,7 +111,11 @@ class ConversationViewModel(
      */
     private var shown = false
 
+    /** The accounts that can send, as last read: a reply to their mail goes from them. */
+    private var senders: List<MailAccountInfo> = emptyList()
+
     init {
+        viewModelScope.launch { repository.accounts().collect { all -> senders = all.filter { it.sending != null } } }
         viewModelScope.launch { repository.labels().collect { labels -> _uiState.update { it.copy(labels = labels) } } }
         viewModelScope.launch { repository.ownAddresses().collect { own -> _uiState.update { it.copy(ownAddresses = own) } } }
         viewModelScope.launch {
@@ -204,7 +221,21 @@ class ConversationViewModel(
     }
 
     /**
-     * Out of Trash or Archive, back to where each message belongs: received mail to the Inbox,
+     * "Report spam": the received mail here goes to Spam, read, as the edge files what it suspects
+     * (§3.10 *Spam and sender trust*). ⚠ Nothing leaves the device: the decision D5 is that the
+     * filter learns nothing from it, since telling the edge would hand it the message again. The
+     * user's own messages stay where they are.
+     */
+    fun reportSpam() = act(MailAction.MOVE) {
+        val received = inView().filter { !it.summary.own }.map { it.summary.messageId }
+        if (received.isEmpty()) return@act MailResult.Success(Unit)
+        // Read first: a failed move then leaves read mail in the Inbox, where it can be tried again.
+        val read = repository.setRead(received, true)
+        if (read is MailResult.Failure) read else repository.move(received, MailFolder.SPAM)
+    }
+
+    /**
+     * Out of Trash, Spam or Archive, back to where each message belongs: received mail to the Inbox,
      * sent mail to Sent, a draft to Drafts.
      */
     fun restore() = act(MailAction.MOVE) {
@@ -270,12 +301,24 @@ class ConversationViewModel(
         val messages = _uiState.value.messages.filterNot { it.summary.draft }
         val newest = messages.lastOrNull() ?: return null
         val received = messages.lastOrNull { !it.summary.own }
+        val answered = received ?: newest
+        // Mail at an account: it came to the account's address, or went from it.
+        val parties = (listOfNotNull(answered.summary.sender) + answered.summary.recipients).map { it.address.lowercase() }.toSet()
+        val account = senders.firstOrNull { it.address.lowercase() in parties }
         val recipients = (received?.summary?.sender?.let(::listOf) ?: newest.summary.recipients)
-            .map { it.fingerprint }.filter { it.isNotEmpty() }.distinct()
+            .map { if (account != null) it.address else it.fingerprint }
+            .filter { it.isNotEmpty() && (account == null || !it.equals(account.address, ignoreCase = true)) }
+            .distinct()
         if (recipients.isEmpty()) return null
         val subject = _uiState.value.subject
         // "Re:" is the wire convention in every language, so it is not translated.
-        return MailReply(threadId, recipients, if (subject.startsWith("Re:", ignoreCase = true)) subject else "Re: $subject")
+        return MailReply(
+            threadId,
+            recipients,
+            if (subject.startsWith("Re:", ignoreCase = true)) subject else "Re: $subject",
+            fromAccountId = account?.accountId,
+            replyToMessageId = answered.summary.messageId.takeIf { account != null },
+        )
     }
 
     fun dismissProblem() = _uiState.update { it.copy(problem = null) }

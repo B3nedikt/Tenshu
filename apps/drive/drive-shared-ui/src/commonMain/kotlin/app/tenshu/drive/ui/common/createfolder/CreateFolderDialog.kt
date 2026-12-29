@@ -12,10 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import app.tenshu.drive.data.FileModel
@@ -35,6 +32,7 @@ import app.tenshu.drive.shared.resources.create_folder_dialog_title
 import app.tenshu.drive.shared.resources.create_folder_dialog_title_name_taken
 import app.tenshu.ui.chrome.AppDialog
 import app.tenshu.ui.input.AppTextField
+import app.tenshu.ui.input.focusedOnOpen
 import app.tenshu.ui.theme.TenshuTheme
 import app.tenshu.ui.theme.spacing
 import org.jetbrains.compose.resources.stringResource
@@ -87,8 +85,6 @@ fun CreateFolderDialogContent(
     onKeepBoth: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val focusRequester = remember { FocusRequester() }
-
     AppDialog(
         // The name-taken title belongs to the name-taken case only. Keyed on `canKeepBoth` rather
         // than on "some error happened", which is what used to announce a collision when the real
@@ -134,7 +130,7 @@ fun CreateFolderDialogContent(
         content = {
             AppTextField(
                 modifier = Modifier
-                    .focusRequester(focusRequester)
+                    .focusedOnOpen()
                     .testTag("folder_name_field"),
                 value = uiState.folderName,
                 onValueChange = onFolderNameChanged,

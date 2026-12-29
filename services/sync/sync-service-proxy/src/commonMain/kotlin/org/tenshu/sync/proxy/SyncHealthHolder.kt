@@ -214,6 +214,20 @@ class SyncHealthHolder {
         figures.update { it.copy(lastSyncedAtMillis = maxOf(it.lastSyncedAtMillis, lastSyncedAtMillis)) }
     }
 
+    private val caughtUpAt = MutableStateFlow<Long?>(null)
+
+    /**
+     * Everything the other devices had sent up to this moment is in this device's store; `null` until it is, in each process
+     * anew. ⚠⚠ Not [SyncHealthFigures.lastSyncedAtMillis], which is for showing: that one is the end of a tick in which the
+     * relay answered at all, also with the first of many pages, or with a refusal.
+     */
+    val caughtUpAtMillis: Long? get() = caughtUpAt.value
+
+    /** A pull of the personal realm that began at [pullStartedAtMillis] left nothing at the relay. */
+    fun onCaughtUp(pullStartedAtMillis: Long) {
+        caughtUpAt.value = pullStartedAtMillis
+    }
+
     /**
      * Publish mid-pass upload progress (`drive-upload-progress.md` P2). Separate from
      * [onTickComplete] because a pass spans many files *within* one tick — the tick boundary is far
@@ -296,6 +310,20 @@ class SyncHealthHolder {
     /** Written by the fence on a verdict change only, so this never ticks at the poll cadence. */
     fun onSchemaFence(fencedServiceIds: List<String>) {
         schemaFence.value = fencedServiceIds
+    }
+
+    /**
+     * The services this device holds (`SchemaHold`), sorted: `null` until evaluated in this
+     * process, empty when nothing is held. The in-process read for Control's own surfaces and for
+     * an iOS app's own runtime, as [observeSchemaFence] is for the fence.
+     */
+    private val schemaHold = MutableStateFlow<List<String>?>(null)
+
+    fun observeSchemaHold(): StateFlow<List<String>?> = schemaHold
+
+    /** Written on a change of the held set only. */
+    fun onSchemaHold(heldServiceIds: List<String>) {
+        schemaHold.value = heldServiceIds
     }
 }
 

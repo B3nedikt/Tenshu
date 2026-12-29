@@ -16,6 +16,12 @@
     <string name="home_offline_maps_suggestion_dismiss">Nicht jetzt</string>
     <string name="home_schema_fence_title">Aktualisiere Control, um weiter zu synchronisieren</string>
     <string name="home_schema_fence_body">Tenshu Control auf diesem Gerät ist älter als auf deinen anderen Geräten, deshalb kommen in keiner App neue Änderungen an. Deine Dateien hier sind sicher.</string>
+    <string name="home_schema_hold_title">Ein Teil der Daten wartet auf ein Control-Update</string>
+    <string name="home_schema_hold_body">Ein anderes deiner Geräte nutzt für einen Teil deiner Daten eine neuere Version. Diese Einträge kommen an, sobald du Tenshu Control aktualisierst, und lassen sich bis dahin auf diesem Gerät nicht ändern. Alles andere wird weiter synchronisiert, und alles hier ist sicher.</string>
+    <string name="home_sign_in_ended_title">Melde dich erneut an</string>
+    <string name="home_sign_in_ended_body">Deine Anmeldung als %1$s gilt nicht mehr. Melde dich erneut an, damit dein Speicherplan aktuell bleibt. Falls du dieses Konto gelöscht hast, kannst du den Hinweis ausblenden.</string>
+    <string name="home_sign_in_ended_sign_in">Anmelden</string>
+    <string name="home_sign_in_ended_dismiss">Ausblenden</string>
     <string name="home_quota_soft_limit_title">Speicher fast voll</string>
     <string name="home_quota_soft_limit_body">Du nutzt 80 % deines kostenlosen Tenshu-Speichers.</string>
     <string name="home_quota_soft_limit_see_plans">Pläne ansehen</string>
@@ -115,7 +121,15 @@
     <string name="new_user_youre_set_up">Alles eingerichtet</string>
     <string name="new_user_youre_set_up_body">Dein Realm ist auf diesem Gerät bereit. Bis du die Synchronisierung einschaltest, bleibt alles hier. Nichts verlässt dieses Gerät.</string>
     <string name="new_user_youre_set_up_signed_in_body">Du bist angemeldet, die Synchronisierung ist also an. Alles wird auf diesem Gerät verschlüsselt, bevor es das Gerät verlässt.</string>
-    <string name="new_user_turn_on_sync">Sync einschalten</string>
+    <string name="new_user_plan_title">Wähle einen Plan</string>
+    <string name="new_user_plan_body">Dein Plan ist der verschlüsselte Speicher, über den deine Geräte synchronisieren. Du kannst ihn jederzeit ändern.</string>
+    <string name="new_user_plan_not_now">Später</string>
+    <string name="new_user_plan_skip_caption">Ohne Konto bleibt alles auf diesem Gerät. Du kannst später eines hinzufügen.</string>
+    <string name="new_user_account_title">Kostenloses Konto erstellen</string>
+    <string name="new_user_account_body">Mit einem Tenshu-Konto bekommst du 5 GB verschlüsselten Speicher kostenlos, damit deine Geräte synchronisieren können. Mehr Speicher gibt es ab %1$s.</string>
+    <string name="new_user_account_cta">Anmelden oder Konto erstellen</string>
+    <string name="new_user_plan_your_plan">Dein Plan</string>
+    <string name="new_user_plan_continue_with">Weiter mit %1$s</string>
     <string name="new_user_continue">Weiter</string>
 
     <string name="device_protection_title">Durch dein Gerät geschützt</string>
@@ -148,6 +162,7 @@
     <string name="recovery_phrase_title">Wiederherstellungsphrase</string>
     <string name="recovery_phrase_warning">Halte diese Phrase geheim und bewahre sie sicher auf. Sie ist die einzige Möglichkeit, deine Daten wiederherzustellen, wenn du den Zugriff auf alle deine Geräte verlierst.</string>
     <string name="recovery_phrase_hidden_placeholder">••••••••••••••••••••</string>
+    <string name="recovery_phrase_word_description">Wort %1$d: %2$s</string>
     <string name="recovery_phrase_hide">Ausblenden</string>
     <string name="recovery_phrase_show">Anzeigen</string>
     <string name="recovery_phrase_copy">Kopieren</string>
@@ -330,6 +345,7 @@
     <string name="shares_shared_folder_unnamed">Freigegebener Ordner</string>
     <string name="shares_revoke_action">Freigabe widerrufen</string>
     <string name="shares_revoked_badge">Widerrufen</string>
+    <string name="shares_revoke_failed">Dieser Link konnte nicht widerrufen werden und funktioniert möglicherweise noch. Prüfe deine Verbindung und versuche es erneut.</string>
     <string name="shares_shared_on">Geteilt am %1$s</string>
     <string name="shares_default_file_name">diese Datei</string>
     <string name="shares_revoke_dialog_title">Link widerrufen?</string>
@@ -401,6 +417,10 @@
     <string name="services_relay_empty_body">Auf diesem Gerät nicht angemeldet. Um geräteübergreifend zu synchronisieren, melde dich bei deinem Tenshu-Konto an, oder erstelle ein kostenloses.</string>
     <string name="services_sign_up">Anmelden oder Konto erstellen</string>
     <string name="services_plan_label">Plan: %1$s</string>
+    <string name="services_plan_renews_on">Verlängert sich am %1$s</string>
+    <string name="services_plan_renews_on_for">Verlängert sich am %1$s für %2$s</string>
+    <string name="services_plan_ends_on">Endet am %1$s</string>
+    <string name="services_plan_paid_until">Bezahlt bis %1$s</string>
     <string name="services_plan_free">Free</string>
     <string name="services_plan_basic">Basic</string>
     <string name="services_plan_premium">Premium</string>
@@ -410,8 +430,9 @@
     <string name="services_storage_used">%1$s von %2$s belegt</string>
     <string name="services_get_more_storage">Speicher erweitern</string>
     <string name="services_manage_subscription">Abo verwalten</string>
-    <string name="services_change_identity">Identitätsmethode ändern</string>
+    <string name="services_plan_billed_by_apple">Abgerechnet über Apple. Verwalten oder kündigen kannst du es im App Store auf deinem iPhone, iPad oder Mac.</string>
     <string name="services_disconnect">Trennen</string>
+    <string name="services_sign_in_ended_body">Deine Anmeldung auf diesem Gerät gilt nicht mehr. Melde dich erneut an, damit dein Speicherplan aktuell bleibt, außer du hast das Konto gelöscht.</string>
     <string name="services_synced_body">Aus deinem Konto synchronisiert. Du hast dich auf diesem Gerät noch nicht angemeldet.</string>
     <string name="services_synced_manage_hint">Melde dich auf diesem Gerät an, um deinen Plan zu ändern, die Abrechnung zu verwalten oder zu verlängern.</string>
     <string name="services_sign_in_to_manage">Zum Verwalten anmelden</string>

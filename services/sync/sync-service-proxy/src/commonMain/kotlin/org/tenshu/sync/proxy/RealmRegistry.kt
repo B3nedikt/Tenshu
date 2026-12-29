@@ -11,6 +11,7 @@ import org.tenshu.core.entity.DataId
 import org.tenshu.core.security.SyncCryptoManager
 import org.tenshu.sync.common.RealmContext
 import org.tenshu.sync.common.RealmSchemaEpoch
+import org.tenshu.sync.common.RecordedVersionCap
 import org.tenshu.sync.common.SyncManager
 import org.tenshu.sync.common.SyncRelay
 
@@ -160,6 +161,8 @@ class RealmRegistry(
      * tests) ⇒ [clockFor] makes a realm-local clock on first use instead.
      */
     private val clockFactory: ((RealmContext) -> HLCManager)? = null,
+    /** What this runtime stamps below its declared version: the list its `SyncObserver` has. */
+    val versionCaps: List<RecordedVersionCap> = emptyList(),
 ) {
 
     // Insertion-ordered for deterministic iteration; keyed by realm ownerId.
@@ -465,8 +468,18 @@ class RealmRegistry(
     /** The registered shared realm's runtime for [ownerId], or null. */
     fun runtimeFor(ownerId: String): RealmRuntime? = runtimes[ownerId]
 
+    /**
+     * Told each realm this device stops reading, `null` for the personal one, so what was kept
+     * for that realm alone goes with it: its cursor is gone, and for a shared realm its key too.
+     */
+    var onRealmForgotten: ((realmId: String?) -> Unit)? = null
+
+    /** Told once when every realm is forgotten with the device ([unregisterAll]). */
+    var onDeviceForgotten: (() -> Unit)? = null
+
     /** Forget a shared realm (e.g. on removal from it). */
     fun unregister(realmId: String) {
+        onRealmForgotten?.invoke(realmId)
         runtimesLock.withLock {
             // A re-seal still owed here outlives the runtime ([RealmRuntime.queuedAcrossRotation]).
             if (runtimes[realmId]?.queuedAcrossRotation == true) queuedAcrossUnregister += realmId
@@ -482,6 +495,7 @@ class RealmRegistry(
      * many were registered.
      */
     fun unregisterAll(): Int {
+        onDeviceForgotten?.invoke()
         val count = runtimesLock.withLock {
             lastRegisteredKeys.clear()
             queuedAcrossUnregister.clear()

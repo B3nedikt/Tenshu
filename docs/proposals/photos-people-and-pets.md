@@ -71,7 +71,7 @@ face themselves.
 
 | Decision | Where | What it binds here |
 |---|---|---|
-| **IN-D3** — off by default, Settings-only, never onboarding; two switches (realm ∧ device), absence = no | `inference-service.md` §2 | `FACE_CLUSTERING` already carries `offerableInOnboarding = false`; both consents default `false` |
+| **IN-D3** — off by default, Settings-only, never onboarding; two switches (realm ∧ device), absence = no | `inference-service.md` §2 | Both consents default `false`. ⚠ Amended by `photos-feature-onboarding.md` OB-D4: Photos' first-run sheet offers faces **unticked**, so `offerableInOnboarding` is now `true` |
 | **IN-D5** — labels sync; embeddings and **face templates** do not | `inference-service.md` §2 | §3's whole architecture |
 | **CD-D7 + its reconciliation** — camera-side recognition of passers-by stays excluded; opt-in clustering of one's own library is permitted | `camera-service.md` §CD-D7, `inference-service.md` §2 | ⚖️ the counsel item, and the framing any public copy must not contradict |
 | **IN-D9** — special-category inference is never in the default vocabulary | `inference-service.md` §7 | faces stay **out** of `LabelVocabulary` entirely |

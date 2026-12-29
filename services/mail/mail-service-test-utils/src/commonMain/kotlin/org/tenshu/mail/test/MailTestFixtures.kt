@@ -3,6 +3,7 @@ package org.tenshu.mail.test
 import org.tenshu.mail.isAttachment
 import org.tenshu.mail.isBody
 import org.tenshu.mail.isSource
+import org.tenshu.sync.common.ContentResolvability
 import org.tenshu.sync.common.FileContentSyncEmitter
 import org.tenshu.sync.common.SyncBlockEmitterHolder
 import kotlinx.coroutines.CoroutineScope
@@ -12,7 +13,11 @@ import org.tenshu.contact.common.contactServiceCommonModule
 import org.tenshu.contact.common.identityFingerprint
 import org.tenshu.core.Data
 import org.tenshu.core.common.TenshuEnvironment
+import org.tenshu.core.common.TestDatabaseLock
 import org.tenshu.core.common.TestProxy
+import org.tenshu.core.common.proxy.db.DatabaseLock
+import org.tenshu.core.common.proxy.db.InMemoryObjectStore
+import org.tenshu.core.common.proxy.db.ObjectStore
 import org.tenshu.core.common.createCoreTestRegistry
 import org.tenshu.core.common.proxy.InMemoryFileDatabase
 import org.tenshu.core.common.proxy.SchemaRegistry
@@ -27,8 +32,11 @@ import org.tenshu.mail.MailMessage
 import org.tenshu.mail.MailOutboxEntry
 import org.tenshu.mail.MailService
 import org.tenshu.mail.client.mailServiceClientModule
+import org.tenshu.mail.common.MailInboxReader
+import org.tenshu.mail.common.MailInboxRegistry
 import org.tenshu.mail.common.MailRelayClient
 import org.tenshu.mail.common.mailServiceCommonModule
+import org.tenshu.mail.proxy.MailAccountComponents
 import org.tenshu.mail.proxy.MailAttachmentStore
 import org.tenshu.mail.proxy.MailAttachmentTransit
 import org.tenshu.mail.proxy.MailProxyComponents
@@ -62,8 +70,25 @@ fun createMailProxy(
     syncGate: MailSyncGate? = null,
     blockEmitterHolder: SyncBlockEmitterHolder? = null,
     readerVersion: Int = MailMime.READER_VERSION,
+    /** Accounts at other providers (§3.11); `null` = this host cannot reach IMAP servers. */
+    accounts: MailAccountComponents? = null,
+    /** The store and its lock; a benchmark passes the production pair (`SqliteObjectStore`). */
+    objectStore: ObjectStore = InMemoryObjectStore(),
+    lock: DatabaseLock = TestDatabaseLock(),
+    /**
+     * `false` for a store with mail and **no thread index yet**, as after an upgrade: a later
+     * `initMailService` installs it and builds it (`mail-mailbox-thread-index.md` §5.3).
+     */
+    threadIndex: Boolean = true,
+    /**
+     * Where the thread index's build and label queue run. Inline by default: a test reads the
+     * index right after a write. A test of the mailbox **while the index is being built** keeps
+     * the work and runs it when it chooses.
+     */
+    threadIndexWork: (() -> Unit) -> Unit = { work -> work() },
 ): TestProxy {
     val components = MailProxyComponents(
+        accounts = accounts,
         readerVersion = readerVersion,
         nowEpochMs = { clock.nowEpochMs },
         tombstoneEmitter = tombstoneEmitter,
@@ -75,8 +100,11 @@ fun createMailProxy(
     return TestProxy(
         schemaRegistry = createMailTestRegistry(),
         coroutineScope = coroutineScope,
+        objectStore = objectStore,
+        lock = lock,
         implementationFactoryOverride = { id, _ -> mailServiceProxyImplementationFactory(id, components) },
-    ).also { it.sessionContext.initMailService { attachments?.fileDatabase } }
+    // ⚠ The thread index's work inline by default: a test reads the index right after a write.
+    ).also { it.sessionContext.initMailService(threadIndex = threadIndex, threadIndexWork = threadIndexWork) { attachments?.fileDatabase } }
 }
 
 /**
@@ -107,8 +135,20 @@ class MailTestWorld(
     private val coroutineScope: CoroutineScope,
     val relay: FakeMailRelay = FakeMailRelay(),
     private val relayFor: (name: String) -> MailRelayClient = { relay },
+    /** The address registry each user talks to; by default all share [registry]. */
+    val registry: FakeInboxRegistry = FakeInboxRegistry(),
+    private val registryFor: (name: String) -> MailInboxRegistry? = { registry.forAccount(it) },
+    /** The inbox queue every user drains; by default all share [inbox]. */
+    val inbox: FakeMailInbox = FakeMailInbox(),
+    private val inboxFor: (name: String) -> MailInboxReader? = { inbox },
 ) {
     val crypto: SyncCryptoManager = createDefaultSyncCryptoManager()
+
+    /**
+     * The test edge, delivering to [inbox] whatever [registry] names for an address, stamped with
+     * [nowEpochMs] as its arrival time (`mail-private-email-service.md` §3.10, M1a).
+     */
+    fun edge(nowEpochMs: () -> Long = { EDGE_NOW_MS }): TestEdge = TestEdge(crypto, { registry.lookup(it) }, inbox, nowEpochMs)
 
     /** The one clock the share plane expires shares by; a test moves it to let a share lapse. */
     var shareRelayNowEpochMs: Long = 0L
@@ -131,6 +171,8 @@ class MailTestWorld(
         fileStore: Boolean = true,
         /** The version of `MailMime` this device stands for: a later one than the build's reads imported mail again. */
         readerVersion: Int = MailMime.READER_VERSION,
+        /** Where the thread index's work runs ([createMailProxy]); inline unless a test holds it back. */
+        threadIndexWork: (() -> Unit) -> Unit = { work -> work() },
     ): MailTestUser {
         val clock = TestClock()
         val files = InMemoryFileDatabase()
@@ -143,6 +185,8 @@ class MailTestWorld(
                 relayClient = relayFor(name),
                 cryptoManager = crypto,
                 identityKeyPair = { keyPair.takeUnless { user.locked } },
+                inboxRegistry = registryFor(name),
+                inboxReader = inboxFor(name),
             ),
             attachments = MailAttachmentStore(
                 fileDatabase = files,
@@ -151,6 +195,7 @@ class MailTestWorld(
             syncGate = syncGate,
             blockEmitterHolder = blockEmitterHolder,
             readerVersion = readerVersion,
+            threadIndexWork = threadIndexWork,
         )
         user = MailTestUser(name, proxy, keyPair, clock, files)
         return user
@@ -315,13 +360,27 @@ fun TestProxy.sourcePieceOf(messageId: String): MailAttachment? {
  * A content-plane emitter that records what it was asked to publish, and publishes nothing.
  * [published] is `(propertyId, filePath, contentId)` per call; [holders] the key of each row that
  * declared its edge. While [failing], every call throws, as a relay out of reach does. [queued] are
- * the file paths an upload is still owed from.
+ * the file paths an upload is still owed from. [relay] holds the content ids it can serve; two devices of one user share
+ * it. While [waitsForWifi], what is handed over stays on the device, unless it was handed over as small
+ * ([sentOnMobileData]). While [sendsNothing], that stays as well: the device has no way out at all.
  */
-class RecordingContentEmitter : FileContentSyncEmitter {
+class RecordingContentEmitter(val relay: MutableSet<String> = mutableSetOf()) : FileContentSyncEmitter {
+    var waitsForWifi = false
+    var sendsNothing = false
+
+    /** A small piece handed over is neither sent nor kept waiting: its upload failed. */
+    var losesSmall = false
+
+    /** The content ids that went out as small. */
+    val sentOnMobileData = mutableListOf<String>()
+
     val published = mutableListOf<Triple<String, String, String>>()
     val holders = mutableListOf<String>()
     var failing = false
     val queued = mutableSetOf<String>()
+
+    /** How often the relay was asked whether it has a piece. */
+    var questions = 0
 
     override suspend fun hasQueuedContentAt(filePath: String): Boolean = filePath in queued
 
@@ -334,16 +393,49 @@ class RecordingContentEmitter : FileContentSyncEmitter {
         contentId: String,
     ): Boolean {
         if (failing) error("the relay is out of reach")
+        if (waitsForWifi || sendsNothing) queued += filePath else relay += contentId
         published += Triple(propertyId, filePath, contentId)
         holders += (targetEntityId as DataId.StringDataId).keyValue.get()
         return false
+    }
+
+    override suspend fun ensureSmallContentOnRelay(
+        targetEntityId: DataId,
+        propertyId: String,
+        filePath: String,
+        contentId: String,
+    ): Boolean {
+        if (failing) error("the relay is out of reach")
+        published += Triple(propertyId, filePath, contentId)
+        holders += (targetEntityId as DataId.StringDataId).keyValue.get()
+        if (losesSmall) return false
+        if (sendsNothing) {
+            queued += filePath
+            return false
+        }
+        queued -= filePath
+        relay += contentId
+        sentOnMobileData += contentId
+        return true
+    }
+
+    override suspend fun contentResolvability(targetEntityId: DataId, contentId: String): ContentResolvability {
+        questions++
+        return when {
+            failing -> ContentResolvability.UNKNOWN
+            contentId in relay -> ContentResolvability.RESOLVABLE
+            else -> ContentResolvability.ABSENT
+        }
     }
 
     override suspend fun shareContentToRealm(contentId: String, targetRealmOwnerId: String, targetPropertyId: String): Boolean = false
 }
 
 /** A [SyncBlockEmitterHolder] whose content emitter is a [RecordingContentEmitter]. */
-fun recordingEmitterHolder(): Pair<SyncBlockEmitterHolder, RecordingContentEmitter> {
-    val emitter = RecordingContentEmitter()
+fun recordingEmitterHolder(relay: MutableSet<String> = mutableSetOf()): Pair<SyncBlockEmitterHolder, RecordingContentEmitter> {
+    val emitter = RecordingContentEmitter(relay)
     return SyncBlockEmitterHolder().also { it.fileContentEmitter = emitter } to emitter
 }
+
+/** The test edge's default arrival time: a fixed instant, so rows two devices write compare equal. */
+const val EDGE_NOW_MS: Long = 1_800_000_000_000L

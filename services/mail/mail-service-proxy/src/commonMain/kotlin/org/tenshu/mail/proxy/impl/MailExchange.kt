@@ -106,6 +106,9 @@ internal class MailOutboxFlush(
         for (entry in sessionContext.outboxEntries()) {
             if (entry.state.get() != MailOutboxEntry.State.PENDING) continue
             val recipient = entry.recipientFingerprint.get()
+            // ⚠⚠ Mail from an account at another provider: the device holding its login sends it
+            // (`MailAccountSender`). Never dropped here for naming no contact.
+            if (MailOutboxEntry.accountIdOf(recipient) != null) continue
             val message = sessionContext.mailMessageById(entry.messageId.get())
 
             // The message was deleted before it went out, or this recipient was taken off it:
@@ -207,6 +210,14 @@ internal class MailOutboxFlush(
                         giveUp(entry, MailOutboxEntry.Failure.TOO_LARGE)
                         tally.failed++
                     }
+
+                    // The registry's answers; a mailbox post never gets them.
+                    MailRelayException.Kind.TAKEN,
+                    MailRelayException.Kind.LIMIT,
+                    MailRelayException.Kind.YEARLY_LIMIT,
+                    MailRelayException.Kind.RESERVED,
+                    MailRelayException.Kind.NOT_ALLOWED,
+                    -> Unit
                 }
             }
         }

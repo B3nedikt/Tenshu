@@ -6,14 +6,20 @@ import org.tenshu.core.common.createSyntheticTestRegistry
 import org.tenshu.core.common.delegate.InMemorySecureStorageDelegate
 import org.tenshu.core.common.parser.BinarySerializer
 import org.tenshu.core.common.proxy.DELETE_CASCADE_SLICE_ROWS
+import org.tenshu.core.common.proxy.DELETE_CASCADE_SLICE_TIME
 import org.tenshu.core.common.proxy.DataObserver
 import org.tenshu.core.common.proxy.WriteOrigin
 import org.tenshu.core.common.proxy.db.DatabaseLock
 import org.tenshu.core.common.proxy.db.InMemoryObjectStore
 import org.tenshu.core.collection.list.TList
+import org.tenshu.core.collection.list.toList
 import org.tenshu.core.entity.getDataIdHash
 import org.tenshu.core.entity.DataId
+import org.tenshu.core.file.ContentChangedFileModification
+import org.tenshu.core.file.CreatedFileModification
 import org.tenshu.core.file.File
+import org.tenshu.core.file.FileHistory
+import org.tenshu.core.file.FileModification
 import org.tenshu.core.file.Folder
 import org.tenshu.core.security.syncCryptoManager
 import org.tenshu.core.time.HybridLogicalClock
@@ -35,6 +41,11 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TestTimeSource
+import kotlin.time.TimeMark
 
 /**
  * ⚠⚠ A pulled tombstone for a big folder must not reap the folder's whole subtree in one
@@ -63,6 +74,12 @@ class BigFolderTombstoneSlicesTest {
     /** Ends of outermost holds, and the [File] rows deleted inside each; touched only under the lock. */
     private class HoldCounter(private val delegate: DatabaseLock = TestDatabaseLock()) : DatabaseLock {
         private var depth = 0
+
+        /** The clock [maxHold] is read on; the tests that model a phone's cost advance it. */
+        val clock = TestTimeSource()
+        private var holdStart: TimeMark? = null
+        var maxHold: Duration = Duration.ZERO
+            private set
         private var deletesThisHold = 0
         var maxDeletesInOneHold = 0
             private set
@@ -84,12 +101,14 @@ class BigFolderTombstoneSlicesTest {
         }
 
         override fun <R> withLock(block: () -> R): R = delegate.withLock {
+            if (depth == 0) holdStart = clock.markNow()
             depth++
             try {
                 block()
             } finally {
                 depth--
                 if (depth == 0) {
+                    maxHold = maxOf(maxHold, holdStart!!.elapsedNow())
                     holds++
                     maxVersionReadsInOneHold = maxOf(maxVersionReadsInOneHold, versionReadsThisHold)
                     versionReadsThisHold = 0
@@ -104,6 +123,9 @@ class BigFolderTombstoneSlicesTest {
     }
 
     private val holds = HoldCounter()
+
+    /** What deleting one history row costs on the modelled phone; zero for the tests that do not model it. */
+    private var historyRowCost: Duration = Duration.ZERO
 
     private val store = InMemoryObjectStore()
     private val testProxy = TestProxy(schemaRegistry = createSyntheticTestRegistry(), objectStore = store, lock = holds).apply {
@@ -155,7 +177,11 @@ class BigFolderTombstoneSlicesTest {
         testProxy.sessionContext.proxy.observerRegistry.add(object : DataObserver {
             override fun onDataSaved(data: org.tenshu.core.Data, origin: WriteOrigin) = Unit
             override fun onDataDeleted(dataId: DataId, origin: WriteOrigin) {
-                if ((dataId as? DataId.StringDataId)?.type?.get() == File.ID) holds.fileDeleted()
+                when ((dataId as? DataId.StringDataId)?.type?.get()) {
+                    File.ID -> holds.fileDeleted()
+                    // A modelled cost per deleted history row, so that a slice's time grows with its rows.
+                    FileModification.ID -> holds.clock += historyRowCost
+                }
             }
         })
     }
@@ -470,5 +496,107 @@ class BigFolderTombstoneSlicesTest {
         processor.processSyncBlock(block(File.create(tContext, subFiles.first()), 400L, "file-stale"))
 
         assertNull(row(subFiles.first()), "a block at or below T stays refused after the sliced reap")
+    }
+
+    // ---- What a slice costs, not how many rows it reaps: files with long histories ----
+    //
+    // ⚠⚠ Measured 2026-12-20 on an iPhone right after pairing: 64 reaped photos, each deleting its
+    // history (every history row rewriting the realm-wide `MODIFICATIONS` list), held the lock past
+    // `HOLD_MAX`, and the store fenced at every launch. The row count was within its bound; the time
+    // was not. These tests model that cost on a fake clock.
+
+    private val historied = (0 until 120).map { "$FOLDER/h$it.jpg" }
+
+    /** [historied] in [FOLDER], each with [rows] history rows (`Created`, then content changes). */
+    private fun folderOfFilesWithHistories(rows: Int = 10) {
+        ingestFolder(FOLDER, historied, atMillis = 50L)
+        historied.forEach { path ->
+            testProxy.sessionContext.saveData(CreatedFileModification.create(tContext, path, timestamp = 1, deviceId = "d"), WriteOrigin.SYNC_INGEST)
+            (2..rows).forEach { at ->
+                testProxy.sessionContext.saveData(
+                    ContentChangedFileModification.create(tContext, path, timestamp = at.toLong(), deviceId = "d", manifestId = "m$at"),
+                    WriteOrigin.SYNC_INGEST,
+                )
+            }
+        }
+        assertEquals(rows, historyOf(historied.last()).size, "precondition: each file has its history")
+    }
+
+    private fun historyOf(path: String): List<org.tenshu.core.Data> {
+        val reference = org.tenshu.core.common.proxy.ArrayDatabaseReference(
+            arrayId = DataId.EntityPropertyDataId.create(
+                context = tContext,
+                type = TList.ID,
+                parentEntity = id(path) as DataId.EntityDataId,
+                propertyId = File.FileHistory.id,
+            ),
+            isEntity = false,
+            elementSchemaId = FileModification.ID,
+        )
+        return testProxy.sessionContext.getArrayData(reference)?.toList().orEmpty()
+    }
+
+    /** `HOLD_MAX` on the iOS replica. */
+    private val holdMax = 1.seconds
+
+    @Test
+    fun aFolderOfFilesWithLongHistories_drainsInSlicesThatEachFitUnderHoldMax() {
+        folderOfFilesWithHistories()
+        // 10 history rows at 8 ms: 80 ms a file, so 64 files a slice would be over 5 s.
+        historyRowCost = 8.milliseconds
+        val before = holds.holdsThatDeleted
+
+        testProxy.sessionContext.drainDeleteCascade(id(FOLDER), WriteOrigin.SYNC_INGEST, timeSource = holds.clock)
+        testProxy.sessionContext.deleteData(id(FOLDER), WriteOrigin.SYNC_INGEST)
+
+        assertTrue(holds.maxHold < holdMax, "one transaction held the lock ${holds.maxHold} of modelled time; HOLD_MAX is $holdMax")
+        // The deadline is checked after each reap: a slice runs at most one file past it.
+        assertTrue(holds.maxHold <= DELETE_CASCADE_SLICE_TIME + 80.milliseconds, "a slice ran ${holds.maxHold}, past its deadline by more than one file")
+        assertTrue(holds.holdsThatDeleted - before >= historied.size / 4, "the files went in ${holds.holdsThatDeleted - before} slices")
+        assertNull(row(FOLDER), "the folder is deleted")
+        historied.forEach {
+            assertNull(row(it), "$it is reaped")
+            assertTrue(historyOf(it).isEmpty(), "and its history with it")
+        }
+    }
+
+    @Test
+    fun theRowBoundAloneDoesNotKeepASliceOfLongHistoriesUnderHoldMax() {
+        // Guards the test above: without the deadline, the same folder holds the lock for seconds.
+        folderOfFilesWithHistories()
+        historyRowCost = 8.milliseconds
+
+        testProxy.sessionContext.drainDeleteCascade(id(FOLDER), WriteOrigin.SYNC_INGEST, sliceTime = Duration.INFINITE, timeSource = holds.clock)
+
+        assertTrue(holds.maxHold > holdMax, "a slice of $DELETE_CASCADE_SLICE_ROWS files held ${holds.maxHold}: the model lost its cost")
+    }
+
+    @Test
+    fun aSliceThatRunsPastItsDeadlineStillReapsOneFile_soTheDrainAlwaysMovesOn() {
+        // A stall, like a phone whose CPU indexing is sharing: every history row costs more than a
+        // whole slice's time. Each slice must still reap a file, or the drain would never end.
+        folderOfFilesWithHistories(rows = 2)
+        historyRowCost = DELETE_CASCADE_SLICE_TIME * 2
+        val before = holds.holdsThatDeleted
+
+        testProxy.sessionContext.drainDeleteCascade(id(FOLDER), WriteOrigin.SYNC_INGEST, timeSource = holds.clock)
+
+        assertEquals(1, holds.maxDeletesInOneHold, "a slice past its deadline reaps exactly one file")
+        assertEquals(historied.size, holds.holdsThatDeleted - before, "one slice a file")
+        historied.forEach { assertNull(row(it), "$it is reaped") }
+    }
+
+    @Test
+    fun aPulledTombstoneOverFilesWithHistoriesReapsThemAndTheirHistories() {
+        // The device path end to end, on the real clock: the tombstone, the slices, then the delete.
+        folderOfFilesWithHistories(rows = 3)
+
+        ingestFolderTombstone(atMillis = T)
+
+        assertNull(row(FOLDER), "the folder is deleted")
+        historied.forEach {
+            assertNull(row(it), "$it is reaped")
+            assertTrue(historyOf(it).isEmpty(), "and its history with it")
+        }
     }
 }

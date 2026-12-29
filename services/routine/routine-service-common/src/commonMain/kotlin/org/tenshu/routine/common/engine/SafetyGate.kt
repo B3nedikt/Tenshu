@@ -43,6 +43,12 @@ interface SafetyGate {
      */
     fun shouldSuspend(routineId: String): Boolean
 
+    /** When the gate stopped this routine, or `null` while it lets it run. */
+    fun suspendedAtEpochMs(routineId: String): Long?
+
+    /** Forgets everything held against this routine: somebody looked at it and switched it on again. */
+    fun reinstate(routineId: String)
+
     /**
      * Whether a refusal for this routine should write its own `RoutineRun` row,
      * or coalesce into the window's existing one.
@@ -80,7 +86,6 @@ class DefaultSafetyGate(
     private val windowMs: Long = WINDOW_MS,
     private val maxChainDepth: Int = MAX_CHAIN_DEPTH,
     private val throttledWindowsBeforeSuspend: Int = THROTTLED_WINDOWS_BEFORE_SUSPEND,
-    private val suspendedRoutineIds: MutableSet<String> = mutableSetOf(),
 ) : SafetyGate {
 
     private class Bucket(
@@ -91,9 +96,10 @@ class DefaultSafetyGate(
     )
 
     private val buckets = mutableMapOf<String, Bucket>()
+    private val suspendedAt = mutableMapOf<String, Long>()
 
     override fun admit(firing: Firing, nowEpochMs: Long): Admission {
-        if (firing.routineId in suspendedRoutineIds) {
+        if (firing.routineId in suspendedAt) {
             return Admission.Suspended("runaway: throttled in $throttledWindowsBeforeSuspend consecutive windows")
         }
         if (firing.depth > maxChainDepth) return Admission.DepthExceeded(firing.depth)
@@ -104,7 +110,8 @@ class DefaultSafetyGate(
         }
 
         val bucket = buckets.getOrPut(firing.routineId) { Bucket(windowStartMs = nowEpochMs) }
-        if (nowEpochMs - bucket.windowStartMs >= windowMs) {
+        // ⚠ A clock that stepped back is before the window it opened, and would stay in it until it has caught up.
+        if (nowEpochMs - bucket.windowStartMs !in 0 until windowMs) {
             // A window that closed without throttling breaks the escalation streak.
             if (bucket.count <= maxFiringsPerWindow) bucket.consecutiveThrottledWindows = 0
             bucket.windowStartMs = nowEpochMs
@@ -117,7 +124,7 @@ class DefaultSafetyGate(
             if (bucket.count == maxFiringsPerWindow + 1) {
                 bucket.consecutiveThrottledWindows++
                 if (bucket.consecutiveThrottledWindows >= throttledWindowsBeforeSuspend) {
-                    suspendedRoutineIds += firing.routineId
+                    suspendedAt[firing.routineId] = nowEpochMs
                 }
             }
             val retryAfter = (bucket.windowStartMs + windowMs - nowEpochMs).coerceAtLeast(0)
@@ -126,7 +133,14 @@ class DefaultSafetyGate(
         return Admission.Admit
     }
 
-    override fun shouldSuspend(routineId: String): Boolean = routineId in suspendedRoutineIds
+    override fun shouldSuspend(routineId: String): Boolean = routineId in suspendedAt
+
+    override fun suspendedAtEpochMs(routineId: String): Long? = suspendedAt[routineId]
+
+    override fun reinstate(routineId: String) {
+        suspendedAt.remove(routineId)
+        buckets.remove(routineId)
+    }
 
     override fun isFirstRefusalInWindow(routineId: String): Boolean =
         buckets[routineId]?.refusalRowFiringId == null

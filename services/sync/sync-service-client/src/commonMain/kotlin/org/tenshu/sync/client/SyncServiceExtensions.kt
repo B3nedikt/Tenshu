@@ -10,11 +10,14 @@ import org.tenshu.core.collection.list.flow
 import org.tenshu.core.collection.list.getAll
 import org.tenshu.core.collection.list.toList
 import org.tenshu.core.common.TenshuClient
+import org.tenshu.core.common.proxy.SchemaRegistry
 import org.tenshu.core.getOrNull
 import org.tenshu.sync.ContentTransferStatus
 import org.tenshu.sync.ContentUploadProgress
 import org.tenshu.sync.RuntimeIdentity
 import org.tenshu.sync.SchemaFenceStatus
+import org.tenshu.sync.SchemaHoldStatus
+import org.tenshu.sync.heldServices
 import org.tenshu.sync.SyncCatchUpHeartbeat
 import org.tenshu.sync.SyncHealthStatus
 import org.tenshu.sync.SyncService
@@ -60,6 +63,44 @@ fun SyncService.schemaFence(): Flow<SchemaFenceStatus?> =
     schemaFenceStatuses.flow().map { result ->
         result.getOrNull()?.toList()?.firstOrNull()
     }
+
+/**
+ * The services this device holds that **this app uses** (`core-schema-fence-relaxation.md`
+ * §4.6): the proxy's [SchemaHoldStatus] row, narrowed to the services [registry] declares.
+ * Empty when nothing of this app's is held, and until the proxy has written the row.
+ *
+ * An app shows its "waiting for an update" banner on this and nothing else: a hold of a service
+ * it does not use leaves everything it displays current.
+ */
+fun SyncService.heldServices(shown: Collection<String>): Flow<List<String>> {
+    val own = shown.toSet()
+    return schemaHold().map { status -> status?.heldServices().orEmpty().filter { it in own } }
+}
+
+/**
+ * Whether this device holds [serviceId] now, asked of the proxy once. For a writer nobody asked
+ * for, which skips its run on `true` (`docs/agent.md`, *Writers nobody asked for*).
+ *
+ * ⚠ `false` when the read fails: a proxy from before the hold existed has no such row and holds
+ * nothing, and a proxy that cannot be reached refuses the write by itself.
+ */
+suspend fun SyncService.holdsNow(serviceId: String): Boolean =
+    schemaHoldStatuses.getAll().getOrNull()?.toList()?.firstOrNull()
+        ?.heldServices().orEmpty().contains(serviceId)
+
+/**
+ * [heldServices] over every service [registry] declares: for a surface whose words cover all
+ * the app reads (Mia's "some of your data"), never for one that names a kind of data.
+ */
+fun SyncService.heldServices(registry: SchemaRegistry): Flow<List<String>> =
+    heldServices(registry.serviceSchemas().map { it.id.get() })
+
+/**
+ * The proxy's [SchemaHoldStatus] row, every held service on the device: `null` until the proxy
+ * has written it. Control's own read; an app reads [heldServices].
+ */
+fun SyncService.schemaHold(): Flow<SchemaHoldStatus?> =
+    schemaHoldStatuses.flow().map { result -> result.getOrNull()?.toList()?.firstOrNull() }
 
 /**
  * Reactive read of the [RuntimeIdentity] of the binary hosting this proxy, for a client that

@@ -74,6 +74,34 @@ class ModelsScreenTextTest {
         assertNull(downloadSaidText(ModelSetup.DownloadSaid.Cancelled))
     }
 
+    /**
+     * `photos-feature-onboarding.md` §12.4: a Wi-Fi-only download on mobile data says it waits,
+     * instead of a bar that does not move. ⚠ Only that one: a download allowed mobile data, a
+     * network nobody watches, and a pause the downloader said each keep their own line.
+     */
+    @Test
+    fun aWifiOnlyDownloadOffWifiSaysItWaitsForWifi() {
+        val absent = ManagedModel("m", "M", byteSize = 401_604_608)
+        fun download(cellular: Boolean, written: Long? = 104_857_600, held: ModelSetup.DownloadSaid? = null) =
+            ModelSetup.Download(allowsCellular = cellular, writtenBytes = written, totalBytes = 401_604_608, held = held)
+        fun line(download: ModelSetup.Download, unmetered: Boolean?) =
+            supportingTextFor(absent.row(download = download).setup, onUnmeteredNetwork = unmetered)
+
+        assertEquals("Waiting for Wi-Fi · 100 MB of 383 MB", line(download(cellular = false), unmetered = false))
+        assertEquals("Waiting for Wi-Fi · 383 MB", line(download(cellular = false, written = null), unmetered = false))
+        assertEquals("100 MB of 383 MB", line(download(cellular = false), unmetered = true))
+        assertEquals("100 MB of 383 MB", line(download(cellular = false), unmetered = null))
+        assertEquals("100 MB of 383 MB", line(download(cellular = true), unmetered = false))
+        val held = line(download(cellular = false, held = ModelSetup.DownloadSaid.NoTransport), unmetered = false)
+        assertFalse(WAITING_FOR_WIFI in held, held)
+        // An update's download says it too.
+        val stale = absent.copy(installed = true, updateAvailable = true)
+        assertEquals(
+            "Waiting for Wi-Fi · 100 MB of 383 MB",
+            supportingTextFor(stale.row(download = download(cellular = false)).setup, onUnmeteredNetwork = false),
+        )
+    }
+
     /** ⚠⚠ Not known is not none: over a failed read the indexing line never says "no model installed". */
     @Test
     fun theIndexingLineNeverSaysNoModelOverAReadThatFailed() {

@@ -28,13 +28,10 @@ import org.tenshu.core.common.TenshuClient
 import java.util.Locale
 import org.tenshu.core.file.system.deleteFile
 import org.tenshu.core.file.system.moveFile
-import org.tenshu.core.common.util.FileContentChunkSizeBytes
-import org.tenshu.core.common.util.IncrementalSha256
-import org.tenshu.core.common.util.toHexLower
-import org.tenshu.core.common.util.wholeFileHashOf
+import org.tenshu.core.common.util.wholeFileHashOfStream
+import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.file.system.createFolder
-import org.tenshu.core.file.system.replaceFile
-import org.tenshu.core.file.system.uploadFile
+import org.tenshu.file.proxy.OfferedSourceFiles
 import org.tenshu.core.file.File
 import org.tenshu.core.file.files
 import org.tenshu.core.file.Data
@@ -80,7 +77,11 @@ internal class ExplorerSyncRoot(
     private val onStatus: (ExplorerStatus) -> Unit = {},
     /** A member's placements (PL4); `null` shows the personal realm alone. */
     private val sharedAccess: SharedRealmAccess? = ClientSharedRealmAccess(koin, log, label = "explorer"),
+    /** Where an upload's copy waits while it goes up ([ExplorerUploadStaging]); this integration's alone. */
+    uploadStagingDir: Path = org.tenshu.core.common.storage.DesktopAppPaths.sharedFile("explorer-upload-staging").toPath(),
 ) {
+    private val uploadStaging = ExplorerUploadStaging(uploadStagingDir)
+
     /**
      * A member's placements, laid beside the personal realm (`drive-shared-placements.md` PL4): read again on every
      * pass; a read that fails keeps the last one. The pass's alone.
@@ -142,6 +143,8 @@ internal class ExplorerSyncRoot(
         )
         log("explorer: Register $id at $root -> $outcome")
         if (outcome?.ok != true) return false
+        // What a crash left staged: nothing is fetched or written before the connection, and nothing else stages here.
+        uploadStaging.sweep()
 
         val connect = WindowsCloudFiles.connect(
             root,
@@ -648,9 +651,12 @@ internal class ExplorerSyncRoot(
     }
 
     /**
-     * One write ([ExplorerWrites.Decision]). ⚠⚠ A file is held **unshared** from the moment its bytes are read until it
-     * has been converted, re-identified or set to be deleted: what reaches the realm is exactly what was checked, and a
-     * conflict's local file is only replaced by the realm's version once its bytes are safely in the realm.
+     * One write ([ExplorerWrites.Decision]). ⚠⚠ What reaches the realm is exactly what was checked: the file is held
+     * **unshared** while its bytes are copied out and hashed ([ExplorerUploadStaging]), and the upload reads that copy.
+     * It is held again to be converted, re-identified or set to be deleted, and only if it still hashes to what went up;
+     * a conflict's local file is only replaced by the realm's version once its bytes are safely in the realm.
+     * ⚠ Not held while the copy goes up (hours for a large file): an edit saved meanwhile is the next pass's
+     * (`file-streaming-upload.md` §6m).
      */
     private fun write(
         candidate: ExplorerWrites.Candidate,
@@ -679,69 +685,95 @@ internal class ExplorerSyncRoot(
         }
 
         val attributes = Files.readAttributes(path, DosFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
-        if (attributes.size() > MAX_UPLOAD_BYTES) {
-            log("explorer: '${candidate.relative}' is ${attributes.size()} bytes; uploads are limited to $MAX_UPLOAD_BYTES")
+        if (!ExplorerUploadStaging.admits(attributes.size())) {
+            log("explorer: '${candidate.relative}' is ${attributes.size()} bytes; uploads are limited to ${ExplorerUploadStaging.MAX_UPLOAD_BYTES}")
             tooLarge += candidate.relative.lowercase(Locale.ROOT)
             return false
         }
+        if (!uploadStaging.hasRoomFor(attributes.size())) {
+            log("explorer: no room to stage '${candidate.relative}' (${attributes.size()} bytes) for its upload; tried again later")
+            return false
+        }
         val modifiedAt = attributes.lastModifiedTime().toMillis()
+        // Cancelled with the scope: stop() does not wait out an upload it is about to make irrelevant.
+        val job = scope.coroutineContext[Job] ?: kotlin.coroutines.EmptyCoroutineContext
         // Read-only refuses the write access the conversion needs. Cleared for the write; ours afterwards stays writable.
         if (attributes.isReadOnly) Files.setAttribute(path, "dos:readonly", false, LinkOption.NOFOLLOW_LINKS)
         var restoreReadOnly = attributes.isReadOnly
+        var staged: ExplorerUploadStaging.Staged? = null
         try {
-            return WindowsCloudFiles.withUnsharedFile(path, asItself = !edited) { file ->
-                val bytes = readAll(file, attributes.size())
-                val hash = wholeFileHashOf(bytes)
-                // Cancelled with the scope: stop() does not wait out an upload it is about to make irrelevant.
-                runBlocking(scope.coroutineContext[Job] ?: kotlin.coroutines.EmptyCoroutineContext) {
+            // Held once to copy the bytes out, hashed on the way; decided there, and marked there when nothing need go up.
+            val planned = WindowsCloudFiles.withUnsharedFile(path, asItself = !edited) { file ->
+                val copy = uploadStaging.stage { file.read(it) }.also { staged = it }
+                runBlocking<Pair<Pair<ExplorerWrites.Candidate, ExplorerWrites.Decision>?, Boolean>>(job) {
                     // ⚠ Decided against the realm as it is now, not the pass's listing: a version another device
                     // synced since (earlier writes in the pass widen that gap) must turn REPLACE into a conflict
-                    // copy. `replaceFile` has no expected-version precondition, so the window left is this re-read
-                    // to the replace below.
+                    // copy. `replaceSourceFile` has no expected-version precondition, so the window left is this
+                    // re-read to the replace below.
                     val current = candidate.copy(row = readRowOrNull(realmPath))
-                    val decision = ExplorerWrites.decide(current, sameBytes = current.row?.contentHash == hash)
-                    when (decision) {
-                        ExplorerWrites.Decision.ALREADY_THERE -> markOurs(file, current, current.row!!)
-                        ExplorerWrites.Decision.UPLOAD_NEW -> {
-                            ensureRealmFolder(parent)
-                            fs.uploadFile(parent, name, bytes, sourceModifiedAt = modifiedAt).orThrowWrite("upload", realmPath)
-                            log("explorer: uploaded '${candidate.relative}' (${bytes.size} bytes)")
-                            markUploaded(file, current, realmPath, hash)
-                        }
-                        ExplorerWrites.Decision.REPLACE -> {
-                            fs.replaceFile(parent, name, bytes).orThrowWrite("replace", realmPath)
-                            log("explorer: uploaded the edit of '${candidate.relative}' (${bytes.size} bytes)")
-                            markUploaded(file, current, realmPath, hash)
-                        }
-                        ExplorerWrites.Decision.CONFLICT_COPY -> {
-                            // ⚠ Idempotent: when handing the path back failed after the copy went up, the retry finds
-                            // that copy (same bytes, a conflict name of this file) and only hands the path back.
-                            val existing = remote.firstOrNull {
-                                !it.isFolder && it.contentHash == hash &&
-                                    it.path.substringBeforeLast('/').ifEmpty { "/" } == parent &&
-                                    ExplorerWrites.isConflictNameOf(it.path.substringAfterLast('/'), name, computerName())
-                            }
-                            val taken = remote.filter { it.path.substringBeforeLast('/').ifEmpty { "/" } == parent }
-                                .map { it.path.substringAfterLast('/') } +
-                                local.filter { it.relative.substringBeforeLast('/', "") == candidate.relative.substringBeforeLast('/', "") }
-                                    .map { it.relative.substringAfterLast('/') }
-                            val copy = existing?.path?.substringAfterLast('/')
-                                ?: ExplorerWrites.conflictName(name, computerName(), taken.toSet()).also { copy ->
-                                    fs.uploadFile(parent, copy, bytes, sourceModifiedAt = modifiedAt)
-                                        .orThrowWrite("conflict copy", "$parent/$copy")
-                                }
-                            // Only now, with the bytes safely in the realm: the realm's version takes the path back.
-                            check(CloudFilesHResult.succeeded(file.deleteOnClose())) { "could not hand the path back" }
-                            restoreReadOnly = false
-                            journal.forget(candidate.relative)
-                            journal.save()
-                            log("explorer: '${candidate.relative}' changed elsewhere too; this edit is kept as '$copy'")
-                            true
-                        }
-                    }
+                    val decision = ExplorerWrites.decide(current, sameBytes = current.row?.contentHash == copy.hash)
+                    if (decision == ExplorerWrites.Decision.ALREADY_THERE) null to markOurs(file, current, current.row!!)
+                    else (current to decision) to false
                 }
             }
+            val (current, decision) = planned.first ?: return planned.second
+            val copy = staged!!
+
+            // ⚠⚠ Not held while it goes up: that is hours for a file of several GiB, and the copy is the snapshot.
+            val conflictCopy = runBlocking(job) {
+                when (decision) {
+                    ExplorerWrites.Decision.UPLOAD_NEW -> {
+                        ensureRealmFolder(parent)
+                        uploadStaging.upload(fs, offered(), copy, parent, name, modifiedAt).orThrowWrite("upload", realmPath)
+                        log("explorer: uploaded '${candidate.relative}' (${copy.size} bytes)")
+                        null
+                    }
+                    ExplorerWrites.Decision.REPLACE -> {
+                        uploadStaging.replace(fs, offered(), copy, parent, name).orThrowWrite("replace", realmPath)
+                        log("explorer: uploaded the edit of '${candidate.relative}' (${copy.size} bytes)")
+                        null
+                    }
+                    ExplorerWrites.Decision.CONFLICT_COPY -> {
+                        // ⚠ Idempotent: when handing the path back failed after the copy went up, the retry finds
+                        // that copy (same bytes, a conflict name of this file) and only hands the path back.
+                        val existing = remote.firstOrNull {
+                            !it.isFolder && it.contentHash == copy.hash &&
+                                it.path.substringBeforeLast('/').ifEmpty { "/" } == parent &&
+                                ExplorerWrites.isConflictNameOf(it.path.substringAfterLast('/'), name, computerName())
+                        }
+                        val taken = remote.filter { it.path.substringBeforeLast('/').ifEmpty { "/" } == parent }
+                            .map { it.path.substringAfterLast('/') } +
+                            local.filter { it.relative.substringBeforeLast('/', "") == candidate.relative.substringBeforeLast('/', "") }
+                                .map { it.relative.substringAfterLast('/') }
+                        existing?.path?.substringAfterLast('/')
+                            ?: ExplorerWrites.conflictName(name, computerName(), taken.toSet()).also { conflict ->
+                                uploadStaging.upload(fs, offered(), copy, parent, conflict, modifiedAt)
+                                    .orThrowWrite("conflict copy", "$parent/$conflict")
+                            }
+                    }
+                    ExplorerWrites.Decision.ALREADY_THERE -> error("marked while held")
+                }
+            }
+
+            // Held again to finish: ⚠⚠ only if the file is still the bytes that went up, checked through the handle
+            // that then acts. Anything else is a newer edit, and stays the user's for the next pass.
+            val finished = WindowsCloudFiles.withUnsharedFile(path, asItself = !edited) { file ->
+                if (hashOf(file) != copy.hash) return@withUnsharedFile null
+                if (conflictCopy == null) return@withUnsharedFile runBlocking(job) { markUploaded(file, current, realmPath, copy.hash) }
+                // Only now, with the bytes safely in the realm: the realm's version takes the path back.
+                check(CloudFilesHResult.succeeded(file.deleteOnClose())) { "could not hand the path back" }
+                restoreReadOnly = false
+                journal.forget(candidate.relative)
+                journal.save()
+                log("explorer: '${candidate.relative}' changed elsewhere too; this edit is kept as '$conflictCopy'")
+                true
+            }
+            if (finished != null) return finished
+            log("explorer: '${candidate.relative}' was changed again while its upload ran; looked at again next pass")
+            if (conflictCopy == null) runBlocking(job) { rebaseOnUpload(candidate, current, realmPath, copy.hash) }
+            return false
         } finally {
+            staged?.let(uploadStaging::discard)
             if (restoreReadOnly && path.exists(LinkOption.NOFOLLOW_LINKS) && ourPlaceholder(path) == null) {
                 // Still the user's ordinary file: put its attribute back as it was.
                 runCatching { Files.setAttribute(path, "dos:readonly", true, LinkOption.NOFOLLOW_LINKS) }
@@ -801,16 +833,31 @@ internal class ExplorerSyncRoot(
         return path
     }
 
-    private fun readAll(file: WindowsCloudFiles.UnsharedFile, size: Long): ByteArray {
-        val out = java.io.ByteArrayOutputStream(size.toInt().coerceAtLeast(0))
-        val buffer = ByteArray(64 * 1024)
-        while (true) {
-            val n = file.read(buffer)
-            if (n < 0) break
-            out.write(buffer, 0, n)
+    /**
+     * The file at [candidate] was saved again while its upload ran, so it was not marked. ⚠ If the realm's row holds the
+     * bytes that went up, those are what the newer edit was made from: they become its base, so the next pass uploads
+     * it over them (`REPLACE`) rather than beside them as a conflict with itself. An edited placeholder gets the new
+     * identity on a shared handle, which keeps it marked as holding a change; an ordinary file, the journal entry.
+     */
+    private suspend fun rebaseOnUpload(
+        candidate: ExplorerWrites.Candidate,
+        current: ExplorerWrites.Candidate,
+        realmPath: String,
+        hash: String,
+    ) {
+        val row = readRowOrNull(realmPath) ?: return
+        if (row.isFolder || row.contentHash != hash) return
+        if (current.kind == ExplorerWrites.Kind.EDITED_PLACEHOLDER) {
+            val hr = WindowsCloudFiles.updateIdentity(root.resolve(candidate.relative), ExplorerIdentity(row.path, row.contentVersion).encode())
+            log("explorer: '${candidate.relative}' is now an edit of the version just uploaded -> ${hr?.let(CloudFilesHResult::describe)}")
+        } else {
+            journal.record(candidate.relative, row.contentVersion, row.contentHash)
+            journal.save()
         }
-        return out.toByteArray()
     }
+
+    /** This process's proxy's offered files: a staged copy is handed to the upload by name ([ExplorerUploadStaging]). */
+    private fun offered(): OfferedSourceFiles = koin.get()
 
     private suspend fun readRow(realmPath: String): ExplorerMirror.Remote {
         val item = koin.fileSystem().readEntityItem(realmPath)
@@ -1105,6 +1152,7 @@ internal class ExplorerSyncRoot(
             .fold(onSuccess = { it }, onFailure = { null })
         if (opening == null) {
             // No stream: the bytes are only local (not synced yet), so they are already here.
+            if (request.fileSize > LARGEST_LOCAL_WHOLE_READ) return serveLocalByRange(request, identity, end, ::checkStillTheSame)
             val bytes = client.fileService.defaultFileSystem.readBytes(identity.path)
             checkStillTheSame()
             check(bytes.size.toLong() == request.fileSize) { "'${identity.path}' read ${bytes.size} bytes, the placeholder says ${request.fileSize}" }
@@ -1139,6 +1187,45 @@ internal class ExplorerSyncRoot(
             }
         } finally {
             client.syncService.closeContentStream(handle)
+        }
+    }
+
+    /**
+     * A not-yet-synced file too large to read whole, served from this PC's own copy (`file-streaming-upload.md` §6m).
+     *
+     * ⚠⚠ Copied out of the store by range into a private staged copy, hashed on the way, and served only if that copy
+     * is the placeholder's version (the row's content hash): many reads of a store path are not one read of a file, and
+     * an overwrite landing between two would hand the placeholder one version's head and another's tail, marked in sync
+     * for good. Only then is the range asked for delivered, from the copy.
+     * ⚠ Nothing reaches Windows until the whole file is copied and checked, so the time to the first byte grows with
+     * the file. Not run against Windows' own fetch timeout with a file this large.
+     */
+    private suspend fun serveLocalByRange(
+        request: WindowsCloudFiles.FetchData,
+        identity: ExplorerIdentity,
+        end: Long,
+        checkStillTheSame: suspend () -> Unit,
+    ) {
+        val files = koin.getOrNull<FileDatabase>() ?: error("no local store to serve '${identity.path}' from")
+        val row = koin.fileSystem().readEntityItem(identity.path)
+        check(row.contentVersion == identity.contentVersion) { "'${identity.path}' changed since its placeholder was made" }
+        val expected = row.contentHash ?: error("'${identity.path}' has no content hash to check a copy against")
+        val size = files.fileSize(identity.path) ?: error("'${identity.path}' is not on this PC")
+        check(size == request.fileSize) { "'${identity.path}' is $size bytes here, the placeholder says ${request.fileSize}" }
+        check(uploadStaging.hasRoomFor(size)) { "no room to copy '${identity.path}' ($size bytes) out to serve it" }
+        val copy = uploadStaging.stage(
+            ExplorerUploadStaging.rangeReader(size) { offset, length -> files.readBytesRange(identity.path, offset, length) },
+        )
+        try {
+            check(copy.size == size && copy.hash == expected) { "'${identity.path}' changed while it was copied out" }
+            checkStillTheSame()
+            uploadStaging.open(copy).use { channel ->
+                ExplorerUploadStaging.deliverRange(channel, request.requiredOffset, end, CHUNK_BYTES.toInt()) { offset, bytes ->
+                    deliver(request, offset, bytes)
+                }
+            }
+        } finally {
+            uploadStaging.discard(copy)
         }
     }
 
@@ -1217,9 +1304,13 @@ internal class ExplorerSyncRoot(
         private const val WRITE_RETRY_MILLIS = 2 * 60_000L
         private const val SETTLE_MARGIN_MILLIS = 500L
 
-        /** The largest upload the file-service can take: it is handed one `ByteArray`. */
-        private const val MAX_UPLOAD_BYTES = Int.MAX_VALUE - 16L
         private const val MASS_REMOVAL_CONFIRM_MILLIS = 30_000L
+
+        /**
+         * The largest not-yet-synced file served by one whole read, as always; a larger one is copied out by range
+         * ([serveLocalByRange]).
+         */
+        private const val LARGEST_LOCAL_WHOLE_READ = org.tenshu.core.common.util.LargestArrayBytes
 
         /** How long a delete or rename that keeps failing to reach the realm is tried for (X3b). */
         private const val OP_GIVE_UP_MILLIS = 10 * 60_000L
@@ -1274,31 +1365,7 @@ internal class ExplorerSyncRoot(
         }.getOrNull()
 
         /** [wholeFileHashOf] streamed off [file], so a large download is never held in memory whole. */
-        private fun hashOf(file: WindowsCloudFiles.UnsharedFile): String {
-            val hasher = IncrementalSha256()
-            val chunk = ByteArray(FileContentChunkSizeBytes)
-            val buffer = ByteArray(64 * 1024)
-            var filled = 0
-            var any = false
-            while (true) {
-                val n = file.read(buffer)
-                if (n < 0) break
-                var at = 0
-                while (at < n) {
-                    val take = minOf(n - at, chunk.size - filled)
-                    System.arraycopy(buffer, at, chunk, filled, take)
-                    filled += take
-                    at += take
-                    if (filled == chunk.size) {
-                        hasher.update(chunk.copyOf())
-                        any = true
-                        filled = 0
-                    }
-                }
-            }
-            if (filled > 0 || !any) hasher.update(chunk.copyOf(filled))
-            return hasher.digest().toHexLower()
-        }
+        private fun hashOf(file: WindowsCloudFiles.UnsharedFile): String = wholeFileHashOfStream { file.read(it) }
 
         /**
          * Switching off: removes our placeholder file at [path] — ⚠⚠ unless its bytes are not its version's

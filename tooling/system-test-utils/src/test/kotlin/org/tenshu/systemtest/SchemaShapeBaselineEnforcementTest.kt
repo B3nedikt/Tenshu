@@ -46,6 +46,19 @@ import kotlin.test.fail
  * between a careless reshape and silent corruption.** It is therefore worth
  * having *before* the flip, not with it.
  *
+ * ## The data / API class
+ *
+ * Each pinned type also carries a class, `data` (stored or synced) or `api` (seen only by the other
+ * binary on this device), computed by `SchemaDataClassification`
+ * (`core-schema-fence-relaxation.md` §3.2, as built in §3.9 and §3.11). The class decides which of
+ * the service's numbers a change owes: a `data` change owes `version` and `apiVersion`, an `api`
+ * change owes `apiVersion` only and ⚠⚠ **must not move `version`**, and a reshape in place or a
+ * removal also raises `apiFloor`. The failure names the numbers, and regenerating is refused
+ * while any are owed. A type that changes class, or a new field of a data type that is typed as a
+ * universal base, fails until the file is regenerated, so the change is reviewed. ⚠⚠ A `genericData` slot that is
+ * unbounded, names a type no module registers, or sits in a type another type embeds fails and
+ * regenerating does not clear it: the classes cannot be trusted until the slot is fixed.
+ *
  * ## Why this lives here
  *
  * The check needs the widest registry available, and this module already wires
@@ -82,6 +95,22 @@ class SchemaShapeBaselineEnforcementTest {
         val pinnedText = baselineFile.takeIf { it.exists() }?.readText()
 
         if (pinnedText == null || System.getProperty("tenshu.schemaBaseline.regenerate") == "true") {
+            // ⚠⚠ Regenerating pins whatever is declared, so it must not be a way past the rules:
+            // what the old file says is owed is owed before a new file is written.
+            val unanswered = pinnedText
+                ?.let {
+                    SchemaShapeBaseline.parse(it)
+                        .check(live, expectExhaustive = true, dataBumpsNoLineShows, classCorrections)
+                }
+                .orEmpty()
+                .filter {
+                    it is SchemaShapeBaseline.Violation.NumbersOwed || it is SchemaShapeBaseline.Violation.SlotUnsound
+                }
+            formatShapeBaselineFailure(
+                violations = unanswered,
+                regenerateHint = "The baseline was NOT regenerated. Fix the declarations above first.",
+            )?.let { fail(it) }
+
             baselineFile.parentFile.mkdirs()
             baselineFile.writeText(fileHeader + SchemaShapeBaseline.render(live) + "\n")
             fail(
@@ -94,7 +123,12 @@ class SchemaShapeBaselineEnforcementTest {
 
         val violations = SchemaShapeBaseline
             .parse(pinnedText)
-            .check(live, expectExhaustive = true)
+            .check(
+                live,
+                expectExhaustive = true,
+                acknowledgedDataBumps = dataBumpsNoLineShows,
+                correctedToData = classCorrections,
+            )
 
         formatShapeBaselineFailure(
             violations = violations,
@@ -102,13 +136,36 @@ class SchemaShapeBaselineEnforcementTest {
         )?.let { fail(it) }
     }
 
+    /**
+     * Data bumps the baseline cannot see a reason for, each as
+     * `SchemaShapeBaseline.dataBumpKey(serviceId, version)` with a comment saying what stored or
+     * synced thing changed: a stored value's meaning, a merger, a slot's bound. Without an entry
+     * a `version` bump over unchanged data lines fails, because `version` fences every older
+     * device in every realm. Entries stay: the pinned numbers move on and stop reading them.
+     */
+    private val dataBumpsNoLineShows: Set<String> = emptySet()
+
+    /**
+     * Types that were stored or synced all along and were pinned `api` because nothing told the
+     * walk (`registerPeerPayload` added after the fact). A type that becomes data otherwise owes
+     * a data bump. No byte moved for these, so fencing every older device would be for nothing.
+     * ⚠ Remove an entry once the regenerated file pins the type `data`: left in, it would waive
+     * the bump if the type ever went `api` and came back.
+     */
+    private val classCorrections: Set<String> = emptySet()
+
     private val fileHeader = """
         # Pinned positional shape of every composite in the service graph this module wires.
         # Generated — do not hand-edit. See SchemaShapeBaselineEnforcementTest and
         # docs/proposals/core-schema-evolution.md §8.9 (E2j-1).
         #
-        # Format: typeId|serviceId|serviceVersion|field@type[?],…   ('?' = optional, '-' = no service)
-        # A changed shape here must come with a service-version bump and a SchemaMigration step.
+        # Format: typeId|serviceId|serviceVersion|class|field@type[?],…   ('?' = optional, '-' = no service)
+        # class: data = stored or synced, api = seen only by the other binary on this device
+        # (docs/proposals/core-schema-fence-relaxation.md §3.2).
+        # @service|serviceId|version|apiVersion|apiFloor   the numbers each service declared when pinned
+        # @relation|serviceId|propertyId                   every relation and the service that owns it
+        # @open|typeId|fieldId|type                        data fields typed as a universal base
+        # A change here owes the numbers the test names: House Rule 9.
         #
         # Regenerate with:
         #   $regenerateCommand

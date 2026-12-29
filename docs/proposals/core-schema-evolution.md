@@ -190,6 +190,11 @@ Supporting mechanisms:
 
 ## 4. Per-service schema versions
 
+> ⚠ **Amended 2026-12-20.** The version this section introduces is now the service's **data**
+> version. A second number, `apiVersion` with its `apiFloor`, gates the app↔Control announce
+> (§6) and nothing that is stored or synced:
+> [`core-schema-fence-relaxation.md`](core-schema-fence-relaxation.md) §3, as built §3.9 to §3.11.
+
 Today there is one global integer. This proposal introduces a **version per service**
 (file-service, identity-service, fit, timeline, …), plus a **core version** that acts as
 a global floor. The version is declared **on the `ServiceSchema` itself**, in the schema
@@ -798,6 +803,11 @@ Consequences, all intentional:
 
 ### 7.3 The fence: pull-fenced, push-allowed
 
+> ⚠ Since [`core-schema-fence-relaxation.md`](core-schema-fence-relaxation.md) §4.13 the fence is
+> also raised by a block's own stamp on arrival, the cursor then moves past blocks kept in a
+> ledger, and a service that declares `FenceScope.SERVICE` is held alone instead. This section
+> describes the epoch half only.
+
 A device whose supported vector is below the realm epoch for some service it
 materializes:
 
@@ -1346,6 +1356,47 @@ non-fence, the writer's core update, and the writer still not creating a row for
 ⚠ Two relay suites (`AdmitDeviceRoutingTest`, `MembershipGrantRoutingTest`) bootstrapped a
 realm as a *setup step* with pre-E2e bodies and were leaning on the allowance — they now
 send `relayProtocolVersion`, which is what a real client sends anyway.
+
+### 7.12 A runtime that ships ahead records what its readers need (2026-12-17)
+
+The site deployed on 2026-12-15 declared Photo v4 and Timeline v2; the released apps (1.0.7) declare
+v3 and v1. Reproduced against a 1.0.7 phone: one album created on the web raised the realm to Photo v4,
+and the phone stopped receiving **everything**, files included, until updated.
+
+The fence was right about the version and wrong about the bytes. Photo v4 only added `PhotoCaption`, and
+an album is the same at v3 and v4. §7.2 records the *declared* version because the writer cannot tell
+in general which bytes moved. For an additive step it can: **`RecordedVersionCap`** (`:sync-service-common`)
+names the version and the types added since. A write with none of them records the cap, a write
+containing one records the declared version, and a realm already raised stays raised.
+
+- **Only the web passes caps** (`WebVersionCaps.kt`): it is the one runtime released apart from the apps.
+- **Declared versions do not change.** The store keeps the true version: declaring less would wipe
+  every browser store that has recorded more (`StoreSchemaMigrator`). ⚠ The block stamp kept it too
+  while a stamp ahead of the reader only took the live parse (§8.7). A stamp ahead now holds or
+  fences (`core-schema-fence-relaxation.md` §4.13), so since 2026-12-22 the stamp follows the cap as
+  the epoch does (its §8.11).
+- ⚠⚠ **A step that changed an existing layout, or added a constant or a `valueProperty`, cannot be
+  capped**: the writer looks for new types only. `scripts/check-web-schema-versions.py` compares with the
+  released commit, and both apex image scripts refuse. ⚠ The compose on-box build (`up --build`) does not ask it.
+  A constant's **parent** is not a layout: it has no fields and travels as its id, so the check passes
+  a constant that still exists whatever it descends from now (`core-schema-fence-relaxation.md` §3.9).
+  ⚠ That also passes a constant moved to another family, which an old app goes on reading as a member of the old one.
+
+- **A cap is a stand-in, kept by hand, and it goes stale in a day.** On 2026-12-19 seven services were ahead
+  of 1.0.7 and all are capped. Write caps when the site is deployed: run the check, add what it asks for.
+  With a data version beside an API version ([`core-schema-fence-relaxation.md`](core-schema-fence-relaxation.md)
+  Part 1) an operations-only bump (File v6, Calendar v2) moves no epoch on any platform and owes no entry.
+- ⚠ **A type that only an operation returns is named by hand** (`RETURNED_ONLY` in the script; today
+  `tenshu/mail/syncResult`). The lists cannot prove it: a list field and a generic slot name no element type.
+  The check still refuses a named type that has a `dataIdProvider` or sits in a stored layout's field. Part 1's
+  classification (its §3.2) replaces the list.
+- ⚠ **Mail's cap also rests on the browser having no mail server and no attachment store** (`MailPlugin`).
+  With either, a web write could put values into old layouts that 1.0.7 misreads (an attachment of kind
+  `SOURCE`, an account-bound outbox entry). Re-read the cap before giving the browser one.
+- ⚠⚠ **Never lower a declared version instead of capping.** A store that recorded more is wiped whole at its
+  next start (`StoreSchemaMigrator`).
+
+Tests: `RealmSchemaEpochBumpTest` (the capped cases), `WebVersionCapsTest`, `scripts/test_web_schema_versions.py`.
 
 ---
 

@@ -6,7 +6,7 @@ import TenshuSdk
 ///
 /// ⚠⚠ **On-device or absent** (IN-D11). `make()` returns nil unless the recogniser for the user's
 /// language can run on the device, and every request sets `requiresOnDeviceRecognition`, so audio
-/// never leaves the phone. Nil is what hides the mic; Settings says why.
+/// never leaves the phone. Nil is what switches the mic off; Chat and Settings say why.
 ///
 /// ⚠ Permissions are asked on the **first tap of the mic**, never at launch: Mia is fully usable by
 /// typing, and a microphone prompt on a cold start teaches people to deny by reflex. A refusal just

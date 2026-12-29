@@ -67,7 +67,7 @@ jobs:
       app_halves: ${{ steps.select.outputs.app_halves }}
     steps:
       # Full history (blobs on demand): the change is a diff against an older commit.
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           fetch-depth: 0
           filter: blob:none
@@ -75,7 +75,7 @@ jobs:
       # Configuration resolves the desktop modules' JDK 25 launcher eagerly — the same pin and
       # registration as the jobs below.
       - name: Set up JDK 25 + JDK 17
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
         with:
           java-version: |
             25
@@ -83,7 +83,7 @@ jobs:
           distribution: 'temurin'
 
       - name: Set up Gradle (dependency cache)
-        uses: gradle/actions/setup-gradle@v5
+        uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
 
       - name: Register both JDKs with Gradle toolchain detection
         run: |
@@ -134,7 +134,7 @@ jobs:
       matrix:
         shard: ${{ fromJSON(needs.select.outputs.shards) }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
       # ⚠ The NEWEST installed release Xcode, not the image default, and selected FIRST: Kotlin/Native
       # links against the selected Xcode's SDK too, so every step of every job builds with one
@@ -154,7 +154,7 @@ jobs:
       # JDK 17 alone was green. Pinning removes that per-run download and the network dependency.
       # 17 is listed LAST so it stays the daemon JVM. Full reasoning in android.yml.
       - name: Set up JDK 25 (desktop FFM toolchain) + JDK 17 (daemon + shared modules)
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
         with:
           java-version: |
             25
@@ -166,14 +166,14 @@ jobs:
       # `cache: gradle`, which kept dependencies only. ⚠ By default only the default branch WRITES
       # the cache; PRs read it — so a run on master is what warms it.
       - name: Set up Gradle (dependency + build cache)
-        uses: gradle/actions/setup-gradle@v5
+        uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
 
       # Kotlin/Native's toolchain and platform-library caches (`~/.konan`), which every job would
       # otherwise download and rebuild — minutes per job. Keyed on the version catalog (the Kotlin
       # version lives there). Restored everywhere; SAVED only from master, so PRs neither race to
       # write it nor fill the repository's 10 GB cache allowance.
       - name: Restore Kotlin/Native (~/.konan)
-        uses: actions/cache/restore@v5
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: ~/.konan
           key: konan-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('gradle/libs.versions.toml') }}
@@ -230,14 +230,14 @@ jobs:
 
       - name: Save Kotlin/Native (~/.konan)
         if: always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
-        uses: actions/cache/save@v5
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: ~/.konan
           key: konan-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('gradle/libs.versions.toml') }}
 
       - name: Upload Test Report
         if: failure()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: ios-test-report-${{ matrix.shard }}
           path: "**/build/reports/tests/**"
@@ -260,7 +260,7 @@ jobs:
       matrix:
         apps: ${{ fromJSON(needs.select.outputs.app_halves) }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
       # ⚠ The NEWEST installed release Xcode, not the image default, and selected FIRST: Kotlin/Native
       # links against the selected Xcode's SDK too, so every step of every job builds with one
@@ -280,7 +280,7 @@ jobs:
       # JDK 17 alone was green. Pinning removes that per-run download and the network dependency.
       # 17 is listed LAST so it stays the daemon JVM. Full reasoning in android.yml.
       - name: Set up JDK 25 (desktop FFM toolchain) + JDK 17 (daemon + shared modules)
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
         with:
           java-version: |
             25
@@ -292,14 +292,14 @@ jobs:
       # `cache: gradle`, which kept dependencies only. ⚠ By default only the default branch WRITES
       # the cache; PRs read it — so a run on master is what warms it.
       - name: Set up Gradle (dependency + build cache)
-        uses: gradle/actions/setup-gradle@v5
+        uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
 
       # Kotlin/Native's toolchain and platform-library caches (`~/.konan`), which every job would
       # otherwise download and rebuild — minutes per job. Keyed on the version catalog (the Kotlin
       # version lives there). Restored everywhere; SAVED only from master, so PRs neither race to
       # write it nor fill the repository's 10 GB cache allowance.
       - name: Restore Kotlin/Native (~/.konan)
-        uses: actions/cache/restore@v5
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: ~/.konan
           key: konan-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('gradle/libs.versions.toml') }}
@@ -370,7 +370,7 @@ jobs:
 
       - name: Save Kotlin/Native (~/.konan)
         if: always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
-        uses: actions/cache/save@v5
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: ~/.konan
           key: konan-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('gradle/libs.versions.toml') }}

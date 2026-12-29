@@ -69,6 +69,7 @@ Always-relevant guidance for writing platform-shaped code.
 - [`how-to/new-web-app.md`](how-to/new-web-app.md) — scaffolding a web app on `@tenshu/app-kit` (`scripts/new-web-app.sh`), the steps left by hand, and shipping it to the dev lab.
 - [`how-to/ios-xcode-project-generation.md`](how-to/ios-xcode-project-generation.md) — regenerating the iOS Xcode projects.
 - [`how-to/tiles-pipeline.md`](how-to/tiles-pipeline.md) — building & publishing offline map-region bundles.
+- [`how-to/update-dependencies.md`](how-to/update-dependencies.md) — taking npm, GitHub Actions, Docker and Gradle updates, and the supply chain guards on each.
 - [`how-to/sweep-stale-comments.md`](how-to/sweep-stale-comments.md) — running a stale-comment
   sweep: the module split, how much parallelises, the exit conditions every lane owes, and the
   hazards (a comment-only diff is not automatically a *safe* diff).
@@ -80,6 +81,7 @@ Always-relevant guidance for writing platform-shaped code.
 - [`how-to/store-screenshots.md`](how-to/store-screenshots.md) — App Store screenshots for Control and Drive (6.9" iPhone, 13" iPad) from UI tests over a seeded fixture; replacing the placeholder images.
 - [`how-to/store-listings.md`](how-to/store-listings.md) — the App Store listing text as files in `store/`, previewed and pushed with fastlane deliver (`scripts/store-push.sh`); framed screenshots in Apple's bezels (`scripts/store-frame`); what stays manual in App Store Connect.
 - [`how-to/app-store-release.md`](how-to/app-store-release.md) — the per-app checklist from a TestFlight build to "submitted for App Store review": files, App Store Connect by hand, ⚖️ counsel, production infrastructure; the order (Control first), the traps, the review notes and the demo-account question.
+- [`how-to/ios-5-6-audit.md`](how-to/ios-5-6-audit.md) — every iOS app checked against guideline 5.6 (2026-12-21): what each listing and its screenshots show that one fresh iPhone cannot reach, a verdict per app, and the fixes in order.
 - [`how-to/macos-signing.md`](how-to/macos-signing.md) — macOS code signing for Control + Drive.
 - [`how-to/macos-release.md`](how-to/macos-release.md) — notarized Developer ID `.dmg` per desktop app (`scripts/macos-release.sh`); `--pipeline-test` without the certificate.
 - [`how-to/android-release.md`](how-to/android-release.md) — building Play-uploadable bundles; where the signing key lives and which key signs what.
@@ -377,6 +379,9 @@ hard to find by filename, or when the doc supersedes something a reader would ot
   to rendered pixel (Recovery → membership → contacts → pairing), so the invariant is true for a
   whole flow each time one lands, rather than only after the last phase. ⚠ The lint is dropped
   for now — §8.
+- **Control's pushes into a frozen app** — design only;
+  [`proposals/core-client-push-freezer.md`](proposals/core-client-push-freezer.md). Android 14+
+  kills a frozen app that receives a synchronous Binder call, and every push from Control is one.
 - **Client resubscription after a proxy restart** — landed (R1–R6);
   [`proposals/core-client-resubscription.md`](proposals/core-client-resubscription.md).
   Reactive reads held over IPC used to die silently when the proxy process
@@ -434,8 +439,21 @@ hard to find by filename, or when the doc supersedes something a reader would ot
   (E2e, as built §7.8) — payload versions have left the relay entirely, so **a
   `TENSHU_STORAGE_FORMAT_VERSION` bump no longer owes a relay redeploy**. Op cut-off = proxy-side deregistration + typed error; polyfills = per-session
   adapters, deferred until third-party/SDK pressure exists.
+- [`proposals/core-schema-id-precompute.md`](proposals/core-schema-id-precompute.md) —
+  Step 1 built: `idToUuid` memoised, MD5 de-allocated, parser tags and registry lookups indexed
+  (parse/serialize ~4× faster on the JVM). Steps 2–4 (pinned id table, lazy registration,
+  codegen) not pursued: ⚠ the ~3 s schema build is debug-only, and a lazy release build gained
+  nothing (§7.1).
+  ⚠⚠ The 16 id bytes never change (SP-D6) — `IdToUuidWireBytesTest` pins them.
 - [`proposals/core-schema-fence-relaxation.md`](proposals/core-schema-fence-relaxation.md) —
-  Design, not built. Two ways to stop a service bump from freezing every older device.
+  Part 1 built (slots bounded, types classified, the announce on declared API numbers, the shape
+  baseline naming the numbers a change owes); Part 2's H1 to H5 built (`fenceScope` and the leaf
+  check; scoped block stamps; the per-block hold, its ledger and the
+  write gate; the hold's banner, Control row and tray state; the shared-realm restamper and a
+  typed "needs update" for on-demand reads), and the open items closed with a two-emulator pass
+  (§4.16, which lists what is left before a service opts in). Part 3 (§8) is that work, F1 to F5,
+  built: Calendar declares `FenceScope.SERVICE` (§8.10). ⚠ Its device pass (§8.4) is owed. Two ways to stop a
+  service bump from freezing every older device.
   **Part 1** splits the per-service number: `version` stays the data version (store, migrations,
   block stamp, realm epoch) and a new `apiVersion` + `apiFloor` gate only the app↔Control
   announce, so an operation or return-shape change can never move the realm epoch; the shape
@@ -576,6 +594,9 @@ hard to find by filename, or when the doc supersedes something a reader would ot
   future relay HTTP API after device-management lands: realm bootstrap, block sync,
   ephemeral pairing with master delegation, long-poll, recovery. Pairs with
   the synced-device-management mechanism above.
+- [`proposals/sync-post-quantum-key-exchange.md`](proposals/sync-post-quantum-key-exchange.md) —
+  Draft. Hybrid X25519 + ML-KEM-768 for every public-key seal that crosses the relay or is stored,
+  pairing first; the exposure inventory is §2, the accepted risk is threat model T-PQ-01.
 - [`proposals/sync-pairing-flow-improvements.md`](proposals/sync-pairing-flow-improvements.md) —
   Companion to `sync/pairing-flow.md`; sized improvements.
 - [`proposals/sync-pairing-inverted-direction.md`](proposals/sync-pairing-inverted-direction.md) —
@@ -914,6 +935,10 @@ hard to find by filename, or when the doc supersedes something a reader would ot
   path stops gating Q8 and stays only as the fix for the generic in-process punctual class. ⚠
   Verify the 64-pending cap on macOS; cancellation becomes a real duty once the OS holds the
   schedule. ⚖️ Only the two permission-prompt *copy* decisions are left to a human.
+- [`proposals/calendar-reminders-fire-in-calendar.md`](proposals/calendar-reminders-fire-in-calendar.md) — **v0.2,
+  design only.** On Android the Calendar app would hold the next reminders as its own exact alarms
+  (`USE_EXACT_ALARM` on Android 13 and up) and post them; Control keeps planning and stays the
+  fallback. Its P0 fixes three reminder defects in Control that exist today.
 - [`proposals/calendar-external-sources.md`](proposals/calendar-external-sources.md) — **v0.3
   (2026-10-13): *Copy once* from Android's calendar store built (CX-0 + CX-1a, §11).** One-way
   import of the calendars a user already has, as *Copy once* or *Keep in sync*. Maintainer direction: the OS calendar store first on every platform (⭐ on Android that
@@ -949,6 +974,14 @@ hard to find by filename, or when the doc supersedes something a reader would ot
   re-verification a purely local six-digit comparison. Also ⭐ Q1 found that `tenshu-rei.md` Q16 +
   Q12 already own app-to-app invocation and already deferred it to v2 — Contacts Q1 and
   `cross-app-file-access.md`'s D-A/D-B are three faces of that one unbuilt primitive.
+- [`proposals/drive-web-download.md`](proposals/drive-web-download.md) — Drive web and Photos
+  web save a folder or a selection as one zip built in the tab, with file dates kept. ⚠ Inside
+  the apex a save picker throws; that is answered as "no picker", never as a failure.
+- [`proposals/drive-save-to-device.md`](proposals/drive-save-to-device.md) — *Save to device*
+  in Drive on Android and iOS: a file, a selection or a whole folder copied out of the realm
+  onto the phone, in bounded reads, under the file's own date. ⚠ Android saves into
+  `Download/Tenshu Drive` because a picked folder cannot have a file time set; iOS stages and
+  hands over to the system export picker.
 - [`proposals/maps-app.md`](proposals/maps-app.md) — **Pre-design, no code (2026-07-06).**
   Decision record seeding the Maps — Places (slim) design handoff: locks list-first Places +
   single-pin place detail (routes belong to Timeline), inherits the `milestones.md` basemap
@@ -964,6 +997,7 @@ hard to find by filename, or when the doc supersedes something a reader would ot
   in the cloud, so every phase puts its decisions in tested `commonMain` and hands the rest to a Mac
   through a `HANDOFF Hn` draft PR (§6). ⚠⚠ Two apps binding an `InferenceBackend` would append to
   one App-Group embeddings log with only an in-process lock, so iOS inference has one owner (§3.3).
+- [`proposals/photos-ios-standalone-library.md`](proposals/photos-ios-standalone-library.md) — **Phase 1 built, Phase 2 design only.** Photos on iPhone adds photos by the system picker while Drive is absent (the guideline 5.6 fix), and in a second phase runs the backup itself; amends PIO-D5.
 - [`proposals/ios-on-device-inference.md`](proposals/ios-on-device-inference.md) — **plan for PIO-7
   (AI-L on iOS); PR-1 (the Core ML session, cache, decoder and the IN-3m-iOS harness) is built and bound nowhere (§9); its status line carries the version.** Native Core ML fp16 through Kotlin/Native's `platform.CoreML`, no ONNX Runtime on
   iOS: on the iPhone it ran ~19 × faster than ORT's CPU provider and its retrieval matches fp32. The model is a
@@ -977,8 +1011,10 @@ hard to find by filename, or when the doc supersedes something a reader would ot
   converted to Core ML fp16. ⚠⚠ Templates never sync, so what must transfer is the 0.44 **calibration**,
   not the vectors — the same checkpoint, re-checked on iOS's pipeline by a Mac-only spike first.
   ⚠ The catalog runtime must not be bare `coreml`, and the realm stamp's epoch half is a precondition.
-- [`proposals/file-streaming-upload.md`](proposals/file-streaming-upload.md) — **Design, nothing
-  built.** Every upload path ends in one `ByteArray` in the proxy's heap, so a file above 2 GiB cannot
+- [`proposals/file-large-file-segments.md`](proposals/file-large-file-segments.md) — **ACCEPTED, nothing built.** A file over 8 GiB as several content objects under the relay's cap, so the quota is the only upload limit.
+- [`proposals/file-remove-bg-upload-variants.md`](proposals/file-remove-bg-upload-variants.md) — **BUILT.** The four Bg upload ops folded into the task surface and are gone: a plain call inside `withTask` stops with its caller, and folder upload and backup call the plain ops. ⚠ The file service's API floor went to 8 with the removal.
+- [`proposals/file-streaming-upload.md`](proposals/file-streaming-upload.md) — **P0, P1, P2, P3 and P5 up to the phone check built,
+  P4 design.** An upload takes a little under 8 GiB (the relay's cap, owed a relay change). Every upload path ends in one `ByteArray` in the proxy's heap, so a file above 2 GiB cannot
   be uploaded and a large video costs its size in memory; the emit and the download already stream.
   Proposes an `UploadSource` seam, one write-and-hash pass into a temp sibling, and desktop hand-off
   by staging. ⚠ The one user-visible change is a decode budget for stills (open question 1).
@@ -1010,11 +1046,31 @@ hard to find by filename, or when the doc supersedes something a reader would ot
   **allowlist** first, or every released build shows a pet's name as a *Thing*. Vision detects on
   Apple, an Apache-2.0 detector elsewhere (also People's non-human-face veto); ⚖️ COCO's NC images and
   the re-ID embedder's data are both owed a call.
+- [`proposals/photos-feature-onboarding.md`](proposals/photos-feature-onboarding.md) — **v0.1 — design
+  accepted 2026-12-17, no code.** Photos' first-run sheet: unticked rows with sizes, one proxy op
+  (`setUpFeatures`) that writes both consents, downloads on Wi-Fi and runs the first pass. Faces offered,
+  pets after PT-5a. Mockups in `photos-feature-onboarding-mockup.html`.
 - [`proposals/photos-ai-windows.md`](proposals/photos-ai-windows.md) — Pets and People on Windows and
   Linux desktop. Pets (A1–A4): a `javax.imageio` upright decode, the `onnx+pets` runtime and its own
   `petRecognitionRunsHere` switch fact; its catalog entries are published. People (B0–B6): YuNet on ONNX
   Runtime under `onnx+yunet`, pipeline 300 with mirror-averaged points, because face templates never cross
   devices. Its catalog entries are published too, and a Linux pass ran; ⚠ Windows is not yet verified.
+- [`proposals/photos-embedded-captions.md`](proposals/photos-embedded-captions.md) — **v1.0 —
+  CAP-1 to CAP-6 built (the reader, the About sheet, the text layer, Photos search, the published caption, *Show captions*, the caption the user writes, Takeout's captions, search by it), §7–§15.** Read the caption a photo already carries (XMP `dc:description`, IPTC 2:120,
+  EXIF `ImageDescription`), read only. Show it in the About sheet and over the photo in the viewer,
+  and search it as the image's text layer through content search. ⚠⚠ A plain extractor now
+  claims images (CS5-D14 amended), and the image OCR reader carries the caption, or OCR would
+  replace it.
+- [`proposals/photos-ios-text-search.md`](proposals/photos-ios-text-search.md) — **v0.2 — option (a)
+  built, the choice the maintainer's.** Photos on iOS finds a photo by its words (Vision) and its file
+  caption, through its own photos-only index in its own container, under its stores' custody; (b),
+  Drive's index in the App Group, weighed and not built. ⚠ The text switch on iOS is Drive's.
+- [`proposals/photos-places-map.md`](proposals/photos-places-map.md) — **v0.3 — PM-0 Linux and PS-1 (search by your places, §3.1) built; the rest design.** Search
+  by place (your places, then countries and cities from bundled offline data, never the online
+  geocoder) and a places map: map beside the list, the current photo's circle moving as the list
+  scrolls. ⚠⚠ The camera never moves on its own and the opening view streams no tiles, or the
+  tile host learns the library's locations (§5). Desktop first; Linux and Windows found out by
+  running them (PM-0).
 - [`proposals/photos-app.md`](proposals/photos-app.md) — **v1.4 — decisions SETTLED 2026-08-21;
   every phase BUILT — PH-1…PH-7, S2 and the shared index (§9–§20).** Screens (three tabs + viewer, place detail, trash) and the gap
   list for `milestones.md` §Photos. ⭐ The headline is that the milestone entry is stale in the
@@ -1230,8 +1286,8 @@ hard to find by filename, or when the doc supersedes something a reader would ot
 
 - [`proposals/desktop-basemap-renderer.md`](proposals/desktop-basemap-renderer.md) — **Proposal,
   spike run (2026-11-22).** A real default map for Mac and Windows from our own tiles. Embedding
-  MapLibre passes with conditions on macOS, at about +85–115 MiB for an inline map. ⚠ Windows is
-  untested.
+  MapLibre passes with conditions on macOS, at about +85–115 MiB for an inline map. Built on macOS,
+  Linux and Windows x64 (Vulkan, §11); ⚠ Windows is run on AMD only.
 - [`proposals/ios-apple-maps-option.md`](proposals/ios-apple-maps-option.md) —
   **v1.6, ACCEPTED + BUILT 2026-08-13 (AM-1…AM-5a).** MapKit is a *user-elected* renderer on
   iOS, off by default; the rule it narrows rejected MapKit **as the renderer** —
@@ -1335,6 +1391,12 @@ hard to find by filename, or when the doc supersedes something a reader would ot
   has **no `tombstoneEmitter` parameter** (5 call sites), ⚠⚠ a delete op owes its **own tombstone**
   (none ⇒ the next pull resurrects the row — `DeleteRoutine` shipped that way; follow `DeleteFile`), and
   ⚠⚠ a new op needs a `BundledAppManifestSource` **permission entry or Fit cannot call it**.
+- [`proposals/timeline-home-load-performance.md`](proposals/timeline-home-load-performance.md) —
+  **design, no code.** Measured a 57 s cold Home load: 51 s of it is transit stop names looked up
+  one trip at a time inside the traces source, which `homeDays`' `combine` waits on. Plans a
+  Timeline-only fix (H0), a deferred `MovementTrace.TransitStops` property (H2) and a windowed
+  feed (H3). ⚠⚠ Windowing must keep `moment(id)` agreeing with the feed. §8: the 4.5 s before a
+  cold read is Control building every schema module on its main thread.
 
 ### `protocol-` — protocol changes
 

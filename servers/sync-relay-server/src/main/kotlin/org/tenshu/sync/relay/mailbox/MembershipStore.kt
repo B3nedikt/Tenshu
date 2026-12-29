@@ -59,11 +59,21 @@ class MembershipStore : MembershipRegistry {
         capabilityIssuedAt.remove(admissionKey(realmId, memberAuthorityPublicKey))
     }
 
-    override fun appendRevocation(record: MembershipRegistry.RevocationRecord) {
+    override fun appendRevocation(record: MembershipRegistry.RevocationRecord, maxOnRecord: Int): Boolean {
+        if (revocationOf(record.realmId, record.memberAuthorityPublicKey) == null &&
+            revocations(record.realmId).size >= maxOnRecord &&
+            admittedDevices(record.realmId, record.memberAuthorityPublicKey).isEmpty()
+        ) return false
         revocations.compute(record.realmId) { _, current ->
-            (current ?: mutableListOf()).apply { add(record) }
+            val others = current.orEmpty().filterNot { it.memberAuthorityPublicKey.contentEquals(record.memberAuthorityPublicKey) }
+            val kept = current.orEmpty().firstOrNull { it.memberAuthorityPublicKey.contentEquals(record.memberAuthorityPublicKey) }
+            (others + (kept?.takeIf { it.revokedAt >= record.revokedAt } ?: record)).toMutableList()
         }
+        return true
     }
+
+    override fun revocationOf(realmId: String, memberAuthorityPublicKey: ByteArray): MembershipRegistry.RevocationRecord? =
+        revocations[realmId]?.firstOrNull { it.memberAuthorityPublicKey.contentEquals(memberAuthorityPublicKey) }
 
     override fun revocations(realmId: String): List<MembershipRegistry.RevocationRecord> =
         revocations[realmId]?.toList() ?: emptyList()

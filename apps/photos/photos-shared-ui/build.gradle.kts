@@ -18,7 +18,7 @@ kotlin {
 
     android {
         namespace = "app.tenshu.photos.shared"
-        compileSdk = 37
+        compileSdk { version = release(37) { minorApiLevel = 2 } }
         minSdk = 24
         androidResources {
             enable = true
@@ -38,6 +38,8 @@ kotlin {
                 // `api` so both app shells get the view-model and repository types transitively.
                 api(project(":photos-shared-logic"))
                 implementation(project(":core-common"))
+                // The places map's online path says why it did not draw (`photos-places-map.md` §6.1a).
+                implementation(project(":diagnostics"))
                 api(project(":file-service"))
                 api(project(":file-service-common"))
                 api(project(":file-service-client"))
@@ -69,6 +71,15 @@ kotlin {
                 // The feed's day headers: local midnight + the header text. ⚠ Here and not in
                 // `:photos-shared-logic`, so the grouping there stays pure and timezone-free.
                 implementation(libs.kotlinx.datetime)
+
+                // The places map (`photos-places-map.md` PM-1..PM-4): the `:ui-map` photo scene, and
+                // Control's map regions behind it. ⚠ Android and desktop both (PM-4); this module has no
+                // iOS target, so commonMain is exactly those two.
+                implementation(project(":ui-map"))
+                implementation(project(":map-region-app"))
+                implementation(project(":map-region-service"))
+                implementation(project(":map-region-service-common"))
+                implementation(project(":map-region-service-client"))
             }
         }
 
@@ -80,6 +91,9 @@ kotlin {
             dependencies {
                 implementation(compose.desktop.currentOs)
                 implementation(project(":macos-helpers"))
+                // §17.4: the Windows grid player — Media Foundation over `:windows-helpers`, under the same
+                // `runCatching` rule as the macOS bridge.
+                implementation(project(":windows-helpers"))
             }
         }
 
@@ -100,6 +114,8 @@ kotlin {
         getByName("desktopTest") {
             dependencies {
                 implementation(project(":ui-test-utils"))
+                // `Mp4Fixtures`: the clips the Windows player test plays.
+                implementation(project.dependencies.testFixtures(project(":windows-helpers")))
                 implementation(project(":core-test-utils"))
                 implementation(project(":viewmodel-test-utils"))
                 implementation(compose.desktop.uiTestJUnit4)
@@ -116,3 +132,9 @@ compose.resources {
     packageOfResClass = "app.tenshu.photos.shared.resources"
     generateResClass = always
 }
+
+// The Windows grid player's test reaches `:windows-helpers`' Media Foundation (FFM), so it runs on JDK 25 in
+// `desktopFfmTest`, which every `desktopTest` run finalises (gradle/ffm-tests.gradle.kts).
+extra["tenshu.ffmTest.base"] = "desktopTest"
+extra["tenshu.ffmTest.classes"] = listOf("app.tenshu.photos.ui.components.WindowsMotionTilePlayerTest")
+apply(from = rootProject.file("gradle/ffm-tests.gradle.kts"))

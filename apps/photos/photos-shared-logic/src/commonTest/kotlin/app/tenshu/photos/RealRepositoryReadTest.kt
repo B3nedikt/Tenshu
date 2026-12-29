@@ -665,6 +665,60 @@ class RealRepositoryReadTest {
         assertTrue(watch.revision.value != seen, "and whoever read before that is not told it is clean")
     }
 
+    /**
+     * The Compose shells' signal, over the real streams and with NO watch scope, as they construct it:
+     * a photograph arriving and a name arriving each emit, and nothing emits by itself.
+     */
+    @Test
+    fun libraryChangesEmitsForAPhotographAndForAName_withoutAWatchScope() = runTest {
+        val stack = Stack(this, placesAndLabels = true)
+        stack.seedPhoto("a.jpg")
+        val repository = stack.repository
+        fun settle() {
+            testScheduler.advanceTimeBy(5_000)
+            testScheduler.runCurrent()
+        }
+        backgroundScope.launch { repository.feedPaging(pageSize = 2).collect { } }
+        settle()
+        var emitted = 0
+        val follower = backgroundScope.launch { repository.libraryChanges().collect { emitted++ } }
+        settle()
+        assertEquals(0, emitted, "a subscribe is not a change")
+
+        val seen = repository.mediaRevision().value
+        stack.seedPhoto("b.jpg")
+        settle()
+        assertTrue(emitted > 0, "a photograph arriving was not signalled")
+        assertTrue(repository.mediaRevision().value != seen, "the open places map was not told of it")
+
+        val before = emitted
+        stack.proxy.sessionContext.saveData(
+            org.tenshu.core.entity.Entity.create<org.tenshu.inference.MediaLabel>(
+                context = stack.proxy.tContext,
+                composite = org.tenshu.inference.MediaLabel.create(
+                    context = stack.proxy.tContext,
+                    filePath = "/b.jpg",
+                    capability = org.tenshu.inference.InferenceCapability.FACE_CLUSTERING,
+                    label = "Ada",
+                    confidencePerMille = 1_000,
+                    producedBy = org.tenshu.inference.ModelProvenance.User,
+                ),
+            ),
+        )
+        settle()
+        assertTrue(emitted > before, "a name arriving was not signalled")
+
+        // Followed again, as every return to the tab does.
+        follower.cancel()
+        settle()
+        val again = emitted
+        backgroundScope.launch { repository.libraryChanges().collect { emitted++ } }
+        settle()
+        assertTrue(repository.setFavourite("content-b.jpg", true))
+        settle()
+        assertTrue(emitted > again, "the second time it is followed it hears nothing")
+    }
+
     @Test
     fun anEmptyRealmReadsAsAnEmptyPageAndNotAsAFailure() = runTest {
         // ⚠⚠ The distinction `PhotoPageResult` exists for. "Nothing here" and "could not look" are
@@ -1376,5 +1430,173 @@ class RealRepositoryReadTest {
         assertTrue(stack.repository.deletePermanently(original))
         assertEquals(null, stack.repository.photoEdit(original.contentId))
         assertEquals(null, stack.repository.originalBytes(rendition))
+    }
+
+    /**
+     * CAP-6 through the real stack: the per-word `contains` filters and the content-id-narrowed walk
+     * run in the proxy, which no mock-backed test reaches.
+     */
+    @Test
+    fun theUsersCaptionIsSearched_byEveryWord_trashLeftOut() = runTest {
+        val stack = Stack(this)
+        stack.seedPhoto("IMG_0001.jpg")
+        stack.seedPhoto("IMG_0002.jpg")
+        stack.seedPhoto("IMG_0003.jpg")
+        val photos = (stack.repository.feedPage(beforeMs = Long.MAX_VALUE, pageSize = 10) as PhotoPageResult.Page)
+            .photos.associateBy { it.name }
+        val (lake, lakeAlone, trashed) = listOf("IMG_0001.jpg", "IMG_0002.jpg", "IMG_0003.jpg").map { photos.getValue(it) }
+        assertTrue(stack.repository.setUserCaption(lake.contentId, "Swimming in the Lake at dawn"))
+        assertTrue(stack.repository.setUserCaption(lakeAlone.contentId, "The lake"))
+        assertTrue(stack.repository.setUserCaption(trashed.contentId, "Lake at dawn, blurred"))
+        assertTrue(stack.repository.trash(trashed))
+
+        val hits = stack.repository.searchUserCaptions("lake DAWN", 30)
+
+        assertEquals(listOf(lake.path), hits?.map { it.first.path })
+        assertEquals("Swimming in the \u0002Lake\u0003 at dawn", hits?.single()?.second)
+        assertEquals(emptyList(), stack.repository.searchUserCaptions("nowhere", 30))
+    }
+
+    /**
+     * PS-1 through the real stack: the coordinate box is applied in the proxy, on stored values, so
+     * only the photos inside it are read; the photos taken at the place are then the ones within its
+     * radius. ⚠ Without the box predicates [TenshuPhotosRepository.photosInArea] returns every photo.
+     */
+    @Test
+    fun aPlaceSearchReadsOnlyThePhotosInsideItsArea() = runTest {
+        val stack = Stack(this)
+        val fs = stack.client.fileService.defaultFileSystem
+        val square = app.tenshu.photos.model.PhotoPlace("p1", "Marienplatz", "München", 481_374_000L, 115_755_000L)
+        suspend fun seed(name: String, at: Long, lat: Long?, lng: Long?) = assertTrue(
+            fs.uploadFile("/", name, byteArrayOf(1, 2, 3), sourceModifiedAt = at, captureLatE7 = lat, captureLngE7 = lng)
+                is TResult.Success,
+        )
+        seed("there.jpg", 3_000L, square.latE7 + 9_000L, square.lngE7) // ~100 m north
+        seed("west.jpg", 2_000L, square.latE7, square.lngE7 - 60_000L) // ~450 m west, past the radius
+        seed("far.jpg", 1_500L, square.latE7 + 450_000L, square.lngE7) // ~5 km north
+        seed("south.jpg", 1_200L, -square.latE7, square.lngE7) // the southern hemisphere: a negative latitude
+        seed("nowhere.jpg", 1_000L, null, null)
+
+        val area = app.tenshu.photos.model.placeAreas(listOf(square)).single()
+        val inside = stack.repository.photosInArea(area)?.map { it.path }
+        assertEquals(listOf("/there.jpg"), inside, "only the box crosses the wire")
+
+        val hits = stack.repository.photosAtPlaces(listOf(square), listOf(square), 30)
+        assertEquals(listOf("/there.jpg" to "p1"), hits?.hits?.map { it.first.path to it.second.placeId })
+        assertEquals(true, hits?.complete)
+        assertEquals(emptyList(), stack.repository.photosAtPlaces(emptyList(), listOf(square), 30)?.hits)
+    }
+
+    /**
+     * ⚠⚠ The page budget: an area over many photos taken near, not at, the place stops after the
+     * budget and says it is incomplete, rather than paging through everything in the box.
+     */
+    @Test
+    fun aPlaceSearchStopsAtItsPageBudget_andSaysSo() = runTest {
+        val stack = Stack(this)
+        val fs = stack.client.fileService.defaultFileSystem
+        val a = app.tenshu.photos.model.PhotoPlace("a", "Hauptbahnhof", "München", 481_402_000L, 115_600_000L)
+        val b = app.tenshu.photos.model.PhotoPlace("b", "Ostbahnhof", "München", 481_270_000L, 116_040_000L) // ~3.6 km: one area
+        // Six photos between the two stations (in the box, at neither), then one at the first, oldest.
+        (0 until 6).forEach { i ->
+            assertTrue(fs.uploadFile("/", "between$i.jpg", byteArrayOf(1), sourceModifiedAt = 10_000L - i,
+                captureLatE7 = 481_336_000L, captureLngE7 = 115_820_000L) is TResult.Success)
+        }
+        assertTrue(fs.uploadFile("/", "station.jpg", byteArrayOf(1), sourceModifiedAt = 1_000L,
+            captureLatE7 = a.latE7, captureLngE7 = a.lngE7) is TResult.Success)
+        val places = listOf(a, b)
+
+        val budgeted = stack.repository.photosAtPlaces(places, places, limit = 30, pageSize = 2, pageBudget = 2)
+        assertEquals(emptyList(), budgeted?.hits, "two pages read, both between the stations")
+        assertEquals(false, budgeted?.complete, "the budget ran out: the list may be cut")
+
+        val whole = stack.repository.photosAtPlaces(places, places, limit = 30, pageSize = 2, pageBudget = 10)
+        assertEquals(listOf("/station.jpg"), whole?.hits?.map { it.first.path })
+        assertEquals(true, whole?.complete, "read to the end within the budget")
+    }
+
+    /**
+     * PS-2 through the real stack: a country search reads only the photos inside the country's boxes,
+     * applied in the proxy, and keeps those its borders hold. Strasbourg's photo is inside Germany's
+     * box and is read, but it is in France: the box narrows, the borders decide.
+     */
+    @Test
+    fun aCountrySearchReadsOnlyItsBoxes_andTheBordersDecide() = runTest {
+        val stack = Stack(this)
+        val fs = stack.client.fileService.defaultFileSystem
+        val lookup = app.tenshu.photos.model.CountryTable.Bundled.loadNow()
+        suspend fun seed(name: String, at: Long, lat: Double?, lng: Double?) = assertTrue(
+            fs.uploadFile("/", name, byteArrayOf(1, 2, 3), sourceModifiedAt = at,
+                captureLatE7 = lat?.let { (it * 1e7).toLong() }, captureLngE7 = lng?.let { (it * 1e7).toLong() }) is TResult.Success,
+        )
+        seed("berlin.jpg", 3_000L, 52.52, 13.405)
+        seed("kehl.jpg", 2_500L, 48.5725, 7.8150)
+        seed("strasbourg.jpg", 2_000L, 48.5734, 7.7521)
+        seed("lisbon.jpg", 1_500L, 38.7223, -9.1393)
+        seed("nowhere.jpg", 1_000L, null, null)
+
+        val areas = app.tenshu.photos.model.countryAreas(lookup.boundsOf(org.tenshu.country.CountryCode("DE")))
+        val inside = areas.flatMap { stack.repository.photosInArea(it).orEmpty() }.map { it.path }.toSet()
+        assertEquals(setOf("/berlin.jpg", "/kehl.jpg", "/strasbourg.jpg"), inside, "only the boxes cross the wire")
+
+        val hits = stack.repository.photosInCountries(setOf("DE"), lookup, 30)
+        assertEquals(listOf("/berlin.jpg" to "DE", "/kehl.jpg" to "DE"), hits?.hits?.map { it.first.path to it.second })
+        assertEquals(true, hits?.complete)
+        assertEquals(listOf("/lisbon.jpg"), stack.repository.photosInCountries(setOf("PT"), lookup, 30)?.hits?.map { it.first.path })
+        assertEquals(emptyList(), stack.repository.photosInCountries(emptySet(), lookup, 30)?.hits)
+    }
+
+    /**
+     * ⚠⚠ PS-1's page budget holds for a country: a country the user lives in is a box over most of
+     * the library, and the read stops at the budget and says so rather than walking it all.
+     */
+    @Test
+    fun aCountrySearchStopsAtItsPageBudget_andSaysSo() = runTest {
+        val stack = Stack(this)
+        val fs = stack.client.fileService.defaultFileSystem
+        val lookup = app.tenshu.photos.model.CountryTable.Bundled.loadNow()
+        // Six photos in Strasbourg (inside Germany's box, in France), then one in Kehl, oldest.
+        (0 until 6).forEach { i ->
+            assertTrue(fs.uploadFile("/", "strasbourg$i.jpg", byteArrayOf(1), sourceModifiedAt = 10_000L - i,
+                captureLatE7 = 485_734_000L, captureLngE7 = 77_521_000L) is TResult.Success)
+        }
+        assertTrue(fs.uploadFile("/", "kehl.jpg", byteArrayOf(1), sourceModifiedAt = 1_000L,
+            captureLatE7 = 485_725_000L, captureLngE7 = 78_150_000L) is TResult.Success)
+
+        val budgeted = stack.repository.photosInCountries(setOf("DE"), lookup, limit = 30, pageSize = 2, pageBudget = 2)
+        assertEquals(emptyList(), budgeted?.hits, "two pages read, both in Strasbourg")
+        assertEquals(false, budgeted?.complete, "the budget ran out: the list may be cut")
+
+        val whole = stack.repository.photosInCountries(setOf("DE"), lookup, limit = 30, pageSize = 2, pageBudget = 20)
+        assertEquals(listOf("/kehl.jpg"), whole?.hits?.map { it.first.path })
+        assertEquals(true, whole?.complete, "read to the end within the budget")
+    }
+
+    /**
+     * ⚠⚠ A country of many parts is read whole when it is small: the budget counts photos, so the
+     * United States' 13 parts (Kauai is its 6th) and Portugal's islands are no longer always cut.
+     */
+    @Test
+    fun aCountryOfManyParts_isReadWhole_whenItHasFewPhotos() = runTest {
+        val stack = Stack(this)
+        val fs = stack.client.fileService.defaultFileSystem
+        val lookup = app.tenshu.photos.model.CountryTable.Bundled.loadNow()
+        suspend fun seed(name: String, at: Long, lat: Double, lng: Double) = assertTrue(
+            fs.uploadFile("/", name, byteArrayOf(1), sourceModifiedAt = at,
+                captureLatE7 = (lat * 1e7).toLong(), captureLngE7 = (lng * 1e7).toLong()) is TResult.Success,
+        )
+        seed("lisbon.jpg", 4_000L, 38.7223, -9.1393)
+        seed("funchal.jpg", 3_000L, 32.6669, -16.9241)
+        seed("pontadelgada.jpg", 2_000L, 37.7412, -25.6756)
+        seed("cabodaroca.jpg", 1_500L, 38.7804, -9.5007)
+        seed("kauai.jpg", 1_000L, 22.0964, -159.5261)
+
+        val pt = stack.repository.photosInCountries(setOf("PT"), lookup, limit = 30, pageSize = 2, pageBudget = 4)
+        assertEquals(listOf("/lisbon.jpg", "/funchal.jpg", "/pontadelgada.jpg", "/cabodaroca.jpg"), pt?.hits?.map { it.first.path })
+        assertEquals(true, pt?.complete, "every part read: the list is not cut")
+
+        val us = stack.repository.photosInCountries(setOf("US"), lookup, limit = 30, pageSize = 2, pageBudget = 4)
+        assertEquals(listOf("/kauai.jpg"), us?.hits?.map { it.first.path })
+        assertEquals(true, us?.complete)
     }
 }

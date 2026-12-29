@@ -96,7 +96,8 @@ class StreamStartThrowsTest {
         withContext(Dispatchers.Default) {
             val first = withTimeout(WAIT_MS) { proxy.client.syntheticService.items.flow().first() }
             assertIs<TResult.Failure<*>>(first, "the throwing start is a Failure, not an exception: $first")
-            // The same chain, so the same stream id as the entry the throw left behind.
+            // The same chain. While ids were callstack hashes this was the id of the entry the throw
+            // left behind; minted per subscription now, it is a fresh one either way.
             val second = withTimeout(WAIT_MS) { proxy.client.syntheticService.items.flow().first() }
             assertIs<TResult.Success<*>>(second, "the re-subscribe is a fresh start: $second")
         }

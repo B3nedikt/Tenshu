@@ -1,10 +1,7 @@
 package org.tenshu.inference.client.impl
 
-import org.tenshu.core.common.impl.OperationDto
 import org.tenshu.core.common.impl.OperationRo
-import org.tenshu.core.common.request.createStreamId
-import org.tenshu.core.common.request.streamId
-import org.tenshu.core.common.util.toInteger
+import org.tenshu.core.common.request.addStreamOperation
 import org.tenshu.core.core.TContext
 import org.tenshu.core.request.RequestChain
 import org.tenshu.core.request.RequestObject
@@ -30,16 +27,9 @@ internal class IndexProgressRo(
         get() = IndexProgress.Schema
 
     override fun indexProgress(): RequestObject {
-        val streamIdChain = requestChain.createStreamId()
-        val streamId = streamIdChain.streamId
-
-        val nextChain = streamIdChain.addArray(
-            OperationDto(
-                params = mapOf(
-                    IndexProgress.Params.STREAM_ID to streamId.toInteger(),
-                ),
-                schema = schema,
-            )
+        val nextChain = requestChain.addStreamOperation(
+            schema = schema,
+            streamIdParam = IndexProgress.Params.STREAM_ID,
         )
 
         return context.roProvider().createRequestObject<RequestObject>(

@@ -12,6 +12,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.conflate
+import org.tenshu.core.file.isCameraRawName
 import java.io.File
 import java.nio.file.FileSystems
 import java.nio.file.StandardWatchEventKinds
@@ -155,8 +156,12 @@ class DesktopMediaSourceProvider(
     private fun isMedia(name: String, includeVideo: Boolean): Boolean =
         isImage(name) || (includeVideo && isVideo(name))
 
+    /**
+     * Camera raw backs up too (`desktop-windows-port.md` §3.13, decision 2): from `:file-service`'s
+     * one list, so a format added there is backed up here without anyone remembering this file.
+     */
     private fun isImage(name: String): Boolean =
-        name.substringAfterLast('.', "").lowercase() in IMAGE_EXTENSIONS
+        name.substringAfterLast('.', "").lowercase() in IMAGE_EXTENSIONS || isCameraRawName(name)
 
     private fun isVideo(name: String): Boolean =
         name.substringAfterLast('.', "").lowercase() in VIDEO_EXTENSIONS

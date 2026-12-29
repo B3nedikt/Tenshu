@@ -46,6 +46,11 @@ data class DueReminder(
     /** When to alert. Snooze moves this; it is not always `start − minutesBefore`. */
     val fireAt: Instant,
     val occurrenceStart: Instant,
+    /**
+     * When the occurrence is over. A reminder that could not be shown on time is still worth
+     * showing until then, and not after ([ReminderDrainCalculator]).
+     */
+    val occurrenceEnd: Instant,
     val title: String,
     val body: String,
     /** True when [title]/[body] were replaced because the calendar is sensitive. */
@@ -165,6 +170,9 @@ object ReminderPlanner {
             calendarId = occurrence.calendarId,
             fireAt = fireAt,
             occurrenceStart = start,
+            // ⚠ Never before the start: an event stored with its end ahead of its start would
+            // otherwise read as over before it began, and its reminder as too late at once.
+            occurrenceEnd = maxOf(start, occurrence.endLocal.toInstant(zone)),
             title = if (sensitive) REDACTED_TITLE else occurrence.title.ifBlank { UNTITLED },
             // ⚠ The body carries the location, which is as identifying as the
             // title — "Oncology, 3rd floor" says everything the title would.
@@ -194,6 +202,7 @@ object ReminderPlanner {
      * assume it applies on macOS until checked. Android does not have it, but
      * arming a different number per platform would mean the two disagree about
      * what is scheduled — and the cost of the smaller window is one re-plan.
+     * On Android it is also the most exact alarms the Calendar app holds at once.
      */
     const val DEFAULT_LIMIT: Int = 64
 

@@ -394,7 +394,8 @@ class AndroidClientConnectionTest {
     }
 
     /**
-     * ⚠⚠ Stream ids are callstack hashes, so the same query subscribed again reuses the id. A held
+     * ⚠⚠ An id can be registered again: a replay re-sends it, and an app built before `mintStreamId`
+     * reuses the callstack's hash for the same query subscribed again. A held
      * end of the OLD subscription must not reach the new one, nor hold back its snapshot: Control
      * forgets the hold when the id is unregistered or registered again (`StreamRegistry`).
      */

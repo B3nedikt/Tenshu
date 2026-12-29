@@ -31,9 +31,9 @@ import org.tenshu.mapregion.proxy.mapRegionServiceProxyImplementationFactory
  */
 class InProcessMapRegionProxy(
     serviceScope: CoroutineScope,
+    private val catalogSource: MockRegionCatalogSource = MockRegionCatalogSource(),
 ) {
 
-    private val catalogSource = MockRegionCatalogSource()
     private val regionStore = InMemoryRegionStore(seed = DEV_SEED)
     private val downloader = MockRegionDownloader(catalogSource, regionStore)
     // Dev graph has no CDN, so the streaming source's fetcher is a no-op — streamRegionRange is

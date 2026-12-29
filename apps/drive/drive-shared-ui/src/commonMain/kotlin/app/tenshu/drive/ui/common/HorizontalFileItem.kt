@@ -1,5 +1,6 @@
 package app.tenshu.drive.ui.common
 
+import androidx.compose.material3.IconButton
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -34,7 +35,8 @@ import app.tenshu.drive.shared.resources.file_item_offline_pending_description
 import app.tenshu.drive.shared.resources.file_item_online_only_description
 import app.tenshu.drive.shared.resources.files_owner_shared_badge
 import app.tenshu.drive.shared.resources.file_item_preview_description
-import app.tenshu.drive.shared.resources.file_item_toggle_selection
+import app.tenshu.drive.shared.resources.file_item_selected
+import app.tenshu.drive.shared.resources.file_item_not_selected
 import org.tenshu.core.file.sync.SyncPolicy
 import app.tenshu.drive.data.FileIcon
 import app.tenshu.drive.ui.model.FileUiModel
@@ -179,7 +181,9 @@ fun HorizontalFileItem(
                 if (isSelectionMode) {
                     Icon(
                         imageVector = if (isSelected) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
-                        contentDescription = stringResource(Res.string.file_item_toggle_selection),
+                        contentDescription = stringResource(
+                            if (isSelected) Res.string.file_item_selected else Res.string.file_item_not_selected,
+                        ),
                         tint = if (isSelected) MaterialTheme.colorScheme.primary else Color.Gray
                     )
                 }
@@ -230,14 +234,15 @@ fun HorizontalFileItem(
                     if (isLoading) {
                         AppLoadingIndicator(size = AppLoadingSize.Inline)
                     } else if (showMoreButton) {
-                        Icon(
-                            modifier = Modifier.clickable { onMoreIconClicked(item) },
-                            imageVector = Icons.Default.MoreVert,
-                            contentDescription = stringResource(
-                                Res.string.file_item_more_actions,
-                                item.name,
-                            ),
-                        )
+                        IconButton(onClick = { onMoreIconClicked(item) }) {
+                            Icon(
+                                imageVector = Icons.Default.MoreVert,
+                                contentDescription = stringResource(
+                                    Res.string.file_item_more_actions,
+                                    item.name,
+                                ),
+                            )
+                        }
                     }
                 }
             }

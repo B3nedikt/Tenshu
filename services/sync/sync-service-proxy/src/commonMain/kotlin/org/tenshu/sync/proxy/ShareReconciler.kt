@@ -29,6 +29,8 @@ import org.tenshu.core.file.File
 import org.tenshu.core.file.Folder
 import org.tenshu.core.file.TRASH_ROOT
 import org.tenshu.core.file.placement.Placement
+import org.tenshu.core.common.content.contentSegmentBytes
+import org.tenshu.core.common.content.contentSegmentCount
 import org.tenshu.core.file.shared.SharedFile
 import org.tenshu.core.file.shared.SharedFileMetadata
 import org.tenshu.core.file.shared.SharedFileThumbnails
@@ -80,7 +82,7 @@ class ShareReconciler internal constructor(
     private val publications: SharePublications,
     /**
      * Puts a content into the realm under `propertyId` and names every blob of it, describing nothing
-     * ([SyncObserver.placeRealmContent]).
+     * ([SyncObserver.reconcileRealmContent], which waits while the relay refuses the realm).
      */
     private val placer: suspend (contentId: String, realmId: String, propertyId: String) -> RealmContentDescribe,
     /**
@@ -292,6 +294,31 @@ class ShareReconciler internal constructor(
     )
 
     /** A realm row as this device holds it. */
+    /**
+     * The size and date [node]'s row carries. ⚠⚠ A size over the cut says "segmented" and names the segments the row
+     * keeps alive (`file-large-file-segments.md` §11.10), so only the copy that read the index may set one: here the
+     * row's own size stays while it names the same content, and a personal size over the cut is never taken.
+     */
+    private fun rowMetadata(node: PNode, before: RRow?): SharedFileMetadata {
+        val cut = sessionContext.context.contentSegmentBytes()
+        fun over(size: Long?) = size != null && contentSegmentCount(size, cut) > 0
+        val kept = before?.takeIf { it.contentId == node.contentId }?.metadata?.size
+        return if (over(kept) || over(node.metadata.size)) node.metadata.copy(size = kept) else node.metadata
+    }
+
+    /**
+     * [rowMetadata] for content this pass just placed: [segmentedSize] is its index's size, the one size a row naming
+     * segmented content may carry, and content placed as one object never carries a size over the cut.
+     */
+    private fun placedMetadata(node: PNode, segmentedSize: Long?): SharedFileMetadata {
+        val personal = node.metadata.size
+        return when {
+            segmentedSize != null -> node.metadata.copy(size = segmentedSize)
+            personal != null && contentSegmentCount(personal, sessionContext.context.contentSegmentBytes()) > 0 -> node.metadata.copy(size = null)
+            else -> node.metadata
+        }
+    }
+
     private class RRow(
         val fileId: String,
         val parent: String,
@@ -484,6 +511,9 @@ class ShareReconciler internal constructor(
         suspend fun publishTarget(node: PNode, fileId: String, parentId: String, before: RRow?, onlyThumbnails: Boolean = false): Boolean {
             val contentId = if (node.isFolder) "" else node.contentId
             var thumbnails = emptySet<String>()
+            // What a copy made in this call says of the content: placed at all, and its index's size when segmented.
+            var placedNow = false
+            var placedSize: Long? = null
             // ⚠ A personal row with no version yet (still provisional, or its stamp not yet recorded) publishes nothing:
             // no publication could say what a later delete must be newer than. Not "done" either: recording the stamp
             // dirties nothing, so the pass must run again on its own.
@@ -495,16 +525,18 @@ class ShareReconciler internal constructor(
                 if (contentChanged) {
                     // ⚠⚠ R3: in the realm (and described where rows push edges) before the row names it. A failure holds
                     // the row for the next pass, never drops it.
-                    val refs = when (val placed = placer(contentId, realmId, SharedFile.DATA_PROPERTY_ID)) {
-                        is RealmContentDescribe.Described -> placed.refs
-                        is RealmContentDescribe.Freed -> placed.refs
+                    val placed = placer(contentId, realmId, SharedFile.DATA_PROPERTY_ID)
+                    val placedContents = when (placed) {
+                        is RealmContentDescribe.Described, is RealmContentDescribe.Freed -> placed.contentsOf(contentId)
                         RealmContentDescribe.Unsourced, RealmContentDescribe.Failed -> return false
                     }
+                    placedNow = true
+                    placedSize = placed.segmentedSize
                     // ⚠⚠ The same rule for its thumbnails (§11.3): a class is listed only once it is in the realm and
                     // described with the file, since the row then pushes an edge naming it. Every class is placed again:
                     // a new version's thumbnails are new content, and a restored row's may have been freed.
                     val placedThumbnails = placeThumbnails(node, fileId, thumbnailsDue(node, fileId, emptySet()))
-                    val contents = mapOf(contentId to refs) + placedThumbnails.values.associate { it }
+                    val contents = placedContents + placedThumbnails.values.associate { it }
                     if (edges && !describeAll(realmId, contents)) return false
                     thumbnails = placedThumbnails.keys
                 } else if (rotated && !readable(contentId, realmId)) {
@@ -549,7 +581,7 @@ class ShareReconciler internal constructor(
                         contentId = contentId,
                     ),
                 ) {
-                    node.metadata.applyTo(this)
+                    (if (placedNow) placedMetadata(node, placedSize) else rowMetadata(node, before)).applyTo(this)
                     SharedFileThumbnails.applyTo(this, thumbnails)
                 },
             )
@@ -629,7 +661,7 @@ class ShareReconciler internal constructor(
                     // same), and it is how a row written before the slots existed gets them.
                     val differsOtherwise = !matches ||
                         (!child.isFolder && edges && !publication.edged && row.contentId.isNotEmpty()) ||
-                        (!child.isFolder && row.metadata != child.metadata)
+                        (!child.isFolder && row.metadata != rowMetadata(child, row))
                     // ⚠ A thumbnail class the row lacks and the owner may now hold (§11.1): asked for within the budget, and
                     // the row is rewritten only if one was placed.
                     val thumbnailsOnly = !differsOtherwise && row.parent != SharedFile.REMOVED_PARENT &&

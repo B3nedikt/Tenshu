@@ -1,6 +1,8 @@
 package org.tenshu.sdk.ios
 
 import app.tenshu.reachability.SuiteSyncProblem
+import app.tenshu.reachability.UnreachableReason
+import app.tenshu.reachability.UpdateTarget
 import app.tenshu.reachability.evaluateSuiteSyncProblem
 import app.tenshu.reachability.withOfflineDelay
 import kotlinx.coroutines.flow.combine
@@ -19,13 +21,15 @@ import org.tenshu.core.common.TenshuClient
 import org.tenshu.storage.client.status
 import org.tenshu.storage.client.storageService
 import platform.Foundation.NSURL
+import platform.Foundation.NSUserDefaults
 import platform.UIKit.UIApplication
 
 /**
  * The realm-storage banner for **first-party iOS apps** (`drive-synced-folders.md` §8b.5c) — and,
  * since SS-1b (`suite-sync-status.md`), the whole sync strip: this device's sync health (locked, not
  * recognised by the relay, needs attention, offline) as well as storage, in the one order every
- * Compose app uses ([evaluateSuiteSyncProblem]). Control's own reachability stays each Swift root's
+ * Compose app uses ([evaluateSuiteSyncProblem]), and a service of this app that waits for an update
+ * (`core-schema-fence-relaxation.md` §4.16). Control's own reachability stays each Swift root's
  * banner. The name stays: ten Swift roots mount this banner, and a rename would buy nothing.
  *
  * ## Why iOS needs its own surface at all
@@ -45,7 +49,7 @@ import platform.UIKit.UIApplication
  * The **rule** stays [evaluateRealmStorage] — the same pure function the Compose banner uses, with
  * its own tests — so Android and iOS cannot drift about when a realm counts as full. What crosses
  * to Swift is the decision as plain data (a stable key, the figures and an English fallback,
- * [SyncStripCopy]) rather than the state type; `DriveBackupSurface.observeStatus` does the same.
+ * [SyncStripCopy]) rather than the state type; `PhotoBackupSurface.observeStatus` does the same.
  *
  * ⚠ That choice is deliberate: an umbrella `export(...)` can silently rename an exported type, and
  * a sealed hierarchy crossing into Swift is precisely the shape that goes wrong quietly. A `String?`
@@ -57,7 +61,7 @@ object RealmStorageSurface {
     /**
      * The client whose realm these figures describe, as a FLOW.
      *
-     * ⚠⚠ A flow, not a field, and [DriveBackupSurface] documents why: reading an installed
+     * ⚠⚠ A flow, not a field, and [PhotoBackupSurface] documents why: reading an installed
      * dependency at *call* time pins the first subscriber to whatever was there — for the process's
      * lifetime. A banner that renders as soon as the app shell appears is far more likely to lose
      * that race than a Settings screen, and losing it means permanent silence, which is exactly the
@@ -70,10 +74,32 @@ object RealmStorageSurface {
      * so every route-1 app gets this for free rather than each remembering to wire it:
      * registration is the load-bearing half, so it lives at the one shared seam instead of six.
      */
-    fun install(client: TenshuClient, ownConnectivity: Flow<String?>? = null) {
+    fun install(
+        client: TenshuClient,
+        ownConnectivity: Flow<String?>? = null,
+        ownHold: Flow<List<String>>? = null,
+        ownFence: Flow<List<String>>? = null,
+    ) {
         connectivityFlow.value = ownConnectivity
+        holdFlow.value = ownHold
+        fenceFlow.value = ownFence
         clientFlow.value = client
     }
+
+    /**
+     * The services of this app that THIS runtime holds, already narrowed to the ones the app's
+     * strip speaks for. Read in-process for the reason [connectivityFlow] gives: the store's
+     * `SchemaHoldStatus` row is one row on the shared replica, written by whichever runtime wrote
+     * last. With none installed the strip never mentions a hold.
+     */
+    private val holdFlow = MutableStateFlow<Flow<List<String>>?>(null)
+
+    /**
+     * The services THIS runtime is fenced on: its pull has stopped for the whole realm
+     * (`core-schema-skew-surface.md`). In-process for the reason [holdFlow] gives. With none
+     * installed the strip never mentions a fence.
+     */
+    private val fenceFlow = MutableStateFlow<Flow<List<String>>?>(null)
 
     /**
      * This runtime's own connectivity, read in-process from its `SyncHealthHolder`, when the installer
@@ -117,7 +143,28 @@ object RealmStorageSurface {
      * way to sync is to get Control, not a storage plan that only Control can set up.
      */
     fun observeStrip(controlInstalled: Boolean): Flow<SyncStripCopy?> =
-        observeProblem().map { stripCopy(it, controlInstalled) }
+        combine(observeProblem(), standaloneNoticeClosed) { problem, closed ->
+            stripCopy(problem, controlInstalled, standaloneNoticeClosed = closed)
+        }
+
+    /**
+     * Whether the owner closed the standalone phone's notice in this app
+     * (`ios-standalone-first-launch.md` §9.14). In the app's own `UserDefaults`, so each app says it
+     * once and deleting the app forgets the answer.
+     *
+     * ⚠⚠ It silences [THIS_IPHONE_ONLY] alone. Every other strip is a problem with sync, and none of
+     * them can be closed.
+     */
+    private val standaloneNoticeClosed =
+        MutableStateFlow(NSUserDefaults.standardUserDefaults.boolForKey(STANDALONE_NOTICE_CLOSED_KEY))
+
+    /** The strip's close button, offered when [SyncStripCopy.dismissible]. */
+    fun dismissStandaloneNotice() {
+        NSUserDefaults.standardUserDefaults.setBool(true, forKey = STANDALONE_NOTICE_CLOSED_KEY)
+        standaloneNoticeClosed.value = true
+    }
+
+    private const val STANDALONE_NOTICE_CLOSED_KEY = "tenshu_standalone_notice_closed"
 
     /**
      * Whether the banner should read as an error rather than information.
@@ -197,7 +244,11 @@ object RealmStorageSurface {
                 combine(
                     (connectivityFlow.value ?: client.syncService.syncConnectivity()).withOfflineDelay(),
                     observeState(),
-                ) { connectivity, storage -> evaluateSuiteSyncProblem(null, connectivity, storage) }
+                    holdFlow.value ?: flowOf(emptyList()),
+                    fenceFlow.value ?: flowOf(emptyList()),
+                ) { connectivity, storage, held, fenced ->
+                    evaluateSuiteSyncProblem(behindReason(fenced, held), connectivity, storage)
+                }
             }
         }
 
@@ -222,7 +273,20 @@ object RealmStorageSurface {
  * word `:ui-core`'s `realm_storage_*` and `suite_sync_*` strings: the Compose apps' copy of the same strip.
  */
 internal fun stripText(problem: SuiteSyncProblem): String? = when (problem) {
-    SuiteSyncProblem.None, is SuiteSyncProblem.Control -> null
+    SuiteSyncProblem.None -> null
+    // Control's banner is each Swift root's own. A hold or a fence is no Control problem: on
+    // route 1 the runtime that is behind is this app's.
+    is SuiteSyncProblem.Control -> when (problem.reason) {
+        is UnreachableReason.Held ->
+            "Update this app to get everything. Some new changes from your other devices will " +
+                "appear after the update, and that data can't be changed on this device until " +
+                "then. Everything already here is safe."
+        is UnreachableReason.Fenced ->
+            "Update this app to keep syncing. Your other devices use a newer version of Tenshu, " +
+                "so their latest changes aren't arriving on this device. Everything already here " +
+                "is safe."
+        else -> null
+    }
     is SuiteSyncProblem.StorageFull -> problem.state?.let {
         "Storage full: ${formatStorageBytes(it.usedBytes)} of ${formatStorageBytes(it.limitBytes)} " +
             "used. Your data stays on this device and nothing is deleted, but it can't sync until " +
@@ -247,11 +311,13 @@ internal fun stripText(problem: SuiteSyncProblem): String? = when (problem) {
 /**
  * One strip's words as data (see [RealmStorageSurface.observeStrip]).
  *
- * [key] is stable and names the sentence: `locked`, `device_unrecognized`, `no_plan`,
- * `this_iphone_only` (no plan, and no Control installed), `storage_full`, `needs_attention` or
- * `offline`. [used] and [limit] are a full realm's formatted
+ * [key] is stable and names the sentence: `locked`, `device_unrecognized`, `waiting_for_update`
+ * (a service of this app is held), `needs_update` (the whole realm is fenced), `no_plan`, `this_iphone_only` (no plan, and no Control
+ * installed), `storage_full`, `needs_attention` or `offline`. [used] and [limit] are a full realm's formatted
  * figures, both or neither. [text] and [actionLabel] are the English copy, for a key the renderer
- * does not know.
+ * does not know. [dismissible] strips have a close button, which calls
+ * [RealmStorageSurface.dismissStandaloneNotice]: only `this_iphone_only`, which is a notice about a
+ * phone that works, not a problem.
  */
 class SyncStripCopy(
     val key: String,
@@ -259,13 +325,39 @@ class SyncStripCopy(
     val limit: String?,
     val text: String,
     val actionLabel: String?,
+    val dismissible: Boolean = false,
 )
 
 /** [SyncStripCopy.key] of a standalone phone's *no plan* (`ios-standalone-first-launch.md` §4.5). */
 internal const val THIS_IPHONE_ONLY = "this_iphone_only"
 
+/** [SyncStripCopy.key] of a held service (`core-schema-fence-relaxation.md` §4.16). */
+internal const val WAITING_FOR_UPDATE = "waiting_for_update"
+
+/**
+ * The strip's reason for [held], the services of this app this runtime holds; `null` for none.
+ * ⚠ On route 1 the runtime that is behind is the app's own, so the app is what to update.
+ */
+internal fun heldReason(held: List<String>): UnreachableReason? =
+    if (held.isEmpty()) null else UnreachableReason.Held(UpdateTarget.THIS_APP, held)
+
+/** [SyncStripCopy.key] of a fenced realm (`core-schema-skew-surface.md`). */
+internal const val NEEDS_UPDATE = "needs_update"
+
+/**
+ * The strip's reason for a runtime that is behind: [fenced], the services its whole-realm fence
+ * names, before [held]. A fenced realm pulls nothing, so "some new changes" would understate it.
+ */
+internal fun behindReason(fenced: List<String>, held: List<String>): UnreachableReason? =
+    if (fenced.isNotEmpty()) UnreachableReason.Fenced(UpdateTarget.THIS_APP, fenced) else heldReason(held)
+
 internal fun stripKey(problem: SuiteSyncProblem): String? = when (problem) {
-    SuiteSyncProblem.None, is SuiteSyncProblem.Control -> null
+    SuiteSyncProblem.None -> null
+    is SuiteSyncProblem.Control -> when (problem.reason) {
+        is UnreachableReason.Held -> WAITING_FOR_UPDATE
+        is UnreachableReason.Fenced -> NEEDS_UPDATE
+        else -> null
+    }
     is SuiteSyncProblem.StorageFull -> "storage_full"
     SuiteSyncProblem.NoPlan -> "no_plan"
     SuiteSyncProblem.Locked -> "locked"
@@ -280,9 +372,16 @@ internal fun stripKey(problem: SuiteSyncProblem): String? = when (problem) {
  * `canOpenURL` says false for an installed Control too, and this strip would tell its owner to
  * install an app they have (ADR 0025's tri-state presence).
  */
-internal fun stripCopy(problem: SuiteSyncProblem, controlInstalled: Boolean = true): SyncStripCopy? {
+internal fun stripCopy(
+    problem: SuiteSyncProblem,
+    controlInstalled: Boolean = true,
+    standaloneNoticeClosed: Boolean = false,
+): SyncStripCopy? {
     if (problem == SuiteSyncProblem.NoPlan && !controlInstalled) {
+        // ⚠ Closed means silence, not *no plan*: that strip's button opens a Control that is not there.
+        if (standaloneNoticeClosed) return null
         return SyncStripCopy(
+            dismissible = true,
             key = THIS_IPHONE_ONLY,
             used = null,
             limit = null,

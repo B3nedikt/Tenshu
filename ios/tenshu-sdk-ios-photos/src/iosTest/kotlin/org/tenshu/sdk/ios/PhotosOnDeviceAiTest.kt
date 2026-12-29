@@ -30,7 +30,10 @@ import org.tenshu.inference.proxy.PassStanding
 import org.tenshu.inference.proxy.ThermalState
 import app.tenshu.control.di.SearchConsent
 import app.tenshu.photos.model.SemanticSearchStatus
+import app.tenshu.photos.model.TextSearchStatus
+import app.tenshu.photos.ui.screens.search.PhotoSearchCopy
 import app.tenshu.photos.ui.screens.search.PhotoSearchViewModel
+import app.tenshu.photos.ui.screens.search.TextSwitchHome
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -210,6 +213,16 @@ class PhotosOnDeviceAiTest {
     private val noModelYet = "Searching photos by what's in them needs a model on this device, and there isn't one yet."
     private val notOnThisIphone = "Search by description isn't available on this iPhone yet."
 
+    /**
+     * The notes under a "dog" search that found nothing: the semantic line, then the text index's
+     * (bound on every iPhone, and *Search inside documents* is off by default), then PS-1's line, since
+     * this test's library has no Timeline places either.
+     */
+    private fun notesFor(semantic: String) = listOf(semantic, textIsOff, PhotoSearchCopy.NO_PLACES)
+
+    private val textIsOff: String =
+        checkNotNull(PhotoSearchCopy.textOff(TextSearchStatus.Unavailable("noConsent"), TextSwitchHome.DRIVE))
+
     // ─── not admitted: the flag, and each static gate ───────────────────────────────────────────
 
     /** What Photos' graph and its search are when nothing is bound. */
@@ -221,7 +234,9 @@ class PhotosOnDeviceAiTest {
         assertNull(koin.getOrNull<AiReadiness>(), why)
         assertNull(koin.getOrNull<CoreMlModelCache>(), why)
         assertNull(koin.getOrNull<Set<String>>(named("supportedModelRuntimes")), "$why: a model is offered")
-        assertNull(koin.getOrNull<IndexingConditions>(named("indexingConditions")), "$why: a pass may run")
+        // ⚠ Bound without on-device AI: it is the text pass's bar (`photos-ios-text-search.md` PTS-D4).
+        // No image pass can use it: no backend is bound above. The scheduled bar is never yes.
+        assertFalse(koin.get<IndexingConditions>(named("indexingConditions")).allowIndexing(), "$why: a scheduled pass may run")
         assertNull(koin.getOrNull<ForegroundArrivals>(), "$why: new arrivals may be indexed")
         assertTrue(koin.get<InferenceBackendRegistry>().available.isEmpty(), why)
         assertTrue(PhotosLocalRuntime.checkInferenceStores(photos))
@@ -235,7 +250,7 @@ class PhotosOnDeviceAiTest {
             // ⚠ Still `NotBuiltHere` once a search has settled: asked, the proxy would have made it
             // `Unavailable("noBackend")`.
             assertEquals(SemanticSearchStatus.NotBuiltHere("iPhone"), search.ask(), "$why: the proxy was asked")
-            assertEquals(listOf(notOnThisIphone), search.state.value.layout.notes, why)
+            assertEquals(notesFor(notOnThisIphone), search.state.value.layout.notes, why)
         } finally {
             // Joined before the graph it reads is torn down.
             owned.closeAll()
@@ -384,7 +399,7 @@ class PhotosOnDeviceAiTest {
 
         // No model.
         assertEquals(SemanticSearchStatus.Unavailable("noBackend"), search.ask())
-        assertEquals(listOf(noModelYet), search.state.value.layout.notes)
+        assertEquals(notesFor(noModelYet), search.state.value.layout.notes)
 
         // Installed, not prepared.
         readiness.storeChanging { photos.installModel("a") }
@@ -395,13 +410,13 @@ class PhotosOnDeviceAiTest {
         photos.markPrepared(root)
         assertEquals(AiReadinessState.AwaitingVerdict, readiness.markerWritten())
         assertNull(registry.backendFor(capability))
-        assertEquals(listOf(noModelYet), search.also { it.ask() }.state.value.layout.notes)
+        assertEquals(notesFor(noModelYet), search.also { it.ask() }.state.value.layout.notes)
 
         // Unsuitable: the same refusal from the proxy, another sentence.
         assertEquals(AiReadinessState.Unsuitable, readiness.recordVerdict(passed = false, probed = photos.key()))
         assertEquals(SemanticSearchUnavailable.Reasons.NO_BACKEND, photos.photosLikeRefusal())
         assertEquals(SemanticSearchStatus.NotBuiltHere("iPhone"), search.ask())
-        assertEquals(listOf(notOnThisIphone), search.state.value.layout.notes)
+        assertEquals(notesFor(notOnThisIphone), search.state.value.layout.notes)
 
         // Ready: the backend is found, and the proxy's next answer is its own.
         assertEquals(AiReadinessState.Ready, readiness.recordVerdict(passed = true, probed = photos.key()))

@@ -1,4 +1,4 @@
-# Windows — submitting Control, Drive and Photos to the Microsoft Store
+# Windows — submitting Control, Drive, Photos and Calendar to the Microsoft Store
 
 **Status:** written 2026-11-10 for phase W4 of [`desktop-windows-port.md`](../proposals/desktop-windows-port.md)
 (§5.2, D1: the Store is the first Windows channel; D4: no certificate of ours — the Store re-signs). The build half
@@ -8,8 +8,8 @@ account.
 Legend: 🔑 **maintainer only** (needs the Partner Center account or a decision) · ⚖️ needs counsel · 🛠 anyone with
 the repo · ❓ *not verified* — stated from Microsoft's documentation or general knowledge; check it when you get there.
 
-**Order:** Control first, then Drive, then Photos. Neither app does anything useful without Control, and all three
-share one publisher.
+**Order:** Control first, then Drive, then Photos and Calendar. None of the apps does anything useful without Control,
+and all of them share one publisher.
 
 ⚠⚠ **An app is admitted only by a Control whose catalogue names it.** Control's peer gate admits a package by the
 `ClientBinding.WindowsPackage` in `BundledAppCatalogue.kt`, compiled into Control. Photos' binding arrived with Photos'
@@ -18,6 +18,11 @@ Control of Photos' version is already live without that binding, bump every app 
 `desktopMarketingVersion`, with Photos in Control's catalogue, must be live before Photos goes live, or in the same
 certification window** — never Photos alone ahead of its Control. With manual publish (§7), hold Photos until Control
 is live.
+
+The same rule holds for **Calendar**, whose binding (`62647B3nedikt.TenshuCalendar`) arrived after the 1.0.7 cut:
+**Control 1.0.8**, the first version whose catalogue names Calendar, must be live (or in the same certification
+window) before Calendar goes live. A Control built without that binding refuses the Store Calendar, so Calendar's
+first submission is a 1.0.8 one, with every app bumped together (the suite is still 1.0.7 in the build files).
 
 ---
 
@@ -102,7 +107,7 @@ secret.
 
 ```powershell
 $env:JAVA_HOME = 'C:\Program Files\Android\Android Studio\jbr'   # any JDK that runs Gradle
-.\gradlew.bat :control-desktop:packageMsix :drive-desktop:packageMsix :photos-desktop:packageMsix `
+.\gradlew.bat :control-desktop:packageMsix :drive-desktop:packageMsix :photos-desktop:packageMsix :calendar-desktop:packageMsix `
   "-Ptenshu.msix.store=true" `
   "-Ptenshu.msix.publisher=CN=<GUID from Product identity>" `
   "-Ptenshu.msix.publisherDisplayName=<PublisherDisplayName from Product identity>" `
@@ -120,6 +125,7 @@ Output — the files to upload:
 - `apps/control/control-desktop/build/msix/store/TenshuControl_<version>_x64.msix`
 - `apps/drive/drive-desktop/build/msix/store/TenshuDrive_<version>_x64.msix`
 - `apps/photos/photos-desktop/build/msix/store/TenshuPhotos_<version>_x64.msix`
+- `apps/calendar/calendar-desktop/build/msix/store/TenshuCalendar_<version>_x64.msix`
 
 ⚠⚠ Build **all** of them in that one invocation, even when only one app's submission is due, and upload packages
 from the same invocation only. One `tenshu.windowsPublisherIds` per build means one publisher id compiled into
@@ -155,8 +161,8 @@ publisher `CN=Tenshu Local Test`, `build/msix/<exe>.msix`.
 ## 5. 🛠 Versions
 
 - The MSIX version is the suite's `desktopMarketingVersion` (`apps/control/control-desktop/build.gradle.kts`,
-  `apps/drive/drive-desktop/build.gradle.kts`, `apps/photos/photos-desktop/build.gradle.kts` — lockstep, HR #9) plus a
-  fourth part `.0`: `1.0.1` → `1.0.1.0`.
+  `apps/drive/drive-desktop/build.gradle.kts`, `apps/photos/photos-desktop/build.gradle.kts`,
+  `apps/calendar/calendar-desktop/build.gradle.kts` — lockstep, HR #9) plus a fourth part `.0`: `1.0.1` → `1.0.1.0`.
 - Store rules (Microsoft Learn, *Package version numbering*): four parts, each 0–65535, the **first not 0**, the
   **fourth 0** (reserved for the Store, which may change it). Store mode checks this and refuses otherwise.
 - Customers get the highest version that applies to their device, and two packages may not share version +
@@ -243,8 +249,9 @@ the free plan's size) is made in all three. `store-listing.py` reads only locale
   and the demo sign-in for sync. 🔑 Replace `<DEMO EMAIL>` / `<DEMO CODE>` at submission with Microsoft's own review
   sign-in (Keychain `commerce-review-address-microsoft` / `commerce-review-signin-code-microsoft`, `play-console-answers.md` §14), in Partner Center only, never in the repo: it has no separate sign-in field. Drive's notes link Control's Store page.
   ⚠ The certification tester installs from the Store, so Control must be **published (or in the same certification
-  window)** before Drive's notes make sense — submit Drive after Control is live. The same holds for Photos, and
-  more strictly: its Control must also be the version whose catalogue admits Photos (the **Order** rule at the top).
+  window)** before Drive's notes make sense — submit Drive after Control is live. The same holds for Photos and
+  Calendar, and more strictly: their Control must also be the version whose catalogue admits them (the **Order** rule
+  at the top).
 
 ## 8. The Windows App Runtime dependency
 

@@ -8,7 +8,7 @@
 # See docs/how-to/run-the-relay.md ("Shipping an image").
 
 # ---- build stage: assemble the Ktor fat jar ----
-FROM eclipse-temurin:21-jdk AS build
+FROM eclipse-temurin:21-jdk@sha256:a23dfdaf46f0fed2a5332565fe504fc02cfe0149ca68f6a58722ab96020cf68d AS build
 WORKDIR /src
 
 # Copy the whole repo (multi-module Gradle). .dockerignore prunes build outputs / .git /
@@ -43,7 +43,7 @@ RUN chmod +x ./gradlew && ./gradlew --no-daemon :sync-relay-server:buildFatJar
 # to ship a relay image. The jar is Java bytecode and architecture-independent, so nothing in it
 # actually needs amd64 execution; build it natively, then assemble an image whose only steps are
 # COPY and metadata.
-FROM eclipse-temurin:21-jre AS base
+FROM eclipse-temurin:21-jre@sha256:29a28010cbba870b62ada5c495c258393aef8476c9ba886059de4901024bbd6b AS base
 WORKDIR /app
 
 # Documentary; the relay actually binds $PORT (default 8080) via RelayConfig.fromEnv().

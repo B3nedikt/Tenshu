@@ -61,8 +61,32 @@ class IndexProgressHolder {
         _progress.update { current -> current?.copy(done = done) }
     }
 
+    private val _finishedPasses = MutableStateFlow(0L)
+
+    /**
+     * How many passes have ended in this process. ⚠ A count, not the present→absent edge of
+     * [progress]: a pass that starts and ends between two looks leaves [progress] where it was, but
+     * still moves this. ⚠ One pass may move it twice (the indexer's own end, then the runner's).
+     */
+    val finishedPasses: StateFlow<Long> = _finishedPasses.asStateFlow()
+
+    private val _completedPasses = MutableStateFlow(0L)
+
+    /**
+     * How many passes went through the whole library in this process, to its end. ⚠⚠ Not
+     * [finishedPasses]: that one also counts a pass that was stopped, deferred or cancelled, and a batch
+     * of new arrivals. Moves before [finish] clears the runner's bar.
+     */
+    val completedPasses: StateFlow<Long> = _completedPasses.asStateFlow()
+
+    /** The running pass went through the whole library. ⚠ [finish] is still owed. */
+    fun completed() {
+        _completedPasses.update { it + 1 }
+    }
+
     /** The pass ended — successfully, refused, or paused. ⚠ Always called, or the bar never clears. */
     fun finish() {
         _progress.value = null
+        _finishedPasses.update { it + 1 }
     }
 }

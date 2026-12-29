@@ -20,12 +20,19 @@ jobs:
     # ⚠ A hang must not hold the runner for hours: the full `check` takes ~30 min here.
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
       # The machine-wide gate lock every local gate script queues on (scripts/lib/gate-lock.sh),
       # incl. the self-deadlock when a caller wraps a script in lockf/flock by hand.
       - name: Gate lock
         run: bash scripts/test_gate_lock.sh
+
+      # Every action and base image is pinned to a hash (docs/how-to/update-dependencies.md). Here
+      # because this workflow has no path filter: any workflow or Dockerfile can lose a pin.
+      - name: Pinned actions and base images
+        run: |
+          python3 scripts/refresh-pins.py
+          python3 scripts/test_refresh_pins.py
 
       # ⚠⚠ TWO JDKs. The second is a PIN, not a fix — read why before removing it.
       #
@@ -52,7 +59,7 @@ jobs:
       # configures cleanly once a 25 is present. So the pin is exactly what stands between a
       # foojay outage and every Gradle lane failing before a single task runs.
       - name: Set up JDK 25 (desktop FFM toolchain) + JDK 17 (daemon + shared modules)
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
         with:
           java-version: |
             25
@@ -64,7 +71,7 @@ jobs:
       # `cache: gradle`, which kept dependencies only. ⚠ By default only the default branch WRITES
       # the cache; PRs read it — so a run on master is what warms it.
       - name: Set up Gradle (dependency + build cache)
-        uses: gradle/actions/setup-gradle@v5
+        uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
 
       # ⚠ setup-java installs into the hosted tool cache, which is NOT a location Gradle's
       # toolchain auto-detection scans — so the 25 above is invisible to `launcherFor` without
@@ -117,7 +124,7 @@ jobs:
 
       - name: Upload Test Report
         if: failure()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: unit-test-report
           path: "**/build/reports/tests/**"

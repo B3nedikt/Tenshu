@@ -113,9 +113,9 @@ itself.
 
 ### Which apps the gate builds, and why not all of them
 
-The built set is Control + Drive + Maps + Home + Calendar + Timeline + Mia + Photos. ⚠⚠ **Add a
-new first-party app the day it exists.** Four apps have already taught this lesson, each a
-different half of it:
+The built set is Control + Drive + Maps + Home + Calendar + Timeline + Mia + Photos + Mail.
+⚠⚠ **Add a new first-party app the day it exists.** Four apps have already taught this lesson,
+each a different half of it:
 
 * **Calendar** was absent, which is why CA-1…CA-4 shipped with Calendar never wired into
   Control at all — unit-green code that could not have worked on a device, found four phases
@@ -130,6 +130,11 @@ different half of it:
   `FileService` version bump, which makes it the app most likely to be caught out of lockstep,
   and a Photos whose client is mis-wired shows an **empty grid** rather than crashing: exactly
   the silent failure this gate exists to catch.
+* **Mail** (internal, in no release) joined the day its Android shell did
+  (`mail-private-email-service.md` §3.9). ⚠ It has no Play key, so Control admits it only
+  because both debug builds carry the same machine's debug key
+  (`FirstPartySigning.UNLISTED_PACKAGES`): a Mail that says Control cannot be reached is a refused
+  caller first, which Control logs as `ProxyService: Refused Binder caller`.
 
 ⚠⚠ **But at least one first-party app must always stay un-built** (Fit and Contacts today).
 An app the gate reinstalls is current by construction and can never be caught out of step, so

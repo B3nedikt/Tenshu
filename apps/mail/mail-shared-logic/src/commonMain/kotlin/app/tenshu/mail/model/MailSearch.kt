@@ -1,6 +1,7 @@
 package app.tenshu.mail.model
 
 import org.tenshu.mail.MailFolder
+import org.tenshu.mail.MailLabel
 
 /** One message as search reads it: what a listing shows, plus the plain-text body on its row. */
 data class MailSearchEntry(
@@ -12,6 +13,18 @@ data class MailSearchEntry(
 /** One search result: a conversation row as [folder] lists it. Opening it opens it in [folder]. */
 data class MailSearchResult(val folder: String, val conversation: MailConversation)
 
+/** A chip under the search field: a message matches only if it also has this property. */
+enum class MailSearchFilter {
+    /** Not read yet. */
+    UNREAD,
+
+    /** Carries the Starred label. */
+    STARRED,
+
+    /** Has at least one attachment. */
+    ATTACHMENT,
+}
+
 /**
  * Device-local mail search (`docs/proposals/mail-private-email-service.md` §3.9, *Search*).
  *
@@ -21,6 +34,9 @@ data class MailSearchResult(val folder: String, val conversation: MailConversati
  * somewhere in it: the name and address of the sender and of every To and Cc recipient (not Bcc),
  * the subject, the preview and the plain-text body. A term may occur in a different field from the next one, as in Proton.
  * Matching is a substring test after [fold]: case and the common Latin diacritics are ignored.
+ *
+ * Each [MailSearchFilter] chosen narrows the matches further: a message must have every one of
+ * them. ⚠ The filters refine a query and never stand alone: no terms still matches nothing.
  *
  * ⚠ The preview is searched as well as the body, so a message whose row carries no body still
  * matches on its first 200 characters.
@@ -56,10 +72,14 @@ object MailSearch {
     }
 
     /** The results for [query] over [entries]. ⚠ Empty for a blank query, never "everything". */
-    fun results(entries: List<MailSearchEntry>, query: String): List<MailSearchResult> {
+    fun results(
+        entries: List<MailSearchEntry>,
+        query: String,
+        filters: Set<MailSearchFilter> = emptySet(),
+    ): List<MailSearchResult> {
         val terms = terms(query)
         if (terms.isEmpty()) return emptyList()
-        val hits = entries.filter { matches(it, terms) }.map { it.summary }
+        val hits = entries.filter { matches(it, terms) && passes(it.summary, filters) }.map { it.summary }
         if (hits.isEmpty()) return emptyList()
         // Each row is built from its own thread's messages only: the cost is the hits' threads,
         // not every folder that holds a hit.
@@ -78,14 +98,23 @@ object MailSearch {
             .sortedWith(compareByDescending<MailSearchResult> { it.conversation.latest.atEpochMs }.thenBy { it.folder }.thenBy { it.conversation.key })
     }
 
+    /** Whether [message] has every one of [filters]. */
+    fun passes(message: MailMessageSummary, filters: Set<MailSearchFilter>): Boolean = filters.all { filter ->
+        when (filter) {
+            MailSearchFilter.UNREAD -> !message.read
+            MailSearchFilter.STARRED -> MailLabel.STARRED in message.labels
+            MailSearchFilter.ATTACHMENT -> message.attachmentCount > 0
+        }
+    }
+
     /**
-     * The folder a thread's result opens in: that of its newest match outside Trash (in Trash only
+     * The folder a thread's result opens in: that of its newest match outside Spam and Trash (there only
      * if every match is). A match in Sent opens in the thread's Inbox, Archive or other folder row
      * when it has one, because that row counts the user's own messages too and shows the whole
      * conversation; the Sent row shows only what was sent.
      */
     private fun folderFor(thread: List<MailMessageSummary>, matched: List<MailMessageSummary>): String {
-        val live = matched.filter { it.folder != MailFolder.TRASH }.ifEmpty { matched }
+        val live = matched.filter { it.folder != MailFolder.TRASH && it.folder != MailFolder.SPAM }.ifEmpty { matched }
         val newest = live.maxWith(NEWEST)
         if (newest.folder != MailFolder.SENT) return newest.folder
         val borrowing = thread.filter { it.folder !in SHOWS_ONLY_ITS_OWN }
@@ -95,7 +124,7 @@ object MailSearch {
     private val NEWEST = compareBy<MailMessageSummary> { it.atEpochMs }.thenBy { it.messageId }
 
     /** Folders whose row does not count a message from Sent. */
-    private val SHOWS_ONLY_ITS_OWN = setOf(MailFolder.SENT, MailFolder.DRAFTS, MailFolder.TRASH)
+    private val SHOWS_ONLY_ITS_OWN = setOf(MailFolder.SENT, MailFolder.DRAFTS, MailFolder.SPAM, MailFolder.TRASH)
 
     /**
      * Lower-cases and strips the diacritics of Latin-script languages, so `zoe` finds `Zoë` and

@@ -7,12 +7,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.tenshu.core.Data
 import org.tenshu.core.TResult
-import org.tenshu.core.TaskHandle
 import org.tenshu.core.common.TenshuClient
 import org.tenshu.core.file.system.replaceSourceFile
-import org.tenshu.core.file.system.replaceSourceFileBackground
 import org.tenshu.core.file.system.uploadSourceFile
-import org.tenshu.core.file.system.uploadSourceFileBackground
 import org.tenshu.file.client.fileService
 import org.tenshu.files.util.ContentProviderUtil
 
@@ -94,6 +91,7 @@ class AndroidFilesRepositoryPlatformDelegate(
                 parentPath = parentPath,
                 fileName = fileName,
                 uri = uriString,
+                sourceModifiedAt = ContentProviderUtil.getSourceDateMillis(context, uriString.toUri()),
             )
     }
 
@@ -108,34 +106,5 @@ class AndroidFilesRepositoryPlatformDelegate(
                 foldPlatformContentHash { buffer -> stream.read(buffer) }
             }
         }.getOrNull()
-    }
-
-    override suspend fun uploadPlatformFileCancellable(
-        client: TenshuClient,
-        parentPath: String,
-        fileName: String,
-        uriString: String
-    ): TaskHandle<Data?> = withContext(Dispatchers.IO) {
-        client.fileService.defaultFileSystem
-            .uploadSourceFileBackground(
-                parentPath = parentPath,
-                fileName = fileName,
-                uri = uriString,
-                sourceModifiedAt = ContentProviderUtil.getSourceDateMillis(context, uriString.toUri()),
-            )
-    }
-
-    override suspend fun replacePlatformFileCancellable(
-        client: TenshuClient,
-        parentPath: String,
-        fileName: String,
-        uriString: String
-    ): TaskHandle<Data?> = withContext(Dispatchers.IO) {
-        client.fileService.defaultFileSystem
-            .replaceSourceFileBackground(
-                parentPath = parentPath,
-                fileName = fileName,
-                uri = uriString,
-            )
     }
 }

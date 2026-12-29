@@ -199,8 +199,9 @@ lesen. Wenn Fit unter **Profil** → **Datenquellen** einen Hinweis zu Google Fi
 Für deine älteren Google-Fit-Trainings importierst du einen Export aus Google Takeout.
 :::
 
-Lade deine Google-Fit-Daten über Google Takeout herunter. Gehe dann zu **Profil** →
-**Stapelimport** → **Google Takeout**, tippe auf **Erneut importieren** und wähle die .zip-Datei.
+Lade deine Google-Fit-Daten über Google Takeout herunter. Wähle dann die .zip-Datei: auf iPhone und iPad unter
+**Profil** → **Datei importieren** → **Datei auswählen**, auf Android unter **Profil** →
+**Stapelimport** → **Google Takeout** → **Erneut importieren**.
 Du kannst auch eine einzelne .gpx- oder .tcx-Trainingsdatei wählen.
 
 ### Mein anderes Gerät zeigt meine Trainings nicht

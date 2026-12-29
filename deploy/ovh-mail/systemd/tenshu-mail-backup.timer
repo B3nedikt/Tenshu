@@ -1,0 +1,10 @@
+[Unit]
+Description=Nightly Tenshu mail registry backup
+
+[Timer]
+# 03:57 UTC, after the relay's 03:17 and commerce's 03:42, so the three do not upload at once.
+OnCalendar=*-*-* 03:57:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

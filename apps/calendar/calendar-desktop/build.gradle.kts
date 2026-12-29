@@ -44,7 +44,7 @@ kotlin {
                 implementation(libs.savedstate)
                 implementation(libs.savedstate.compose)
                 implementation(libs.kotlinx.coroutines.swing)
-                implementation("org.slf4j:slf4j-simple:2.0.19")
+                implementation("org.slf4j:slf4j-simple:2.0.20")
             }
         }
     }
@@ -82,11 +82,37 @@ val PEER_GATE_JVM_ARGS = listOf(
 
 // jpackage embeds `javaHome`, defaulting to the Gradle daemon's JVM — point it at the FFM toolchain,
 // resolved tolerantly (`:control-desktop` explains why a missing 25 must not fail configuration).
-val ffmRuntime: String? = runCatching {
-    javaToolchains
-        .launcherFor { languageVersion.set(JavaLanguageVersion.of(FFM_JDK)) }
-        .get().metadata.installationPath.asFile.absolutePath
-}.getOrNull()
+// ⚠ `-Ptenshu.jpackageJavaHome` overrides the pick for a machine whose only JDK 25 is the JBR, which has
+// no `jpackage` — see the same block in control-desktop/build.gradle.kts.
+val ffmRuntime: String? =
+    ((project.findProperty("tenshu.jpackageJavaHome") as String?) ?: System.getenv("TENSHU_JPACKAGE_JAVA_HOME"))
+        ?.takeIf { it.isNotBlank() }
+        ?: runCatching {
+            javaToolchains
+                .launcherFor { languageVersion.set(JavaLanguageVersion.of(FFM_JDK)) }
+                .get().metadata.installationPath.asFile.absolutePath
+        }.getOrNull()
+
+val desktopMarketingVersion = "1.0.9"
+
+// Windows MSIX (desktop-windows-port.md §5.2): `:calendar-desktop:packageMsix`; the Store build is
+// docs/how-to/windows-store-submission.md. The identity name is Partner Center's Package/Identity/Name (Store ID
+// 9NPQ42J9X7DS, reserved 2026-12-18), and must equal Calendar's ClientBinding.WindowsPackage in BundledAppCatalogue,
+// or Control's peer gate will not admit this package, and WINDOWS_STORE_IDS' key in WindowsStoreRoutes, or the
+// update prompt loses its Store page (packageMsix checks both pins).
+extra["tenshu.msix.identityName"] = "62647B3nedikt.TenshuCalendar"
+extra["tenshu.msix.identityReserved"] = true
+extra["tenshu.msix.identityPins"] = listOf(
+    "apps/control/control-shared-logic/src/commonMain/kotlin/app/tenshu/control/data/BundledAppCatalogue.kt",
+    "ui/ui-core/src/desktopMain/kotlin/app/tenshu/ui/storage/WindowsStoreRoutes.kt",
+)
+extra["tenshu.msix.displayName"] = "Tenshu Calendar"
+extra["tenshu.msix.appId"] = "Calendar"
+extra["tenshu.msix.executable"] = "TenshuCalendar"
+extra["tenshu.msix.version"] = desktopMarketingVersion
+// The MSIX twin of `fileAssociation("text/calendar", "ics", …)` below: Open with → Tenshu Calendar for a .ics.
+extra["tenshu.msix.fileTypes"] = listOf("ics|text/calendar|iCalendar file")
+apply(from = rootProject.file("gradle/desktop-msix.gradle.kts"))
 
 compose.desktop {
     application {
@@ -100,7 +126,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Pkg)
             packageName = "TenshuCalendar"
-            packageVersion = "1.0.7"
+            packageVersion = desktopMarketingVersion
 
             // ⚠⚠ `CalendarDateFormat` needs `jdk.localedata` in the jlinked runtime, or a German launch
             // of the packaged app reads "Nov 2026" (CLDR root). The root build script adds it to every

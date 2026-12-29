@@ -32,10 +32,14 @@ import org.tenshu.sync.proxy.SyncHealthHolder
  *                 pushing, so without it the tray reads SYNCED for as long as it is fenced.
  *  - [OFFLINE]    the relay was unreachable on the last attempt.
  *  - [SYNCING]    a drain/pull is in flight, or blocks are queued to push.
+ *  - [UPDATE_PENDING] idle, with one or more services held: their new rows wait for a Control
+ *                 update while everything else is up to date
+ *                 (`core-schema-fence-relaxation.md` §4.6). It takes [SYNCED]'s place and
+ *                 nothing else's, so a partly held device never reads as plainly synced.
  *  - [SYNCED]     idle and up to date.
  */
 enum class SyncStateCode {
-    DISABLED, LOCKED, PAUSED, DIVERGENCE, NEEDS_UPDATE, OFFLINE, SYNCING, SYNCED
+    DISABLED, LOCKED, PAUSED, DIVERGENCE, NEEDS_UPDATE, OFFLINE, SYNCING, UPDATE_PENDING, SYNCED
 }
 
 /**
@@ -97,6 +101,7 @@ fun syncStateCode(
     online: Boolean,
     syncing: Boolean,
     pendingBlockCount: Int,
+    servicesHeld: Boolean = false,
 ): SyncStateCode = when {
     !enabled -> SyncStateCode.DISABLED
     locked -> SyncStateCode.LOCKED
@@ -105,6 +110,7 @@ fun syncStateCode(
     schemaFenced -> SyncStateCode.NEEDS_UPDATE
     !online -> SyncStateCode.OFFLINE
     syncing || pendingBlockCount > 0 -> SyncStateCode.SYNCING
+    servicesHeld -> SyncStateCode.UPDATE_PENDING
     else -> SyncStateCode.SYNCED
 }
 
@@ -213,6 +219,8 @@ class ControlSyncState(
             online = health.online,
             syncing = health.isSyncing,
             pendingBlockCount = health.pendingBlockCount,
+            // `null` (not yet evaluated) reads as nothing held, as for the fence above.
+            servicesHeld = !syncHealthHolder.observeSchemaHold().value.isNullOrEmpty(),
         )
         return mapOf(
             "state" to state.name,

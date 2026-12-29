@@ -174,6 +174,8 @@ fun Route.configureRecoveryRouting(
                 return@post
             }
 
+            // ⚠⚠ No device cap here (T-R-19 (a)). One stolen device can fill the realm through its own admissions, and
+            // recovery is then the owner's only way in, and to a device that can revoke the rest.
             // Admission successful: register the new device's public key. Subsequent JWT-
             // authenticated requests from this device will verify against this entry.
             // §5b R3: record WHEN this admission was authored, so a removal authored before the recovery

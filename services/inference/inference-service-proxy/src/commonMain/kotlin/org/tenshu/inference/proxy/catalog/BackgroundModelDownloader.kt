@@ -655,6 +655,38 @@ class BackgroundModelDownloader(
     /** ⚠ Wi-Fi only (D6): the choice to use cellular data is [download]'s second parameter. */
     override suspend fun download(modelId: String): InstalledModelData = download(modelId, allowsCellular = false)
 
+    override suspend fun download(modelId: String, allowsCellular: Boolean): InstalledModelData =
+        download(modelId, allowsCellular) {}
+
+    override val holdsToWifi: Boolean get() = true
+
+    override val cancels: Boolean get() = true
+
+    /**
+     * What the journal names. ⚠⚠ A process that has not read it yet knows of **no** download, which
+     * is not *none*: the first look is asked for and waited on (bounded), and if it still has not
+     * happened, the answer is *cannot tell* ([ModelTransfersUnknownException]), never an empty list.
+     */
+    override suspend fun downloadsUnderWay(): List<JournalledModelDownload> {
+        // ⚠ Looked at again while waiting: a look that found the lock taken is not made by itself,
+        // and the step holding it may end without reading the journal.
+        val view = kotlinx.coroutines.withTimeoutOrNull(JOURNAL_LOOK_WAIT_MS) {
+            var seen = journalNow()
+            while (seen == ModelDownloadJournalView.NotLookedYet) {
+                lookAtTheJournalOnce()
+                seen = journalNow()
+                if (seen == ModelDownloadJournalView.NotLookedYet) kotlinx.coroutines.delay(JOURNAL_LOOK_RETRY_MS)
+            }
+            seen
+        } ?: throw ModelTransfersUnknownException()
+        return when (view) {
+            is ModelDownloadJournalView.Read -> view.named.values.toList()
+            // ⚠⚠ Unreadable is *cannot tell*, never *none*: it may name a download the screen would miss.
+            is ModelDownloadJournalView.Unreadable -> throw ModelTransfersUnknownException()
+            ModelDownloadJournalView.NotLookedYet, ModelDownloadJournalView.Retired -> emptyList()
+        }
+    }
+
     /**
      * Downloads [modelId] and returns the record the store committed.
      *
@@ -1044,7 +1076,7 @@ class BackgroundModelDownloader(
      *
      * @throws ModelDownloadJournalUnreadableException and then nothing was cancelled.
      */
-    suspend fun cancel(modelId: String) {
+    override suspend fun cancel(modelId: String) {
         // ⚠⚠ Counted when the cancel is ASKED FOR, before it waits for the lock: a download
         // still fetching its catalog is what the user cancelled, and it has no record for the
         // step below to find. And by the same order, a download asked for after this line is
@@ -1839,6 +1871,11 @@ class BackgroundModelDownloader(
         const val DEFAULT_DOWNLOADS_DIR: String = "inference/downloads"
         const val JOURNAL_FILE: String = "journal.json"
         const val DELIVERED_SUFFIX: String = ".delivered"
+
+        /** How long [downloadsUnderWay] waits for the journal's first look before saying it cannot tell. */
+        const val JOURNAL_LOOK_WAIT_MS: Long = 10_000L
+
+        private const val JOURNAL_LOOK_RETRY_MS: Long = 100L
         private const val TORN_DOWN: String = "This runtime was torn down; the download goes on in the next one."
         private const val REF_DIGEST_CHARS: Int = 16
         private const val REF_WIFI_ONLY: String = "wifi"

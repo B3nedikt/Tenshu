@@ -25,6 +25,9 @@ DB_CONTAINER=${DB_CONTAINER:-commerce-service-db-1}
 DB_NAME=${DB_NAME:-commerce}
 DB_USER=${DB_USER:-commerce}
 WORK=${WORK:-/var/tmp/commerce-backup}
+# Kept free on that disk beyond the dump and its gzip: a backup that fills it takes the service down, one that fails
+# says so (box-health.md).
+MIN_FREE_MIB=${MIN_FREE_MIB:-512}
 LOG=${LOG:-/var/log/tenshu-commerce-backup.log}
 
 exec >>"$LOG" 2>&1
@@ -41,13 +44,19 @@ ping_health() {
   curl -fsS -m 10 --retry 3 -o /dev/null "${BACKUP_PING_URL}$1" || echo "  (health ping failed)"
 }
 # Set before the env file is read, so a missing or incomplete deploy.env reports /fail too.
-trap 'status=$?; rm -rf "$WORK"; if [ "$status" -eq 0 ]; then ping_health ""; else ping_health /fail; fi' EXIT
+# ⚠⚠ systemd ends a run that takes too long with TERM, and a closed terminal one by hand with HUP. Without this line the
+# next trap sees the status of the last command that finished, which is 0, and reports a hung backup as a good one.
+trap 'exit 143' TERM HUP INT
+# ⚠⚠ Deleted at the end, so only ever a folder of this script's own, never $WORK: that can be set to a whole disk.
+RUN_DIR=
+trap 'status=$?; [ -z "$RUN_DIR" ] || rm -rf "$RUN_DIR"; if [ "$status" -eq 0 ]; then ping_health ""; else ping_health /fail; fi' EXIT
 echo "=== $(date -u +%Y-%m-%dT%H:%M:%SZ) starting ==="
 
 set -a
 # shellcheck source=/dev/null
 . "$ENV_FILE"
 set +a
+RUN_DIR="${WORK%/}/tenshu-backup-run"
 : "${BACKUP_S3_ENDPOINT:?BACKUP_S3_ENDPOINT unset in $ENV_FILE}"
 : "${BACKUP_S3_BUCKET:?BACKUP_S3_BUCKET unset in $ENV_FILE}"
 : "${BACKUP_S3_REGION:?BACKUP_S3_REGION unset in $ENV_FILE}"
@@ -66,7 +75,7 @@ set +a
 # (deploy/scaleway-backup-access grants it on the primary bucket only — the second region is never listed).
 RESET_EPOCH_FILE=${RESET_EPOCH_FILE:-/opt/tenshu/reset-epoch}
 upload() {
-python3 - "$1" "$2" "$3" "commerce-db/" "$RESET_EPOCH_FILE" <<'PY'
+python3 -I - "$1" "$2" "$3" "commerce-db/" "$RESET_EPOCH_FILE" <<'PY'
 import base64, hashlib, os, sys, boto3
 from botocore.config import Config
 src, key, target, prefix, epoch_file = sys.argv[1:6]
@@ -131,8 +140,19 @@ PY
 }
 
 STAMP=$(date -u +%Y%m%dT%H%M%SZ)
-DUMP="$WORK/commerce-$STAMP.dump"
-mkdir -p "$WORK"
+DUMP="$RUN_DIR/commerce-$STAMP.dump"
+# What a run left that was killed outright: a dump nobody encrypted.
+rm -rf "$RUN_DIR"
+mkdir -p "$RUN_DIR"
+
+DB_MIB=$(docker exec "$DB_CONTAINER" psql -tAqU "$DB_USER" -d "$DB_NAME" -c "SELECT pg_database_size(current_database()) / 1048576" | tr -d '[:space:]')
+case "$DB_MIB" in ''|*[!0-9]*) echo "  FAILED: the size of the database reads '${DB_MIB}'"; exit 1 ;; esac
+FREE_MIB=$(df -Pm "$RUN_DIR" | awk 'NR==2 {print $4}')
+NEED_MIB=$(( DB_MIB * 2 + MIN_FREE_MIB ))
+if [ "$FREE_MIB" -lt "$NEED_MIB" ]; then
+  echo "  FAILED: $WORK has ${FREE_MIB} MiB free and the dump needs ${NEED_MIB}: free the disk (docker image prune -a), or set WORK to another disk"
+  exit 1
+fi
 
 docker exec "$DB_CONTAINER" pg_dump -U "$DB_USER" -Fc "$DB_NAME" > "$DUMP" || {
   echo "  FAILED: pg_dump did not complete"; exit 1; }

@@ -45,8 +45,11 @@ These are properties of the design, not aspirations. Each is enforced in code an
    device identity; it never receives images, templates, or names in a readable form. This is a
    standing architectural rule, not a configuration.
 4. **Consent is twice-gated and defaults to off.** The capability requires a realm-level switch
-   *and* a per-device switch, both defaulting to "no". It is offered only in Settings and
-   **never during onboarding**. Consent is re-read per photograph, so a withdrawal stops a running
+   *and* a per-device switch, both defaulting to "no". It is offered in Settings and, since
+   2026-12-18 (`photos-feature-onboarding.md` OB-D4, decided by the maintainer as counsel), in
+   Photos' first-run sheet **unticked**, with where face data lives and that turning it off deletes
+   it stated in the row. Nothing is turned on unless the user ticks it. Consent is re-read per
+   photograph, so a withdrawal stops a running
    pass rather than taking effect at the next one. With no consent, the photograph's bytes are never
    read.
 5. **Scope is the user's own library on the user's own device.** There is no camera, no live

@@ -22,6 +22,7 @@ import org.tenshu.core.common.proxy.LocalClientConnection
 import org.tenshu.core.common.proxy.forwardStreamElementsInOrder
 import org.tenshu.core.common.proxy.LocalTaskExecutor
 import org.tenshu.core.common.proxy.ProxyGateway
+import org.tenshu.core.common.schema.currentApiVector
 import org.tenshu.core.common.schema.currentVersionVector
 import org.tenshu.core.common.proxy.SchemaRegistry
 import org.tenshu.core.common.proxy.TraitResolverImpl
@@ -123,6 +124,10 @@ class TestProxy(
         override fun deleteFile(filePath: String) {
             files.remove(filePath)
         }
+
+        val incoming = org.tenshu.core.common.proxy.InMemoryIncomingFiles { toPath, bytes -> writeRawByteArray(toPath, bytes) }
+
+        override fun incomingFiles(): org.tenshu.core.common.proxy.IncomingFiles = incoming
 
         // As faithful, for the same reason: the interface default answers `false` and deletes nothing.
         override fun deleteTree(directoryPath: String): Boolean {
@@ -256,7 +261,7 @@ class TestProxy(
      */
     fun admitSchemaSession(clientId: String) {
         clientRegistry.getSessionContext(clientId).sessionAnnouncement.announcedVector =
-            schemaRegistry.currentVersionVector(tContext)
+            schemaRegistry.currentApiVector(tContext)
     }
 
     /**

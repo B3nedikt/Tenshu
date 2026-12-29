@@ -56,6 +56,8 @@ class AdmissionRevokeRoutingTest {
         expectedStatus: HttpStatusCode,
         expectedRecords: Int,
         seedRealm: Boolean = true,
+        onRecord: Int = 0,
+        diskFloor: org.tenshu.sync.relay.storage.DiskFloor? = null,
     ) = testApplication {
         val realmStore = RealmStore().apply {
             if (seedRealm) {
@@ -63,12 +65,18 @@ class AdmissionRevokeRoutingTest {
             }
         }
         val store = AdmissionRevocationStore()
+        repeat(onRecord) { n ->
+            store.appendRevocation(
+                org.tenshu.sync.relay.mailbox.AdmissionRevocationRegistry.RevocationRecord(ownerId, "made-up-$n", 1, 1, ByteArray(64), a33Key),
+            )
+        }
         application {
             testModule(
                 config = RelayConfig(devMode = true, bindHost = "127.0.0.1", port = 8080),
                 knownDevices = KnownDevicesStore(),
                 realmStore = realmStore,
                 admissionRevocationStore = store,
+                diskFloor = diskFloor,
             )
         }
 
@@ -83,6 +91,16 @@ class AdmissionRevokeRoutingTest {
     @Test
     fun masterSignedRevocation_isAppended() =
         runCase(body(), HttpStatusCode.NoContent, expectedRecords = 1)
+
+    /** ⚠⚠ A client sends such a revocation once, so the few a real realm has must get through. */
+    @Test
+    fun underHalfTheDiskFloor_aRealmsFirstRevocationsAreStillTaken() {
+        val full = org.tenshu.sync.relay.storage.DiskFloor(1, volumeBytes = { 0 })
+        val most = org.tenshu.sync.relay.mailbox.MAX_REVOCATIONS_UNDER_HALF_THE_FLOOR
+        runCase(body(), HttpStatusCode.NoContent, expectedRecords = most, onRecord = most - 1, diskFloor = full)
+        runCase(body(), HttpStatusCode.InsufficientStorage, expectedRecords = most, onRecord = most, diskFloor = full)
+        runCase(body(deviceId = "made-up-0"), HttpStatusCode.NoContent, expectedRecords = most, onRecord = most, diskFloor = full)
+    }
 
     @Test
     fun nonMasterSignature_returns401_andIsNotAppended() =
@@ -127,6 +145,21 @@ class AdmissionRevokeRoutingTest {
     @Test
     fun malformedBody_returns400() =
         runCase("""{"ownerId": "$ownerId"}""", HttpStatusCode.BadRequest, expectedRecords = 0)
+
+    /** ⚠ The realm's own master picks the id, and the row is for ever. */
+    @Test
+    fun anIdNoDeviceCouldHave_returns400() {
+        for (id in listOf("", "a b", "x".repeat(MAX_PAIRING_REQUEST_FIELD_LENGTH + 1))) {
+            runCase(body(deviceId = id), HttpStatusCode.BadRequest, expectedRecords = 0)
+        }
+    }
+
+    /** ⚠ A `204` here would tell the owner that a revocation nobody stored is in force. */
+    @Test
+    fun aFullList_answers429() {
+        val full = org.tenshu.sync.relay.mailbox.MAX_REVOCATIONS_PER_REALM
+        runCase(body(), HttpStatusCode.TooManyRequests, expectedRecords = full, onRecord = full)
+    }
 
     /** B1: a revocation names an Ed25519 key — 31 bytes is not one. */
     @Test

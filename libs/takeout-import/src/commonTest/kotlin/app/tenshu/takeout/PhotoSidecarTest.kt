@@ -100,4 +100,40 @@ class PhotoSidecarTest {
         assertNull(sidecar(""))
         assertNull(sidecar("""{ "photoTakenTime": { "timestamp": "not a number" } }"""))
     }
+
+    // ── the caption (`photos-embedded-captions.md` CAP-D7) ────────────────────────────────────
+
+    @Test
+    fun theDescriptionIsTheCaption_withItsEscapesDecoded() {
+        val parsed = sidecar(
+            """{ "title": "IMG_1.jpg", "description": "Oma\u0027s 80th \u2013 \"Linz\"\nGarden", "photoTakenTime": { "timestamp": "1612345678" } }""",
+        )!!
+        assertEquals("Oma's 80th \u2013 \"Linz\"\nGarden", parsed.description)
+    }
+
+    /** ⚠ Takeout writes `""` for every photo with none. */
+    @Test
+    fun aBlankDescriptionIsNone() {
+        assertNull(sidecar("""{ "description": "  ", "photoTakenTime": { "timestamp": "1612345678" } }""")!!.description)
+    }
+
+    /** ⚠ A description alone is worth keeping: a photo with no time or place can still have one. */
+    @Test
+    fun aDescriptionAloneIsASidecar() {
+        assertEquals("Lake", sidecar("""{ "title": "x.jpg", "description": "Lake" }""")?.description)
+    }
+
+    /** ⚠⚠ Only the photo's own: a nested object's `description` is some other thing's. */
+    @Test
+    fun aNestedDescriptionIsNotTheCaption() {
+        val parsed = sidecar(
+            """{ "googlePhotosOrigin": { "description": "uploaded from web" }, "photoTakenTime": { "timestamp": "1612345678" } }""",
+        )!!
+        assertNull(parsed.description)
+    }
+
+    @Test
+    fun anEmojiInTheDescriptionSurvives() {
+        assertEquals("Sunset \uD83C\uDF05", sidecar("""{ "description": "Sunset \uD83C\uDF05" }""")?.description)
+    }
 }

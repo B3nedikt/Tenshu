@@ -293,6 +293,49 @@ class AccountErasureSchemaTest {
         assertTrue(files.exists("$CLOSED/ref-$CLOSED"), "and no byte was touched")
     }
 
+    /** ⚠⚠ In one transaction it would need as much free disk as the log is large, and the full disk is when it is needed. */
+    @Test
+    fun aLargeLog_isErasedInSteps_soTheWalStaysSmall() {
+        val relay = Relay()
+        seedOwner(relay, OPEN)
+        val openBefore = countsFor(OPEN)
+        db.withConnection { conn ->
+            for (table in listOf("sync_block", "delete_block")) {
+                val extra = if (table == "sync_block") "" else ", target_entity_type, target_entity_id_hash"
+                val values = if (table == "sync_block") "" else ", 't', 'h'"
+                conn.createStatement().use {
+                    it.execute(
+                        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 40) INSERT INTO $table(seq, owner_id, block_id, " +
+                            "hlc_physical, envelope$extra) SELECT 1000000 + i, '$CLOSED', 'b' || i, 1, randomblob(1048576)$values FROM n",
+                    )
+                }
+            }
+            conn.createStatement().use { it.execute("PRAGMA wal_checkpoint(TRUNCATE)") }
+        }
+
+        val report = relay.erasure.eraseOwner(CLOSED)
+
+        assertEquals(0, count("sync_block", CLOSED) + count("delete_block", CLOSED))
+        assertTrue(report.rowsErased >= 80, "$report")
+        val walBytes = File("${dbFile.absolutePath}-wal").length()
+        assertTrue(walBytes < 24L * 1024 * 1024, "the log held 80 MiB, the WAL grew to $walBytes bytes")
+        assertEquals(openBefore, countsFor(OPEN))
+    }
+
+    @Test
+    fun aLogErasureThatBreaksOff_isFinishedByTheNextRun() {
+        val relay = Relay()
+        seedOwner(relay, CLOSED)
+        // What a crash after the row transaction leaves.
+        relay.erasure.eraseOwnerRows(CLOSED)
+        assertEquals(0, count("realm", CLOSED) + count("device", CLOSED))
+        assertTrue(count("sync_block", CLOSED) > 0 && count("delete_block", CLOSED) > 0)
+
+        assertTrue(relay.erasure.eraseOwner(CLOSED).rowsErased > 0)
+
+        assertEquals(0, count("sync_block", CLOSED) + count("delete_block", CLOSED))
+    }
+
     @Test
     fun aBlankOwner_isRefusedRatherThanMatchingEverything() {
         val relay = Relay()

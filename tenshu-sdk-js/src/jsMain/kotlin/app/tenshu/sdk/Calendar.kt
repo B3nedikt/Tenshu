@@ -75,6 +75,9 @@ import org.tenshu.preference.client.set
 import org.tenshu.preference.client.setForDevice
 import org.tenshu.preference.preferenceId
 import org.tenshu.preference.value
+import org.tenshu.sync.client.heldServices
+import org.tenshu.sync.client.holdsNow
+import org.tenshu.sync.client.syncService
 import org.tenshu.core.collection.list.getAll
 import org.tenshu.core.collection.list.toList
 import kotlin.js.Promise
@@ -253,6 +256,20 @@ object Calendar {
         observeJob(onError) {
             callback(defaultCalendarResult(realmPref(CalendarPreferences.DefaultCalendarId)))
             realmPrefFlow(CalendarPreferences.DefaultCalendarId).collect { callback(defaultCalendarResult(it)) }
+        }
+
+    /**
+     * Whether this browser holds Calendar: another device saved calendar data with a newer version
+     * than this page's, so nothing of Calendar's can be saved here and what is shown stops at the
+     * last block this page could read (`core-schema-fence-relaxation.md` §4.6). The current answer
+     * first, then every change. A reload that brings the newer page ends it.
+     */
+    fun observeHeld(callback: (Boolean) -> Unit, onError: (String) -> Unit): () -> Unit =
+        observeJob(onError) {
+            val sync = JsRuntime.tenshuClient.syncService
+            // Seeded: the row's relation emits nothing in a store that has never held it.
+            callback(sync.holdsNow(CalendarService.ID))
+            sync.heldServices(listOf(CalendarService.ID)).collect { callback(it.isNotEmpty()) }
         }
 
     /** Makes [calendarId] the default. ⚠ A calendar that does not exist is `not_found`. */

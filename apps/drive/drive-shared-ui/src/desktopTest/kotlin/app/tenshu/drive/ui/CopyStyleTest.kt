@@ -11,7 +11,7 @@ import kotlin.test.assertTrue
  * full stop, a comma, a colon or parentheses instead. A string that is ONLY dashes and spaces is a
  * placeholder glyph and is allowed. Comments are not copy and are not checked. Control holds its
  * catalogue to the same rule in its own `CopyStyleTest`; Drive's iOS status line, written in
- * `DriveBackupSurface`, follows these strings.
+ * `PhotoBackupSurface`, follows these strings.
  */
 class CopyStyleTest {
 

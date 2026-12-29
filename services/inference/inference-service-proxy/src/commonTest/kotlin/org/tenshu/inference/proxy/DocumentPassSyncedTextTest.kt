@@ -302,6 +302,48 @@ class DocumentPassSyncedTextTest {
         )
     }
 
+    /**
+     * A photo's caption (`photos-embedded-captions.md` CAP-D4): the extractor names its layer. ⚠⚠ A
+     * photo with no caption publishes nothing, whichever reader read it: a library of uncaptioned
+     * photos must not become a realm of empty blobs. A captioned one publishes its caption as its
+     * layer, and with OCR, the caption and the OCR text together to the OCR slot.
+     */
+    @Test
+    fun aCaptionIsTheLayerTheExtractorNames_andNoCaptionPublishesNothing() = runTest {
+        val proxy = proxy().apply { consentToTextInImages() }
+        val store = FakeStore()
+        val index = InMemoryTextIndex()
+        val library = FakeLibrary().apply {
+            // The plain caption reader, with and without a caption.
+            put("/lake.jpg", "c1", DocumentText.Extracted("Lake at dawn", FileTextMatch.Sources.TEXT_LAYER, mentionText = "", layerGiven = true, layer = "Lake at dawn"))
+            put("/plain.jpg", "c2", DocumentText.Extracted("", FileTextMatch.Sources.TEXT_LAYER, mentionText = "", layerGiven = true, layer = null))
+            // The OCR reader carrying a caption, and carrying none.
+            put(
+                "/receipt.jpg",
+                "c3",
+                DocumentText.Extracted(
+                    "Team dinner\n\nSUMME 4,48", FileTextMatch.Sources.OCR,
+                    mentionsNeedATotal = true, layerGiven = true, layer = "Team dinner",
+                ),
+            )
+            put("/sign.jpg", "c4", DocumentText.Extracted("EXIT", FileTextMatch.Sources.OCR, mentionsNeedATotal = true, layerGiven = true, layer = null))
+        }
+
+        indexer(index, store).index(proxy.sessionContext, library.completeWalk())
+
+        assertEquals(
+            mapOf(
+                "c1" to "Lake at dawn",
+                "c3" to "Team dinner",
+                "c3/ocr" to "Team dinner\n\nSUMME 4,48",
+                "c4/ocr" to "EXIT",
+            ),
+            store.published.associate { (key, text) -> key to text.text },
+        )
+        assertEquals(setOf("c1"), index.find("dawn"))
+        assertEquals(setOf("c3"), index.find("dinner"))
+    }
+
     /** ⚠⚠ Without `TEXT_IN_IMAGES` here, OCR text is neither published nor read: the layer is. */
     @Test
     fun withoutTextInImages_ocrTextIsNeitherPublishedNorRead() = runTest {
@@ -325,6 +367,49 @@ class DocumentPassSyncedTextTest {
     }
 
     // ── §24.10: OCR text across devices ─────────────────────────────────────────────────────
+
+    /**
+     * ⚠⚠ A photo OCR'd before its caption was read (`photos-embedded-captions.md` §9): the synced
+     * OCR text is from a reader without the caption, so the bytes are read here and the caption
+     * published, not the old text indexed and stamped current. Without the bytes, the old text is
+     * indexed as before.
+     */
+    @Test
+    fun ocrTextFromAReaderWithoutTheCaption_isReadAgainHere_onlyWhileTheBytesAreHere() = runTest {
+        val proxy = proxy().apply { consentToTextInImages(); mark("c1", SyncedText.KIND_OCR); mark("c2", SyncedText.KIND_OCR) }
+        val store = FakeStore().apply {
+            relay["c1/ocr"] = SyncedTextRead.Present(SyncedDocumentText("SUMME 4,48", "imageOcr/1", false))
+            relay["c2/ocr"] = SyncedTextRead.Present(SyncedDocumentText("EXIT", "imageOcr/1", false))
+        }
+        val index = InMemoryTextIndex()
+        val library = FakeLibrary().apply {
+            put(
+                "/receipt.jpg",
+                "c1",
+                DocumentText.Extracted(
+                    "Team dinner\n\nSUMME 4,48", FileTextMatch.Sources.OCR,
+                    mentionText = "SUMME 4,48", layerGiven = true, layer = "Team dinner",
+                ),
+            )
+            put("/elsewhere.jpg", "c2", DocumentText.NotOnDevice)
+        }
+        val reader = ExtractorStamp("imageOcr+caption1", 1)
+        val documents = library.files.map { (path, contentId) ->
+            IndexableDocument(path, contentId, reader, readsPixels = true, rereadsSyncedOcr = { "+caption" !in it }) {
+                library.reads[path] = (library.reads[path] ?: 0) + 1
+                library.texts.getValue(path)
+            }
+        }
+
+        indexer(index, store).index(proxy.sessionContext, DocumentWalk.complete(documents, library.live))
+
+        assertEquals(setOf("c1"), index.find("dinner"))
+        assertEquals(setOf("c2"), index.find("EXIT"), "bytes elsewhere: the synced text, as before")
+        assertEquals(
+            mapOf("c1" to "Team dinner", "c1/ocr" to "Team dinner\n\nSUMME 4,48"),
+            store.published.associate { (key, text) -> key to text.text },
+        )
+    }
 
     /** Another device's OCR text is indexed here as OCR text, even where no reader here takes the file. */
     @Test

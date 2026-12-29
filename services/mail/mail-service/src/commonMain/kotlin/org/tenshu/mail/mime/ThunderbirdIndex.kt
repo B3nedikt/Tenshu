@@ -23,9 +23,34 @@ package org.tenshu.mail.mime
 class ThunderbirdIndex private constructor(
     private val byStoreToken: Map<Long, Row>,
     private val byKey: Map<Long, Row>,
+    private val messageIds: Set<String>,
+    /** Every place in the file a message row names, flags or not. */
+    private val places: Set<Long>,
 ) {
     /** How many messages the index describes. */
     val size: Int get() = byKey.size
+
+    /** The furthest place in the file the index names, `-1` when it names none. */
+    private val lastOffset: Long = places.maxOrNull() ?: -1L
+
+    /**
+     * The message at [offset] with the `Message-ID` [messageId] (without its angle brackets) is
+     * surely one the index no longer describes. In an IMAP account's offline store that is a copy
+     * of mail deleted or moved on the server, kept in the file until Thunderbird compacts it.
+     *
+     * ⚠⚠ Every doubt keeps the message, so mail still on the server is never taken for gone:
+     * - one past the furthest place the index names is mail Thunderbird stored after it last
+     *   saved its index (a crash, a copy taken while it ran, an index cut short);
+     * - one at a place the index names is listed there, whatever its id says;
+     * - one with no id is never gone, nor one whose id any row names, compared without angle
+     *   brackets, a comment after them, white space or case ([normalized]): Thunderbird stores
+     *   the field almost as written, the reader takes its first id.
+     */
+    fun isGone(offset: Long, messageId: String): Boolean {
+        if (offset > lastOffset || offset in places) return false
+        val id = normalized(messageId)
+        return id.isNotEmpty() && id !in messageIds
+    }
 
     /**
      * Thunderbird's flags for the message whose separator line starts at [offset] in the file,
@@ -78,19 +103,33 @@ class ThunderbirdIndex private constructor(
             }
             val byStoreToken = HashMap<Long, Row>()
             val byKey = HashMap<Long, Row>()
+            val messageIds = HashSet<String>()
+            val places = HashSet<Long>()
             for ((id, cells) in rows) {
                 if (id.scope != MESSAGES_SCOPE) continue
+                // `storeToken` is the offset in decimal; profiles from before it keep the same
+                // offset in hexadecimal as `msgOffset` until Thunderbird next touches the row.
+                val offset = cells["storeToken"]?.toLongOrNull() ?: cells["msgOffset"]?.toLongOrNull(16)
+                offset?.let { places += it }
+                // ⚠ A row lists its message whether or not it has flags: only a deleted message's
+                // row, its cells all cut, lists none.
+                cells["message-id"]?.let(::normalized)?.takeIf { it.isNotEmpty() }?.let { messageIds += it }
                 // A row with no flags says nothing: a deleted message's row has its cells cut.
                 // The flags are a 32-bit word written in hexadecimal.
                 val flags = cells["flags"]?.toLongOrNull(16)?.takeIf { it in 0L..0xFFFFFFFFL }?.toInt() ?: continue
                 val row = Row(flags, cells["message-id"].orEmpty())
                 byKey[id.key] = row
-                // `storeToken` is the offset in decimal; profiles from before it keep the same
-                // offset in hexadecimal as `msgOffset` until Thunderbird next touches the row.
-                val offset = cells["storeToken"]?.toLongOrNull() ?: cells["msgOffset"]?.toLongOrNull(16)
                 offset?.let { byStoreToken[it] = row }
             }
-            return ThunderbirdIndex(byStoreToken, byKey)
+            return ThunderbirdIndex(byStoreToken, byKey, messageIds, places)
+        }
+
+        /** A `Message-ID` as compared for [isGone]: its first id, without brackets, space or case. */
+        private fun normalized(messageId: String): String {
+            val unbracketed = messageId.trim().removePrefix("<")
+            val end = unbracketed.indexOf('>')
+            val id = if (end >= 0) unbracketed.substring(0, end) else unbracketed
+            return id.filterNot { it.isWhitespace() }.lowercase()
         }
 
         private val MORK_MAGIC = "// <!-- <mdb:mork:z".encodeToByteArray()
@@ -173,6 +212,8 @@ private class Mork(private val bytes: ByteArray, private val kept: Set<String>) 
                 '(' -> {
                     pos++
                     val id = hex()
+                    // ⚠ Thunderbird breaks a long line between an id and its value.
+                    skipSpace()
                     if (peek() != '=') throw MorkException()
                     pos++
                     val value = literal()
@@ -243,8 +284,9 @@ private class Mork(private val bytes: ByteArray, private val kept: Set<String>) 
         } else {
             val start = pos
             while (peek() != '=' && peek() != '^' && peek() != ')') { if (peek() == null) throw MorkException(); pos++ }
-            text(start, pos)
+            text(start, pos).trim()
         }
+        skipSpace()
         val value: String? = when (peek()) {
             '=' -> { pos++; literal() }
             '^' -> { pos++; val atom = atoms[hex()]; skipPast(')'); atom }

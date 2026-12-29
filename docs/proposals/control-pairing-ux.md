@@ -505,15 +505,15 @@ independent coroutines, so a stop issued earlier can land after a failed start a
 A terminal success screen used to sit on a lone Continue button. It now **auto-continues**: the
 screen looks the same, but Continue carries a progress ring and fires by itself after
 **3000 ms**; "Stay" — or a tap anywhere on the screen — cancels for good and leaves a plain
-Continue. One component per platform, one constant each, all three equal:
+Continue. One component per platform, one constant each, both equal:
 `AppAutoContinueButton` + `AUTO_CONTINUE_DURATION_MS` (`:ui-core`), `AutoContinueButton.swift` +
-`autoContinueDurationMs` (control-ios), `AutoContinueButton.tsx` / `useAutoContinue.ts` +
-`AUTO_CONTINUE_DURATION_MS` (web/apex). The timer lives in the UI; the VM only says whether the
+`autoContinueDurationMs` (control-ios). The web has none: its host terminal is the add-a-device
+wizard's last step, which offers Drive and must stay (`onboarding-low-friction.md` §8.4). The timer lives in the UI; the VM only says whether the
 screen is *armed*.
 
 | Terminal | Rule |
 |---|---|
-| Host admitted a joiner (`hostPairingComplete`; iOS `hostSuccessContent`; web `PairedStep`) | auto-continue, armed once the funding check settles — run with **no** settle delay |
+| Host admitted a joiner (`hostPairingComplete`; iOS `hostSuccessContent`) | auto-continue, armed once the funding check settles — run with **no** settle delay |
 | Joiner admitted (`PairingStep.Success`) | auto-continue, armed after the 6 s join-race settle |
 | Offerer paired (`offerPaired`) | auto-continue **only if** `offerSasShownBeforeApproval` — else manual |
 | Responder admitted an offer (`ResponderSuccess`) | **manual** with a SAS; the hub flow (no SAS) may auto-continue |

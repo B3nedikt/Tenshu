@@ -33,6 +33,9 @@ import org.tenshu.inference.proxy.FakeInferenceBackend
 import org.tenshu.inference.proxy.InferenceBackendRegistry
 import org.tenshu.inference.proxy.inferenceServiceProxyImplementationFactory
 import org.tenshu.calendar.proxy.calendarServiceProxyImplementationFactory
+import org.tenshu.calendar.proxy.InMemoryReminderDeliveryLedger
+import org.tenshu.calendar.proxy.NoReminderPlanSignal
+import org.tenshu.calendar.proxy.NoReminderHolder
 import org.tenshu.notifications.proxy.initNotificationService
 
 /**
@@ -117,7 +120,13 @@ fun createMiaProxy(
                     issuerDeviceId = { "test-device" },
                 )
                 // MQ-3b: the confirmed event dispatches to the SHIPPED SaveEvent.
-                ?: calendarServiceProxyImplementationFactory(id = id, nowEpochMs = { 1_000L })
+                ?: calendarServiceProxyImplementationFactory(
+                    id = id,
+                    nowEpochMs = { 1_000L },
+                    reminderDeliveryLedger = miaTestReminderDeliveryLedger,
+                    reminderHolderState = NoReminderHolder,
+                    reminderPlanSignal = NoReminderPlanSignal,
+                )
                 // MQ-4: the semantic search op, over the SAME store the harness seeds. ⚠ In
                 // production nothing wires this yet (`inference-service.md` §16.6) — a gap this
                 // harness cannot see, and the reason MQ-4 is provable and not yet reachable.
@@ -183,3 +192,6 @@ fun TestProxy.setDeviceGrant(granted: Boolean) {
         )
     )
 }
+
+/** Nothing in these tests delivers a reminder; the factory needs one all the same. */
+private val miaTestReminderDeliveryLedger = InMemoryReminderDeliveryLedger()

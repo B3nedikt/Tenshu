@@ -1,5 +1,9 @@
 package app.tenshu.timeline.ui.screens.home
 
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -28,6 +32,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextAlign
@@ -48,6 +54,8 @@ import app.tenshu.timeline.ui.components.NamedMoment
 import app.tenshu.timeline.ui.components.placeRoleName
 import app.tenshu.timeline.ui.components.TimelineIcons
 import app.tenshu.timeline.ui.components.TimelineEmptyState
+import app.tenshu.ui.feedback.AppLoadingIndicator
+import app.tenshu.ui.feedback.AppLoadingSize
 import app.tenshu.timeline.ui.components.TimelineTabEmpty
 import app.tenshu.timeline.ui.components.TripCoverCard
 import app.tenshu.timeline.ui.components.PhotoFrame
@@ -81,8 +89,14 @@ fun TimelineHomeScreen(
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.uiState.collectAsState()
+    // The tab arrives from the shell here, never through `selectTab`; Places loads on first show.
+    LaunchedEffect(tab) { viewModel.tabShown(tab) }
 
-    Scaffold(modifier = modifier, contentWindowInsets = WindowInsets.statusBars) { padding ->
+    // The status bar and, in landscape, the camera cutout beside the list.
+    Scaffold(
+        modifier = modifier,
+        contentWindowInsets = WindowInsets.statusBars.union(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)),
+    ) { padding ->
         Box(
             Modifier.fillMaxSize().padding(padding),
             contentAlignment = Alignment.TopCenter,
@@ -97,7 +111,13 @@ fun TimelineHomeScreen(
                     // starts here" to a user with ten years of it while the first read ran.
                     state.hasNothing -> TimelineEmptyState()
 
+                    // A tab whose read has not answered shows that it is working, not a blank page
+                    // (timeline-home-load-performance.md §5.5).
+                    tab == HomeTab.Home && !state.daysLoaded && state.boundTrips.isEmpty() -> TabLoading()
+
                     tab == HomeTab.Home -> HomeFeed(state, viewModel, onOpenMoment, onOpenTrip)
+
+                    tab == HomeTab.Places && !state.placesLoaded -> TabLoading()
 
                     // ⚠ A *tab* with nothing yet is a quieter, different message: this user has a
                     // timeline, just no named places (or no walks) in it.
@@ -113,6 +133,13 @@ fun TimelineHomeScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun TabLoading() {
+    Box(Modifier.fillMaxWidth().padding(top = 64.dp), contentAlignment = Alignment.TopCenter) {
+        AppLoadingIndicator(size = AppLoadingSize.Medium)
     }
 }
 
@@ -184,6 +211,16 @@ private fun HomeFeed(
                             onAccept = viewModel::acceptSuggestion,
                         )
                     }
+                }
+            }
+        }
+        if (state.hasOlderDays) {
+            // Composed only once scrolled into view, so reaching the feed's end is what widens it.
+            // Keyed on the day count: a widening that still leaves this in view widens again.
+            item(key = "older-days") {
+                LaunchedEffect(state.days.size) { viewModel.showOlderDays() }
+                Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
                 }
             }
         }

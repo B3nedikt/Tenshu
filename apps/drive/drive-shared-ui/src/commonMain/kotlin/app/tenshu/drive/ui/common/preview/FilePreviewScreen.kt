@@ -69,9 +69,9 @@ import app.tenshu.drive.shared.resources.shared_file_too_large
 import app.tenshu.drive.shared.resources.shared_file_unavailable
 import app.tenshu.drive.shared.resources.video_preview_unsupported
 import app.tenshu.drive.ui.common.PdfDocument
-import app.tenshu.drive.ui.common.VideoPlaybackState
-import app.tenshu.drive.ui.common.VideoPlayer
-import app.tenshu.drive.ui.common.VideoSource
+import app.tenshu.ui.video.VideoPlaybackState
+import app.tenshu.ui.video.VideoPlayer
+import app.tenshu.ui.video.VideoSource
 import app.tenshu.drive.ui.common.asImageVector
 import app.tenshu.drive.ui.common.openPdfDocumentFile
 import app.tenshu.drive.ui.common.readPreviewFile

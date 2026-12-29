@@ -173,15 +173,15 @@ together in [`services/`](services): `:file-service-proxy` is `services/file/fil
 
 - **A JDK 17+** to run Gradle. Modules compile against a JDK 17 toolchain (21 for `:hub`);
   Gradle downloads a missing toolchain automatically via the foojay resolver.
-- **Android SDK Platform 37** — `compileSdk` is 37; without it every Android module fails at
+- **Android SDK Platform 37.2** — `compileSdk` is 37.2; without it every Android module fails at
   `checkDebugAarMetadata` with a message naming a *dependency* rather than the missing platform.
-  (`minSdk` 24, `targetSdk` 36.)
+  (`minSdk` 24, `targetSdk` 37.)
 - Android Studio, or any IDE with the matching Android Gradle Plugin, for Android builds.
 - **macOS + Xcode** for anything iOS. Kotlin/Native will not cross-compile Apple targets
   elsewhere: `iosKotlinCheck` refuses to run, and the gate prints *"iOS lane NOT VERIFIED"*.
 - **Node 22+ and pnpm** only for the TypeScript frontends under `web/` (the Kotlin/JS tests in
   the gate fetch their own Node).
-- The Gradle wrapper (Gradle 9.8.1) handles the rest.
+- The Gradle wrapper (Gradle 9.9.4) handles the rest.
 
 ### Tests
 
@@ -245,8 +245,8 @@ Android Binder via the `ProxyService` Control publishes.
 ### Toolchain versions
 
 Versions are centralised in [`gradle/libs.versions.toml`](gradle/libs.versions.toml). The
-current line is Kotlin **2.4.20**, AGP **9.5.0**, Gradle **9.8.1**, Compose Multiplatform
-**1.12.1** (with `compose-bom` **2026.09.00**; bump the pair together), Ktor **3.6.1**, Koin **4.2.2**. One constraint is load-bearing:
+current line is Kotlin **2.5.0**, AGP **9.5.3**, Gradle **9.9.4**, Compose Multiplatform
+**1.13.0** (with `compose-bom` **2026.11.01**; bump the pair together), Ktor **3.6.1**, Koin **4.2.2**. One constraint is load-bearing:
 
 - **Kotlin bumps are gated on SKIE.** SKIE (the Swift/Kotlin bridge applied to every
   `:tenshu-sdk-ios-<app>` framework) is compiler-version-coupled, and the repo pin sits at the top of

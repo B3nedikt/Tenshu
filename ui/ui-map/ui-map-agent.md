@@ -12,6 +12,26 @@ it draw yet).
 > want to reach from SwiftUI belongs there, not here. `BasemapCoord` and `RegionStreamSource` are
 > re-exported here as typealiases so existing call sites did not have to change.
 
+## Render backend (maplibre-compose 0.22)
+
+Since 0.22 the graphics API is a per-map `RenderOptions.renderBackend`, and the runtime ships inside
+`maplibre-compose` on Android (no separate `runtimeOnly` artifact). ⚠⚠ **The library's default is Vulkan
+wherever the device advertises Vulkan 1.1, and once chosen it never falls back**: a device that advertises
+Vulkan but cannot drive it draws no map and reports no style failure. So every Android `MaplibreMap` here passes `AndroidMapRenderOptions`
+(OpenGL ES), the backend this module has used since 0.15: it exists on every API level the apps ship to
+(minSdk 24) and on the smoke gate's SwiftShader emulator. A move to Vulkan is its own change, with device
+and emulator checks. Desktop picks the backend its window presents with (`MapLibreDesktopHost.renderBackend`:
+Metal on macOS, OpenGL on Linux, Vulkan on Windows into the window's Direct3D 12 texture); iOS keeps the default,
+Metal. ⚠⚠ On Windows a PC with no Vulkan device gets "Map not available" (`WindowsVulkanProbe`), never an
+OpenGL fallback: that path copies every frame through system memory (`desktop-basemap-renderer.md` §11).
+
+⚠⚠ **Camera gestures are `gestureOptions`, not `interactions`.** In 0.22 `MapInteractions` only reports
+clicks, and `MapUiOptions` is only the load colour. A static frame passes `GestureOptions.None`; passing
+`MapInteractions.None` compiles and leaves the map pannable. ⚠ `GestureOptions.None` is **not** 0.20's
+`MapUiOptions.None` ("no input reaches the map"): in 0.22 every map is focusable, takes pointer and key input
+and carries a "Map" content description, so a static snippet is now a Tab stop and a screen-reader node.
+Unchecked on a device (a static map inside a clickable card or a scrolling list).
+
 ## Public API
 
 - **`OfflineBasemap(modifier, height, seed, center, regionBundlePath, content)`** — `expect`/`actual`:
@@ -19,10 +39,10 @@ it draw yet).
     bundled offline PMTiles region.
   - **iOS** — the **same** live MapLibre map, from the same library and the same `commonMain` style
     (see *iOS* below).
-  - **Desktop** — on macOS, MapLibre through **`:ui-map-maplibre`**, found by `ServiceLoader` and
+  - **Desktop** — on macOS, Linux and Windows x64, MapLibre through **`:ui-map-maplibre`**, found by `ServiceLoader` and
     loaded only when a map first opens. ⚠⚠ That module exists because the JVM artifact is Java 25
     bytecode and this one targets 17. ⚠⚠ Pass our style and a `cacheFile`, always: the engine's
-    default style is remote. Where no tiles or engine exist (Windows today) the surface reads "Map
+    default style is remote. Where no tiles or engine exist (Windows arm64, a PC with no Vulkan) the surface reads "Map
     not available" with the route at its true shape, ⚠⚠ never the schematic, which invents streets.
     On an interactive macOS map a trackpad scroll pans, a wheel and pinch zoom, and Command or Option
     keeps zoom for a Magic Mouse, which reports itself like a trackpad
@@ -38,6 +58,18 @@ it draw yet).
     `resolveBasemapSource(regionBundlePath, regionBundleExists, bundledDemoAvailable)` →
     `BasemapSource.{Region|BundledDemo|Schematic}` seam (unit-tested in `commonTest`; the eventual
     IPC byte-transfer plugs in behind the same staging path).
+- **`PhotoPlacesBasemap(points, current, currentThumbnail, …)`** — the photo places map's scene
+  (`photos-places-map.md` §6.2): a heat-map style layer plus one Compose marker that follows
+  `current` and parks at the edge, pointing, when it is off-screen. ⚠⚠ MapLibre only (never the Apple
+  Maps election, D6), ⚠⚠ the opening view is never streamed (§5): `streamAfterGesture` is asked only
+  after a `PhotoMapGestureLatch` has seen the user move the map (desktop §6.3, Android §6.4, one common
+  session in `PhotoLiveMap.kt`), and ⚠⚠ `current` must never reach the style or the camera (PM-D5).
+  `onVisibleArea` reports the user's view and must not feed back into a camera. iOS draws the no-map
+  surface. ⚠⚠ On the desktop an installed region arrives as `installedRegion` (read in place over
+  Control's installed-only `readRegionRange`, `maps-region-delivery.md` §7.2), never a copied file and never
+  `streamAfterGesture`'s stream; Android and iOS ignore it. ⚠⚠ On Android the photo map streams through its own runtime's `MapResourceProvider`
+  (`PhotoMapStreams`), **never** `buildStreamedPartial`: that prefetches the first camera, which here is
+  the library's extent.
 - **`BasemapChrome(showPin)`** — the standard overlay: centre pin + attribution chip ("Placeholder map" over the mobile sketch, the OSM credit over live tiles, "© Apple Maps · Legal" over the desktop snapshot, "Map not available" with no map; `LocalBasemapData`) .
   It shows no scale: a fixed label is false at any camera it was not measured for. Pass `onClick` here
   rather than stacking a tap overlay, which would cover Apple's Legal link.
@@ -133,7 +165,8 @@ must therefore:
    `-framework <KotlinFramework> -framework MapLibre`.
 
 Without (2) the link fails or the map silently no-ops. This is upstream's documented requirement,
-not a Tenshu quirk.
+not a Tenshu quirk. ⚠ Written against 0.13–0.20. 0.22 changed how the non-JVM targets are published and
+its release notes drop the linker-flag step; nobody has re-read this contract against 0.22 on a Mac.
 
 ⚠⚠ **The framework-export question is SETTLED, and the answer was "neither module goes in".**
 Every iOS app here links one **static** `TenshuSdk` framework (its own `tenshu-sdk-ios-<app>`; until

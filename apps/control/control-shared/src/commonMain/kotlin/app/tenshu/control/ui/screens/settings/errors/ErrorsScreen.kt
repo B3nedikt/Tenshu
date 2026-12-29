@@ -1,5 +1,6 @@
 package app.tenshu.control.ui.screens.settings.errors
 
+import app.tenshu.ui.chrome.AppDialog
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,7 +14,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -176,10 +176,10 @@ private fun SendErrorReportDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    AppDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Send error report?") },
-        text = {
+        title = "Send error report?",
+        content = {
             Text(
                 "Send $eventCount diagnostic events to Tenshu? " +
                     "No identifying information (device id, account id, file paths) is included."

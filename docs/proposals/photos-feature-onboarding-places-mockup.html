@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Photos first-run setup, two pages: mockups</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{--page:#f4f4f2;--card:#fff;--neutral:#ececec;--line:rgba(0,0,0,.1);--off:#c9c9c9;--text:#1a1a1a;--muted:#666;--accent:#1a73e8;--on-accent:#fff}
+@media (prefers-color-scheme:dark){:root{--page:#121212;--card:#1f1f1f;--neutral:#2a2a2a;--line:rgba(255,255,255,.12);--off:#555;--text:#eee;--muted:#a0a0a0;--accent:#8ab4f8;--on-accent:#121212}}
+body{margin:0;background:var(--page);color:var(--text);font:14px/1.45 system-ui,-apple-system,sans-serif}
+main{display:grid;grid-template-columns:repeat(2,300px);gap:24px;justify-content:center;padding:24px}
+.ph{background:var(--card);border:1px solid var(--line);border-radius:24px;padding:14px 14px 16px;font-size:13px;line-height:1.4}
+.ios{background:var(--page)}
+.lbl{font-size:12px;color:var(--muted);text-align:center;margin:0 0 6px}
+.row{display:flex;align-items:center;gap:10px;padding:8px 0}
+.t{flex:1;min-width:0}.t b{font-weight:500;display:block}.t span{color:var(--muted);font-size:11.5px;display:block}
+.sw{width:36px;height:20px;border-radius:10px;background:var(--off);position:relative;flex:none;cursor:pointer;border:none;padding:0}
+.sw::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;transition:left .15s}
+.sw.on{background:var(--accent)}.sw.on::after{left:18px}.ios .sw.on{background:#34C759}
+.grp{background:var(--card);border-radius:10px;padding:0 12px;border:1px solid var(--line)}.grp .row+.row{border-top:1px solid var(--line)}
+.cap{font-size:11px;color:var(--muted);margin:12px 4px 2px}
+.ic{width:20px;text-align:center;color:var(--muted);flex:none}
+.lnk{border:none;background:none;color:var(--accent);font:inherit;cursor:pointer;padding:6px 8px}
+.fill{background:var(--accent);color:var(--on-accent);border-radius:18px;padding:7px 18px}
+.dots{display:flex;gap:4px;align-items:center}.dots i{width:6px;height:6px;border-radius:3px;background:var(--off)}.dots i.a{background:var(--accent);width:14px}
+.wide{grid-column:1/-1;width:300px;justify-self:center}
+</style>
+</head>
+<body>
+<main>
+
+<div><p class="lbl">Android · page 1 of 2</p>
+<div class="ph" data-p="a">
+<div style="font-size:19px;margin:4px 4px 2px">Set up Photos</div>
+<div style="color:var(--muted);font-size:12px;margin:0 4px 4px">Everything runs on this phone. You can change it later in Settings.</div>
+<div class="cap">Back up</div>
+<div style="padding:0 4px">
+<div class="row"><span class="ic">☁</span><div class="t"><b>Back up this phone's photos</b><span>End-to-end encrypted</span></div><button class="sw" aria-label="Back up"></button></div>
+<div class="row"><span class="ic">▶</span><div class="t"><b>Videos too</b></div><button class="sw" aria-label="Videos too"></button></div>
+</div>
+<div class="cap">Find your photos</div>
+<div style="padding:0 4px">
+<div class="row"><span class="ic">⌕</span><div class="t"><b>By what's in them</b><span>"beach", "red car" · 380 MB</span></div><button class="sw" data-mb="380" aria-label="By what's in them"></button></div>
+<div class="row"><span class="ic">Aa</span><div class="t"><b>By the words in them</b><span>Also makes Drive documents searchable · 14 MB</span></div><button class="sw" data-mb="14" aria-label="By the words in them"></button></div>
+<div class="row"><span class="ic">☺</span><div class="t"><b>People</b><span>Ready · downloaded by Control</span></div><button class="sw on" data-mb="0" aria-label="People"></button></div>
+</div>
+<div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px"><div class="dots"><i class="a"></i><i></i></div><div><button class="lnk">Not now</button><button class="lnk fill">Next</button></div></div>
+</div></div>
+
+<div><p class="lbl">Android · page 2 of 2</p>
+<div class="ph" data-p="a">
+<div style="font-size:19px;margin:4px 4px 2px">Places</div>
+<div style="color:var(--muted);font-size:12px;margin:0 4px 4px">Search by place and the map work offline. These options use the internet.</div>
+<div style="padding:0 4px">
+<div class="row"><span class="ic">⤓</span><div class="t"><b>Download maps for where your photos are</b><span>Bavaria, Portugal · 1.2 GB</span></div><button class="sw" data-mb="1200" aria-label="Download maps"></button></div>
+<div class="row"><span class="ic">◍</span><div class="t"><b>Load the map online elsewhere</b><span>The map server learns roughly where your photos were taken</span></div><button class="sw" aria-label="Load the map online"></button></div>
+<div class="row"><span class="ic">⌕</span><div class="t"><b>Find places by name online</b><span>Sends what you type, never where your photos were taken</span></div><button class="sw" aria-label="Find places by name online"></button></div>
+</div>
+<div style="border-top:1px solid var(--line);margin-top:8px;padding:2px 4px 0">
+<div class="row"><span class="ic">▲</span><div class="t"><b>Also use mobile data</b><span class="tot"></span></div><button class="sw" data-cell aria-label="Also use mobile data"></button></div>
+</div>
+<div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px"><div class="dots"><i></i><i class="a"></i></div><div><button class="lnk">Back</button><button class="lnk fill">Done</button></div></div>
+</div></div>
+
+<div><p class="lbl">iOS · page 1 of 2</p>
+<div class="ph ios" data-p="i">
+<div style="font-size:19px;font-weight:600;text-align:center;margin-top:4px">Set up Photos</div>
+<div style="color:var(--muted);font-size:12px;text-align:center;margin:2px 10px 2px">Everything runs on this iPhone.</div>
+<div class="cap">BACK UP</div>
+<div class="grp">
+<div class="row"><div class="t"><b>Back up this iPhone's photos</b></div><button class="sw" aria-label="Back up"></button></div>
+<div class="row"><div class="t"><b>Videos too</b></div><button class="sw" aria-label="Videos too"></button></div>
+</div>
+<div class="cap">FIND YOUR PHOTOS</div>
+<div class="grp">
+<div class="row"><div class="t"><b>By what's in them</b><span>740 MB</span></div><button class="sw" data-mb="740" aria-label="By what's in them"></button></div>
+<div class="row"><div class="t"><b>By the words in them</b><span>No download · also Drive documents</span></div><button class="sw" data-mb="0" aria-label="By the words in them"></button></div>
+<div class="row"><div class="t"><b>People</b><span>On for your other devices. Turn on here too? · 130 MB</span></div><button class="sw" data-mb="130" aria-label="People"></button></div>
+</div>
+<button class="lnk fill" style="width:100%;border-radius:12px;height:38px;margin-top:14px">Next</button>
+<div style="text-align:center;margin-top:4px"><button class="lnk">Not now</button></div>
+</div></div>
+
+<div><p class="lbl">iOS · page 2 of 2</p>
+<div class="ph ios" data-p="i">
+<div><button class="lnk" style="padding-left:0">‹ Back</button></div>
+<div style="font-size:19px;font-weight:600;text-align:center">Places</div>
+<div style="color:var(--muted);font-size:12px;text-align:center;margin:2px 10px 2px">Places work offline. These options use the internet.</div>
+<div class="cap">MAP</div>
+<div class="grp">
+<div class="row"><div class="t"><b>Download maps for where your photos are</b><span>Bavaria, Portugal · 1.2 GB</span></div><button class="sw" data-mb="1200" aria-label="Download maps"></button></div>
+<div class="row"><div class="t"><b>Load the map online elsewhere</b><span>The map server learns roughly where your photos were taken</span></div><button class="sw" aria-label="Load the map online"></button></div>
+</div>
+<div class="cap">SEARCH</div>
+<div class="grp"><div class="row"><div class="t"><b>Find places by name online</b><span>Sends what you type, never your photos' locations</span></div><button class="sw" aria-label="Find places by name online"></button></div></div>
+<div class="grp" style="margin-top:12px"><div class="row"><div class="t"><b>Use mobile data</b></div><button class="sw" data-cell aria-label="Use mobile data"></button></div></div>
+<div class="cap tot" style="margin-bottom:8px"></div>
+<button class="lnk fill" style="width:100%;border-radius:12px;height:38px">Done</button>
+</div></div>
+
+<div class="wide"><p class="lbl">Places map, nothing downloaded here (skipped the sheet)</p>
+<div class="ph" style="padding:0;overflow:hidden">
+<div style="padding:10px 14px;font-size:15px">← Places</div>
+<div style="height:150px;background:var(--neutral);display:flex;align-items:center;justify-content:center;padding:0 16px">
+<div style="background:var(--card);border-radius:12px;border:1px solid var(--line);padding:10px 12px;font-size:12.5px;width:100%">
+<b style="font-weight:500;display:block">No map downloaded for this area</b>
+<span style="color:var(--muted);font-size:11.5px">214 photos were taken here.</span>
+<div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap"><button class="lnk fill" style="font-size:12px;padding:5px 12px">Download Bavaria · 340 MB</button><button class="lnk" style="font-size:12px">Load it online</button></div>
+</div></div>
+<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:3px;padding:3px"><div style="aspect-ratio:1;background:var(--neutral)"></div><div style="aspect-ratio:1;background:var(--neutral)"></div><div style="aspect-ratio:1;background:var(--neutral)"></div><div style="aspect-ratio:1;background:var(--neutral)"></div></div>
+</div></div>
+
+</main>
+<script>
+const ps={a:[...document.querySelectorAll('[data-p="a"]')],i:[...document.querySelectorAll('[data-p="i"]')]};
+function fmt(mb){return mb>=1000?(Math.round(mb/100)/10)+' GB':Math.round(mb)+' MB'}
+function upd(k){let mb=0,cell=false;ps[k].forEach(p=>{p.querySelectorAll('.sw.on[data-mb]').forEach(s=>mb+=+s.dataset.mb);const c=p.querySelector('[data-cell]');if(c)cell=c.classList.contains('on')});
+ps[k].forEach(p=>p.querySelectorAll('.tot').forEach(t=>{t.textContent=mb?fmt(mb)+' to download for both pages, '+(cell?'over any network':'waits for Wi-Fi'):'Nothing to download'}))}
+document.querySelectorAll('.sw').forEach(s=>s.addEventListener('click',()=>{s.classList.toggle('on');upd('a');upd('i')}));
+upd('a');upd('i');
+</script>
+</body>
+</html>

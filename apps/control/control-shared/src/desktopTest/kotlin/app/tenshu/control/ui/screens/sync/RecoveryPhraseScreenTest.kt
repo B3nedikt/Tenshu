@@ -1,6 +1,13 @@
 package app.tenshu.control.ui.screens.sync
 
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -107,14 +114,14 @@ class RecoveryPhraseScreenTest {
 
         // Hidden until asked — the phrase must not be on screen by default.
         kotlin.test.assertFalse(
-            runCatching { onNodeWithText(phrase).assertIsDisplayed(); true }.getOrDefault(false),
+            anyWordShown(phrase),
             "the phrase must start hidden",
         )
 
         onNodeWithContentDescription("Show").performClick()
         waitForIdle()
 
-        onNodeWithText(phrase).assertIsDisplayed()
+        assertEveryWordShown(phrase)
     }
     /**
      * ⭐ Closes the loop: the banner reads `phraseSaved`, and until this action existed nothing
@@ -164,7 +171,7 @@ class RecoveryPhraseScreenTest {
 
         kotlin.test.assertEquals(1, reauthenticator.calls, "the reveal must ask")
         kotlin.test.assertFalse(
-            runCatching { onNodeWithText(phrase).assertIsDisplayed(); true }.getOrDefault(false),
+            anyWordShown(phrase),
             "a refused prompt must leave the phrase concealed",
         )
     }
@@ -209,7 +216,7 @@ class RecoveryPhraseScreenTest {
         onNodeWithContentDescription("Show").performClick()
         waitForIdle()
 
-        onNodeWithText(phrase).assertIsDisplayed()
+        assertEveryWordShown(phrase)
     }
 
     @OptIn(ExperimentalTestApi::class)
@@ -228,6 +235,48 @@ class RecoveryPhraseScreenTest {
         )
     }
 
+
+    /**
+     * At font scale 2.0 in a landscape phone window every word of a 24-word phrase can be
+     * scrolled to and read with its number, and so can the acknowledgement under it. The phrase
+     * is made-up words, not a recovery phrase.
+     */
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun atLargeTextInLandscape_everyWordAndTheAcknowledgementCanBeReached() =
+        runDesktopComposeUiTest(width = 640, height = 360, effectContext = NoMotion) {
+            startKoinWith(SYNTHETIC_PHRASE)
+
+            setContent {
+                CompositionLocalProvider(LocalDensity provides Density(1f, fontScale = 2f)) {
+                    TenshuTheme { RecoveryPhraseScreen(onBack = {}) }
+                }
+            }
+            waitForIdle()
+            onNodeWithContentDescription("Show").performScrollTo().performClick()
+            waitForIdle()
+
+            phraseWords(SYNTHETIC_PHRASE).forEachIndexed { index, word ->
+                onNodeWithContentDescription("Word ${index + 1}: $word").performScrollTo().assertIsDisplayed()
+            }
+            onNodeWithText("I have written this down").performScrollTo().assertIsDisplayed()
+        }
+
+    @OptIn(ExperimentalTestApi::class)
+    private fun ComposeUiTest.assertEveryWordShown(phrase: String) {
+        phraseWords(phrase).forEachIndexed { index, word ->
+            onNodeWithContentDescription("Word ${index + 1}: $word").performScrollTo().assertIsDisplayed()
+        }
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    private fun ComposeUiTest.anyWordShown(phrase: String): Boolean =
+        phraseWords(phrase).any { onAllNodesWithText(it).fetchSemanticsNodes().isNotEmpty() }
+
+    private companion object {
+        /** 24 made-up words: never a real recovery phrase in a test. */
+        val SYNTHETIC_PHRASE = (1..24).joinToString(" ") { "testword$it" }
+    }
 }
 
 /**

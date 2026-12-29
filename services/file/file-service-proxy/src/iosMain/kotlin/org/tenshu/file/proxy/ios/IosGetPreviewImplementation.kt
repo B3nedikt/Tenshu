@@ -16,6 +16,7 @@ import org.tenshu.core.TByteArray
 import org.tenshu.core.TString
 import org.tenshu.core.common.impl.TByteArrayDto
 import org.tenshu.core.common.proxy.SessionContext
+import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.common.proxy.NoOpPreviewCache
 import org.tenshu.core.common.proxy.OperationContext
 import org.tenshu.core.common.proxy.PreviewCache
@@ -31,6 +32,7 @@ import org.tenshu.core.file.GetData
 import org.tenshu.core.file.GetPreview
 import org.tenshu.core.file.GetStoredThumbnail
 import org.tenshu.core.file.fileCategoryForName
+import org.tenshu.core.file.isCameraRawName
 import org.tenshu.core.file.isPdf
 import org.tenshu.core.file.path
 import org.tenshu.core.id
@@ -84,6 +86,12 @@ import platform.posix.memcpy
  */
 internal class IosGetPreviewImplementation(
     private val previewCache: PreviewCache = NoOpPreviewCache,
+    /**
+     * The store the files are in. With it a video's poster is read from the stored file by its
+     * path, and a file too large to hold is never read; without it (a test) every file is read
+     * whole through `GetData`, as before.
+     */
+    private val fileDatabase: FileDatabase? = null,
 ) : SyncOperationImplementation {
 
     @Suppress("UNCHECKED_CAST")
@@ -144,11 +152,12 @@ internal class IosGetPreviewImplementation(
         // `Entity<File>` on a File.Preview read — read the path from whichever shape
         // applies (mirrors the JVM/Android impls). A bare `File` that fell through to
         // "" here would silently disable the PDF branch at upload.
-        val fileName = when (file) {
+        val filePath = when (file) {
             is Entity<*> -> @Suppress("UNCHECKED_CAST") (file as Entity<out File>).path.get()
             is File -> file.path.get()
             else -> ""
-        }.substringAfterLast('/')
+        }
+        val fileName = filePath.substringAfterLast('/')
 
         val typeId = if (file is Entity<*>) file.type.get() else file.id
         if (typeId == Folder.ID) {
@@ -186,6 +195,13 @@ internal class IosGetPreviewImplementation(
             }
         }
 
+        // ⚠ A camera raw is never decoded here: `UIImage` renders the whole raw before the downscale,
+        // and a raw is routinely 45–60 MP. It shows the classes a desktop minted
+        // (`desktop-windows-port.md` §3.13), exactly as before raw was an image.
+        if (isCameraRawName(fileName)) {
+            return storedFallback(sessionContext, file, generateFresh, requestedMaxEdge = maxOf(width, height))
+        }
+
         // `GetData` returns null when this file's bytes aren't on the device yet
         // (`File.Data` is `Syncable(OnDemand)` — synced metadata, no bytes until
         // opened). No bytes → we can't *compute* a preview, so a read falls back to the
@@ -193,6 +209,19 @@ internal class IosGetPreviewImplementation(
         // This makes `File.Preview` the single "best available preview" API — the
         // byte-less / stored-thumbnail-class selection lives here in the resolver,
         // not in the consumer (drive-synced-thumbnails.md §10.1 / §10.2).
+        // ⚠⚠ Before the read below, which holds the whole file: a video is as large as it is
+        // long, and on an iPhone an allocation that fails ends the process. The decoder takes
+        // a path, so the stored file is all it needs.
+        if (isVideo) {
+            fileDatabase?.localPath(filePath)?.let { stored ->
+                return videoPreviewFromStoredFile(sessionContext, file, filePath, stored, generateFresh, width, height, format, quality)
+            }
+        }
+        // ⚠ And nothing else that large is decoded here either: it shows what was stored for it.
+        if ((fileDatabase?.fileSize(filePath) ?: 0L) > MAX_DECODE_BYTES) {
+            return storedFallback(sessionContext, file, generateFresh, requestedMaxEdge = maxOf(width, height))
+        }
+
         val bytes = sessionContext.execute<TByteArray?>(
             operationId = GetData.ID,
             caller = file,
@@ -350,7 +379,51 @@ internal class IosGetPreviewImplementation(
         val written = bytes.toNSData().writeToFile(tempPath, atomically = true)
         if (!written) return null
         return try {
-            val asset = AVURLAsset(uRL = NSURL.fileURLWithPath(tempPath), options = null)
+            videoPosterOf(tempPath, maxEdge)
+        } finally {
+            NSFileManager.defaultManager.removeItemAtPath(tempPath, error = null)
+        }
+    }
+
+    /**
+     * A video's preview made from the stored file at [storedPath], none of it held in memory.
+     * Cached like any other preview, under a key made of what identifies the stored bytes
+     * without reading them: the path, the size and the time it was written.
+     */
+    private fun videoPreviewFromStoredFile(
+        sessionContext: SessionContext,
+        file: Composite,
+        filePath: String,
+        storedPath: String,
+        generateFresh: Boolean,
+        width: Int,
+        height: Int,
+        format: String,
+        quality: Int?,
+    ): TByteArray? {
+        val store = checkNotNull(fileDatabase)
+        val identity = "video\u0000$filePath\u0000${store.fileSize(filePath)}\u0000${store.lastModifiedMs(filePath)}"
+        val key = cacheKey(sha256(identity.encodeToByteArray()).toHexString(), format, quality)
+        previewCache.get(key, width, height)?.let { return TByteArrayDto(it) }
+        val preview = try {
+            videoPosterOf(storedPath, maxEdge = maxOf(width, height))
+                ?.let { downscale(it, width, height) }
+                ?.let { encode(it, format, quality) }
+                ?.takeIf { it.isNotEmpty() }
+        } catch (e: Throwable) {
+            null
+        }
+        if (preview == null) {
+            return storedFallback(sessionContext, file, generateFresh, requestedMaxEdge = maxOf(width, height))
+        }
+        previewCache.put(key, width, height, preview)
+        return TByteArrayDto(preview)
+    }
+
+    /** The poster frame of the video file at [path], or `null` when none can be had. Never throws. */
+    private fun videoPosterOf(path: String, maxEdge: Int): UIImage? {
+        return try {
+            val asset = AVURLAsset(uRL = NSURL.fileURLWithPath(path), options = null)
             val generator = AVAssetImageGenerator(asset = asset).apply {
                 appliesPreferredTrackTransform = true
                 val edge = maxEdge.coerceIn(1, MAX_POSTER_PX).toDouble()
@@ -380,8 +453,6 @@ internal class IosGetPreviewImplementation(
             image
         } catch (e: Throwable) {
             null
-        } finally {
-            NSFileManager.defaultManager.removeItemAtPath(tempPath, error = null)
         }
     }
 
@@ -486,6 +557,12 @@ internal class IosGetPreviewImplementation(
 
         /** Upper bound on the decoded video-poster edge (px) — `maximumSize` cap. */
         const val MAX_POSTER_PX = 1024
+
+        /**
+         * The largest file read whole to be decoded here: the decode budget of
+         * `file-streaming-upload.md` D4. A video is not counted against it, being read by path.
+         */
+        const val MAX_DECODE_BYTES: Long = 256L * 1024 * 1024
 
         /** `CMTime` timescale for the poster seek (600 = the AVFoundation default). */
         const val POSTER_TIMESCALE = 600

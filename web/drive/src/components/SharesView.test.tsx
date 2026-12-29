@@ -11,6 +11,7 @@ vi.mock('../lib/proxy', () => ({
 }))
 
 const { SharesView } = await import('./SharesView')
+const { queryKeys } = await import('../lib/queryKeys')
 
 function shareItem(over: Record<string, unknown> = {}) {
   return {
@@ -25,8 +26,7 @@ function shareItem(over: Record<string, unknown> = {}) {
   }
 }
 
-function renderView() {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+function renderView(queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   render(
     <QueryClientProvider client={queryClient}>
       <SharesView />
@@ -68,5 +68,30 @@ describe('SharesView', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Revoke' }))
 
     await waitFor(() => expect(revokeShare).toHaveBeenCalledWith('s1'))
+  })
+
+  it('forgets the minted link, so sharing the file again makes a new one', async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    queryClient.setQueryData(queryKeys.shareMint('/a.txt'), { shareId: 's1', urlFragment: 'k' })
+    listShares.mockResolvedValue([shareItem()])
+    revokeShare.mockResolvedValueOnce(true)
+    renderView(queryClient)
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Revoke' }))
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Revoke' }))
+
+    await waitFor(() => expect(queryClient.getQueryData(queryKeys.shareMint('/a.txt'))).toBeUndefined())
+  })
+
+  it('says the link may still work when the revoke did not go through', async () => {
+    listShares.mockResolvedValue([shareItem()])
+    revokeShare.mockResolvedValueOnce(false)
+    renderView()
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Revoke' }))
+    const dialog = screen.getByRole('dialog', { name: 'Revoke link' })
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Revoke' }))
+
+    expect(await within(dialog).findByText(/may still work/i)).toBeInTheDocument()
   })
 })

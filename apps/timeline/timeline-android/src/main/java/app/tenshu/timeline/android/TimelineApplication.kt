@@ -145,6 +145,7 @@ class TimelineApplication : Application() {
                 client = client,
                 context = koin.get(),
                 beforeEachWrite = { railGate?.refuseIfRealmWritesHeld() },
+                mark = AndroidRailSweepMark(this@TimelineApplication),
             )
             RailRefinementTrigger(
                 control = koin.get<TimelineCaptureControl>(),

@@ -45,6 +45,28 @@ package org.tenshu.core.common
 const val TENSHU_STORAGE_FORMAT_VERSION: Int = 1
 
 /**
+ * `:core`'s **API** version, the counterpart of `ServiceSchema.apiVersion` for the types no
+ * service owns (`core-schema-fence-relaxation.md` §3.1). It rides the core slot of the vectors
+ * the app↔Control announce exchanges and nothing else: no store and no other device sees it.
+ *
+ * It moves whenever [TENSHU_STORAGE_FORMAT_VERSION] does, and also for a `:core` change that
+ * reaches no store, such as a new core operation.
+ *
+ * ⚠⚠ **Bump it with every bump of [TENSHU_STORAGE_FORMAT_VERSION].** The shape baseline names
+ * which of the three core numbers a change owes (House Rule 9).
+ */
+const val TENSHU_CORE_API_VERSION: Int = 1
+
+/**
+ * The oldest client [TENSHU_CORE_API_VERSION] this build still serves.
+ *
+ * ⚠⚠ Raise it to the new [TENSHU_CORE_API_VERSION] with a core type reshaped in place or
+ * removed; the shape baseline demands it. An addition leaves it where it is, so older apps keep
+ * working across an additive core change.
+ */
+const val TENSHU_CORE_API_FLOOR: Int = 1
+
+/**
  * Logcat tag every Tenshu app emits its storage-format version under at startup, so the Android
  * smoke gate (and a maintainer, against a real device) can assert **schema lockstep** — that Control
  * and every installed client were built from the same schema (HR #9). A mismatch is the exact bug

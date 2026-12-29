@@ -7,6 +7,13 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import org.tenshu.routine.common.engine.SafetyGate
+import org.tenshu.routine.common.engine.Firing
+import org.tenshu.routine.common.engine.Admission
+import org.tenshu.core.Data
+import org.tenshu.core.common.proxy.WriteOrigin
+import org.tenshu.core.common.proxy.ObserverPhase
+import org.tenshu.core.common.proxy.DataObserver
 import org.tenshu.core.collection.list.TList
 import org.tenshu.core.common.TestProxy
 import org.tenshu.core.common.createCoreTestRegistry
@@ -21,6 +28,7 @@ import org.tenshu.routine.RoutineRun
 import org.tenshu.routine.RoutineService
 import org.tenshu.routine.common.engine.CapabilityTier
 import org.tenshu.routine.common.engine.DefaultSafetyGate
+import org.tenshu.routine.common.engine.FiringIds
 import org.tenshu.routine.common.engine.RosterDevice
 import org.tenshu.routine.common.program.Action
 import org.tenshu.routine.common.program.Condition
@@ -418,6 +426,87 @@ class RoutineEngineTest {
         )
         assertNull(commandFor(firingId, 0), "at-most-once: it must NOT be re-run")
         assertTrue(journal.incomplete().isEmpty(), "the marker must not re-reconcile forever")
+    }
+
+    /** ⚠ One child's first action and the root's first action are two firings. */
+    @Test
+    fun aRoutineThatRunsARoutineThatRunsARoutine_runsAllThree() {
+        val trigger = Trigger.TimeOfDay(0)
+        saveRoutine("grandchild", RoutineProgram(trigger = trigger, actions = listOf(Action.SetPower("lamp", on = true))))
+        saveRoutine("child", RoutineProgram(trigger = trigger, actions = listOf(Action.RunRoutine("grandchild"))))
+        saveRoutine("r1", RoutineProgram(trigger = trigger, actions = listOf(Action.RunRoutine("child"))))
+
+        engine().runNow("r1")
+
+        val root = FiringIds.manual("r1", now)
+        assertEquals("child", run("$root#0")?.routineId?.get())
+        assertEquals("grandchild", run("$root#0#0")?.routineId?.get())
+        assertNotNull(commandFor("$root#0#0", 0))
+        assertEquals(root, run("$root#0#0")?.chainRootFiringId?.get())
+    }
+
+    /** ⚠ The gate lives as long as the process: on a hub that is months, and the user has long switched it on again. */
+    @Test
+    fun aSuspendedRoutineThatWasSwitchedOnAgain_runs() {
+        saveRoutine(program = lightsOn())
+        val gate = DefaultSafetyGate(maxFiringsPerWindow = 1, throttledWindowsBeforeSuspend = 1)
+        val engine = engine(safetyGate = gate)
+        engine.runNow("r1")
+        now += 1
+        assertTrue(engine.runNow("r1") is FiringResult.Throttled)
+        now += 1
+        assertTrue(engine.runNow("r1") is FiringResult.Throttled, "and it stays stopped")
+
+        now += 60_000
+        saveRoutine(program = lightsOn())
+        assertTrue(engine.runNow("r1") is FiringResult.Ran)
+    }
+
+    /** ⚠ The OS and the clock can wake the engine at the same moment. */
+    @Test
+    fun aWakeWhileARoutineRuns_doesNotCallItInterrupted() {
+        saveRoutine(program = lightsOn())
+        var found: Int? = null
+        proxy.sessionContext.proxy.observerRegistry.add(
+            object : DataObserver {
+                override fun onDataSaved(data: Data, origin: WriteOrigin) {
+                    if (data is DeviceCommand && found == null) found = engine().reconcileOnStart()
+                }
+
+                override fun onDataDeleted(dataId: DataId, origin: WriteOrigin) = Unit
+            },
+            ObserverPhase.POLICY,
+        )
+
+        engine().runNow("r1")
+
+        assertEquals(0, found)
+        assertEquals(RoutineRun.STATE_RAN, assertNotNull(run(FiringIds.manual("r1", now))).state.get())
+    }
+
+    /** ⚠⚠ Two wakes that both looked before either had claimed: only one may switch the light. */
+    @Test
+    fun ofTwoWakesAtOnce_onlyOneRunsTheRoutine() {
+        saveRoutine(program = lightsOn())
+        val results = mutableListOf<FiringResult>()
+        val between = object : SafetyGate by DefaultSafetyGate() {
+            override fun admit(firing: Firing, nowEpochMs: Long): Admission {
+                results += engine().runNow("r1")
+                return Admission.Admit
+            }
+        }
+
+        results += RoutineEngine(
+            sessionContext = proxy.sessionContext,
+            implementationFactory = OperationImplementationFactory { null },
+            nowEpochMs = { now },
+            thisDeviceId = { deviceId },
+            roster = { listOf(RosterDevice(deviceId, CapabilityTier.RESIDENT)) },
+            safetyGate = between,
+        ).runNow("r1")
+
+        assertTrue(results.first() is FiringResult.Ran)
+        assertTrue(results.last() is FiringResult.StoodDown, "${results.last()}")
     }
 
     /** A second firing of the same id stands down — the receipt is the guard. */

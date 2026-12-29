@@ -1,8 +1,15 @@
 package org.tenshu.calendar.common
 
+import org.tenshu.core.common.module.dynamicProperty
+import org.tenshu.calendar.OneOff
+import org.tenshu.calendar.EndDay
+import org.tenshu.calendar.StartDay
+import org.tenshu.core.common.module.schemaMigration
 import org.tenshu.calendar.Calendar
 import org.tenshu.calendar.CalendarDataIdProvider
 import org.tenshu.calendar.CalendarService
+import org.tenshu.calendar.PlannedReminderAlert
+import org.tenshu.calendar.ReminderAlertPlan
 import org.tenshu.calendar.ResolvedEventOccurrence
 import org.tenshu.calendar.Event
 import org.tenshu.calendar.EventDataIdProvider
@@ -47,6 +54,8 @@ import org.tenshu.calendar.common.impl.ReminderRo
 import org.tenshu.calendar.common.impl.ReminderStateDataIdProviderImpl
 import org.tenshu.calendar.common.impl.ReminderStateDto
 import org.tenshu.calendar.common.impl.ReminderStateRo
+import org.tenshu.calendar.common.impl.PlannedReminderAlertDto
+import org.tenshu.calendar.common.impl.ReminderAlertPlanDto
 import org.tenshu.calendar.common.impl.ResolvedEventOccurrenceDto
 import org.tenshu.core.common.module.composite
 import org.tenshu.core.common.module.service
@@ -160,7 +169,28 @@ val calendarServiceCommonModule = tModule {
         dtoFactory = ::ResolvedEventOccurrenceDto,
     )
 
+    // The reminder handoff's plan (`calendar-reminders-fire-in-calendar.md` §12.1). DTO only, as
+    // above: returned whole by `PlannedReminderAlerts`, never stored, never projected.
+    composite(
+        interfaceClass = PlannedReminderAlert::class,
+        dataSchema = PlannedReminderAlert.Schema,
+        dtoFactory = ::PlannedReminderAlertDto,
+    )
+    composite(
+        interfaceClass = ReminderAlertPlan::class,
+        dataSchema = ReminderAlertPlan.Schema,
+        dtoFactory = ::ReminderAlertPlanDto,
+    )
+
     service(CalendarService.Schema)
+    // v1 -> v2 (`timeline-home-load-performance.md` §12): `EventDayOf` and three derived `Event`
+    // properties, so a window is a store read. No stored row reshaped, so the step is empty; it is
+    // what keeps a v1 store migrating instead of wiping. ⚠ Never delete it.
+    schemaMigration(org.tenshu.core.common.schema.migration.schemaMigration(CalendarService.ID, fromVersion = 1) {})
+    // Derived on read, never stored (`EventDayOf`): usable inside a window's predicates.
+    dynamicProperty(fromId = Event.ID, property = Event.StartDay)
+    dynamicProperty(fromId = Event.ID, property = Event.EndDay)
+    dynamicProperty(fromId = Event.ID, property = Event.OneOff)
 
     trait(
         dataSchema = Calendar.Schema,

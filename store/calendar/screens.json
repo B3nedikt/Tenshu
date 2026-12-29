@@ -71,5 +71,22 @@
         "android"
       ]
     }
+  },
+  "story": {
+    "about": "The iPhone App Store slot's captioned frames (listing.json, framed: true): rendered by the marketing renderer from web/apex/support-pages/stories.ts and published as ios/iphone69framed/<lang>/NN-frame. Their numbers are the story's own, not the captures' above. Each must be reachable on one device as store/calendar/review/notes.txt describes.",
+    "frames": {
+      "01-month": {
+        "shows": "The month grid with today's events",
+        "reachedBy": "notes step 3"
+      },
+      "02-calendars": {
+        "shows": "Calendars, with subscribed holiday and team calendars",
+        "reachedBy": "notes step 5: Subscribe to a calendar, with the sample address"
+      },
+      "04-import": {
+        "shows": "Importing an .ics file into a calendar",
+        "reachedBy": "notes step 5: Import or export…, with a file exported from the app"
+      }
+    }
   }
 }

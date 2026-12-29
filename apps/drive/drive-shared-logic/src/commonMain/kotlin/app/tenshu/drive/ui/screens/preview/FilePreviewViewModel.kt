@@ -11,7 +11,7 @@ import app.tenshu.drive.data.SHARED_FILE_READ_BYTES
 import app.tenshu.drive.data.SharedFileKind
 import app.tenshu.drive.data.SharedFileStore
 import app.tenshu.drive.data.SharedFileWriter
-import app.tenshu.drive.data.StreamingContentHandle
+import org.tenshu.sync.StreamingContentHandle
 import app.tenshu.drive.data.copyKey
 import app.tenshu.drive.data.copyTo
 import app.tenshu.drive.data.isInertSharedFile
@@ -96,7 +96,9 @@ enum class FileRole {
  *   relay otherwise (`drive-streaming-preview.md` §3.6).
  * - A [FileSource.Personal] file reads whole through `getRemoteFile`, as the personal viewers always did: that is
  *   the read that keeps the bytes in Control's store, so a file opened once opens again offline. Video streams where
- *   the platform can; text reads its beginning from the stream, and with no stream has no viewer, as before.
+ *   the platform can; where its player needs a real file (desktop), it is copied from the stream in the same bounded
+ *   reads a shared file uses, and reads whole only when no stream opens. Text reads its beginning from the stream,
+ *   and with no stream has no viewer, as before.
  *
  * Either way an image, a PDF, a non-streamed video and every *Save* / *Open* land in a private temp file
  * ([SharedFileStore]); text reads only its beginning.
@@ -234,30 +236,28 @@ class FilePreviewViewModel(
     }
 
     /**
-     * The viewer for [fileName], before the image gate: [gateImageViewer] asks [FilePreviewSupport.drawImage] once the
-     * load starts, off the thread that builds this ViewModel.
+     * The viewer for [fileName], before the platform gates: [gateViewer] asks [FilePreviewSupport.drawImage] and
+     * [FilePreviewSupport.playVideo] once the load starts, off the thread that builds this ViewModel.
      */
-    private fun viewerFor(fileName: String): SharedFileKind {
-        val kind = sharedFileKindFor(fileName)
-        return when {
-            kind == SharedFileKind.VIDEO && !support.playVideo() -> SharedFileKind.OTHER
-            else -> kind
-        }
-    }
+    private fun viewerFor(fileName: String): SharedFileKind = sharedFileKindFor(fileName)
 
     /**
-     * Turns an image this platform cannot draw into [SharedFileKind.OTHER] before anything is read. ⚠ On [ioContext]:
-     * the desktop answer for a HEIC can probe WIC (COM, the codec DLLs and one decode), which would block the UI
-     * thread if asked while the ViewModel is built. The screen shows its loading state until then.
+     * Turns an image this platform cannot draw, or a video it cannot play, into [SharedFileKind.OTHER] before
+     * anything is read. ⚠ On [ioContext]: the desktop answer for a HEIC can probe WIC (COM, the codec DLLs and one
+     * decode), and the first video answer on Windows loads Media Foundation's DLLs, either of which would block the
+     * UI thread if asked while the ViewModel is built. The screen shows its loading state until then.
      */
-    private suspend fun gateImageViewer() {
-        if (_uiState.value.kind != SharedFileKind.IMAGE) return
-        val drawable = withContext(ioContext) { support.drawImage(source.name) }
-        if (!drawable) _uiState.update { it.copy(kind = SharedFileKind.OTHER) }
+    private suspend fun gateViewer() {
+        val shown = when (_uiState.value.kind) {
+            SharedFileKind.IMAGE -> withContext(ioContext) { support.drawImage(source.name) }
+            SharedFileKind.VIDEO -> withContext(ioContext) { support.playVideo() }
+            else -> true
+        }
+        if (!shown) _uiState.update { it.copy(kind = SharedFileKind.OTHER) }
     }
 
     private suspend fun load() {
-        gateImageViewer()
+        gateViewer()
         when (source) {
             is FileSource.Personal -> loadPersonal()
             is FileSource.Shared -> loadShared()
@@ -299,10 +299,13 @@ class FilePreviewViewModel(
         when (_uiState.value.kind) {
             SharedFileKind.OTHER -> markReady()
             SharedFileKind.VIDEO -> {
-                val handle = if (support.streamVideo) openStream() else null
-                if (handle != null) {
-                    // ⚠ No hand-off for a streamed video, as before: it would read the whole file into memory.
-                    _uiState.update {
+                val handle = openStream()
+                when {
+                    // ⚠ Only with no stream at all (offline, or a file not yet on the relay): the whole read is
+                    // then the one that can still serve bytes Control already holds.
+                    handle == null -> loadFile(::materialiseWhole)
+                    support.streamVideo -> _uiState.update {
+                        // ⚠ No hand-off for a streamed video, as before: it would read the whole file into memory.
                         it.copy(
                             videoStream = handle,
                             totalBytes = handle.totalSize,
@@ -310,8 +313,14 @@ class FilePreviewViewModel(
                             canOpenExternally = false,
                         )
                     }
-                } else {
-                    loadFile(::materialiseWhole)
+                    // ⚠⚠ A player that needs a real file (desktop) gets the ranged copy a shared video gets, not a
+                    // whole read: that read is one ByteArray, an OOM at a few hundred MB and impossible past 2 GiB.
+                    else -> try {
+                        _uiState.update { it.copy(totalBytes = handle.totalSize) }
+                        loadFile { materialise(handle) }
+                    } finally {
+                        withContext(NonCancellable) { handle.close() }
+                    }
                 }
             }
             SharedFileKind.TEXT -> {

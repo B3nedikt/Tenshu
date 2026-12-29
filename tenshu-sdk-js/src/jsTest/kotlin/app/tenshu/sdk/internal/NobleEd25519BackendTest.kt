@@ -11,7 +11,8 @@ import kotlin.test.assertTrue
 // RFC 8032 §7.1 Ed25519 test vectors against the @noble/curves backend
 // from the JS side. Same anchor vectors as core-common's
 // `BouncyCastleEd25519BackendTest`, so a regression in either backend
-// surfaces against the same fixed inputs.
+// surfaces against the same fixed inputs. The answers all platforms share
+// are in `CryptoBackendVectorsTest`, which this module also runs.
 //
 // Lives in `tenshu-sdk-js/src/jsTest` because core-common's jsTest is
 // disabled (the runtime helpers it depends on aren't JS-portable).

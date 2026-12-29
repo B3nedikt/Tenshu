@@ -1,5 +1,8 @@
 package app.tenshu.control.ui.screens.home
 
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -102,77 +105,79 @@ fun HomeScreenContent(
             )
         }
     ) { innerPadding ->
-        Column(
+        val refreshState = events.loadState.refresh
+        val unknownErrorMessage = stringResource(Res.string.home_recent_events_unknown_error)
+        // One list for the whole page: the cards above the events can be taller than a phone on its
+        // side, or than any phone at large text, and have to scroll with them.
+        LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
+                .padding(innerPadding)
+                .consumeWindowInsets(innerPadding)
+                .imePadding(),
             horizontalAlignment = Alignment.CenterHorizontally,
+            contentPadding = PaddingValues(bottom = 16.dp),
         ) {
             // Pinned actionable requests (central-notifications §4.3.3) — the
             // top 1–2 unresolved grants/invites, above everything else so the
             // user lands on them. The rest stay in the notification center.
-            Box(modifier = Modifier.appContentWidth()) {
-                pinnedContent()
+            item(key = PINNED_KEY) {
+                Box(modifier = Modifier.appContentWidth()) {
+                    pinnedContent()
+                }
             }
             // §7.2 Level 0 recovery affordance — rendered above the event
             // feed. The slot pattern lets the screen stay agnostic of the
             // affordance VM (Koin-injected at the App.kt entry).
             // ⚠ A Column, not a Box: the slot holds several cards (the fence banner, recovery,
             // quota, offline maps), and in a Box they all sat at top-start, drawn over each other.
-            Column(modifier = Modifier.appContentWidth()) {
-                affordanceContent()
+            item(key = AFFORDANCE_KEY) {
+                Column(modifier = Modifier.appContentWidth().padding(bottom = 4.dp)) {
+                    affordanceContent()
+                }
             }
-        Box(
-            modifier = Modifier
-                .fillMaxSize(),
-            contentAlignment = Alignment.TopCenter
-        ) {
-            val refreshState = events.loadState.refresh
-            val unknownErrorMessage = stringResource(Res.string.home_recent_events_unknown_error)
             if (events.itemCount == 0 && refreshState !is LoadState.Loading) {
-                AppEmptyState(
-                    modifier = Modifier.appContentWidth(),
-                    icon = Icons.Default.History,
-                    iconContentDescription = null,
-                    title = stringResource(Res.string.home_recent_events_empty_title),
-                    body = stringResource(Res.string.home_recent_events_empty_body),
-                )
+                item(key = EMPTY_KEY) {
+                    AppEmptyState(
+                        modifier = Modifier.appContentWidth().padding(vertical = 48.dp),
+                        icon = Icons.Default.History,
+                        iconContentDescription = null,
+                        title = stringResource(Res.string.home_recent_events_empty_title),
+                        body = stringResource(Res.string.home_recent_events_empty_body),
+                    )
+                }
             } else {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .appContentWidth(),
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    items(
-                        count = events.itemCount,
-                        key = events.itemKey { it.id }
-                    ) { index ->
-                        val event = events[index]
-                        if (event != null) {
+                items(
+                    count = events.itemCount,
+                    key = events.itemKey { it.id }
+                ) { index ->
+                    val event = events[index]
+                    if (event != null) {
+                        Box(Modifier.appContentWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
                             EventItem(event)
                         }
                     }
+                }
 
-                    val loadState = events.loadState
-                    when (val state = loadState.append) {
-                        is LoadState.Error -> {
-                            item { ErrorItem(state.error.message ?: unknownErrorMessage) }
-                        }
-
-                        is LoadState.Loading -> {
-                            item { LoadingItem() }
-                        }
-
-                        else -> {}
+                when (val state = events.loadState.append) {
+                    is LoadState.Error -> {
+                        item { ErrorItem(state.error.message ?: unknownErrorMessage) }
                     }
+
+                    is LoadState.Loading -> {
+                        item { LoadingItem() }
+                    }
+
+                    else -> {}
                 }
             }
         }
-        }
     }
 }
+
+private const val PINNED_KEY = "home-pinned"
+private const val AFFORDANCE_KEY = "home-affordance"
+private const val EMPTY_KEY = "home-empty"
 
 @Composable
 private fun EventItem(event: Event) {
@@ -188,10 +193,11 @@ private fun EventItem(event: Event) {
         Column(
             modifier = Modifier.padding(16.dp)
         ) {
-            Row(
+            // At large text the time goes under the title rather than into a sliver beside it.
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                itemVerticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     text = eventTitle(event),

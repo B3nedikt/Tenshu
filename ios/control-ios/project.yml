@@ -171,6 +171,10 @@ schemes:
         ControlIos: all
     run:
       config: Debug
+      # The two plans as App Store Connect has them, so a run from Xcode shows prices and Apple's sheet with no
+      # sandbox account. ⚠ Only a run started by Xcode gets it: `simctl launch` does not. And what it signs is not
+      # Apple's, so commerce refuses the purchase: it shows the screen, never a booked plan.
+      storeKitConfiguration: StoreKit/Products.storekit
   # Store screenshots — see the ControlIosScreenshots target.
   ControlIos-Screenshots:
     build:

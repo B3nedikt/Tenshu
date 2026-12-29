@@ -154,21 +154,21 @@ final class BackupScopeModel: ObservableObject {
 
     func load() async {
         loading = true
-        mediaAccess = DriveBackupSurface.shared.mediaAccessState()
-        identityResolved = (try? await DriveBackupSurface.shared.isDeviceIdentityResolved())?.boolValue ?? false
+        mediaAccess = PhotoBackupSurface.shared.mediaAccessState()
+        identityResolved = (try? await PhotoBackupSurface.shared.isDeviceIdentityResolved())?.boolValue ?? false
         // Collect the preference flows — the same shape SyncedFoldersViewModel uses on
         // Android. Every write is reflected here when it actually lands, which is what
         // makes the checkmark truthful without any post-write polling.
         if !collecting {
             collecting = true
             Task {
-                for await all in DriveBackupSurface.shared.observeIsAllPhotosScope() {
+                for await all in PhotoBackupSurface.shared.observeIsAllPhotosScope() {
                     self.allPhotos = all.boolValue
                     await self.reloadAlbums()
                 }
             }
             Task {
-                for await ids in DriveBackupSurface.shared.observeSelectedAlbumIds() {
+                for await ids in PhotoBackupSurface.shared.observeSelectedAlbumIds() {
                     self.selectedAlbumIds = Set(ids)
                 }
             }
@@ -180,12 +180,12 @@ final class BackupScopeModel: ObservableObject {
     // Writes are fire-and-forget; the collected flows above report what actually landed.
     func chooseAllPhotos() {
         guard !allPhotos else { return }
-        Task { try? await DriveBackupSurface.shared.setAllPhotosScope() }
+        Task { try? await PhotoBackupSurface.shared.setAllPhotosScope() }
     }
 
     func chooseAlbums() {
         guard allPhotos else { return }
-        Task { try? await DriveBackupSurface.shared.setAlbumScope() }
+        Task { try? await PhotoBackupSurface.shared.setAlbumScope() }
     }
 
     func toggle(_ album: BackupAlbumOption) {
@@ -194,7 +194,7 @@ final class BackupScopeModel: ObservableObject {
         // authoritative and will correct this if the write does not land.
         if wanted { selectedAlbumIds.insert(album.id) } else { selectedAlbumIds.remove(album.id) }
         Task {
-            try? await DriveBackupSurface.shared.setAlbumSelected(albumId: album.id, selected: wanted)
+            try? await PhotoBackupSurface.shared.setAlbumSelected(albumId: album.id, selected: wanted)
         }
     }
 
@@ -209,6 +209,6 @@ final class BackupScopeModel: ObservableObject {
     }
 
     private func reloadAlbums() async {
-        albums = (try? await DriveBackupSurface.shared.listAlbums()) ?? []
+        albums = (try? await PhotoBackupSurface.shared.listAlbums()) ?? []
     }
 }

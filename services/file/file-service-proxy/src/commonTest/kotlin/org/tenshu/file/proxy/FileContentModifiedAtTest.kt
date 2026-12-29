@@ -114,6 +114,33 @@ class FileContentModifiedAtTest {
     }
 
     /**
+     * The folder upload's *Overwrite*: the replacing file's own date crosses the op, as an upload's
+     * does. Without it a photo overwritten by the same photo with one more tag moved to today.
+     */
+    @Test
+    fun overwrite_withTheReplacingFilesDate_carriesIt() = runTest {
+        val clock = FakeClock(initial = 1_000L)
+        val fileService = fileService(createFileProxy(backgroundScope, clock = clock))
+
+        assertTrue(
+            fileService.defaultFileSystem.uploadFile(
+                "/", "a.jpg", byteArrayOf(1), sourceModifiedAt = 42L,
+            ) is TResult.Success,
+        )
+        clock.advance(500) // now = 1_500
+        assertTrue(
+            fileService.defaultFileSystem.replaceFile(
+                "/", "a.jpg", byteArrayOf(9, 9), sourceModifiedAt = 77L,
+            ) is TResult.Success,
+        )
+
+        val entity = assertNotNull(fileService.metaEntity("/a.jpg"))
+        assertEquals(77L, entity.get(File.ContentModifiedAt)?.get(), "the replacing file's date, not now")
+        assertEquals(42L, entity.get(File.CreatedAt)?.get(), "the creation date still does not move")
+        assertEquals(1_500L, entity.get(File.LastModifiedAt)?.get(), "the realm's touch time is the overwrite")
+    }
+
+    /**
      * The difference from `LastModifiedAt`, which a move bumps. A rename that moved this date
      * would make "Modified" mean "last reorganised" — every file dragged into a new folder
      * reading as changed today.

@@ -23,7 +23,7 @@ kotlin {
 
     android {
         namespace = "org.tenshu.core.paging"
-        compileSdk = 37
+        compileSdk { version = release(37) { minorApiLevel = 2 } }
         minSdk = 24
     }
 

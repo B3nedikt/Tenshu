@@ -32,6 +32,15 @@ ssh "root@${HOST}" "set -euo pipefail
   ${COMPOSE} ps"
 
 echo "Verifying…"
-ssh "root@${HOST}" "curl -fsS http://localhost/ >/dev/null && echo" \
-  && echo "Commerce issuer is up." \
-  || echo "Issuer did not answer yet — check: ssh root@${HOST} '${COMPOSE} logs --tail=100 commerce'"
+# ⚠⚠ The service itself, from inside its compose network. Port 80 of the box is only Caddy's redirect to HTTPS: it
+# answers whether or not anything is behind it.
+if ! ssh "root@${HOST}" "cd /opt/tenshu/repo
+  for _ in \$(seq 1 45); do
+    ${COMPOSE} exec -T caddy wget -q -T 10 -O /dev/null http://commerce:8081/health </dev/null 2>/dev/null && exit 0
+    sleep 2
+  done
+  exit 1"; then
+  echo "FAILED: The commerce service is not healthy — check: ssh root@${HOST} '${COMPOSE} logs --tail=100 commerce'" >&2
+  exit 1
+fi
+echo "The commerce service is healthy."

@@ -354,6 +354,46 @@ class JoinerUnlockTest {
         assertTrue(restarted.isEnabled(), "joined realm rehydrated from the joiner payload")
     }
 
+    /**
+     * A restart restores the joiner from custody without writing a secret back: on a StrongBox
+     * phone each Keystore write costs ~150 ms of a cold start's main thread
+     * (`timeline-home-load-performance.md` §8).
+     */
+    @Test
+    fun restartRestoresTheJoiner_writingNoSecret() {
+        newSyncManager().initializeWithKeys(sampleDerivedKeys(), "joiner-owner-1")
+        val recorded = RecordingSecrets(storage)
+        storage = recorded
+
+        val restarted = newSyncManager()
+
+        assertTrue(restarted.isEnabled(), "the identity is restored")
+        assertEquals("joiner-owner-1", restarted.currentOwnerId)
+        assertEquals(emptyList(), recorded.secretWrites, "nothing the restart just read is written back")
+    }
+
+    /** Slots that disagree are reconciled as before: the payload is rewritten under the slot's owner. */
+    @Test
+    fun restartWithADivergedOwnerSlot_rewritesThePayload() {
+        newSyncManager().initializeWithKeys(sampleDerivedKeys(), "joiner-owner-1")
+        storage.storeSecret(SyncManagerImpl.Keys.OWNER_ID, "joiner-owner-2")
+        val recorded = RecordingSecrets(storage)
+        storage = recorded
+
+        val restarted = newSyncManager()
+
+        assertEquals("joiner-owner-2", restarted.currentOwnerId, "the OWNER_ID slot wins")
+        assertTrue(SyncManagerImpl.Keys.JOINER_PAYLOAD in recorded.secretWrites, "the payload is rewritten")
+    }
+
+    private class RecordingSecrets(private val inner: SecureStorageDelegate) : SecureStorageDelegate by inner {
+        val secretWrites = mutableListOf<String>()
+        override fun storeSecret(key: String, value: String) {
+            secretWrites += key
+            inner.storeSecret(key, value)
+        }
+    }
+
     private fun sampleDerivedKeys(): SyncCryptoManager.DerivedKeys =
         SyncCryptoManager.DerivedKeys(
             sharedIdentityKey = ByteArray(32) { it.toByte() },

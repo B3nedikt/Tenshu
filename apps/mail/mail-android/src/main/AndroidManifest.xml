@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!--
+      Mail reaches Control's proxy over Binder for everything it shows and sends: mail rows, bodies,
+      attachments, the inbox poll. All network is Control's. The client libraries merge in INTERNET,
+      so strip it: House Rule #1 enforced at the OS boundary rather than by convention.
+
+      ⚠⚠ This is also why remote images in an HTML body do not load on Android
+      (`AndroidMailImages`): the desktop app fetches them itself, which this process cannot. The
+      fetch owed goes through Control and a proxy, so the sender never learns this device's IP
+      (`mail-private-email-service.md` §3.9). Do not add INTERNET back to make that button work.
+
+      ⚠ No storage permission either: attaching, importing and saving go through the Storage Access
+      Framework, whose grant is scoped to the one file the user chose (`AndroidMailFiles`).
+    -->
+    <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
+
+    <!--
+      Lets BinderTaskTransport resolve + bind Control on Android 11+ (package visibility).
+      Without it the bind silently fails.
+    -->
+    <queries>
+        <package android:name="app.tenshu.control.android" />
+    </queries>
+
+    <application
+        android:name=".MailApplication"
+        android:allowBackup="false"
+        android:supportsRtl="true"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:label="@string/app_name"
+        android:theme="@style/AppTheme">
+
+        <!--
+          adjustResize: the composer's fields stay above the keyboard.
+
+          ⚠⚠ configChanges: a rotation, a fold or a window resize is handled by Compose, not by
+          recreating the activity. Mail's navigation (the open conversation or composer) lives in
+          Compose state and the open pane's view models in a store of its own, so a recreated
+          activity would drop back to the list with the composer closed, and a rotation is exactly
+          when the width class changes (a phone in landscape is Medium). The shared UI moves the
+          open pane to its place in the new layout instead (`MailScreen`, movable content).
+          uiMode and fontScale are handled the same way: switching to dark mode or changing the
+          text size recomposes with the new theme and type, and the composer stays open.
+        -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|density|uiMode|fontScale"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- The reverse (push) channel: Control binds back to this service to deliver stream /
+             callback frames. Same contract every other first-party app declares. -->
+        <service
+            android:name="org.tenshu.core.common.ClientCallbackService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="app.tenshu.control.android.IClientInterface" />
+            </intent-filter>
+        </service>
+    </application>
+</manifest>

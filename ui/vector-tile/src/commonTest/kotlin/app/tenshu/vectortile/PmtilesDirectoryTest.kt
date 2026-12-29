@@ -139,7 +139,7 @@ class PmtilesDirectoryTest {
 
     @Test
     fun coveringRanges_resolvesEveryTileThatDescendsThroughTheSameLeaf() {
-        // A big archive's root directory is mostly leaf pointers — the live `test-toscana` region's
+        // A big archive's root directory is mostly leaf pointers — the 140 MB `test-toscana` extract's
         // root is 62 bytes for 22,018 tiles — so nearly every tile in a viewport descends through the
         // SAME leaf. A "seen" set that skipped the second visit resolved only the first tile per leaf
         // and silently dropped the rest; MapLibre then read holes where the directory promised tiles

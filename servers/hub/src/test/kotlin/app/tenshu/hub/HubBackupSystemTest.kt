@@ -103,7 +103,9 @@ class HubBackupSystemTest {
             assertEquals(0, assertNotNull(hubDb.readBytes(emptyPath)).get().size)
             // ...and a further pass must not re-select it (no re-fetch loop) nor
             // disturb anything — the keeper's "has local bytes" probe sees 0L ≠ null.
-            runtime.runBackupPassNow()
+            assertTrue(runtime.runBackupPassNow())
+            val completeAt = runtime.lastBackupPassAtEpochMs
+            assertTrue(completeAt > 0)
             assertEquals(0L, hubDb.fileSize(emptyPath))
             assertContentEquals(payload, assertNotNull(hubDb.readBytes(photoPath)).get())
 

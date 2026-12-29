@@ -156,9 +156,11 @@ class ForgetThisDeviceRemintsIdentityTest {
         failing.failKeyWrites = true
 
         val outcome = ForgetThisDeviceImplementation(
+            whileSyncIsQuiet = { it() },
             syncManager = manager,
             revokeDevice = { _ -> NoRevoke() },
             nowMs = { 0L },
+            discardHeldWork = { 0 },
         ).execute<TString>(testProxy.sessionContext, null, testProxy.sessionContext.implementationFactory, null, null)
             .get().orEmpty()
 

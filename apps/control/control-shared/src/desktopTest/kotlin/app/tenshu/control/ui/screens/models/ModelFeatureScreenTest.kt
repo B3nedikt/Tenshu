@@ -7,7 +7,6 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
-import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -63,7 +62,8 @@ class ModelFeatureScreenTest {
         }
     }
 
-    private fun switchOf(row: String) = composeTestRule.onNode(isToggleable() and hasAnyAncestor(hasText(row)))
+    // The row is the switch, named by its headline.
+    private fun switchOf(row: String) = composeTestRule.onNode(isToggleable() and hasText(row))
 
     /** ⚠⚠ Before the answers were read nothing can be switched: the seed is no answer. */
     @Test
@@ -182,6 +182,21 @@ class ModelFeatureScreenTest {
         switchOf("Laptop").assertIsOn()
         switchOf("Tablet").assertIsOff().assertIsNotEnabled()
         composeTestRule.onNodeWithText(thisDeviceSupportingText(CapabilityConsent(search, device = true))).assertIsDisplayed()
+    }
+
+    /** ⚠⚠ OB-0: a refused download is said on the page whose button asked for it, not left as a silent no. */
+    @Test
+    fun aRefusedDownloadIsSaidOnThePage() {
+        var shown = 0
+        composeTestRule.setContent {
+            ModelFeatureScreenContent(
+                state = ModelsUiState(loading = false).copy(message = ModelsMessage.NotEnoughSpace),
+                capability = search,
+                onMessageShown = { shown++ },
+                onBack = {},
+            )
+        }
+        composeTestRule.onNodeWithText("There isn't enough free space on this device for that model.").assertIsDisplayed()
     }
 
     /** The list is the stored answers: a row moves when its write lands, with no refresh. */

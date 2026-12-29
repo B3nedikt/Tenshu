@@ -242,7 +242,7 @@ class ControlSharedReplicaTest {
         val made = made()
         controlGraph(assertNotNull(control(made).runtimeModule())).get<ObjectStore>()
         val excluded = org.tenshu.core.common.proxy.db.ContainerAtRest.FoundationPlatform
-        listOf("replica", "files", "upload-staging", "sync-hlc").forEach { name ->
+        listOf("replica", "files", "files.incoming", "upload-staging", "sync-hlc").forEach { name ->
             assertTrue(excluded.isExcludedFromBackup("${made.root}/$name"), "$name is excluded from backup")
         }
     }

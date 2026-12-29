@@ -3,6 +3,7 @@ package app.tenshu.control.di
 import org.tenshu.core.common.epc.CommerceSessionBridge
 import org.tenshu.core.common.app.proxy.iosTargetDelivery
 import org.tenshu.core.common.app.proxy.appOpenTargetImplementationFactory
+import org.tenshu.core.common.security.MailAccountKey
 import org.tenshu.file.proxy.declarableContent
 import org.tenshu.file.proxy.readBackfillComplete
 import org.tenshu.file.proxy.writeBackfillComplete
@@ -22,6 +23,7 @@ import app.tenshu.control.data.CommercePublisherClient
 import app.tenshu.control.data.ConstraintSyncGate
 import app.tenshu.control.data.EntitlementMinterSelection
 import app.tenshu.control.data.EntitlementTokenClient
+import app.tenshu.control.data.MailAddressTokenProvider
 import app.tenshu.control.data.IosNetworkStateProvider
 import app.tenshu.control.data.ProxyOriginSelection
 import app.tenshu.control.data.PublisherAccount
@@ -120,6 +122,12 @@ import kotlinx.datetime.TimeZone
 import app.tenshu.notify.NoopNotificationPresenter
 import app.tenshu.notify.NotificationPresenter
 import org.tenshu.calendar.proxy.calendarServiceProxyImplementationFactory
+import org.tenshu.calendar.proxy.InMemoryReminderDeliveryLedger
+import org.tenshu.calendar.proxy.NoReminderHolder
+import org.tenshu.calendar.proxy.NoReminderPlanSignal
+import org.tenshu.calendar.proxy.ReminderHolderState
+import org.tenshu.calendar.proxy.ReminderPlanSignal
+import org.tenshu.calendar.proxy.ReminderDeliveryLedger
 import org.tenshu.inference.proxy.inferenceServiceProxyImplementationFactory
 import org.tenshu.calendar.proxy.initCalendarService
 import org.tenshu.photo.proxy.initPhotoService
@@ -252,6 +260,11 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
     // `UNCalendarNotificationTrigger` fires with the process dead, which is how Calendar works with
     // no background mode at all.
     single<NotificationPresenter> { NoopNotificationPresenter }
+    // Never claims: the presenter above cannot post. Calendar's own presenter hands the schedule to the OS.
+    single<ReminderDeliveryLedger> { InMemoryReminderDeliveryLedger() }
+    // No other app holds alerts here: the OS holds the schedule itself.
+    single<ReminderHolderState> { NoReminderHolder }
+    single<ReminderPlanSignal> { NoReminderPlanSignal }
 
     single {
         HttpClient(Darwin) {
@@ -386,6 +399,7 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
             client = iosEntitlementTokenClient(
                 httpClient = get(),
                 sessionTokenProvider = { publisherClient.currentSessionToken() },
+                onSessionRefused = publisherClient::onSessionRefused,
             ),
             ownerIdProvider = { syncManager.currentOwnerId },
             emailProvider = {
@@ -395,6 +409,21 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
             // The tier the SYNCED record reports, so an upgrade invalidates a cached
             // token that still says the old one (it would otherwise stand for 72 h).
             recordTierProvider = { get<EntitlementRecordCredentialProvider>().currentTier },
+        )
+    }
+
+    // ⚠⚠ Apart from the provider above: this token names the account, and the relay must never see it.
+    single {
+        val syncManager: SyncManager = get()
+        val publisherClient: PublisherClient = get()
+        MailAddressTokenProvider(
+            client = iosEntitlementTokenClient(
+                httpClient = get(),
+                sessionTokenProvider = { publisherClient.currentSessionToken() },
+                onSessionRefused = publisherClient::onSessionRefused,
+                purpose = MailAccountKey.TOKEN_PURPOSE,
+            ),
+            ownerIdProvider = { syncManager.currentOwnerId },
         )
     }
 
@@ -428,6 +457,8 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
                         bridgedSession = get<CommerceSessionWiring>().bridgedSession,
                     ),
                     nowMs = { nowMillis() },
+                    // In another app this is the bridged token, which its own client does not hold: only Control ends it.
+                    onSessionRefused = publisherClient::onSessionRefused,
                 )
             },
             nowMs = { nowMillis() },
@@ -666,7 +697,7 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
         // One registered component, fanned out per service (the dispatcher's
         // single stable lookup point): file bytes + workout stream blobs.
         org.tenshu.core.common.proxy.DelegatingExternalPropertyWriter(
-            org.tenshu.file.proxy.FileBytesPropertyWriter(fileDatabase = get()),
+            org.tenshu.file.proxy.FileBytesPropertyWriter(fileDatabase = get(), emitterHolder = get()),
             org.tenshu.health.proxy.WorkoutStreamsPropertyWriter(fileDatabase = get()),
             // Mail content pieces (`mail-private-email-service.md` §3.8): bodies and attachments.
             org.tenshu.mail.proxy.MailAttachmentBytesPropertyWriter(fileDatabase = get()),
@@ -713,6 +744,7 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
                 emitterHolder,
                 get<FileDatabase>(),
                 get<ObjectStore>(),
+                replacedCopies = org.tenshu.file.proxy.ReplacedCopiesWiring(blockEmitterHolder) { syncManager.currentDeviceId },
             )
             // Offline keeper (drive-offline-online.md §3.2): periodic KEEP_OFFLINE
             // download reconcile, dispatched by the in-process ScheduleDrainLoop.
@@ -733,8 +765,8 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
             initHubManagementService()
             // Pure relation maintainers, as on Android: without them a synced device, command or
             // routine row lands in the store and stays invisible to its relation.
-            // ⚠⚠ `initRoutineService` starts nothing. The engine is built per op invocation, and
-            // this platform's op factory refuses both ops that build one (see below).
+            // ⚠⚠ `initRoutineService` starts nothing, and `startRoutineClock` is not called here: this
+            // platform never executes a routine, and its op factory refuses the ops that would (see below).
             initHomeDeviceService()
             initRoutineService()
             initContactService { get<FileDatabase>() }
@@ -779,6 +811,7 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
                     cryptoManager = cryptoManager,
                     httpClient = get(),
                     sessionTokenProvider = { publisherClient.currentSessionToken() },
+                    onSessionRefused = publisherClient::onSessionRefused,
                 ),
                 // Persist redeemed (commerce-signed) grants — no session to mint through.
                 redeemedFlow = publisherClient.redeemedEntitlements,
@@ -1029,6 +1062,10 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
             }
 
         val mapRegionComps: org.tenshu.mapregion.proxy.MapRegionProxyComponents = get()
+        // ⚠ ONE per Control, like `miaActions`: it holds the transit-stop memo, the running lookups
+        // and the saved names (`timeline-home-load-performance.md` §6). Per lookup it would forget
+        // every answer and re-send every leg's endpoints on every re-projection.
+        val transitStops = org.tenshu.timeline.proxy.transit.TransitStopResolver(store = null /* ⚠ memory only: no iOS file store for `app-outbox` yet; each start asks again */)
 
         // ⚠ ONE registry per proxy: it is the state that spans the two calls of a confirmed
         // action (MQ-D7), so a fresh one per operation would make every tap find it empty.
@@ -1114,7 +1151,7 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
                     confirmWritable = { get<SyncRelay>().confirmWritableForFencing(get<SyncHealthHolder>().current()) },
                 )
                 ?: notificationServiceProxyImplementationFactory(operationType)
-                ?: timelineServiceProxyImplementationFactory(operationType)
+                ?: timelineServiceProxyImplementationFactory(operationType, transitStops)
                 ?: healthServiceProxyImplementationFactory(
                     operationType,
                     // Content-plane Workout.Streams (read-scaling option B): the blob
@@ -1140,6 +1177,13 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
                     // `timeline-movement-capture.md` §33.3 — without this the `linesServing` op
                     // exists and always answers "".
                     transitLines = mapRegionComps.transitLines,
+                    // `photos-feature-onboarding.md` §19.9 (OB-6b): on route 1 this proxy runs inside
+                    // Photos, whose client id (`app.tenshu.photos.ios`) resolves to Photos; any other
+                    // caller, and Photos with this device's switch off, is refused before Photon.
+                    placeSearchAllowed = photosPlaceSearchSwitch(
+                        identity = { get<org.tenshu.core.app.AppIdentityResolver>() },
+                        currentDeviceId = { syncManager.currentDeviceId },
+                    ),
                 )
                 ?: ingestServiceProxyImplementationFactory(operationType)
                 ?: preferenceServiceProxyImplementationFactory(operationType)
@@ -1180,6 +1224,8 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
                     execution = RoutineExecution.NEVER,
                     // Without it a routine delete never leaves this device (`SyncObserver.onDataDeleted` is a no-op).
                     tombstoneEmitter = emitterHolder.emitter,
+                    lastSyncedAtEpochMs = { get<SyncHealthHolder>().caughtUpAtMillis },
+                    syncNow = { get<org.tenshu.sync.proxy.SyncSchedulerHolder>().scheduler?.drainNow() },
                 )
                 ?: contactServiceProxyImplementationFactory(operationType, contactComponents)
                 ?: mailServiceProxyImplementationFactory(operationType) {
@@ -1192,6 +1238,7 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
                         cryptoManager = cryptoManager,
                         identityKeyPair = { syncManager.getRealmEncryptionKeyPair() },
                         entitlementTokenProvider = { get<CachingEntitlementTokenProvider>().token() },
+                        addressTokenProvider = { get<MailAddressTokenProvider>().token() },
                         fileDatabase = get<FileDatabase>(),
                         // Attachments travel over the relay's share plane (§3.8).
                         shareRelayClient = shareRelayClient,
@@ -1245,6 +1292,8 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
                     // `noIndex`, in every other app's.
                     contentSearch = contentSearchIfIndexedHere(),
                     documentPass = documentPassIfIndexedHere(),
+                    // OB-2: an app's *Turn on* (`photos-feature-onboarding.md` §5).
+                    featureSetup = get(),
                 )
                 ?: calendarServiceProxyImplementationFactory(
                     id = operationType,
@@ -1256,6 +1305,9 @@ fun buildPlatformProxyModule(): org.koin.core.module.Module = module {
                     // Noop above and posts nothing; Calendar's runtime overrides it with
                     // `IosNotificationPresenter`, which pre-arms the OS.
                     presenter = get<NotificationPresenter>(),
+                    reminderDeliveryLedger = get(),
+                    reminderHolderState = get(),
+                    reminderPlanSignal = get(),
                     nowEpochMs = { kotlin.time.Clock.System.now().toEpochMilliseconds() },
                     zoneId = { TimeZone.currentSystemDefault().id },
                     // ⚠⚠ *Stop syncing*'s tombstone. Without it the stop is device-local and the
@@ -1362,6 +1414,7 @@ private fun iosEntitlementMintClient(
     cryptoManager: SyncCryptoManager,
     httpClient: HttpClient,
     sessionTokenProvider: () -> String?,
+    onSessionRefused: suspend (String) -> Unit,
 ): EntitlementMintClient {
     if (EntitlementMinterSelection.useDevSeed(iosBillingMock(), iosIsRelease())) {
         return DevSeedEntitlementMintClient(
@@ -1373,6 +1426,7 @@ private fun iosEntitlementMintClient(
         baseUrl = iosCommerceUrl(),
         httpClient = httpClient,
         sessionTokenProvider = sessionTokenProvider,
+        onSessionRefused = onSessionRefused,
     )
 }
 
@@ -1385,12 +1439,16 @@ private fun iosEntitlementMintClient(
 private fun iosEntitlementTokenClient(
     httpClient: HttpClient,
     sessionTokenProvider: () -> String?,
+    onSessionRefused: suspend (String) -> Unit,
+    purpose: String? = null,
 ): EntitlementTokenClient? {
     if (EntitlementMinterSelection.useDevSeed(iosBillingMock(), iosIsRelease())) return null
     return CommerceEntitlementTokenClient(
         baseUrl = iosCommerceUrl(),
         httpClient = httpClient,
         sessionTokenProvider = sessionTokenProvider,
+        onSessionRefused = onSessionRefused,
+        purpose = purpose,
     )
 }
 

@@ -10,18 +10,25 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.server.testing.testApplication
+import kotlinx.coroutines.yield
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.async
 import org.tenshu.commerce.play.GooglePlayClient
 import org.tenshu.commerce.play.PlayLookup
 import org.tenshu.commerce.play.PlaySubscription
 import org.tenshu.commerce.routing.BillingResponse
 import org.tenshu.commerce.routing.GooglePlaySupport
+import org.tenshu.commerce.routing.PLAY_CHECKS_PER_HOUR
 import org.tenshu.commerce.routing.StripeSupport
 import org.tenshu.commerce.store.EntitlementHistory
 import org.tenshu.commerce.store.EntitlementSource
+import org.tenshu.commerce.store.CommerceStore
 import org.tenshu.commerce.store.InMemoryCommerceStore
 import org.tenshu.commerce.store.Rail
 import org.tenshu.commerce.stripe.BillingSubscription
 import org.tenshu.commerce.stripe.ChargeRefund
+import org.tenshu.commerce.stripe.CheckoutSession
 import org.tenshu.commerce.stripe.CheckoutSessionRequest
 import org.tenshu.commerce.stripe.InvoicePaymentEvidence
 import org.tenshu.commerce.stripe.StripeClient
@@ -45,15 +52,22 @@ class GooglePlayRoutingTest {
         val subscriptions = mutableMapOf<String, PlaySubscription>()
         var failLookups = false
         var failRevoke = false
+        var failAcknowledge = false
         val acknowledged = mutableListOf<String>()
         val revoked = mutableListOf<String>()
 
-        override suspend fun subscription(purchaseToken: String): PlayLookup = when {
-            failLookups -> PlayLookup.Failed
-            else -> subscriptions[purchaseToken]?.let { PlayLookup.Found(it) } ?: PlayLookup.NotFound
+        var lookups = 0
+        var whileLookingUp: suspend (String) -> Unit = {}
+
+        override suspend fun subscription(purchaseToken: String): PlayLookup {
+            lookups++
+            whileLookingUp(purchaseToken)
+            if (failLookups) return PlayLookup.Failed
+            return subscriptions[purchaseToken]?.let { PlayLookup.Found(it) } ?: PlayLookup.NotFound
         }
 
         override suspend fun acknowledge(subscriptionId: String, purchaseToken: String): Boolean {
+            if (failAcknowledge) return false
             acknowledged += purchaseToken
             subscriptions.computeIfPresent(purchaseToken) { _, s -> s.copy(acknowledged = true) }
             return true
@@ -79,12 +93,18 @@ class GooglePlayRoutingTest {
 
     private class RecordingStripe : StripeClient {
         var billing: List<BillingSubscription> = emptyList()
+        /** What bills per customer of a purchase that arrives as an event; [billing] for everybody else. */
+        val billingOf = mutableMapOf<String, List<BillingSubscription>>()
+        var down = false
+        var evidence: InvoicePaymentEvidence? = null
         val railSwitches = mutableListOf<String>()
-        override suspend fun createCheckoutSession(request: CheckoutSessionRequest): String? = "https://checkout.example/cs"
+        override suspend fun createCheckoutSession(request: CheckoutSessionRequest): CheckoutSession? = CheckoutSession("cs_1", "https://checkout.example/cs")
         override suspend fun createPortalSession(customerId: String, returnUrl: String): String? = null
-        override suspend fun billingSubscriptions(customerId: String): List<BillingSubscription>? = billing
-        override suspend fun refundsForCharge(chargeId: String): List<ChargeRefund>? = emptyList()
-        override suspend fun invoicePaymentEvidence(invoiceId: String): InvoicePaymentEvidence? = null
+        override suspend fun billingSubscriptions(customerId: String): List<BillingSubscription>? = 
+            (billingOf[customerId] ?: if (customerId.startsWith("cus_evt")) listOf(BillingSubscription("sub_$customerId", emptyList())) else billing)
+                .takeUnless { down }
+        override suspend fun refundsForCharge(paymentRef: String): List<ChargeRefund>? = emptyList()
+        override suspend fun invoicePaymentEvidence(invoiceId: String): InvoicePaymentEvidence? = evidence
         override suspend fun cancelActiveSubscriptions(customerId: String): Int = 0
         override suspend fun refundUnusedAndCancel(customerId: String, nowMs: Long): Long {
             railSwitches += customerId
@@ -188,6 +208,28 @@ class GooglePlayRoutingTest {
         assertEquals(listOf("tok-i"), play.acknowledged, "already acknowledged: not again")
     }
 
+    /** ⚠⚠ The status is the contract: the app repeats a purchase after a 5xx, and gives it up for good after any 4xx. */
+    @Test
+    fun verify_hasABudgetPerAccount_andPastItAsksForARetryWithoutAskingPlay() {
+        val (_, session) = signedIn("busy@example.com")
+        val (otherId, other) = signedIn("other@example.com")
+        purchase("tok-o", otherId)
+        var now = FIXED_NOW
+        testApplication {
+            application { module(store = store, stripe = stripe, googlePlay = support, now = { now }) }
+            repeat(PLAY_CHECKS_PER_HOUR) { assertEquals(HttpStatusCode.BadRequest, client.verify(session, "unknown-$it").status) }
+            val asked = play.lookups
+            val over = client.verify(session, "unknown")
+            assertEquals(HttpStatusCode.ServiceUnavailable to true, over.status to ("rate_limited" in over.bodyAsText()))
+            assertEquals(asked, play.lookups, "refused before Play is asked anything")
+            assertEquals(HttpStatusCode.OK, client.verify(other, "tok-o").status)
+            assertEquals(HttpStatusCode.OK, client.rtdn("tok-o").status, "Play's own notifications have no budget")
+
+            now += 60 * 60 * 1_000L
+            assertEquals(HttpStatusCode.BadRequest, client.verify(session, "unknown").status)
+        }
+    }
+
     @Test
     fun verify_aPurchaseForAnotherAccount_isRefusedAndNotAcknowledged() {
         val (_, session) = signedIn("thief@example.com")
@@ -230,6 +272,124 @@ class GooglePlayRoutingTest {
             store.listEntitlementHistory(accountId).none { it.source == EntitlementSource.Stripe && it.validUntil > FIXED_NOW },
             "the Stripe grant ends with the subscription",
         )
+    }
+
+    /** ⚠⚠ The person paid Google, and only the app's plan page would ask again: without the sweep Stripe bills on beside it. */
+    @Test
+    fun aSwitchFromStripeThatStripeDidNotHear_isFinishedByTheSweep() {
+        val (accountId, session) = signedIn("owed@example.com")
+        store.attachStripeCustomer(accountId, "cus_o")
+        store.appendEntitlementHistory(grant(accountId, ProductCatalog.BASIC, EntitlementSource.Stripe))
+        stripeClient.billing = listOf(BillingSubscription("sub_1", listOf("price_basic")))
+        purchase("tok-o", accountId, ProductCatalog.PREMIUM)
+        stripeClient.down = true
+        appTest { client -> assertEquals(HttpStatusCode.BadGateway, client.verify(session, "tok-o").status) }
+        fun sweep(atMs: Long = FIXED_NOW + 1) = kotlinx.coroutines.runBlocking { SubscriptionCanceller(store, stripeClient, play, { atMs }).sweepOnce(DAY) }
+
+        assertEquals(1, sweep().failed)
+        assertEquals(emptyList(), stripeClient.railSwitches)
+        stripeClient.down = false
+        assertEquals(1, sweep().reconciled)
+
+        assertEquals(listOf("cus_o"), stripeClient.railSwitches)
+        assertEquals(EntitlementSource.IapGoogle, store.currentEntitlement(accountId, FIXED_NOW + 1)?.source)
+        assertEquals(0, sweep().examined, "done once")
+    }
+
+    private fun sweepNow() = kotlinx.coroutines.runBlocking { SubscriptionCanceller(store, stripeClient, play, { FIXED_NOW + 1 }).sweepOnce(DAY) }
+
+    /** ⚠⚠ Play refunds what nobody acknowledged within three days; stopping Stripe first would leave the person with nothing. */
+    @Test
+    fun theSweep_acknowledgesTheGooglePurchase_beforeItStopsStripe() {
+        val (accountId, session) = signedIn("ack@example.com")
+        store.attachStripeCustomer(accountId, "cus_ack")
+        store.appendEntitlementHistory(grant(accountId, ProductCatalog.BASIC, EntitlementSource.Stripe))
+        stripeClient.billing = listOf(BillingSubscription("sub_1", listOf("price_basic")))
+        purchase("tok-ack", accountId, ProductCatalog.PREMIUM)
+        play.failAcknowledge = true
+        appTest { client -> assertEquals(HttpStatusCode.BadGateway, client.verify(session, "tok-ack").status) }
+
+        assertEquals(1, sweepNow().failed)
+        assertEquals(emptyList(), stripeClient.railSwitches)
+        play.failAcknowledge = false
+        assertEquals(1, sweepNow().reconciled)
+        assertEquals(listOf("tok-ack") to listOf("cus_ack"), play.acknowledged to stripeClient.railSwitches)
+
+        // Play says that the Google plan is over, or cancelled, whatever our ledger still says.
+        store.appendEntitlementHistory(grant(accountId, ProductCatalog.BASIC, EntitlementSource.Stripe))
+        stripeClient.billing = listOf(BillingSubscription("sub_2", listOf("price_basic")))
+        for (state in listOf("SUBSCRIPTION_STATE_EXPIRED", "SUBSCRIPTION_STATE_CANCELED")) {
+            play.subscriptions["tok-ack"] = play.subscriptions.getValue("tok-ack").copy(state = state)
+            assertEquals(0, sweepNow().examined, state)
+            assertEquals(1, stripeClient.railSwitches.size, state)
+        }
+    }
+
+    /** A late invoice or a bank debit can pay a Stripe period after its subscription was cancelled. Nobody would refund it. */
+    @Test
+    fun theSweep_leavesAPaidStripePeriodAlone_whenNothingBillsThereAnyMore() {
+        val (accountId, session) = signedIn("late@example.com")
+        store.attachStripeCustomer(accountId, "cus_late")
+        purchase("tok-late", accountId, ProductCatalog.BASIC)
+        appTest { client -> assertEquals(HttpStatusCode.OK, client.verify(session, "tok-late").status) }
+        store.appendEntitlementHistory(grant(accountId, ProductCatalog.PREMIUM, EntitlementSource.Stripe))
+
+        assertEquals(0, sweepNow().examined)
+        assertEquals(ProductCatalog.PREMIUM, store.currentEntitlement(accountId, FIXED_NOW + 1)?.productId)
+    }
+
+    /** ⚠⚠ The first delivery granted and could not book; the person moved to Google before the second. */
+    @Test
+    fun anInvoiceThatComesBackOnlyToBeBooked_leavesTheGooglePlanAlone() {
+        val (accountId, session) = signedIn("back2@example.com")
+        val payload = invoicePaid("evt_b", "back2@example.com", accountId, productId = ProductCatalog.BASIC)
+            .replace("\"type\":\"invoice.paid\"", "\"type\":\"invoice.paid\",\"created\":${FIXED_NOW / 1000}")
+        purchase("tok-b", accountId, ProductCatalog.PREMIUM)
+        appTest { client ->
+            assertEquals(HttpStatusCode.ServiceUnavailable, client.postWebhook(payload).status)
+            assertEquals(HttpStatusCode.OK, client.verify(session, "tok-b").status)
+            stripeClient.evidence = InvoicePaymentEvidence("pi_b", "DE")
+            assertEquals(HttpStatusCode.OK, client.postWebhook(payload).status)
+        }
+        assertEquals(emptyList(), play.revoked)
+        assertEquals(EntitlementSource.IapGoogle to Rail.IapGoogle, current(accountId)?.source to store.findAccountById(accountId)?.rail)
+        assertEquals("pi_b", store.allInvoices().single().paymentRef)
+    }
+
+    @Test
+    fun aFirstInvoiceForAPeriodThatIsOver_leavesTheGooglePlanAlone() {
+        val (accountId, session) = signedIn("over2@example.com")
+        purchase("tok-v", accountId, ProductCatalog.BASIC)
+        stripeClient.evidence = InvoicePaymentEvidence("pi_v", "DE")
+        val old = FIXED_NOW / 1000 - 40 * 86_400
+        val payload = invoicePaid("evt_v", "over2@example.com", accountId)
+            .replace("\"start\":${FIXED_NOW / 1000},\"end\":${(FIXED_NOW + MONTH) / 1000}", "\"start\":${old - 86_400},\"end\":$old")
+        appTest { client ->
+            client.verify(session, "tok-v")
+            assertEquals(HttpStatusCode.OK, client.postWebhook(payload).status)
+        }
+        assertEquals(emptyList(), play.revoked)
+        assertEquals(EntitlementSource.IapGoogle, current(accountId)?.source)
+    }
+
+    /** ⚠⚠ The Stripe plan is all the person has once the Google one is over. */
+    @Test
+    fun theSweep_leavesAStripePlanAlone_whereNoGooglePlanRunsBesideIt() {
+        val (over, _) = signedIn("over@example.com")
+        store.attachStripeCustomer(over, "cus_over")
+        store.setStoreRail(over, Rail.IapGoogle, "tok-over")
+        store.appendEntitlementHistory(grant(over, ProductCatalog.PREMIUM, EntitlementSource.Stripe))
+        store.appendEntitlementHistory(grant(over, ProductCatalog.BASIC, EntitlementSource.IapGoogle).copy(validUntil = FIXED_NOW))
+        val (back, _) = signedIn("back@example.com")
+        store.setStoreRail(back, Rail.IapGoogle, "tok-back")
+        listOf(EntitlementSource.Stripe, EntitlementSource.IapGoogle).forEach { store.appendEntitlementHistory(grant(back, ProductCatalog.BASIC, it)) }
+        store.attachStripeCustomer(back, "cus_back")
+        stripeClient.billing = listOf(BillingSubscription("sub_1", listOf("price_premium")))
+
+        val report = kotlinx.coroutines.runBlocking { SubscriptionCanceller(store, stripeClient, play, { FIXED_NOW + 1 }).sweepOnce(DAY) }
+
+        assertEquals(0, report.examined)
+        assertEquals(emptyList(), stripeClient.railSwitches)
     }
 
     @Test
@@ -318,6 +478,51 @@ class GooglePlayRoutingTest {
         }
         assertEquals(listOf("tok-g"), play.revoked)
         assertEquals(EntitlementSource.Stripe, current(accountId)?.source)
+    }
+
+    /**
+     * ⚠⚠ After a restore every Stripe event is sent again, and the database does not know them. Somebody who bought on
+     * Stripe, moved to Google and was paid back must keep the plan that renews.
+     */
+    @Test
+    fun aStripePurchaseThatNoLongerBills_isBooked_andLeavesTheGooglePlanRunning() {
+        val (accountId, session) = signedIn("back@example.com")
+        purchase("tok-b", accountId)
+        appTest { client ->
+            client.verify(session, "tok-b")
+            stripeClient.billingOf["cus_over"] = emptyList()
+            assertEquals(HttpStatusCode.OK, client.postWebhook(checkoutSession("evt_over_cs", "back@example.com", accountId, "paid", customer = "cus_over")).status)
+            val invoice = invoicePaid("evt_over", "back@example.com", accountId, customer = "cus_over")
+            stripeClient.down = true
+            assertEquals(HttpStatusCode.ServiceUnavailable, client.postWebhook(invoice).status, "unknown is not over")
+            stripeClient.down = false
+            assertEquals(HttpStatusCode.OK, client.postWebhook(invoice).status)
+        }
+        assertEquals(emptyList(), play.revoked)
+        assertEquals(EntitlementSource.IapGoogle, current(accountId)?.source)
+        assertFalse(store.listEntitlementHistory(accountId).any { it.source == EntitlementSource.Stripe })
+        assertEquals(Rail.IapGoogle, store.findAccountById(accountId)?.rail)
+        assertEquals(1, store.allInvoices().count { it.accountId == accountId }, "the sale was one, and belongs in the books")
+    }
+
+    /**
+     * The invoice of a Stripe plan left behind can be paid long after the move to Google. It buys no plan, so it must
+     * not stop the one the person is on, nor make Stripe the rail a later purchase looks at.
+     */
+    @Test
+    fun aLateInvoiceOfAnEarlierStripePlan_leavesTheGooglePlanRunning() {
+        val (accountId, session) = signedIn("moved@example.com")
+        store.attachStripeCustomer(accountId, "cus_left")
+        purchase("tok-m", accountId)
+        appTest { client ->
+            client.verify(session, "tok-m")
+            for (reason in listOf("subscription_cycle", "subscription_update", "manual")) {
+                val late = invoicePaid("evt_$reason", "moved@example.com", accountId, customer = "cus_left", reason = reason)
+                assertEquals(HttpStatusCode.OK, client.postWebhook(late).status)
+                assertEquals(emptyList(), play.revoked, reason)
+                assertEquals(Rail.IapGoogle, store.findAccountById(accountId)?.rail, reason)
+            }
+        }
     }
 
     /**
@@ -475,9 +680,9 @@ class GooglePlayRoutingTest {
         assertEquals("tok-oh", store.findAccountById(accountId)?.iapOriginalTxnId)
     }
 
+    /** The purchase names who it is for; what it replaced does not decide that. */
     @Test
-    fun rtdn_aReplacementLinkingToAnotherAccountsToken_isIgnored() {
-
+    fun rtdn_aReplacementOfAnotherAccountsPlan_isForTheAccountItNames() {
         val (a, sessionA) = signedIn("owner-a@example.com")
         val (b, _) = signedIn("owner-b@example.com")
         purchase("tok-a", a)
@@ -486,9 +691,162 @@ class GooglePlayRoutingTest {
             purchase("tok-x", b, ProductCatalog.PREMIUM, replaces = "tok-a")
             assertEquals(HttpStatusCode.OK, client.rtdn("tok-x").status)
         }
-        assertNull(current(b))
+        assertEquals(ProductCatalog.PREMIUM, current(b)?.productId)
         assertEquals("tok-a", store.findAccountById(a)?.iapOriginalTxnId)
-        assertFalse("tok-x" in play.acknowledged)
+        assertEquals(ProductCatalog.BASIC, current(a)?.productId, "until its own token reports the end")
+    }
+
+    /** ⚠⚠ The closure stops the subscription on the account. One that comes just before the token is there finds none to stop. */
+    @Test
+    fun verify_anAccountClosedWhileItsPurchaseIsBooked_isNotAcknowledged() {
+        val (accountId, session) = signedIn("closing@example.com")
+        purchase("tok-closing", accountId)
+        val closing = object : CommerceStore by store {
+            override fun setStoreRail(accountId: String, rail: Rail, storeRef: String) {
+                store.setStoreRail(accountId, rail, storeRef)
+                store.closeAccount(accountId, FIXED_NOW)
+            }
+        }
+        testApplication {
+            application { module(store = closing, stripe = stripe, googlePlay = support, now = { FIXED_NOW }) }
+            client.verify(session, "tok-closing")
+        }
+        assertFalse("tok-closing" in play.acknowledged, "unacknowledged, Play gives the money back")
+        assertTrue("tok-closing" in play.cancelled)
+    }
+
+    /** ⚠⚠ The app was closed while Play charged, and nobody opens it for three days: Play would take the plan away again. */
+    @Test
+    fun rtdn_aFirstPurchaseTheAppNeverHandedOver_isBookedAndAcknowledged() {
+        val (accountId, session) = signedIn("first@example.com")
+        purchase("tok-f", accountId)
+        appTest { client ->
+            assertEquals(HttpStatusCode.OK, client.rtdn("tok-f").status)
+            assertEquals(ProductCatalog.BASIC, current(accountId)?.productId)
+            assertEquals(listOf("tok-f"), play.acknowledged)
+            assertEquals(HttpStatusCode.OK, client.verify(session, "tok-f").status)
+        }
+        assertEquals(1, store.listEntitlementHistory(accountId).count { it.source == EntitlementSource.IapGoogle })
+    }
+
+    @Test
+    fun rtdn_aPurchaseThatIsNotAcknowledgedOrLeavesStripeBilling_isAskedForAgain() {
+        val (accountId, _) = signedIn("first-retry@example.com")
+        store.attachStripeCustomer(accountId, "cus_1")
+        purchase("tok-fr", accountId)
+        appTest { client ->
+            play.failAcknowledge = true
+            stripeClient.down = true
+            assertEquals(HttpStatusCode.ServiceUnavailable, client.rtdn("tok-fr").status)
+            play.failAcknowledge = false
+            assertEquals(HttpStatusCode.OK, client.rtdn("tok-fr").status)
+            assertEquals(listOf("tok-fr"), play.acknowledged)
+
+            val (other, _) = signedIn("first-stripe@example.com")
+            store.attachStripeCustomer(other, "cus_2")
+            purchase("tok-fs", other)
+            assertEquals(HttpStatusCode.ServiceUnavailable, client.rtdn("tok-fs").status)
+        }
+    }
+
+    /** ⚠ Google's message about a purchase that ran out before anybody handed it over. */
+    @Test
+    fun rtdn_anUnknownPurchaseThatNoLongerRuns_isNotBooked() {
+        val (accountId, _) = signedIn("late@example.com")
+        purchase("tok-late", accountId, expiry = FIXED_NOW - 1)
+        appTest { client -> assertEquals(HttpStatusCode.OK, client.rtdn("tok-late").status) }
+        assertEquals(emptyList(), store.listEntitlementHistory(accountId))
+        assertEquals(emptyList(), play.acknowledged)
+    }
+
+    /** ⚠ It may be one that was refused before: booked now, the refund Play owes would be gone. */
+    @Test
+    fun rtdn_anUnknownPurchaseThatWasCancelled_isLeftToPlaysRefund_butVerifyBooksIt() {
+        val (accountId, session) = signedIn("cancelled@example.com")
+        purchase("tok-c", accountId)
+        play.subscriptions["tok-c"] = play.subscriptions.getValue("tok-c").copy(state = "SUBSCRIPTION_STATE_CANCELED")
+        appTest { client ->
+            assertEquals(HttpStatusCode.OK, client.rtdn("tok-c").status)
+            assertEquals(emptyList(), play.acknowledged)
+            assertEquals(HttpStatusCode.OK, client.verify(session, "tok-c").status)
+        }
+        assertEquals(listOf("tok-c"), play.acknowledged)
+    }
+
+    /** ⚠⚠ Closed while Play answered: acknowledged, the money would be gone for a plan nobody has. */
+    @Test
+    fun aPurchaseOfAnAccountThatClosesMeanwhile_isNotAcknowledged_andDoesNotRenew() {
+        val (accountId, _) = signedIn("closing@example.com")
+        store.setStoreRail(accountId, Rail.IapGoogle, "tok-ended")
+        purchase("tok-cl", accountId)
+        play.whileLookingUp = { if (it == "tok-ended") store.closeAccount(accountId, FIXED_NOW) }
+        appTest { client ->
+            play.failCancel = true
+            assertEquals(HttpStatusCode.ServiceUnavailable, client.rtdn("tok-cl").status)
+            play.failCancel = false
+            assertEquals(HttpStatusCode.OK, client.rtdn("tok-cl").status)
+        }
+        assertEquals(emptyList(), play.acknowledged)
+        assertEquals(listOf("tok-cl"), play.cancelled)
+        assertEquals(emptyList(), store.listEntitlementHistory(accountId))
+    }
+
+    /** ⚠⚠ Both would find that the old subscription is gone, and book a plan each. */
+    @Test
+    fun twoPurchasesReportedAtOnce_areBookedOneAfterTheOther() {
+        val (accountId, _) = signedIn("twice@example.com")
+        store.setStoreRail(accountId, Rail.IapGoogle, "tok-gone")
+        purchase("tok-t1", accountId)
+        purchase("tok-t2", accountId, ProductCatalog.PREMIUM)
+        play.whileLookingUp = { if (it == "tok-gone") repeat(1_000) { yield() } }
+        appTest { client ->
+            coroutineScope { listOf("tok-t1", "tok-t2").map { async { client.rtdn(it) } }.awaitAll() }
+        }
+        assertEquals(1, play.acknowledged.size, "the other one is a second subscription beside it, which Play refunds")
+    }
+
+    @Test
+    fun rtdn_aSecondSubscriptionBesideTheHeldOne_isNotBooked() {
+        val (accountId, session) = signedIn("second@example.com")
+        purchase("tok-s1", accountId)
+        purchase("tok-s2", accountId, ProductCatalog.PREMIUM)
+        appTest { client ->
+            client.verify(session, "tok-s1")
+            assertEquals(HttpStatusCode.OK, client.rtdn("tok-s2").status)
+        }
+        assertEquals(ProductCatalog.BASIC, current(accountId)?.productId)
+        assertEquals(listOf("tok-s1"), play.acknowledged, "unacknowledged ⇒ Play refunds the second")
+    }
+
+    /** "Resubscribe" in the Play Store: such a purchase names no account, only the one it continues. */
+    @Test
+    fun aResubscriptionMadeInThePlayStore_isItsFormerAccounts_alsoWhenItRenews() {
+        val (accountId, session) = signedIn("resub@example.com")
+        val (_, stranger) = signedIn("resub-other@example.com")
+        purchase("tok-r1", accountId)
+        appTest { client ->
+            client.verify(session, "tok-r1")
+            for ((token, how) in listOf<Pair<String, PlaySubscription.() -> PlaySubscription>>(
+                "before the end" to { copy(linkedPurchaseToken = "tok-r1") },
+                "after the end, by token" to { copy(lapsedPurchaseToken = "before the end") },
+                "after the end, by account" to { copy(lapsedAccountId = accountId) },
+            )) {
+                val previous = store.findAccountById(accountId)!!.iapOriginalTxnId!!
+                play.subscriptions[previous] = play.subscriptions.getValue(previous).copy(state = "SUBSCRIPTION_STATE_EXPIRED")
+                purchase(token, accountId)
+                play.subscriptions[token] = play.subscriptions.getValue(token).copy(obfuscatedAccountId = null).how()
+                assertEquals(HttpStatusCode.Forbidden, client.verify(stranger, token).status, token)
+                assertEquals(HttpStatusCode.OK, client.rtdn(token).status, token)
+                assertEquals(token, store.findAccountById(accountId)?.iapOriginalTxnId)
+                assertTrue(token in play.acknowledged, token)
+                assertEquals(HttpStatusCode.OK, client.verify(session, token).status, token)
+            }
+            // Play drops the context once it is acknowledged, and then comes the renewal.
+            val last = "after the end, by account"
+            play.subscriptions[last] = play.subscriptions.getValue(last).copy(lapsedAccountId = null, expiryMs = FIXED_NOW + 2 * MONTH)
+            client.rtdn(last)
+        }
+        assertEquals(FIXED_NOW + 2 * MONTH, current(accountId)?.validUntil)
     }
 
     @Test
@@ -570,7 +928,9 @@ class GooglePlayRoutingTest {
         appTest { client ->
             client.verify(session, "tok-cs")
             store.closeAccount(accountId, FIXED_NOW)
-            assertEquals(HttpStatusCode.OK, client.postWebhook(invoicePaid("evt_cs", "closed-s@example.com", accountId)).status)
+            assertEquals(HttpStatusCode.OK, client.postWebhook(
+                invoicePaid("evt_cs", "closed-s@example.com", accountId).replace(""""amount_paid":""", """"payment_intent":"pi_cs","amount_paid":"""),
+            ).status)
         }
         assertTrue(play.revoked.isEmpty(), "the grant is refused anyway; closing stops Google")
         assertFalse(
@@ -636,6 +996,26 @@ class GooglePlayRoutingTest {
         }
     }
 
+    /** ⚠⚠ Whoever deletes a paid account and signs up again: its paid month runs on in the books, and bills nobody. */
+    @Test
+    fun thePlanOfADeletedAccount_doesNotKeepTheNextOneFromBuying_unlessItIsApples() {
+        val (old, _) = signedIn("deleted@example.com", ownerId = "owner-back")
+        store.appendEntitlementHistory(grant(old, ProductCatalog.PREMIUM, EntitlementSource.Stripe))
+        store.closeAccount(old, FIXED_NOW)
+        val (new, session) = signedIn("back@example.com", ownerId = "owner-back")
+        purchase("tok-back", new)
+        appTest { client ->
+            assertTrue(ProductCatalog.BASIC in client.billing(session, rail = "Google").offers)
+            assertEquals(HttpStatusCode.OK, client.verify(session, "tok-back").status)
+
+            val (apple, _) = signedIn("deleted-apple@example.com", ownerId = "owner-apple")
+            store.appendEntitlementHistory(grant(apple, ProductCatalog.BASIC, EntitlementSource.IapApple))
+            store.closeAccount(apple, FIXED_NOW)
+            val (_, next) = signedIn("back-apple@example.com", ownerId = "owner-apple")
+            assertEquals(emptyList(), client.billing(next, rail = "Google").offers, "we cannot stop an Apple subscription")
+        }
+    }
+
     private fun grant(accountId: String, productId: String, source: EntitlementSource) = EntitlementHistory(
 
         accountId = accountId, productId = productId, validFrom = FIXED_NOW - 1, validUntil = FIXED_NOW + MONTH,
@@ -652,9 +1032,9 @@ class GooglePlayRoutingTest {
     }
 
     /** A Checkout Session event; names its account both ways the webhook may bind a purchase by. */
-    private fun checkoutSession(eventId: String, email: String, accountId: String, paymentStatus: String) = """
+    private fun checkoutSession(eventId: String, email: String, accountId: String, paymentStatus: String, customer: String = "cus_$eventId") = """
         {"id":"$eventId","type":"checkout.session.completed","data":{"object":{
-          "id":"cs_$eventId","customer_email":"$email","payment_status":"$paymentStatus",
+          "id":"cs_$eventId","customer":"$customer","customer_email":"$email","payment_status":"$paymentStatus",
           "amount_total":1999,"currency":"eur",
           "metadata":{"product_id":"${ProductCatalog.PREMIUM}","account_id":"$accountId"}
         }}}
@@ -670,10 +1050,11 @@ class GooglePlayRoutingTest {
         accountId: String?,
         customer: String = "cus_$eventId",
         productId: String? = ProductCatalog.PREMIUM,
+        reason: String = "subscription_create",
     ) = """
         {"id":"$eventId","type":"invoice.paid","data":{"object":{
           "id":"in_$eventId","customer":"$customer","customer_email":"$email",
-          "amount_paid":999,"currency":"eur","tax":160,
+          "billing_reason":"$reason","amount_paid":999,"currency":"eur","tax":160,
           "metadata":{${productId?.let { "\"product_id\":\"$it\"" }.orEmpty()}},
           "parent":{"subscription_details":{"metadata":{${accountId?.let { "\"account_id\":\"$it\"" }.orEmpty()}}}},
           "lines":{"data":[{"period":{"start":${FIXED_NOW / 1000},"end":${(FIXED_NOW + MONTH) / 1000}}}]}

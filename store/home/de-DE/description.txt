@@ -1,0 +1,28 @@
+Tenshu Home ist die iPhone-App für einen Tenshu Hub, den Heimserver, den du selbst betreibst. Home zeigt die Geräte, die dein Hub meldet, und du richtest die Automationen ein, die sie schalten. Die Daten deines Zuhauses sind Ende-zu-Ende-verschlüsselt.
+
+WAS HOME BRAUCHT
+Home zeigt und automatisiert die Geräte eines Tenshu Hubs: heute ein früher, selbst gebauter Heimserver für Zigbee-Geräte. Ohne Hub öffnet sich Home und richtet deine Schlüssel für die Verschlüsselung auf diesem iPhone ein, und jeder Bildschirm sagt, was ihn füllen wird. Es gibt dann aber keine Geräte zu sehen, und keine Automation lässt sich speichern.
+Die Geräte eines Hubs erreichen dieses iPhone über die Synchronisierung. Du schaltest sie in Tenshu Control ein, einer kostenlosen App, die deine Geräte verbindet.
+
+WAS DU MIT EINEM HUB TUN KANNST
+- Deine Geräte und ihren zuletzt gemeldeten Zustand sehen: ob eine Lampe an ist und wie hell, was ein Sensor misst und wie viel Speicher dein Hub noch frei hat.
+- Eine Automation anlegen, die jeden Tag zu einer Uhrzeit deiner Wahl läuft. Sie schaltet Geräte ein oder aus oder führt eine andere Automation aus.
+- Eine Automation bearbeiten, ausschalten oder löschen.
+- In „Aktivität“ sehen, wann jede Automation gelaufen ist und mit welchem Ergebnis.
+
+WAS HOME AUF DEM IPHONE NICHT TUT
+- Es schaltet kein Gerät direkt und koppelt kein neues. Beides geht in Home auf Android.
+- Es führt keine Automationen aus. Sie laufen auf deinem Hub oder auf einem Computer oder Android-Smartphone mit Tenshu Control.
+
+WIE HOME DEIN ZUHAUSE PRIVAT HÄLT
+- Deine Geräte, Automationen und ihre Aktivität werden auf deinem Gerät verschlüsselt, bevor sie hochgeladen werden. Die Server von Tenshu speichern nur verschlüsselte Daten und haben nicht die Schlüssel, um sie zu lesen.
+- Einige Fakten, die der Server zum Synchronisieren braucht, sieht er trotzdem: wie viel du speicherst, wie viele Geräte du hast und wann sie synchronisieren.
+- Home fragt auf deinem iPhone nach keiner Berechtigung.
+- Ohne Speicherplan bleiben deine Automationen auf diesem Gerät.
+
+VORAUSSETZUNGEN
+- iOS 16 oder neuer, auf iPhone oder iPad.
+- Ein Tenshu Hub, um Geräte und Automationen zu haben.
+- Zum Synchronisieren mit deinem Hub: Tenshu Control auf diesem Gerät und ein Speicherplan. Der kostenlose Plan hat 5 GB.
+
+Hilfe und häufige Probleme: tenshu.app/apps/support/de

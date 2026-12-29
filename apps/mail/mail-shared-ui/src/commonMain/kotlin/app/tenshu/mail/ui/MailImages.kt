@@ -12,6 +12,13 @@ import androidx.compose.ui.graphics.ImageBitmap
  */
 interface MailImages {
 
+    /**
+     * Whether this platform can fetch a remote image at all. ⚠ `false` on Android, whose apps have
+     * no network of their own (`AndroidMailImages`): the conversation then says images are not
+     * loaded here, and offers neither *Load images* nor *Always load*.
+     */
+    val loadsRemote: Boolean get() = true
+
     /** The image at the `https` [source], decoded, or `null` if it could not be fetched or read. */
     suspend fun load(source: String): ImageBitmap?
 
@@ -20,4 +27,13 @@ interface MailImages {
      * or `null`. Fetches nothing, so it needs no asking.
      */
     suspend fun decode(bytes: ByteArray): ImageBitmap?
+}
+
+/** The bounds every platform's [MailImages.decode] keeps to. */
+object MailImageBounds {
+    /** The most pixels an image may have and still be decoded. */
+    const val MAX_PIXELS = 16_000_000L
+
+    /** The longer side an image is kept at: twice the 800 dp it is drawn at, at most. */
+    const val MAX_EDGE = 1_600
 }

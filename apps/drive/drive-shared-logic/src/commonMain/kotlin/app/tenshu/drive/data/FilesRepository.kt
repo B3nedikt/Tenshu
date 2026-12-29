@@ -1,5 +1,7 @@
 package app.tenshu.drive.data
 
+import org.tenshu.sync.StreamingContentHandle
+
 import org.tenshu.sync.SyncHealthStatus
 import org.tenshu.core.common.util.TimestampUtil
 import org.tenshu.core.common.util.formatTimestamp
@@ -161,6 +163,19 @@ interface FilesRepository : BackupDataPlane {
     suspend fun openStreamingContent(path: String): RepositoryResult<StreamingContentHandle>
 
     /**
+     * What an export needs to know of the file at [path] before it copies it, or `null` when the
+     * row cannot be read.
+     */
+    suspend fun exportStamp(path: String): ExportStamp? = null
+
+    /**
+     * [listFilesRecursively], but a listing that FAILED is `null`, never an empty list.
+     * ⚠ [getFiles] reports a failed listing as empty, which an export would read as "this folder
+     * holds nothing" and then call a partial copy complete.
+     */
+    suspend fun listFilesRecursivelyOrNull(folderPath: String): List<String>? = listFilesRecursively(folderPath)
+
+    /**
      * Get the [width]×[height] preview thumbnail bytes for the file at
      * [path] — the small server-rendered thumbnail, not the full-resolution
      * source bytes. Returns `null` when the proxy has no preview to give
@@ -213,7 +228,7 @@ interface FilesRepository : BackupDataPlane {
      * Headless single-file upload for Synced-Folders auto-backup
      * (`docs/proposals/drive-synced-folders.md` §3.3/§3.5). Uploads the file at
      * [uriString] as [fileName] into [parentPath] through the **existing** per-file
-     * `uploadPlatformFileCancellable` data plane (N invocations of the shipped op
+     * `uploadPlatformFile` data plane (N invocations of the shipped op
      * — no new upload/sync surface, §6). The caller ensures the destination chain
      * first via [ensureBackupDestination].
      *
@@ -621,6 +636,16 @@ data class SchemaFenceModel(
 )
 
 /**
+ * How far this device is behind the realm's schema, as Drive's banner reads it: the realm-wide
+ * [fence] (`null` until the proxy has judged), and the services Drive speaks for that are
+ * [held] alone while the rest of the realm keeps syncing.
+ */
+data class SchemaBehind(
+    val fence: SchemaFenceModel?,
+    val held: List<String>,
+)
+
+/**
  * Drive-side view of the proxy's deferred-content signal (`sync-metered-plane-split.md` §8),
  * mapped from the `ContentTransferStatus` composite so the banner never touches the wire type.
  *
@@ -742,3 +767,10 @@ fun ownerBadgePaths(owned: List<SharedFolderModel>, stopped: Set<String>): Set<S
     .filter { it.sharedRealmId !in stopped }
     .map { app.tenshu.drive.ui.screens.shared.PlacementNames.pathOf(it.parentPath, it.name) }
     .toSet()
+
+/**
+ * [modifiedAtMs]: the date of the file's own content, its source modification time, else its
+ * creation in the realm. An export stamps its copy with this, so a saved file is not dated today.
+ * [sizeBytes]: the content's length as the row states it.
+ */
+data class ExportStamp(val modifiedAtMs: Long?, val sizeBytes: Long?)

@@ -65,4 +65,28 @@ class HubOptionsTest {
         }
         assertNull(HubOptions.parse(arrayOf("--simulated-devices", "--simulated-device-name")), "no value")
     }
+
+    @Test
+    fun matterPair_isASubcommandOfItsOwn_andMatterAloneIsNotOne() {
+        val options = assertNotNull(HubOptions.parse(arrayOf("matter", "pair", "--set-wifi")))
+        assertEquals(HubCliCommand.MATTER_PAIR, options.command)
+        assertEquals(true, options.setWifi)
+        assertEquals(MatterServerClient.DEFAULT_URL, options.matterUrl)
+
+        assertNull(HubOptions.parse(arrayOf("matter")))
+        assertNull(HubOptions.parse(arrayOf("matter", "run")))
+        assertNull(HubOptions.parse(arrayOf("run", "--set-wifi")), "--set-wifi belongs to matter pair")
+    }
+
+    @Test
+    fun matterFlag_enablesTheBridge_andCountsForTheFastPoll() {
+        val off = assertNotNull(HubOptions.parse(arrayOf("run")))
+        assertEquals(false, off.matter)
+        assertEquals(false, off.hasBridges)
+
+        val on = assertNotNull(HubOptions.parse(arrayOf("run", "--matter", "--matter-url", "ws://127.0.0.1:9/ws")))
+        assertEquals(true, on.matter)
+        assertEquals(true, on.hasBridges)
+        assertEquals("ws://127.0.0.1:9/ws", on.matterUrl)
+    }
 }

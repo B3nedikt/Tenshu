@@ -1,6 +1,6 @@
 # Tenshu Drive in Nautilus (docs/proposals/desktop-linux-file-manager.md §5.6, F4).
 #
-# Emblems on the files under ~/Tenshu Drive (online only, on this device, kept, syncing, shared), and four menu items:
+# Emblems on the files under ~/Tenshu Drive (online only, on this device, kept, syncing, not synced, shared), and four menu items:
 # "Keep on this device", "Free up space", "Open in Tenshu Drive" and, on a folder shared with you, "Remove from
 # Tenshu Drive" (docs/proposals/drive-shared-placements.md PL2). Everything comes from Control, over its extension
 # socket (drive-mount.sock, next to its other sockets); this file decides nothing itself.
@@ -34,7 +34,12 @@ EMBLEMS = {
     "keeping": "emblem-synchronizing",
     "kept": "emblem-tenshu-kept",
     "syncing": "emblem-synchronizing",
+    "unsynced": "emblem-tenshu-unsynced",
 }
+
+# Only on this device and not on its way to the realm: a temporary name, or an upload the plan has no room for.
+# Nothing in the realm to keep, free or open.
+UNSYNCED = "unsynced"
 
 # After the residency word, what else a path is (drive-shared-placements.md PL2): a folder shared with you
 # ("placement"), something inside one ("read-only"), or a folder you share ("shared").
@@ -214,7 +219,7 @@ class TenshuDrive(GObject.GObject, Nautilus.InfoProvider, Nautilus.MenuProvider)
         shared_with_you = [bool(f & {"placement", "read-only"}) for f in flags]
         items = []
         # Nothing shared with you is kept on this device: there is no offline pin for a share yet.
-        if not any(shared_with_you) and any(s not in ("kept", "keeping") for s in states):
+        if not any(shared_with_you) and any(s not in ("kept", "keeping", UNSYNCED) for s in states):
             keep = Nautilus.MenuItem(name="TenshuDrive::keep", label="Keep on This Device")
             keep.connect("activate", self.on_keep, files, paths)
             items.append(keep)
@@ -226,7 +231,7 @@ class TenshuDrive(GObject.GObject, Nautilus.InfoProvider, Nautilus.MenuProvider)
             remove = Nautilus.MenuItem(name="TenshuDrive::unplace", label="Remove from Tenshu Drive")
             remove.connect("activate", self.on_unplace, files, paths[0])
             items.append(remove)
-        if len(files) == 1 and not files[0].is_directory() and states[0] != "syncing" and not shared_with_you[0]:
+        if len(files) == 1 and not files[0].is_directory() and states[0] not in ("syncing", UNSYNCED) and not shared_with_you[0]:
             open_item = Nautilus.MenuItem(name="TenshuDrive::open", label="Open in Tenshu Drive")
             open_item.connect("activate", self.on_open, paths[0])
             items.append(open_item)

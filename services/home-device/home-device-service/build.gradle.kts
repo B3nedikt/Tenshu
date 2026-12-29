@@ -10,7 +10,7 @@ kotlin {
 
     android {
         namespace = "org.tenshu.home.device"
-        compileSdk = 37
+        compileSdk { version = release(37) { minorApiLevel = 2 } }
         minSdk = 24
     }
 
@@ -34,6 +34,8 @@ kotlin {
         getByName("commonMain") {
             dependencies {
                 api(project(":core"))
+                // The `extras` slot is a JSON object; reading it needs no compiler plugin.
+                implementation(libs.kotlinx.serialization.json)
             }
         }
     }

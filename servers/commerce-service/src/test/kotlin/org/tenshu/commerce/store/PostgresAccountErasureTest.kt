@@ -94,4 +94,59 @@ class PostgresAccountErasureTest {
         store.bindOwner(back.id, owner, 3_000L)
         assertTrue(store.closedAccountsWithOwners().none { it.ownerId == owner })
     }
+
+    @Test
+    fun aCustomerIsRemembered_onlyWhereThereIsNone_andTheRailStays() = withStore { store ->
+        val customer = unique("cus")
+        val account = store.createAccount("${unique("pg")}@example.com", Rail.Free, createdAt = 1_000L)
+        store.setStoreRail(account.id, Rail.IapGoogle, "tok")
+        store.rememberStripeCustomer(account.id, customer)
+        store.rememberStripeCustomer(account.id, unique("cus-other"))
+        assertEquals(customer to Rail.IapGoogle, store.findAccountById(account.id)!!.let { it.stripeCustomerId to it.rail })
+    }
+
+    /** What reaches a closed account is cancelled, so the customer of an open one must never be answered with the other. */
+    @Test
+    fun aCustomerOnTwoAccounts_isTheOpenOnes() = withStore { store ->
+        val customer = unique("cus")
+        val closed = store.createAccount("${unique("pg")}@example.com", Rail.Free, createdAt = 1_000L)
+        val open = store.createAccount("${unique("pg")}@example.com", Rail.Free, createdAt = 2_000L)
+        listOf(closed, open).forEach { store.attachStripeCustomer(it.id, customer) }
+        store.closeAccount(closed.id, 3_000L)
+        assertEquals(open.id, store.findAccountByStripeCustomerId(customer)?.id)
+    }
+
+    /** The page outlives the account: it is how the sweep finds a closed account that has no customer yet. */
+    @Test
+    fun anOpenCheckout_survivesErasure_andKeepsTheAccountInTheBillingSweep() = withStore { store ->
+        val account = store.createAccount("${unique("pg")}@example.com", Rail.Free, createdAt = 1_000L)
+        assertEquals(null, store.openCheckoutSession(account.id))
+        assertTrue(store.replaceOpenCheckoutSession(account.id, expected = null, sessionId = "cs_1"))
+        assertFalse(store.replaceOpenCheckoutSession(account.id, expected = null, sessionId = "cs_2"), "another is on record")
+        store.eraseAccount(account.id, 2_000L)
+        assertFalse(store.replaceOpenCheckoutSession(account.id, expected = "cs_1", sessionId = "cs_2"), "no page for a closed account")
+        assertEquals("cs_1", store.openCheckoutSession(account.id))
+        assertTrue(store.closedAccountsWithBilling(1_500L).any { it.id == account.id })
+        assertTrue(store.replaceOpenCheckoutSession(account.id, expected = "cs_1", sessionId = null))
+        assertEquals(null, store.openCheckoutSession(account.id))
+        assertFalse(store.closedAccountsWithBilling(1_500L).any { it.id == account.id })
+    }
+
+    /** The in-memory twin is tested by `GooglePlayRoutingTest`; this is the same question asked of the SQL. */
+    @Test
+    fun onlyAnOpenAccountWithBothPlansRunning_owesARailSwitch() = withStore { store ->
+        fun account(google: Long, stripe: Long) = store.createAccount("${unique("pg")}@example.com", Rail.Free, createdAt = 1_000L).also { account ->
+            store.attachStripeCustomer(account.id, unique("cus"))
+            store.setStoreRail(account.id, Rail.IapGoogle, "tok")
+            for ((source, until) in listOf(EntitlementSource.IapGoogle to google, EntitlementSource.Stripe to stripe)) {
+                store.appendEntitlementHistory(EntitlementHistory(account.id, "p", 1_000L, until, source, 1_000L))
+            }
+        }
+        val owed = account(google = 5_000L, stripe = 5_000L)
+        val googleOver = account(google = 1_500L, stripe = 5_000L)
+        val done = account(google = 5_000L, stripe = 1_500L)
+        val closed = account(google = 5_000L, stripe = 5_000L).also { store.closeAccount(it.id, 1_800L) }
+        val found = store.accountsBilledByGoogleAndStripe(2_000L).map { it.id }.toSet()
+        assertEquals(setOf(owed.id), found.intersect(listOf(owed, googleOver, done, closed).map { it.id }.toSet()))
+    }
 }

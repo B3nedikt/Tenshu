@@ -136,7 +136,9 @@ class MainActivity : ComponentActivity() {
                 // Both shells read the launch extra and pushed it into the inbox, and then neither
                 // handed the inbox to `App` — so every cross-app open into Timeline delivered
                 // perfectly and navigated nowhere, which looks exactly like a launch that worked.
-                App(openTargets = this@MainActivity.openTargets.targets)
+                // ⚠⚠ `unhandledTargets`: the back stack outlives a rotation (`TimelineNavState`), and
+                // `targets` would replay the last open into it, throwing the user back to that row.
+                App(openTargets = this@MainActivity.openTargets.unhandledTargets)
             }
         }
 

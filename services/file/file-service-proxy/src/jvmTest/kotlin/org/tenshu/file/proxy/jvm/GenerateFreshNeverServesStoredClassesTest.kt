@@ -63,7 +63,9 @@ class GenerateFreshNeverServesStoredClassesTest {
             deviceId = "desktop-1",
             syncBlockEmitterHolder = SyncBlockEmitterHolder().apply { fileContentEmitter = emitter },
         )
-        proxy.additionalImplementations[GetPreview.ID] = JvmGetPreviewImplementation(NoOpPreviewCache)
+        // A desktop with no frame decoder (macOS, Linux; a Windows one is `JvmVideoPosterWiringTest`'s).
+        proxy.additionalImplementations[GetPreview.ID] =
+            JvmGetPreviewImplementation(NoOpPreviewCache, videoPoster = JvmVideoPosterExtractor.Unavailable)
 
         val entity = Entity.create<File>(context = proxy.tContext, composite = File.create(proxy.tContext, "/clip.mp4")) {
             set(File.ContentId, "content-clip")

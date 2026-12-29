@@ -1,0 +1,104 @@
+# Caddy in front of the mail server (docs/proposals/mail-private-email-service.md §3.10 *M1b-1 as
+# built*). It gets and renews a Let's Encrypt certificate for $MAIL_HOST over HTTP-01 on :80,
+# terminates TLS and proxies to the mail container on the compose network.
+#
+# ⚠⚠ PATH-FREE LOGS. Every route of this server carries a capability or an address in its path:
+# a mailbox address (`/mail/{address}`) or an inbox id (`/inbox/{inboxId}`), and whoever knows one
+# can read and delete what is queued there. Unlike the relay's Caddyfile, which rewrites known routes
+# to their templates, nothing here tries to recognise a route: the URI is DELETED from every log
+# line, access, error and default alike. What remains is the time, the method, the status, the size
+# and the duration: no client address either (docs/how-to/server-logging.md). MailDeploymentFilesTest
+# pins this.
+# ⚠ Registry addresses travel in request BODIES, which Caddy never logs.
+
+{
+	email {$ACME_EMAIL}
+	# ⚠⚠ The DEFAULT logger (stdout, so `docker logs`) is filtered too. It is not only boot lines:
+	# `reverse_proxy` logs a WARN with the whole request object, URI and headers included, whenever a
+	# client drops a response half-way ("aborting with incomplete response"), which a phone losing
+	# signal during a chunk download does routinely. Unfiltered, that line would carry an inbox id.
+	# Same filter as the two below; on lines without a request it changes nothing.
+	# ⚠ Response headers go too: the access line of the plain-HTTP redirect for a request no site
+	# matches lands here, and its `Location` repeats the whole URI, query included (seen 2026-12-15).
+	log default {
+		exclude http.log.error
+		format filter {
+			wrap json
+			request>remote_ip {$INCIDENT_IP_FILTER:delete}
+			request>client_ip {$INCIDENT_IP_FILTER:delete}
+			request>remote_port delete
+			request>uri delete
+			request>headers delete
+			error regexp "[^ ]+:[0-9]+->[^ ]+:[0-9]+" "{conn}"
+			resp_headers delete
+		}
+	}
+	# ⚠⚠ Caddy's ERROR log (`http.log.error`, one entry per failed proxied request) carries the same
+	# request object as the access log, URI and headers included. It is routed into its own file,
+	# with the same filter.
+	log errors {
+		include http.log.error
+		output file /var/log/caddy/errors.log {
+			roll_size 50MiB
+			roll_keep 5
+			roll_keep_for 168h
+			roll_interval 24h
+		}
+		format filter {
+			wrap json
+			request>remote_ip {$INCIDENT_IP_FILTER:delete}
+			request>client_ip {$INCIDENT_IP_FILTER:delete}
+			request>remote_port delete
+			request>uri delete
+			request>headers delete
+			error regexp "[^ ]+:[0-9]+->[^ ]+:[0-9]+" "{conn}"
+			resp_headers delete
+		}
+	}
+}
+
+# Access log: one line per request, in a file rolled daily and kept at most 7 days (Docker's
+# json-file driver can only bound by size). Policy: docs/how-to/server-logging.md.
+#   - no URI at all (above);
+#   - no client address at all: remote_ip, client_ip and the source port deleted (the incident
+#     switch below is the one exception);
+#   - every request and response header dropped (X-Edge-Credential and X-Entitlement are bearer
+#     secrets that are not on Caddy's own redaction list, and User-Agent is a fingerprint).
+# Read it with: docker exec <caddy container> tail -f /var/log/caddy/mail.log
+# ⚠⚠ INCIDENT_IP_FILTER is the incident switch, off (`delete`) by default: during an active attack an
+#   operator recreates Caddy with INCIDENT_IP_FILTER="ip_mask 24 48" to log the attacker's network,
+#   for 48 hours at most, and a timer set in the same step turns it off again. Never set it in
+#   deploy.env. Runbook: docs/how-to/server-logging.md "Incident switch".
+(access_log) {
+	log {
+		output file /var/log/caddy/{args[0]}.log {
+			roll_size 50MiB
+			roll_keep 5
+			roll_keep_for 168h
+			roll_interval 24h
+		}
+		format filter {
+			wrap json
+			request>remote_ip {$INCIDENT_IP_FILTER:delete}
+			request>client_ip {$INCIDENT_IP_FILTER:delete}
+			request>remote_port delete
+			request>uri delete
+			request>headers delete
+			error regexp "[^ ]+:[0-9]+->[^ ]+:[0-9]+" "{conn}"
+			resp_headers delete
+		}
+	}
+}
+
+{$MAIL_HOST} {
+	encode zstd gzip
+	reverse_proxy mail:8080
+
+	# The server bounds every route itself (RequestBodyLimits), so this is defence in depth and must not
+	# be smaller than the largest of those limits: a batch commit of 100 recipients.
+	request_body {
+		max_size 3MiB
+	}
+
+	import access_log mail
+}

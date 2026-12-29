@@ -157,8 +157,9 @@ never processed the debug one. A failed check stops that app before export.
   ⚠ A new algorithm or key length owes that declaration an update.
 - **Push.** No app carries an `aps-environment` entitlement; `sync-push-wake.md` says what changes
   when one does.
-- **The store link to Control.** `TENSHU_CONTROL_APP_STORE_ID` is empty, so Drive's "get Control"
-  screen says Control is not on the App Store yet. A TestFlight tester needs Control from
+- **The store link to Control.** `TENSHU_CONTROL_APP_STORE_ID` is set since 2026-12-29, so "get
+  Control" opens Control's App Store page; a build archived before that says Control is not on the
+  App Store yet. A TestFlight tester needs Control from
   TestFlight as well.
 
 ## 7. Setting up another app
@@ -196,7 +197,7 @@ can check them against the app.
 |---|---|---|---|
 | Control | App Groups (`group.app.tenshu.shared`); Keychain sharing needs no registration | `fetch` | Camera, Face ID |
 | Drive | App Groups | `fetch` | Camera, Photo Library |
-| Photos | App Groups | — | — |
+| Photos | App Groups | `fetch`, `processing` | Photo Library (asked at the backup switch) |
 | Maps | App Groups | — | Location When In Use, Location Always (MapLibre's code; Maps uses none) |
 | Timeline | App Groups. ⚠ **Access Wi-Fi Information** only once `com.apple.developer.networking.wifi-info` is uncommented in `Timeline.device.entitlements` — today it is not, so Wi-Fi place recognition is off | — (visit / significant-change monitoring relaunch the app) | Location When In Use, Location Always |
 | Calendar | App Groups | — | — (reminders use notifications, which need none) |

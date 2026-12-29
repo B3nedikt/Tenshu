@@ -26,6 +26,6 @@ interface MapRegionService : Service {
     companion object {
         const val ID = "tenshu/mapRegion/service"
 
-        val Schema: ServiceSchema = service(id = ID)
+        val Schema: ServiceSchema = service(id = ID, version = 2)
     }
 }

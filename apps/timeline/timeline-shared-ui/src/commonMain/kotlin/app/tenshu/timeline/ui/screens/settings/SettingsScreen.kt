@@ -1,5 +1,7 @@
 package app.tenshu.timeline.ui.screens.settings
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -176,7 +178,14 @@ fun SettingsScreen(
 private fun CaptureToggleRow(control: TimelineCaptureControl) {
     val enabled by control.enabled.collectAsState()
     Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .toggleable(
+                value = enabled,
+                role = Role.Switch,
+                onValueChange = control::setEnabled,
+            )
+            .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -192,7 +201,7 @@ private fun CaptureToggleRow(control: TimelineCaptureControl) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Switch(checked = enabled, onCheckedChange = control::setEnabled)
+        Switch(checked = enabled, onCheckedChange = null)
     }
 }
 
@@ -236,7 +245,14 @@ private fun ImportRow(control: TimelineImportControl) {
         // decision than importing a location history, and it spends the user's storage quota.
         val includePhotos by control.includePhotos.collectAsState()
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .toggleable(
+                    value = includePhotos,
+                    enabled = status !is TimelineImportStatus.Running,
+                    role = Role.Switch,
+                    onValueChange = control::setIncludePhotos,
+                ),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -254,7 +270,7 @@ private fun ImportRow(control: TimelineImportControl) {
             }
             Switch(
                 checked = includePhotos,
-                onCheckedChange = control::setIncludePhotos,
+                onCheckedChange = null,
                 enabled = status !is TimelineImportStatus.Running,
             )
         }
@@ -304,7 +320,14 @@ private fun ImportOutcomeLine(text: String, onDismiss: () -> Unit) {
 private fun GeocodingToggleRow(control: PlaceGeocodingControl) {
     val enabled by control.enabled.collectAsState()
     Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .toggleable(
+                value = enabled,
+                role = Role.Switch,
+                onValueChange = control::setEnabled,
+            )
+            .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -320,7 +343,7 @@ private fun GeocodingToggleRow(control: PlaceGeocodingControl) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Switch(checked = enabled, onCheckedChange = control::setEnabled)
+        Switch(checked = enabled, onCheckedChange = null)
     }
 }
 
@@ -328,7 +351,14 @@ private fun GeocodingToggleRow(control: PlaceGeocodingControl) {
 private fun WifiToggleRow(control: WifiFingerprintControl, fingerprint: WifiPlaceFingerprint?) {
     val enabled by control.enabled.collectAsState()
     Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .toggleable(
+                value = enabled,
+                role = Role.Switch,
+                onValueChange = control::setEnabled,
+            )
+            .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -344,7 +374,7 @@ private fun WifiToggleRow(control: WifiFingerprintControl, fingerprint: WifiPlac
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Switch(checked = enabled, onCheckedChange = control::setEnabled)
+        Switch(checked = enabled, onCheckedChange = null)
     }
     if (fingerprint != null) WifiStatusLine(fingerprint, enabled)
 }

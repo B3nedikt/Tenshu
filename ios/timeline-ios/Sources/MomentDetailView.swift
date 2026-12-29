@@ -174,24 +174,26 @@ struct MomentDetailView: View {
         // ⚠ Deliberately NOT gated on `place != title`: a visit's title *is* its place name, and
         // that is exactly the moment whose tap-through matters most (the Compose screen renders the
         // card unconditionally for the same reason — only the subject *line* above is deduped).
-        if !moment.place.isEmpty {
+        // ⚠ Nor on the place having a name: a place the device has just recorded has none yet, and
+        // "Wrong place?" is where the user gives it one.
+        if let placeId = moment.placeId {
             VStack(alignment: .leading, spacing: 8) {
-                if let placeId = moment.placeId {
-                    NavigationLink(value: TimelineRoute.place(id: placeId)) {
-                        placeCard(moment.place, personalisation: personalisation, tappable: true)
-                    }
-                    .buttonStyle(.plain)
-                } else {
-                    // No place row behind it (a movement, or a stay whose place never resolved):
-                    // still show where it was, but do not fake a destination.
-                    placeCard(moment.place, personalisation: personalisation, tappable: false)
+                NavigationLink(value: TimelineRoute.place(id: placeId)) {
+                    placeCard(
+                        moment.place.isEmpty ? String(localized: "Unnamed place") : moment.place,
+                        personalisation: personalisation,
+                        tappable: true
+                    )
                 }
-                if moment.placeId != nil {
-                    Button("Wrong place? Choose the right one") { choosingPlace = true }
-                        .font(.footnote)
-                        .foregroundStyle(personalisation.accent)
-                }
+                .buttonStyle(.plain)
+                Button("Wrong place? Choose the right one") { choosingPlace = true }
+                    .font(.footnote)
+                    .foregroundStyle(personalisation.accent)
             }
+        } else if !moment.place.isEmpty {
+            // No place row behind it (a movement, or a stay whose place never resolved): still
+            // show where it was, but do not fake a destination.
+            placeCard(moment.place, personalisation: personalisation, tappable: false)
         }
     }
 

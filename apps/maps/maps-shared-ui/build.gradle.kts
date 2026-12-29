@@ -19,7 +19,7 @@ kotlin {
 
     android {
         namespace = "app.tenshu.maps.shared"
-        compileSdk = 37
+        compileSdk { version = release(37) { minorApiLevel = 2 } }
         minSdk = 24
         androidResources {
             enable = true
@@ -73,6 +73,8 @@ kotlin {
 
                 implementation(libs.koinMultiplatform)
                 implementation(libs.koinComposeViewmodel)
+                // `viewModel { }` for the retained nav state (`navigation/*NavState.kt`).
+                implementation(libs.lifecycle.viewmodel.compose)
                 implementation(libs.kotlinx.coroutines)
                 implementation(libs.kotlinx.datetime)
                 implementation(libs.kotlinx.serialization.core)
@@ -123,4 +125,13 @@ kotlin {
 compose.resources {
     packageOfResClass = "app.tenshu.maps.shared.resources"
     generateResClass = always
+}
+
+// `ShellsHandOverOpenTargetsTest` reads the maps shells' source (`control-cross-app-open.md` §5n).
+// ⚠ Declared as inputs, or an edit that drops `openTargets` leaves this test UP-TO-DATE and green.
+tasks.matching { it.name == "desktopTest" }.configureEach {
+    inputs.files(
+        file("../maps-android/src/main/java/app/tenshu/maps/android/MainActivity.kt"),
+        file("../maps-desktop/src/jvmMain/kotlin/app/tenshu/maps/Main.kt"),
+    ).withPropertyName("mapsShells")
 }

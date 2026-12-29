@@ -92,7 +92,33 @@ internal class FakeModelCalls(
     @Volatile var removedUnderADownload = false
     private val removalsNow = java.util.concurrent.atomic.AtomicInteger()
 
-    override suspend fun download(modelId: String): ModelDownloadOutcome {
+    /** The mobile-data choice each download was asked with, in order. */
+    val choices = mutableListOf<Pair<String, Boolean>>()
+
+    /** What the proxy says it has under way (OB-1), model id to choice; `null` is *could not say*. */
+    var underWay: Map<String, Boolean>? = emptyMap()
+
+    /** The cancels asked for; [cancelTaken] is what the proxy answers. A taken cancel ends the running call *cancelled*. */
+    val cancels = mutableListOf<String>()
+    var cancelTaken = true
+
+    /** When set, the list waits for it: the answer is the one set when it was ASKED for. */
+    var underWayGate: CompletableDeferred<Unit>? = null
+
+    override suspend fun underWay(): Map<String, Boolean>? {
+        val answer = underWay
+        underWayGate?.await()
+        return answer
+    }
+
+    override suspend fun cancel(modelId: String): Boolean {
+        cancels += modelId
+        if (cancelTaken) running[modelId]?.complete(ModelDownloadOutcome.Cancelled)
+        return cancelTaken
+    }
+
+    override suspend fun download(modelId: String, allowsCellular: Boolean): ModelDownloadOutcome {
+        choices += modelId to allowsCellular
         endsAtOnceWith?.let { downloads += modelId; return it }
         endsByItselfWith?.let { outcome ->
             mostDownloadsAtOnce.accumulateAndGet(downloadsNow.incrementAndGet(), ::maxOf)

@@ -174,6 +174,17 @@
         }
       }
     },
+    "Dismiss" : {
+      "comment" : "Sync strip: closes the 'Saved on this iPhone only' notice (accessibility label)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schließen"
+          }
+        }
+      }
+    },
     "Downloaded separately; each model shows its licence under Settings → Models" : {
       "comment" : "Open-source licences (ios-about, docs/oss-licences.md)",
       "localizations" : {
@@ -456,17 +467,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "OpenStreetMap"
-          }
-        }
-      }
-    },
-    "People you add or connect with on your other Tenshu devices appear here." : {
-      "comment" : "Contacts list: empty state body (iOS cannot add contacts or send invitations)",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Personen, die du auf deinen anderen Tenshu-Geräten hinzufügst oder mit denen du dich verbindest, erscheinen hier."
           }
         }
       }
@@ -845,13 +845,13 @@
         }
       }
     },
-    "This contact has no Tenshu key. Exchange an invitation to connect with them." : {
+    "This contact has no Tenshu key. You can connect with them from Tenshu Contacts on another device." : {
       "comment" : "Notice",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dieser Kontakt hat keinen Tenshu-Schlüssel. Tausche eine Einladung aus, um dich mit ihm zu verbinden."
+            "value" : "Dieser Kontakt hat keinen Tenshu-Schlüssel. Du kannst dich in Tenshu Contacts auf einem anderen Gerät mit ihm verbinden."
           }
         }
       }
@@ -867,13 +867,13 @@
         }
       }
     },
-    "This is the name people see when you invite them." : {
+    "This is the name people see when you connect with them." : {
       "comment" : "Footer",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Diesen Namen sehen Personen, die du einlädst."
+            "value" : "Diesen Namen sehen Personen, mit denen du dich verbindest."
           }
         }
       }
@@ -1105,6 +1105,446 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nur auf diesem iPhone gespeichert. Wenn du die Tenshu-Apps löschst, sind die Daten weg. Mit Tenshu Control kannst du sie synchronisieren und sichern."
+          }
+        }
+      }
+    },
+    "Add" : {
+      "comment" : "Add-menu label and the add alert's button",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hinzufügen"
+          }
+        }
+      }
+    },
+    "Add a contact" : {
+      "comment" : "Menu item and alert title",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kontakt hinzufügen"
+          }
+        }
+      }
+    },
+    "Import a .vcf file" : {
+      "comment" : "Menu item: pick a vCard file",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "VCF-Datei importieren"
+          }
+        }
+      }
+    },
+    "You can add someone without connecting to them." : {
+      "comment" : "Add-contact alert message",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du kannst jemanden hinzufügen, ohne dich mit der Person zu verbinden."
+          }
+        }
+      }
+    },
+    "Add a contact or import a .vcf file. People you add or connect with on your other Tenshu devices appear here too." : {
+      "comment" : "Contacts list: empty state body (iOS adds and imports contacts, but sends no invitations)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Füge einen Kontakt hinzu oder importiere eine VCF-Datei. Personen, die du auf deinen anderen Tenshu-Geräten hinzufügst oder mit denen du dich verbindest, erscheinen ebenfalls hier."
+          }
+        }
+      }
+    },
+    "Import contacts" : {
+      "comment" : "Alert title: result of a vCard import",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kontakte importieren"
+          }
+        }
+      }
+    },
+    "Imported 1 contact." : {
+      "comment" : "Import result",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 Kontakt importiert."
+          }
+        }
+      }
+    },
+    "Imported %lld contacts." : {
+      "comment" : "Import result; %lld = how many",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld Kontakte importiert."
+          }
+        }
+      }
+    },
+    "Everyone you import is added as a new contact, even if you already have them. Possible duplicates show up above your contact list." : {
+      "comment" : "Import result note",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alle importierten Personen werden als neue Kontakte hinzugefügt, auch wenn du sie schon hast. Mögliche Duplikate erscheinen über deiner Kontaktliste."
+          }
+        }
+      }
+    },
+    "That could not be read." : {
+      "comment" : "Import problem",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das konnte nicht gelesen werden."
+          }
+        }
+      }
+    },
+    "No contacts were found there." : {
+      "comment" : "Import problem",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dort wurden keine Kontakte gefunden."
+          }
+        }
+      }
+    },
+    "Those contacts could not be saved." : {
+      "comment" : "Import problem",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Kontakte konnten nicht gespeichert werden."
+          }
+        }
+      }
+    },
+    "OK" : {
+      "comment" : "Button",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OK"
+          }
+        }
+      }
+    },
+    "That did not work" : {
+      "comment" : "Alert title: a save failed",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das hat nicht geklappt"
+          }
+        }
+      }
+    },
+    "The contact could not be saved. Try again." : {
+      "comment" : "Alert message",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Kontakt konnte nicht gespeichert werden. Versuch es noch einmal."
+          }
+        }
+      }
+    },
+    "The change could not be saved. Try again." : {
+      "comment" : "Alert message",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Änderung konnte nicht gespeichert werden. Versuch es noch einmal."
+          }
+        }
+      }
+    },
+    "More" : {
+      "comment" : "Contact detail: actions menu label",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mehr"
+          }
+        }
+      }
+    },
+    "Rename" : {
+      "comment" : "Menu item and alert title",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Umbenennen"
+          }
+        }
+      }
+    },
+    "This name is yours. It is not shared with them." : {
+      "comment" : "Rename alert message",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Name gehört dir. Er wird nicht mit der Person geteilt."
+          }
+        }
+      }
+    },
+    "Edit contact info" : {
+      "comment" : "Menu item and editor title",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kontaktinfos bearbeiten"
+          }
+        }
+      }
+    },
+    "Add contact info" : {
+      "comment" : "Button on a contact with no details",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kontaktinfos hinzufügen"
+          }
+        }
+      }
+    },
+    "Delete contact" : {
+      "comment" : "Menu item and confirmation title",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kontakt löschen"
+          }
+        }
+      }
+    },
+    "Delete" : {
+      "comment" : "Button",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Löschen"
+          }
+        }
+      }
+    },
+    "This removes them and their keys from all your devices. It does not take away anything you have already shared with them. To stop their access to shared folders, remove them in Drive first." : {
+      "comment" : "Delete confirmation message",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das entfernt die Person und ihre Schlüssel von all deinen Geräten. Was du bereits mit ihr geteilt hast, bleibt geteilt. Um ihren Zugriff auf geteilte Ordner zu beenden, entferne sie zuerst in Drive."
+          }
+        }
+      }
+    },
+    "They stay in your contacts, and you can connect again later." : {
+      "comment" : "Remove-key confirmation message",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Person bleibt in deinen Kontakten, und ihr könnt euch später wieder verbinden."
+          }
+        }
+      }
+    },
+    "Phone numbers" : {
+      "comment" : "Editor section",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Telefonnummern"
+          }
+        }
+      }
+    },
+    "Phone number" : {
+      "comment" : "Editor field placeholder",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Telefonnummer"
+          }
+        }
+      }
+    },
+    "Add a phone number" : {
+      "comment" : "Editor button",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Telefonnummer hinzufügen"
+          }
+        }
+      }
+    },
+    "Email addresses" : {
+      "comment" : "Editor section",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "E-Mail-Adressen"
+          }
+        }
+      }
+    },
+    "Email address" : {
+      "comment" : "Editor field placeholder",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "E-Mail-Adresse"
+          }
+        }
+      }
+    },
+    "Add an email address" : {
+      "comment" : "Editor button",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "E-Mail-Adresse hinzufügen"
+          }
+        }
+      }
+    },
+    "Addresses" : {
+      "comment" : "Editor section",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adressen"
+          }
+        }
+      }
+    },
+    "Address" : {
+      "comment" : "Editor field placeholder",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adresse"
+          }
+        }
+      }
+    },
+    "Add an address" : {
+      "comment" : "Editor button",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adresse hinzufügen"
+          }
+        }
+      }
+    },
+    "Organisation" : {
+      "comment" : "Field label",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Organisation"
+          }
+        }
+      }
+    },
+    "Note" : {
+      "comment" : "Field label",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notiz"
+          }
+        }
+      }
+    },
+    "Clear a field to remove it. Anything else an imported card holds is kept, even though it is not shown here." : {
+      "comment" : "Editor footer",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Leere ein Feld, um es zu entfernen. Alles andere, was eine importierte Karte enthält, bleibt erhalten, auch wenn es hier nicht angezeigt wird."
+          }
+        }
+      }
+    },
+    "Update this app to get everything. Some new changes from your other devices will appear after the update, and that data can't be changed on this device until then. Everything already here is safe." : {
+      "comment" : "Sync strip (ios-storage RealmStorageBanner)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktualisiere diese App, um alles zu erhalten. Einige neue Änderungen von deinen anderen Geräten erscheinen nach dem Update, und bis dahin lassen sich diese Daten auf diesem Gerät nicht ändern. Alles, was bereits hier ist, ist sicher."
+          }
+        }
+      }
+    },
+    "Update this app to keep syncing. Your other devices use a newer version of Tenshu, so their latest changes aren't arriving on this device. Everything already here is safe." : {
+      "comment" : "Sync strip (ios-storage RealmStorageBanner)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktualisiere diese App, um weiter zu synchronisieren. Deine anderen Geräte nutzen eine neuere Version von Tenshu, daher kommen ihre neuesten Änderungen auf diesem Gerät nicht an. Alles, was bereits hier ist, ist sicher."
+          }
+        }
+      }
+    },
+    "This contact was changed while you were editing. Close this and edit it again." : {
+      "comment" : "Editor save refused: the contact's rows changed under the open sheet",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Kontakt wurde geändert, während du ihn bearbeitet hast. Schließe das Fenster und bearbeite ihn erneut."
           }
         }
       }

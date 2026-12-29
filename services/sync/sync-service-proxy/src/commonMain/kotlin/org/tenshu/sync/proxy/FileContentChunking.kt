@@ -8,7 +8,12 @@ package org.tenshu.sync.proxy
 // FileChunkDecryptor, StreamingContentSession) keep compiling unchanged.
 import org.tenshu.core.common.util.FileContentChunkSizeBytes as SharedFileContentChunkSizeBytes
 import org.tenshu.core.common.util.sha256
+import org.tenshu.core.collection.list.toList
+import org.tenshu.core.common.content.ContentSegmentBytes
+import org.tenshu.core.common.content.contentSegmentsOf
+import org.tenshu.core.common.content.segmentContentId
 import org.tenshu.sync.FileContentManifestPayload
+import org.tenshu.sync.FileSegmentIndexPayload
 import org.tenshu.sync.common.manifestRefOf
 import org.tenshu.core.common.util.toHexLower as sharedToHexLower
 
@@ -88,6 +93,40 @@ internal fun manifestContentRef(contentId: String): String = manifestRefOf(conte
 internal fun FileContentManifestPayload.ifManifestOf(contentId: String): FileContentManifestPayload? {
     if (fileId.get() == contentId) return this
     println("WARN file-content: refused a manifest served for content $contentId that names other content")
+    return null
+}
+
+/**
+ * This index if it describes [contentId] as the segments content of its size is cut into
+ * (`file-large-file-segments.md` §3), else `null`.
+ *
+ * ⚠⚠ Like [ifManifestOf], the only thing tying a served blob to the content asked for. And the cut
+ * is not the index's to choose: the segment ids and the row's edges follow from the size alone, so
+ * an index stating other lengths describes content no row keeps alive.
+ */
+internal fun FileSegmentIndexPayload.ifIndexOf(
+    contentId: String,
+    segmentBytes: Long = ContentSegmentBytes,
+): FileSegmentIndexPayload? {
+    val expected = contentSegmentsOf(contentId, totalSize.get(), segmentBytes)
+    val stated = runCatching { segments.toList().map { it.size.get() } }.getOrNull()
+    if (fileId.get() == contentId && expected.isNotEmpty() && stated == expected.map { it.size }) return this
+    println("WARN file-content: refused a segment index served for content $contentId that does not describe it")
+    return null
+}
+
+/**
+ * [manifest] if it is segment [index] of the content this index describes, as the index states it:
+ * that segment's id, its property, its length and its hash. Else `null`.
+ */
+internal fun FileSegmentIndexPayload.ifSegment(index: Int, manifest: FileContentManifestPayload): FileContentManifestPayload? {
+    val entry = segments.toList().getOrNull(index) ?: return null
+    val agrees = manifest.fileId.get() == segmentContentId(fileId.get(), index) &&
+        manifest.propertyId.get() == propertyId.get() &&
+        manifest.totalSize.get() == entry.size.get() &&
+        manifest.wholeFileHash.get() == entry.hash.get()
+    if (agrees) return manifest
+    println("WARN file-content: refused segment $index of content ${fileId.get()}: its manifest disagrees with the index")
     return null
 }
 

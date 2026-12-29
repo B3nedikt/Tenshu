@@ -15,10 +15,15 @@ import org.tenshu.core.core.dataFactory
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.entity.Entity
 import org.tenshu.core.common.content.ContentEdge
+import org.tenshu.core.common.content.ContentSegmentCut
+import org.tenshu.core.common.content.contentSegmentsOf
+import org.tenshu.core.common.content.segmentOfPropertyId
+import org.tenshu.core.common.util.FileContentChunkSizeBytes
 import org.tenshu.core.common.content.deriveContentId
 import org.tenshu.core.file.GetStoredThumbnail
 import org.tenshu.core.file.THUMBNAIL_CONTENT_NAMESPACE
 import org.tenshu.core.file.shared.SharedFile
+import org.tenshu.core.file.shared.Size
 import org.tenshu.core.file.shared.SharedFileThumbnails
 import org.tenshu.core.security.syncCryptoManager
 import org.tenshu.file.common.fileServiceCommonModule
@@ -54,6 +59,7 @@ class SharedFileContentEdgesTest {
                 registerConfig(fileServiceCommonModule)
                 registerConfig(identityServiceCommonModule)
             },
+            additionalComponents = mapOf(ContentSegmentCut.ID to ContentSegmentCut(2L * FileContentChunkSizeBytes)),
         )
         val crypto = proxy.tContext.syncCryptoManager()
         val syncManager = SyncManagerImpl(
@@ -76,11 +82,20 @@ class SharedFileContentEdgesTest {
         parent: String = "root",
         isFolder: Boolean = false,
         thumbnails: Set<String> = emptySet(),
+        size: Long? = null,
     ) =
         Entity.create<SharedFile>(
             context = proxy.tContext,
             composite = SharedFile.create(proxy.tContext, realm, fileId, parent, "$fileId.bin", isFolder, contentId),
-        ) { SharedFileThumbnails.applyTo(this, thumbnails) }
+        ) {
+            SharedFileThumbnails.applyTo(this, thumbnails)
+            size?.let { set(SharedFile.Size, it) }
+        }
+
+    private val cut = 2L * FileContentChunkSizeBytes
+
+    private fun List<ContentEdge>.segments() = filter { segmentOfPropertyId(it.propertyId) != null }
+        .associate { segmentOfPropertyId(it.propertyId)!!.second to it.contentId }
 
     private fun List<ContentEdge>.data() = single { it.propertyId == SharedFile.DATA_PROPERTY_ID }
 
@@ -226,5 +241,58 @@ class SharedFileContentEdgesTest {
         assertEquals("", parsed.contentId.get())
         assertEquals("a.bin", (parsed.name as TString).get(), "an old app still has a name to show")
         assertTrue(runCatching { parser.parse<Data>(marker) }.isFailure, "the marker is a type an old app does not know")
+    }
+
+    /** `file-large-file-segments.md` §3.3: a shared file over the cut names every segment, as a personal one does. */
+    @Test
+    fun aRowOverTheCut_namesEverySegment_andOnlyWithItsSize() = runTest {
+        reclaim(RealmReclaim.State.COMPLETE)
+        proxy.sessionContext.saveData(row("a", "cid-1", size = 2 * cut + 1))
+        proxy.sessionContext.saveData(row("b", "cid-2", size = cut))
+        proxy.sessionContext.saveData(row("c", "cid-3"))
+        observer.awaitEmitIdle()
+
+        val (a, b, c) = sharedFileEdges()
+        assertEquals(contentSegmentsOf("cid-1", 2 * cut + 1, cut).associate { it.index to it.contentId }, a.segments())
+        assertTrue(a.segments().size == 3 && a.filter { segmentOfPropertyId(it.propertyId) != null }.none { it.regenerable })
+        assertEquals("cid-1", a.data().contentId, "the file's own id is the index's")
+        assertTrue(b.segments().isEmpty(), "at the cut it is one object")
+        assertTrue(c.segments().isEmpty(), "no size, no segment named")
+    }
+
+    /** Every queued block's edges, whatever they name. */
+    private fun allEdges() = array<SyncBlock>(SyncService.Collections.PENDING_BLOCKS, SyncBlock.ID)
+        .flatMap { PendingBlockEdgeStore(proxy.sessionContext).edgesOf(it.blockId.get()) }
+
+    @Test
+    fun aRowThatPushesNoEdge_pushesNoDroppedSegmentEither() = runTest {
+        reclaim(RealmReclaim.State.COMPLETE)
+        proxy.sessionContext.saveData(row("a", "cid-1", size = 2 * cut + 1))
+        observer.awaitEmitIdle()
+        val before = allEdges().size
+
+        // A folder at the same id answers no edge at all: a lone `none` would clear segments under a standing data edge.
+        proxy.sessionContext.saveData(row("a", "", isFolder = true))
+        observer.awaitEmitIdle()
+
+        assertEquals(before, allEdges().size, "${allEdges().drop(before)}")
+    }
+
+    @Test
+    fun aSmallerOverwrite_andAClearedRow_nameTheDroppedSegmentsAsNone_butNeverForContentTheRowKeeps() = runTest {
+        reclaim(RealmReclaim.State.COMPLETE)
+        proxy.sessionContext.saveData(row("a", "cid-1", size = 2 * cut + 1))
+        // The same content saved without its size: every register stands.
+        proxy.sessionContext.saveData(row("a", "cid-1"))
+        proxy.sessionContext.saveData(row("a", "cid-1", size = 2 * cut + 1))
+        proxy.sessionContext.saveData(row("a", "cid-2", size = cut + 1))
+        proxy.sessionContext.saveData(row("a", "", parent = SharedFile.REMOVED_PARENT))
+        observer.awaitEmitIdle()
+
+        val (_, sizeless, _, smaller, cleared) = sharedFileEdges()
+        assertTrue(sizeless.segments().isEmpty(), "left out, not none: $sizeless")
+        assertEquals(contentSegmentsOf("cid-2", cut + 1, cut).map { it.contentId } + null, (0..2).map { smaller.segments()[it] })
+        assertTrue(2 in smaller.segments(), "the dropped segment is named")
+        assertEquals(mapOf(0 to null, 1 to null), cleared.segments(), "a cleared row drops what it still named")
     }
 }

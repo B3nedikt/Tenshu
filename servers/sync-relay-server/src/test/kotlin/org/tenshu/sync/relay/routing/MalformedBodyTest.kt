@@ -111,4 +111,16 @@ class MalformedBodyTest {
         }
         assertEquals(HttpStatusCode.BadRequest, client.postGarbage("/sync/changes").status)
     }
+
+    /** ⚠ These take a body with no credential, so a fault logged per request would let anyone bury the log. */
+    @Test
+    fun aJsonBodyThatIsNone_onAnOpenRoute_returns400_not500() = testApplication {
+        application { testModule(config = RelayConfig(devMode = false, bindHost = "127.0.0.1", port = 8080)) }
+        for (path in listOf("/sync/pairing/request", "/sync/pairing/ack", "/sync/realm-member/standing", "/sync/realm")) {
+            for (body in listOf("{", "[1]", "\"text\"")) {
+                val response = client.post(path) { contentType(ContentType.Application.Json); setBody(body) }
+                assertEquals(HttpStatusCode.BadRequest, response.status, "$path $body")
+            }
+        }
+    }
 }

@@ -54,12 +54,25 @@ class SimulatedDeviceBridge(
      * default names.
      */
     private val names: Map<String, String> = emptyMap(),
+    /**
+     * The light also takes a white tone and a colour
+     * (`setColorTemp` / `setColor`). Off by default: the plain dimmable
+     * light is what the other fixtures and the demo footage show.
+     */
+    private val colour: Boolean = false,
 ) : DeviceBridge {
 
     override val bridgeId: String = HomeDevice.BRIDGE_SIMULATED
 
     /** The dimmable light's state machine. */
-    data class LightState(val on: Boolean = false, val levelPercent: Int = 100)
+    data class LightState(
+        val on: Boolean = false,
+        val levelPercent: Int = 100,
+        val colorTempMireds: Int = 370,
+        val colorHue: Int = 30,
+        val colorSaturation: Int = 100,
+        val colorMode: String = DeviceState.COLOR_MODE_TEMP,
+    )
 
     /** The climate sensor's state machine. */
     data class SensorState(
@@ -99,8 +112,14 @@ class SimulatedDeviceBridge(
             kind = HomeDevice.KIND_LIGHT,
             manufacturer = "Tenshu",
             model = "SimLight",
-            capabilityIds = listOf(HomeDevice.CAP_POWER, HomeDevice.CAP_LEVEL),
+            capabilityIds = listOf(HomeDevice.CAP_POWER, HomeDevice.CAP_LEVEL) +
+                if (colour) listOf(HomeDevice.CAP_COLOR_TEMP, HomeDevice.CAP_COLOR) else emptyList(),
             defaultName = names["light"] ?: "Simulated light",
+            extras = if (colour) {
+                """{"${HomeDevice.EXTRA_COLOR_TEMP_MIN_MIREDS}":$COOLEST_MIREDS,"${HomeDevice.EXTRA_COLOR_TEMP_MAX_MIREDS}":$WARMEST_MIREDS}"""
+            } else {
+                ""
+            },
         ),
         BridgeDevice(
             deviceId = SENSOR_ID,
@@ -168,26 +187,31 @@ class SimulatedDeviceBridge(
             return BridgeCommandResult(DeviceState.OUTCOME_UNSUPPORTED)
         }
         val current = if (isJoined) joined.value.getValue(deviceId) else light.value
-        val next = applyVerb(current, verb, argValue)
+        val takesColour = colour && !isJoined
+        val next = applyVerb(current, verb, argValue, takesColour)
             ?: return BridgeCommandResult(
-                if (verb in KNOWN_VERBS) DeviceState.OUTCOME_FAILED
+                if (verb in KNOWN_VERBS || (takesColour && verb in COLOUR_VERBS)) DeviceState.OUTCOME_FAILED
                 else DeviceState.OUTCOME_UNSUPPORTED,
             )
         if (isJoined) joined.update { it + (deviceId to next) } else light.value = next
         executedCommandCount += 1
         return BridgeCommandResult(
             DeviceState.OUTCOME_OK,
-            BridgeDeviceState(
-                deviceId = deviceId,
-                online = true,
-                powerOn = next.on,
-                levelPercent = next.levelPercent,
-            ),
+            if (isJoined) {
+                BridgeDeviceState(
+                    deviceId = deviceId,
+                    online = true,
+                    powerOn = next.on,
+                    levelPercent = next.levelPercent,
+                )
+            } else {
+                next.toBridgeState()
+            },
         )
     }
 
     /** One verb applied to a light state; `null` = not applicable / bad argument. */
-    private fun applyVerb(state: LightState, verb: String, argValue: String): LightState? =
+    private fun applyVerb(state: LightState, verb: String, argValue: String, takesColour: Boolean): LightState? =
         when (verb) {
             DeviceCommand.VERB_SET_POWER -> when (argValue) {
                 DeviceCommand.ARG_ON -> state.copy(on = true)
@@ -201,6 +225,21 @@ class SimulatedDeviceBridge(
                 val clamped = level.coerceIn(0, 100)
                 state.copy(levelPercent = clamped, on = clamped > 0)
             }
+
+            DeviceCommand.VERB_SET_COLOR_TEMP -> DeviceCommand.parseColorTempArg(argValue)
+                ?.takeIf { takesColour }
+                ?.let { mireds ->
+                    state.copy(
+                        colorTempMireds = mireds.coerceIn(COOLEST_MIREDS, WARMEST_MIREDS),
+                        colorMode = DeviceState.COLOR_MODE_TEMP,
+                    )
+                }
+
+            DeviceCommand.VERB_SET_COLOR -> DeviceCommand.parseColorArg(argValue)
+                ?.takeIf { takesColour }
+                ?.let { (hue, saturation) ->
+                    state.copy(colorHue = hue, colorSaturation = saturation, colorMode = DeviceState.COLOR_MODE_COLOR)
+                }
 
             else -> null
         }
@@ -305,6 +344,10 @@ class SimulatedDeviceBridge(
         online = true,
         powerOn = on,
         levelPercent = levelPercent,
+        colorTempMireds = colorTempMireds.takeIf { colour },
+        colorHue = colorHue.takeIf { colour },
+        colorSaturation = colorSaturation.takeIf { colour },
+        colorMode = colorMode.takeIf { colour },
     )
 
     private fun SensorState.toBridgeState() = BridgeDeviceState(
@@ -333,10 +376,15 @@ class SimulatedDeviceBridge(
         /** How long a demo-mode "bulb" takes to join an open window (3 s). */
         const val DEFAULT_JOIN_DELAY_MS = 3_000L
 
+        /** The whites the colour light shows, in mireds (6500 K to 2000 K). */
+        const val COOLEST_MIREDS = 153
+        const val WARMEST_MIREDS = 500
+
         private val KNOWN_VERBS = setOf(
             DeviceCommand.VERB_SET_POWER,
             DeviceCommand.VERB_TOGGLE,
             DeviceCommand.VERB_SET_LEVEL,
         )
+        private val COLOUR_VERBS = setOf(DeviceCommand.VERB_SET_COLOR_TEMP, DeviceCommand.VERB_SET_COLOR)
     }
 }

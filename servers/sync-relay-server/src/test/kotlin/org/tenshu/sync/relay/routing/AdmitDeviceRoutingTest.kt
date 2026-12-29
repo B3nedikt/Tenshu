@@ -367,4 +367,68 @@ class AdmitDeviceRoutingTest {
         assertEquals(HttpStatusCode.BadRequest, status)
         assertTrue(RelayRefusal.matches(body, RelayRefusal.DEVICE_ID_NOT_KEY_DERIVED), body)
     }
+
+    /** ⚠⚠ Every registered device is in every other's poll reply, and in what the tombstone GC waits for. */
+    @Test
+    fun aRealmFullOfOwnerDevices_takesNoNewOne_butAlwaysOneItKnows() = testApplication {
+        val knownDevices = KnownDevicesStore()
+        val members = org.tenshu.sync.relay.mailbox.MembershipStore()
+        application {
+            testModule(
+                config = RelayConfig(devMode = false, bindHost = "127.0.0.1", port = 8080),
+                knownDevices = knownDevices,
+                membershipStore = members,
+            )
+        }
+        client.post("/sync/realm") { contentType(ContentType.Application.Json); setBody(bootstrapBody()) }.bodyAsText()
+        suspend fun admit() = client.post("/sync/admit-device") {
+            contentType(ContentType.Application.Json); setBody(admitBody())
+        }
+        // Full, counting the first device. ⚠⚠ One of them is a member's: were it counted, members could fill the realm
+        // and lock its owner out of adding a phone.
+        repeat(MAX_OWNER_DEVICES_PER_REALM - 1) { knownDevices.register(ownerId, "flood-$it", ByteArray(32)) }
+        members.recordAdmission(ownerId, ByteArray(32) { 1 }, "flood-0")
+        assertEquals(HttpStatusCode.OK, admit().status, "one place is left")
+
+        knownDevices.register(ownerId, "one-more", ByteArray(32))
+        assertEquals(HttpStatusCode.OK, admit().status, "a device it knows is re-admitted")
+
+        knownDevices.revoke(ownerId, newDeviceId)
+        knownDevices.register(ownerId, "and-another", ByteArray(32))
+        val refused = admit()
+        assertEquals(HttpStatusCode.TooManyRequests, refused.status)
+        assertTrue(TOO_MANY_DEVICES_ERROR in refused.bodyAsText())
+        assertNull(knownDevices.getPublicKey(ownerId, newDeviceId))
+    }
+
+    /** ⚠⚠ A removal leaves a row for ever and makes room for the next device, so admit-and-remove would fill the disk. */
+    @Test
+    fun underHalfTheDiskFloor_noNewDevice_butAlwaysOneItKnows() = testApplication {
+        val knownDevices = KnownDevicesStore()
+        var free = 500L
+        application {
+            testModule(
+                config = RelayConfig(devMode = false, bindHost = "127.0.0.1", port = 8080),
+                knownDevices = knownDevices,
+                diskFloor = org.tenshu.sync.relay.storage.DiskFloor(1_000, volumeBytes = { free }, refreshMs = 1, nowMs = System::nanoTime),
+            )
+        }
+        suspend fun createRealm() = client.post("/sync/realm") {
+            contentType(ContentType.Application.Json); setBody(bootstrapBody())
+        }.status
+        assertEquals(HttpStatusCode.InsufficientStorage, createRealm(), "every realm brings its own caps")
+        free = 501
+        assertEquals(HttpStatusCode.Created, createRealm())
+        free = 500
+        suspend fun admit() = client.post("/sync/admit-device") {
+            contentType(ContentType.Application.Json); setBody(admitBody())
+        }.status
+        assertEquals(HttpStatusCode.InsufficientStorage, admit())
+        assertNull(knownDevices.getPublicKey(ownerId, newDeviceId))
+        knownDevices.register(ownerId, newDeviceId, newDevicePublicKey)
+        assertEquals(HttpStatusCode.OK, admit())
+        knownDevices.revoke(ownerId, newDeviceId)
+        free = 501
+        assertEquals(HttpStatusCode.OK, admit(), "ordinary pairing goes on while an operator can still react")
+    }
 }

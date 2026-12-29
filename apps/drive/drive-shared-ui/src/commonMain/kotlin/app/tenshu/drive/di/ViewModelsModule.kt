@@ -33,8 +33,8 @@ import app.tenshu.ingest.backup.FullMediaAccessProvider
 import app.tenshu.ingest.backup.MediaAccessProvider
 import app.tenshu.drive.ui.screens.settings.SyncedFoldersViewModel
 import app.tenshu.drive.ui.common.isImagePreviewSupported
-import app.tenshu.drive.ui.common.isStreamingPreviewSupported
-import app.tenshu.drive.ui.common.isVideoPlaybackSupported
+import app.tenshu.ui.video.isStreamingPreviewSupported
+import app.tenshu.ui.video.isVideoPlaybackSupported
 import app.tenshu.drive.ui.screens.preview.FilePreviewSupport
 import app.tenshu.drive.ui.screens.preview.FilePreviewViewModel
 import app.tenshu.drive.ui.screens.preview.FileSource
@@ -103,6 +103,7 @@ fun viewModelsModule() = module {
             stopBackup = { get<SyncedFolderController>().stop() },
             // SK-1: the announce refusal, the one Control state Drive's banner never had.
             schemaSkew = get<MutableSchemaSkewSource>().flow,
+            schemaHold = get<MutableSchemaSkewSource>().hold,
             // Only the two POLICY pauses. Storage and no-connection pauses already have banner
             // states of their own, derived from the proxy's figures rather than the drain's.
             backupWaiting = get<SyncedFolderController>().state.map { state ->

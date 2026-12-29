@@ -47,8 +47,8 @@ interface ClientConnection {
     /**
      * Control registered [streamId] afresh, or unregistered it (`StreamRegistry`). A transport that
      * keeps anything per stream for later — Android holds a stream end that did not go out — must
-     * drop it here: stream ids are callstack hashes, so the same query subscribed again reuses the
-     * id, and a stale end would kill the new subscription or hold back its snapshot
+     * drop it here: an id can be registered again (a replay after a restart; and every re-subscribe
+     * of a query while ids were callstack hashes, before `mintStreamId`), and a stale end would kill the new subscription or hold back its snapshot
      * (`core-client-resubscription.md` §4.8). Default: nothing is kept.
      */
     fun forgetStream(streamId: Long) {}

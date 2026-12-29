@@ -5,12 +5,17 @@ import io.ktor.server.request.receive
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.post
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import org.tenshu.commerce.BillingRules
 import org.tenshu.commerce.PurchaseRail
+import org.tenshu.commerce.RateLimiter
 import org.tenshu.commerce.SessionTokens
 import org.tenshu.commerce.store.AccountStatus
 import org.tenshu.commerce.store.CommerceStore
+import org.tenshu.commerce.stripe.CheckoutEnd
+import org.tenshu.commerce.stripe.CheckoutSession
 import org.tenshu.commerce.stripe.CheckoutSessionRequest
 import org.tenshu.commerce.stripe.StripeClient
 
@@ -70,7 +75,15 @@ fun Route.configureCheckoutRouting(
     stripe: StripeSupport?,
     store: CommerceStore,
     now: () -> Long = System::currentTimeMillis,
+    /**
+     * What one account may start per hour, for each of the two routes on its own: every request costs several calls on our
+     * Stripe key, whose rate limit all customers share. ⚠ Apart, so that a buyer who keeps retrying a purchase can still
+     * open the portal, which is where a plan is cancelled.
+     */
+    startsPerAccount: RateLimiter = RateLimiter(limit = STRIPE_STARTS_PER_HOUR, windowMs = AccountRateLimits.HOUR_MS),
 ) {
+    val oneCheckoutAtATime = Array(CHECKOUT_LOCKS) { Mutex() }
+
     post("/commerce/checkout") {
         if (stripe == null) {
             call.respond(HttpStatusCode.ServiceUnavailable, mapOf("error" to "stripe_unavailable"))
@@ -117,6 +130,10 @@ fun Route.configureCheckoutRouting(
         // The webhook would refuse the grant (CE-5); refuse before taking the money.
         if (buyer.status == AccountStatus.Closed) {
             call.respond(HttpStatusCode.Forbidden, mapOf("error" to "account_closed"))
+            return@post
+        }
+        if (!startsPerAccount.tryAcquire("checkout:${buyer.id}", now())) {
+            call.respond(HttpStatusCode.TooManyRequests, mapOf("error" to "rate_limited"))
             return@post
         }
         // ⚠⚠ Never pay twice (commerce-store-link-out.md D6), for the plans Stripe cannot see: a
@@ -172,26 +189,55 @@ fun Route.configureCheckoutRouting(
                 return@post
             }
         }
-        val url = stripe.client.createCheckoutSession(
-            CheckoutSessionRequest(
-                priceId = priceId,
-                ownerId = request.ownerId,
-                productId = request.productId,
-                successUrl = returns.success,
-                cancelUrl = returns.cancel,
-                accountId = buyer.id,
-                // Rides to Stripe and back on the event, so the durable acceptance row is written
-                // by the webhook, for a purchase that actually completed.
-                withdrawalAckTosVersion = request.tosVersion,
-                customerId = buyer.stripeCustomerId,
-                customerEmail = buyer.emailNormalised.takeIf { buyer.stripeCustomerId == null },
-            ),
-        )
-        if (url == null) {
-            call.respond(HttpStatusCode.BadGateway, mapOf("error" to "stripe_error"))
-            return@post
+        val opened = oneCheckoutAtATime[Math.floorMod(buyer.id.hashCode(), oneCheckoutAtATime.size)].withLock {
+            // ⚠⚠ One payable page per account. The checks above see a subscription once it exists, and a hosted page can
+            // be paid for a day: two tabs, or a second try after "back", were two subscriptions billing side by side.
+            // A failure to end the earlier page refuses, for the reason a failed lookup does.
+            val earlier = store.openCheckoutSession(buyer.id)
+            when (val end = earlier?.let { stripe.client.endCheckoutSession(it) ?: return@withLock Refusal.STRIPE_ERROR }) {
+                null, CheckoutEnd.Unused -> Unit
+                // Paid before it could be ended, and the webhook may not have told us yet. ⚠ A delayed payment
+                // (SEPA) counts: its subscription exists from the moment the page is finished.
+                // ⚠ The account gets the customer now and not at the webhook, which grants nothing for an unpaid debit:
+                // the buyer is sent to the portal below, and without a customer that has nothing to show them.
+                is CheckoutEnd.Completed -> {
+                    store.rememberStripeCustomer(buyer.id, end.customerId)
+                    val billing = stripe.client.billingSubscriptions(end.customerId) ?: return@withLock Refusal.STRIPE_ERROR
+                    if (billing.any { priceId in it.priceIds }) return@withLock Refusal.ALREADY_SUBSCRIBED
+                    if (billing.isNotEmpty()) return@withLock Refusal.PLAN_CHANGE_REQUIRED
+                }
+            }
+            // ⚠⚠ Read again, not `buyer`'s: the page just ended may have given the account its customer above, and the
+            // webhook may have at any time. Without it Stripe makes a second customer for the account, whose subscription
+            // neither the checks above nor the portal nor a closure would reach.
+            val customerId = store.findAccountById(buyer.id)?.stripeCustomerId
+            val session = stripe.client.createCheckoutSession(
+                CheckoutSessionRequest(
+                    priceId = priceId,
+                    ownerId = request.ownerId,
+                    productId = request.productId,
+                    successUrl = returns.success,
+                    cancelUrl = returns.cancel,
+                    accountId = buyer.id,
+                    // Rides to Stripe and back on the event, so the durable acceptance row is written
+                    // by the webhook, for a purchase that actually completed.
+                    withdrawalAckTosVersion = request.tosVersion,
+                    customerId = customerId,
+                    customerEmail = buyer.emailNormalised,
+                ),
+            ) ?: return@withLock Refusal.STRIPE_ERROR
+            // The account was closed meanwhile, or another instance of this service sold a page too (the lock is this
+            // one's). Nobody would ever end this page, so it ends here and the buyer tries again.
+            if (!store.replaceOpenCheckoutSession(buyer.id, expected = earlier, sessionId = session.id)) {
+                stripe.client.endCheckoutSession(session.id)
+                return@withLock Refusal.STRIPE_ERROR
+            }
+            session
         }
-        call.respond(HttpStatusCode.OK, CheckoutResponse(checkoutUrl = url))
+        when (opened) {
+            is Refusal -> call.respond(opened.status, mapOf("error" to opened.error))
+            is CheckoutSession -> call.respond(HttpStatusCode.OK, CheckoutResponse(checkoutUrl = opened.url))
+        }
     }
 
     post("/commerce/portal") {
@@ -221,13 +267,34 @@ fun Route.configureCheckoutRouting(
             call.respond(HttpStatusCode.ServiceUnavailable, mapOf("error" to "stripe_unavailable"))
             return@post
         }
+        if (!startsPerAccount.tryAcquire("portal:${session.accountId}", now())) {
+            call.respond(HttpStatusCode.TooManyRequests, mapOf("error" to "rate_limited"))
+            return@post
+        }
         val url = stripe.client.createPortalSession(customerId, portalReturn.portal)
         if (url == null) {
-            call.respond(HttpStatusCode.BadGateway, mapOf("error" to "stripe_error"))
+            // A customer that was deleted at Stripe has no page: not an outage to try again after.
+            if (stripe.client.isCustomerGone(customerId)) {
+                call.respond(HttpStatusCode.Conflict, mapOf("error" to "no_subscription"))
+            } else {
+                call.respond(HttpStatusCode.BadGateway, mapOf("error" to "stripe_error"))
+            }
             return@post
         }
         call.respond(HttpStatusCode.OK, PortalResponse(portalUrl = url))
     }
+}
+
+/** Accounts share these by hash; what is serialised is a handful of Stripe calls of a signed-in buyer. */
+private const val CHECKOUT_LOCKS = 64
+
+/** Far above what a person does in an hour, and well below what would trouble Stripe. */
+internal const val STRIPE_STARTS_PER_HOUR = 30
+
+private enum class Refusal(val status: HttpStatusCode, val error: String) {
+    STRIPE_ERROR(HttpStatusCode.BadGateway, "stripe_error"),
+    ALREADY_SUBSCRIBED(HttpStatusCode.Conflict, "already_subscribed"),
+    PLAN_CHANGE_REQUIRED(HttpStatusCode.Conflict, "plan_change_required"),
 }
 
 private class ResolvedReturns(val success: String, val cancel: String, val portal: String)

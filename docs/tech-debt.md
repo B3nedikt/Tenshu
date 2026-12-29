@@ -8,6 +8,54 @@ architectural conventions — they are things that should be fixed or revisited 
 
 ## Platform / client wiring
 
+### ⚠⚠ Android freezer kills apps that Control pushes to (2026-12-15)
+
+Every push from Control into an app (`IClientInterface.callback` and its three siblings) is a
+synchronous Binder call, and Android 14+ kills a frozen app that receives one ("Sync transaction
+while frozen"; reproduced with `am freeze --sticky`). A push in progress while the freezer runs
+gets the app killed too ("repeated failure to freeze binder"), which is one of four smoke runs on
+2026-12-15. Control's live `BIND_AUTO_CREATE` binding then makes Android restart the app. Rare
+while Control is busy, because its binding keeps the app out of the cached band. Design, not
+built: [`core-client-push-freezer.md`](proposals/core-client-push-freezer.md) (one-way pushes
+gated on `ipcRevision()`, held while frozen on API 36, unbind on death). ⚠ A smoke "X is not
+running" with no crash in the log is this first: grep logcat for `freeze binder` / `while frozen`.
+
+### ⚠ Backup folders on the phones miss some camera raw (2026-12-23)
+
+The maintainer decided that backup folders back up raw (`desktop-windows-port.md` §3.13). Both
+desktop walks do. The phones fall short in two places (`drive-synced-folders.md` §4.1):
+
+- **iOS**: `IosPhotoLibrary` reads an asset's first `PHAssetResource` only, so the raw half of a
+  RAW+JPEG asset (its `alternatePhoto`) is never uploaded. A RAW-only asset is. The fix is one
+  `MediaItem` per resource whose `originalFilename` passes `isCameraRawName`, with its own URI suffix.
+  That needs the Mac to build and verify (`iosKotlinCheck`, then a device).
+- **Android gallery source**: `AndroidMediaSourceProvider` queries `MediaStore.Images`, so it sees a raw
+  only if Android's MIME table files it as an image. Formats it does not (likely CR3, IIQ, 3FR, X3F, MOS,
+  not checked on a device) sit in `MediaStore.Files`. Check whether `READ_MEDIA_IMAGES` can read those
+  rows on API 33+ before adding a `Files` query. Until then, *Back up a folder* (document tree) takes
+  every file.
+
+### ⚠ Windows video playback: software decode, whole-file copy, packaged pass partly done (2026-12-25)
+
+Photos' viewer and Drive's preview play video on Windows through `MfVideoPlayer` (`IMFMediaEngine`,
+frame-server mode, `photos-video-support.md` §19). ⭐ Run in the packaged apps (the maintainer): an
+iPhone video played in both, with sound and slider seeks. The review follow-ups are §19.7. What is left:
+
+- ⚠⚠ **Still owed on a packaged build**: a portrait HEVC `.MOV` with and without the HEVC extension,
+  leaving mid-play (`%TEMP%\photos-video-*` and Drive's private copy must go), and large files (several
+  hundred MB, and past 2 GiB) in both apps. §19.5.
+- ⚠ Drive's personal video still reads whole when **no** stream opens (offline): the old size risk
+  survives on that one path (§19.7 D36).
+- **Software decode.** No DXGI device manager is given to the engine. 1080p30 H.264 keeps up on the
+  dev PC; a 4K60 HEVC phone clip may not. The fix is a D3D11 device + `MF_MEDIA_ENGINE_DXGI_MANAGER`,
+  `TransferVideoFrame` into a render-target texture and a staging copy, instead of the WIC bitmap.
+- **The whole file is copied before the first frame** (D2a); the Mac streams since 2026-12-25. The
+  engine takes an `IMFByteStream` (`IMFMediaEngineEx::SetSourceFromByteStream`, e.g. via
+  `MFCreateMFByteStreamOnStream` over an FFM `IStream`); one over the content stream's ranged reads
+  would remove the wait and the plaintext file (§19.7, *Streaming on Windows*).
+- ⚠ The cleanup order relies on the engine opening the temp file share-delete;
+  `MfVideoPlayerTest.theFileCanBeDeletedWhileTheEngineStillHasItOpen` is the tripwire.
+
 ### ⚠ iOS Drive delete: detail screen never confirms (2026-12-02)
 
 Android and desktop confirm every delete (`DeleteConfirmDialog`), and iOS's row menu
@@ -155,6 +203,61 @@ model **T-R-14**), which charges each declared chunk at the 8 MiB cap.
 **Fix:** store a byte length per share (relay migration), add the owner's share bytes to the
 `putWithinQuota` sum and check it at share create, then report it in `/sync/content/usage`. ~1–2 days
 incl. client copy for a refused share.
+
+### ⚠ The sync log has no per-owner budget on the relay (2026-12-15)
+
+Pushed blocks and tombstones live in `relay.db` and are bounded by nothing per realm (`retention-quota-model.md` leaves
+the delivery log out of the quota on purpose). Since 2026-12-15 the relay stops taking pushes before the disk is full
+(`MIN_FREE_DISK_MIB`, threat model **T-R-16**), but one realm can still use all of it, and then everyone's sync waits.
+**Fix:** a byte count per owner over `sync_block`, and a refusal far above any real log. ⚠ It needs a figure from
+production first (the largest realm's log), and a client that explains the refusal: a refused push is retried for ever.
+⚠ The client also sends its whole queue again on every retry, so many devices over the floor at once are a load of their
+own: after a `507` it should ask `/sync/push/probe` first, which answers the same without a body. ⚠ It also reads every
+`507` on an upload as a full account and shows the storage screen (`RestContentBlobStore.putChunk`): the error code tells
+`relay_disk_floor` and the relay-wide ceiling apart from `over_quota`.
+
+### A share viewer gives up on the first 503 (2026-12-15)
+
+The relay holds a slot per share chunk until the viewer has read it (`BodySlots`: 8 per address, 32 in all) and answers
+`503` with `Retry-After: 1` to one that finds none within 20 s. Both viewers (`ShareViewer.kt`, `RestShareReader.kt`) take
+any refusal as the end of the download. At 1 Mbit/s that starts near 70 viewers at once, or about 17 behind one address.
+**Fix:** retry a `503` a few times, waiting as it says. ⚠ The slots are counted per chunk, not by size: counted by bytes,
+the 2 MiB chunks clients send would get four times as many. ~½ day.
+
+### The relay's and commerce's containers run as root (2026-12-15)
+
+Their images name no `USER`, so whoever took over either process would be root in its container, and root over the
+data volume mounted into it. The mail server's image runs as 10001. A `USER` line alone stops the relay from opening
+its database, because the files on the volume belong to root.
+**Fix, per box, in this order:** the new image with `USER 10001`; stop the container; `chown -R 10001:10001` its mount
+(the relay's `/mnt/relay_data`; commerce mounts none to write to, check its override first); start it. ⚠ The nightly
+backup already reads the database as 10001, so it cannot leave a root-owned `-wal` the relay cannot write. ⚠ In the same
+change, set `data_owner` to `10001:10001` in `deploy/ovh-relay/main.tf` and replace the `chown` in `deploy/ovh-migrate/3-cutover.sh`:
+both give the mount point to root, and on a rebuilt box the relay could not create its `-wal`. ⚠ Going back to an older image needs no second `chown`: root can write them all.
+
+### ⚠ A routine fires on a state, not on the change that made it (2026-12-15)
+
+`RoutineEngine.matches` asks whether the reported state fits the trigger, not whether the attribute the trigger names has
+changed. So a motion sensor that still says "occupied" and reports a new battery level or illuminance fires the routine
+again, and a light switched off by hand comes back on. `DeviceEventCauses` on the hub drops reports that repeat the last
+one or differ only in link quality, which is most of them. Two related losses: `Zigbee2MqttBridge` publishes through a
+`StateFlow`, which drops a button's second press when nothing at all differs, and a device that comes back online with the
+last `action` still in its extras delivers that press again. Coming back is an event of everything the device says, so
+when the broker or zigbee2mqtt restarts, "when the lamp is on" fires once for each lamp that is. Three more are the price of dropping repeats: after a routine
+has switched a device, a trigger on one of its **measured** values ("this plug is over 28 °C") does not fire that routine
+again until something a command can set changes; a sensor that already said "occupied" before a time window opened does
+not fire when it says so again inside it; and one set never to report `false` fires once.
+**Fix:** the engine gets the previous state with the event and matches a trigger only when its own attribute changed; an
+`action` is an event of its own and never part of a state. ⚠ Numeric triggers ("above 25") want the crossing, not every
+report above it. ~1–2 days with the bridge change.
+
+### A refused mail claim or post reads as "server could not be reached" (2026-12-15)
+
+`RestMailInboxClient` maps `429 too_many_claims` to `THROTTLED`, and `RegisterMailAddress` has no outcome for it, so the
+dialog says the mail server could not be reached; a `507 mail_disk_floor` on a post ends as `TRANSPORT` with the same
+words. Nothing is lost: the outbox entry stays and is retried.
+**Fix:** an outcome for "too many tries, try again later" and a sentence for a full server. ⚠ A new constant in a sealed
+family is a shape change (House Rule 9). ~½ day.
 
 ### ⚠ "Connect an app" leaves its EPC invite in the shared Keychain after the sheet closes (2026-11-05)
 
@@ -321,6 +424,8 @@ tri-state enabled read and the row/journal window). Line numbers are as of that 
    the journal; the client's call fails. Skip automatic loop drains while the process is not
    foreground; yield a running one at the next file and enqueue `CONTINUE_WORK`. Start the worker's
    9-min deadline after the lock is held (`BackupWorker.kt:89`, `drainInBackground` `:450`).
+   ⚠ That kill is the freezer's "outstanding transaction" case, the half of
+   [`core-client-push-freezer.md`](proposals/core-client-push-freezer.md) §5 one-way pushes do not fix.
 2. **Metered override scope.** `SyncedFolderController.kt:496` calls `uploadOverMeteredOnce()` only
    after the whole drain, and `forceDrainOnce` drains the realm's whole deferred backlog; an unconsumed
    request can also fire at a later unrelated tick (`SyncScheduler.forceDrainRequested`). Kick per
@@ -445,6 +550,29 @@ The procedures and their manual steps are in `docs/how-to/back-up-the-relay-data
 is an open item for the launch review: the ICO's "beyond use" guidance accepts erased data lingering
 in backups only if it is never put back into use.
 
+### The content sweep cannot be re-armed after a relay restore (2026-12-15)
+
+A relay restored from a snapshot has lost every `content_edge` written after it, and clients never re-send an
+edge for a row they already pushed. An `armed` sweep would free content that is in use, so the relay runs `off` on a
+database the backup has marked (`RelayDatabase.restoredFromSnapshotAtMs`,
+`docs/how-to/back-up-the-relay-database.md` *Why the sweep stays off after a restore*). It has to stay off: deleted
+content leaks and keeps counting towards quota. **Owed:** a way to **rebuild the edges** from an owner device, which
+holds every live row, so the mark can be dropped and the sweep armed again. **M.**
+
+The same relay has forgotten every undo of *Stop sharing* since the snapshot. A stop it remembers waits for the owner or an
+operator. One made after the snapshot and undone within the hour before the failure is posted to it again by commerce, as new, and an
+owner device ignores a stop it has undone (`SharedRealmStopper`). **Owed:** the device posts its signed undo again when the relay
+serves such a stop. **S.**
+
+### A relay restore without the old file forgets removals (2026-12-17)
+
+A device removed after the snapshot is registered again on a restored relay, so is a member removed from a share, and a
+revoked share link opens again. The
+runbook carries the removals over from the old database (`docs/how-to/back-up-the-relay-database.md` *Re-applying removals
+after a restore*). When that file cannot be read, nothing does: the removing app sent the removal once, and its list no
+longer shows the device, so the owner cannot repeat it (threat model T-R-21). **Owed:** an owner device that meets a
+removed device on the relay (its tip still comes back among the peers') says so and offers to remove it again. **S–M.**
+
 ### Redemption codes are stored as unsalted SHA-256 (2026-11-25)
 
 `redemption_code.code_hash` is `sha256(code)` with no salt or pepper (threat model T-CB-18, residual 2).
@@ -452,6 +580,27 @@ The failed-redeem budget (`REDEEM_FAILED_PER_IP_PER_HOUR`) and the 16-character 
 landed 2026-12-09, so an online search is bounded; an offline one after a database leak is bounded only
 by the code's own entropy, and a memorable 16-character code passes the floor. Owed: a keyed hash (HMAC
 under a commerce secret, with a re-seed, since `REDEMPTION_CODES` is re-imported at startup anyway). **S.**
+
+### A new account cannot buy on Google while the deleted one's plan runs out (2026-12-17)
+
+Closing an account cancels its Google plan without a refund, so Play lists it until the period ends. The app sees a
+subscription that names another account and refuses the purchase (`PlayStoreBilling`, `OTHER_ACCOUNT`), although commerce
+would allow it. Whoever deletes their account and signs up again waits until then, or pays on the web. The app cannot
+tell that account from a second, open one; `/billing` would have to say so. **S.**
+
+### A plan resumed in the Play Store can be replaced from a second account (2026-12-17)
+
+"Resubscribe" in the Play Store makes a purchase that names no account; commerce gives it to whoever had the plan before.
+The app takes every purchase without a name for nobody's and replaces it when the user buys. Somebody signed in to a second
+Tenshu account under the same Google account, who buys there, ends the first account's plan. **Owed:** the app asks commerce
+whose it is (`verify` knows: `account_mismatch` with and without an owner would have to differ). **S.**
+
+### A sale is booked on the day the webhook arrives, not the day it was paid (2026-12-17)
+
+`invoice.issued_at` is the moment of booking. A webhook that arrives after the end of a quarter, or is sent again after a
+restore (`docs/how-to/back-up-the-commerce-database.md` *Payments since the dump*), puts the sale into the next quarter's
+export. Dating it back would be worse as things are: a quarter already exported would never show it. **Owed:** a second
+column with the day of payment (`status_transitions.paid_at`), printed by the export. **S.**
 
 ### No operator path erases a commerce account (2026-10-28)
 
@@ -775,9 +924,9 @@ Still open, by reading only. None has a test, and none has been seen on a device
     created on demand, and deleting `/Trash` in Drive takes Photos' live edit renditions
     (`/Trash/.edits`) with it.
     ⚠ Still open: `ReplaceFile` over any **other** folder's path writes a file row over the folder
-    and strands its children; and `OrphanedFileSweeper` reads a missing root row as every
-    top-level row being orphaned, so the window between a store wipe and `RootFolderSeed.reseed`
-    rests on its history-pulled check alone.
+    and strands its children.
+    Closed: `OrphanedFileSweeper` deletes nothing while the root row is missing
+    (`core-local-store-orphan-gc.md` §9.9).
 
 Not looked at: how many sessions the iOS first-party runtime has, and the routine, photo and mail
 proxies beyond their wiring.
@@ -790,9 +939,12 @@ window never reaches the peers and nothing retries it. `RemoveFromAlbum`, `Clear
 `ClearPhotoEdit`, `DeleteAlbum` (whose `emitAll` answer it ignores), the calendar deletes and
 `DeleteRoutine` all do this. **Recommendation:** route them through `emitAll`, whose `null` ≠ empty
 contract tells the two states apart, and refuse on `null`, in one PR across the services.
-⚠ Decide the web case first: making `DeleteAlbum` refuse broke `PhotosLibraryContractTest`'s album
-delete in `:tenshu-sdk-js` — the shared JS test runtime answers `null` there, and a real web session
-may too.
+⚠ Making `DeleteAlbum` refuse broke `PhotosLibraryContractTest`'s album delete in `:tenshu-sdk-js`:
+the shared JS test runtime is in a *locked* realm there. Wrap such a test in `SdkRuntimeTest.inARealm`.
+**File deletes** are worse in one way on every platform: `emitWithCascade` throws in that window, but
+only after the rows and bytes are gone. On web `deleteWithKeys` waits for the keys first and refuses
+if they never come; Android, desktop and iOS still have the window, and an album or record delete
+still has it everywhere.
 
 ### ⚠ `SchemaMigrationRegistry.verify()` passes a service's first bump with no step (2026-11-10)
 
@@ -1227,7 +1379,38 @@ arrays for invalidation. So this is "diff cheaply, but keep discovering refs", n
 projection". Sized: a slice of its own in `:core-common`, with `SessionContextStreamTest`'s diff
 cases as the parity guard.
 
-### Two identical observers in one session share a stream id — closing one kills the other (2026-09-15)
+### ✅ Two identical observers in one session share a stream id — closing one kills the other (2026-09-15) — RESOLVED 2026-12-24
+
+**Resolved** (`core-client-resubscription.md` §4.11, R12): a stream id is minted per subscription
+(`mintStreamId` in `ExecutableRequestChain.kt`: a process-wide counter from a random base), never
+derived from the chain. Wire unchanged; Control keeps its guards for an id registered again (a replay,
+or an app built before the fix).
+
+**As-built cause — not the proxy-side overwrite described below, which the client never reached.**
+The client already shared one `StreamInteractorImpl` per id and reference-counted it, so a second
+identical observer sent no start of its own. The hole was the count: it counts **registered
+callbacks**, and a caller registers only after `getInteractor` returns. An observer handed the shared
+interactor while another was live, which registered after the last registered one had left, got a
+closed stream: `registerCallback` did nothing — no start, no element, no end, silent for good. (Also
+the other way round: a joiner arriving during the first subscriber's start, and leaving before it
+registered.) `IdenticalObserversStreamIdTest` is red on master in all three cases: the shared id, the
+deterministic leave-before-register, and four `flatMapLatest` observers re-subscribed together forty
+times, of which two never heard the next write.
+
+⚠⚠ **Photos' device switches were in that window on every sync**: every per-device preference read is
+the one `deviceSettings.flow()` chain, and `DeviceIdentity.observe` re-subscribes all of a screen's
+switches through `flatMapLatest` on each sync-health cue, at the same moment
+(`DeviceSettingObserversTest`). That matches the Windows sighting of 2026-12-24 — *Load it online*
+written, read back true in Control's `objects.db`, never observed by the running Photos — by
+mechanism; it was not caught live on that device. The region-download line stuck at *0 of 1803 MB*
+is **not** shown to be this. It fits only if two collectors of that region's progress overlapped:
+the setup sheet (`TerminusPlacesSetup.download`) and the map's offer (`TerminusPlacesMapTiles.download`)
+each collect `downloadProgress(regionId)` beside their own download call, and while ids were hashes
+the two shared one stream. With one collector there is nothing to race; the next suspect is then the
+proxy ending the stream at once when it sees no registration within 3 s
+(`DownloadProgressImplementation.awaitRegistration`).
+
+What follows is the entry as written.
 
 **Files**: `platform/core-common/src/commonMain/kotlin/org/tenshu/core/common/request/LocalRequestChain.kt`
 and `TaskRequestChain.kt` (`createStreamId`), `StreamRegistry.setDatabaseListener` /
@@ -1259,6 +1442,29 @@ stale" report.
 on the proxy side depends on the id being derivable from the chain (it is carried in
 `Stream.Params.STREAM_ID`). Sized: small, `:core-common` only, plus a `StreamRegistry`-level test
 that two registrations of one chain survive the other's removal.
+
+⚠ **The callstack hash also joined *different* streams (fixed 2026-12-19).** A stream op called
+straight on a service (`downloadProgress(regionId)`, `peopleIndexChanges()`, `contentFetchProgress(…)`)
+sits on the service's empty chain, so `createStreamId()` gave every one of them id `1`, whatever the
+op or its arguments. `DefaultInteractorProvider` hands a subscription the live interactor of its id,
+so the second such stream in an app never reached the proxy and read the first one's elements:
+Photos' map-download progress failed on its People & pets revision (`TIntegerDto cannot be cast to
+RegionDownloadProgress`). Such ops now build through `addStreamOperation`, which hashes the op id and
+its arguments in (`AddStreamOperationTest`, `MapRegionServiceTest.twoDownloadsInFlight…`).
+
+### A stream whose `EndStream` is lost stays registered until the session ends (2026-12-24) — OPEN
+
+**Files**: `DefaultInteractorProvider.kt` (`onEndStream`), `Stream.kt` (`flow`/`changesOnce` `finally`),
+`StreamRegistry.kt`.
+
+The client's end is best-effort: a failed `EndStream` is swallowed. While ids were callstack hashes,
+the next subscription of the same chain re-registered the id and overwrote the orphan; since ids are
+minted per subscription (entry above) nothing does, so the orphan lives until the session ends,
+re-evaluating its chain on every write, sending to an id the client drops, and holding
+`activeStreamCount` above zero (`SyncScheduler`'s fast tick). Android bounds it at unbind
+(`ProxyService.onUnbind`); whether a desktop reconnect keeps the session has not been checked. Found
+by review, not seen on a device. Sized: small — retry the end like `HeldEnds` does on the other side,
+or sweep registrations whose id has had no client interactor for a while (needs a liveness signal).
 
 ### ✅ `StreamRegistry`'s per-array bookkeeping is shared by streams that hold different locks (2026-10-07) — RESOLVED 2026-11-11
 
@@ -1360,8 +1566,8 @@ holds these, each pinned by `ReplaceQuotaGateTest` / `UploadOverwriteReclamation
 - ⚠ An overwrite whose whole-file hash equals `File.ContentHash` (with a `ContentId`, and the same
   bytes already in this device's store) returns before the gate: same `contentId`, no emit, no history
   row. The local clause compares bytes, never sizes: a row synced from a peer names the new content
-  while the local file may be the previous version at the same length, and an overwrite from that
-  device is how the new bytes land.
+  while the local file may be the previous version at the same length (until `ReplacedCopies` drops it),
+  and an overwrite from that device is how the new bytes land.
 - ⚠⚠ It also refuses that shortcut while `/.unsent-content/<contentId>` exists (written before
   `saveData`, removed after the hand-off to the emitter returns), so a write interrupted in that window
   takes the full write on retry.
@@ -1901,7 +2107,8 @@ lane), `StreamRegistry.kt` (the proxy side). Found while diagnosing the entry ab
 flake's cause.
 
 **Mechanism.** Stream ids are callstack hashes, so the same chain subscribed again reuses the id.
-Every delivery path queues the proxy's elements in front of one consumer that can lag: in process
+(Until 2026-12-24: ids are minted per subscription since, *Two identical observers in one session
+share a stream id*; the stamp still guards a replay, which re-sends its id.) Every delivery path queues the proxy's elements in front of one consumer that can lag: in process
 `forwardStreamElementsInOrder`, over Binder / UDS / EPC the executor's push lane. `dispatchElement`
 routed by stream id alone. So a subscription that **ended** with its snapshot still queued left it
 addressed to the id, and the next subscription of the chain was handed it ahead of its own. The
@@ -3877,14 +4084,16 @@ in the same JVM.
 ### SKIE ⨯ Kotlin version pin
 
 **File**: root `build.gradle.kts` ("iOS app frameworks" block) + `gradle/libs.versions.toml`
-(`skie = "0.10.15"`, `kotlin = "2.4.20"`)
+(`skie = "0.10.17"`, `kotlin = "2.5.0"`)
 
 Every iOS app framework (`:tenshu-sdk-ios-<app>`) applies **SKIE** (Touchlab), from the root build, to
 render the exported Kotlin surface as idiomatic Swift (`Flow`→`AsyncSequence`,
 `suspend`→`async`/`await`, sealed→enum) — proposal §9.5. SKIE is a **Kotlin-compiler-version-coupled**
 plugin (the same fragility class the libsodium cinterop was hand-rolled to avoid): each SKIE release
-supports a specific set of Kotlin patch versions. Headroom today is **zero** — SKIE 0.10.15 covers
-Kotlin 2.4.20, the repo is on 2.4.20, and 2.4.21 is not covered.
+supports a specific set of Kotlin patch versions. Headroom today is **zero** — SKIE 0.10.17 covers
+Kotlin up to 2.5.0 (its plugin jar's `KotlinCompilerVersion` table), the repo is on 2.5.0, and nothing
+later is covered. ⚠ The 2.5.0 bump (`cmp-version-upgrade.md` §15) was made off macOS: its K/N link and
+SKIE-generated Swift are still owed a Mac run.
 
 **Therefore: gate every Kotlin bump on SKIE support.** ⚠ Read the exact list in SKIE's
 `gradle.properties` (`versionSupport.kotlin`, e.g. `2.4.0(2.4.10), 2.4.20`), not the changelog's
@@ -4331,10 +4540,7 @@ revocation; the strip re-fires on the next A1-holder removal) and logs each per-
 *Security-relevant (an action the user believes took effect):*
 - **`apps/control/control-shared-logic/TenshuAppRegistry.setAppGrant` (×2) + `removeApp`** — app-permission
   grants/removals silently not persisted.
-- Share revocation: `ShareManager.revoke` carries a KDoc *deliberately* folding the result away
-  (the reactive projection converges on success) — but on total failure the local flip never
-  happened either and nothing surfaces; `SharedScreenViewModel.revokeShareLink` same.
-  `SyncDashboardViewModel.revokeDevice` / `approvePairingRequest` / `createRealm` likewise.
+- `SyncDashboardViewModel.revokeDevice` / `approvePairingRequest` / `createRealm`: the failure is dropped.
 
 *Correctness (partial operations):*
 - `services/contact/contact-service-proxy/RedeemContactInviteImplementation.postResponse` (redeem ACK never
@@ -5384,13 +5590,14 @@ per proxy start, two never quiesced, their loops ticking for the process lifetim
 `ClientRegistry` calls the idempotent `runInitialization()` straight after `clients.update(...)`;
 pinned by `ClientRegistryTest.getSessionContext_reentrantLookupDuringInitialization_reusesTheSameSession`.
 
-⚠ **A wandering test failure in `:control-shared` / `:drive-shared-ui` is a leaked coroutine, not
-flakiness.** Loops that outlive `stopKoin()` find the Koin-backed `TContext.components` map empty
-and throw `NullPointerException: null cannot be cast to non-null type DataFactory/SchemaProvider`
-(or `ClosedScopeException`) on `Dispatchers.Default` workers; Gradle attributes an uncaught
-background-thread exception to **whichever test happens to be running** — including
-`kotlinx.coroutines.test`'s `UncaughtExceptionsBeforeTest`. Look for the leak; do not retry the
-victim.
+⚠ **A loop that outlives its graph is a leak, now quiet.** Loops that outlive `stopKoin()` used to
+find the Koin-backed `TContext.components` map empty and throw `NullPointerException: null cannot be
+cast to non-null type DataFactory/SchemaProvider` on `Dispatchers.Default` workers; Gradle attributed
+it to **whichever test happened to be running**, and on iOS route 1 the same NPE aborted the app
+(2026-12-20, Photos, twice). A lookup on a closed graph now throws `ProxyGraphClosedException`, a
+`CancellationException`, so the loop ends instead (`ClosedGraphLookupTest`). The leak remains: the
+log line `[graph] work still ran on a closed graph (first lookup: …)` names it, once per graph. A
+`ClosedScopeException` from a Koin `get` (not `getOrNull`) still throws as before.
 
 ### The deeper entanglement
 
@@ -6725,10 +6932,12 @@ lapse/revocation between refreshes, or clock skew vs. the refresh window).
 > `drainPendingBlocks`, `drainExemptBlocks` and per-realm in `drainSharedRealms`. Pinned by
 > `SyncHealthReportingTest.aQueueWideRejection_stopsThePass_…` (12 → 1 request) plus its complement,
 > `aPerBlockFailure_stillTriesTheRestOfTheQueue`, so it cannot decay into "stop on any failure".
-> ⚠ Still open here: **`drainSharedRealms` has no backoff of its own.** A shared realm's entitlement
-> belongs to that realm's owner, so the personal instance is the wrong one to consult; it now refuses
-> to fan out, but a *per-realm* backoff is undesigned, and nothing rate-limits how often that drain
-> retries a doomed realm.
+> A shared realm's pushes wait on their own per-realm hold (`SyncScheduler.sharedPushHold`), never on the
+> personal `entitlementBackoff`: each realm presents its own credential. Copies into a shared realm wait on
+> the observer's `contentEntitlementHold`. ⚠ Still unpaced: `RealmRewrapPass`, which re-seals manifests after a
+> key change, asks once per file on every 30 s grant poll while that realm is refused; and
+> `SharedRealmFiles.redescribeAfterRotation`, which after it starts again on every sync cycle while a copy it
+> needs is refused. Both could use `SyncObserver.reconcileRealmContent`'s check.
 
 Sized improvements (proportionate — none blocking):
 1. **Gate/back-off the push loop on *token* availability, not only `hasStorage`.** When the token
@@ -7210,6 +7419,137 @@ compatible release to arrive well after TS 7 itself did.
 
 ## Drive App — UX
 
+### iPhone backup reads a video's size from an undocumented PhotoKit property (2026-12-23)
+
+`IosPhotoLibrary.sizeOf` asks `PHAssetResource` for `fileSize` by key. PhotoKit publishes no size
+for an asset; the property is there at runtime (checked on the 27.3 SDK) and the read is guarded
+by `respondsToSelector`, so a release that drops it yields "unknown" and not a crash. What changes
+then: no video is skipped up front; each over the limit is read (downloaded, if it is in iCloud)
+until the first byte past 256 MiB, once, and then left out (`drive-synced-folders.md` open-Q4).
+The streaming phase (`file-streaming-upload.md` P5) removes the need for the size.
+
+### Videos in the backup: what the 2026-12-23 change left open
+
+- **Desktop Drive shows a videos switch its scanner cannot honour.** The Synced Folders screen is
+  shared, and on desktop the folders are scanned by Control's `FolderScanner.scanNewImages`, which
+  lists image files only, so the switch does nothing there. Hide it where the scan cannot list
+  videos, or teach the scanner.
+- **Android's video content trigger is armed only when the worker is enqueued.**
+  `BackupWorker` adds the `MediaStore.Video` trigger if videos are on at that moment; turning
+  videos on later backs up what is there (the engine drains on the switch) but a *new* video
+  wakes Drive only after the next re-enqueue.
+- **"Backed up N photos" counts videos too**, on every platform.
+- **A pre-split device that turns videos off and on before any drain** is offered every video
+  once (`drive-synced-folders.md` §3.5a). Skipped by content or path, not uploaded twice.
+- **An Android build from before the split that turns videos on** leaves the older videos out,
+  as before the split (§3.5a, the rows are shared with newer builds).
+- **The iPhone screens say "256 MB" for a limit of 256 MiB** (268 MB): a video between the two is
+  backed up though the line says otherwise.
+- **Re-selecting a bucket clears two cursor keys in two read-modify-writes of one blob**
+  (`SyncedFoldersViewModel`), not under the drain mutex: a drain writing between them can put one
+  back. The unselected bucket is not drained, so it costs a re-listing later at worst.
+- **iPhone leaves out videos over 256 MiB** until the streaming phase; they are owed a second
+  offer then (open-Q4).
+
+### iPhone backup under limited photo access: a photo allowed later is skipped if it is older than the watermark (2026-12-24)
+
+The iPhone gallery watermark is a date: a drain offers what was created after the newest item it
+has handled (`IosPhotoCursor`). Under limited photo access the visible library is the user's
+selection, which can grow backwards: allow twenty photos, back them up, then allow an older
+one. The older one is behind the watermark and is never offered. Found by reading, on
+2026-12-24, while fixing the album choice under limited access
+(`photos-ios-standalone-library.md` §6.10); not seen on a phone, because the test photo was new.
+The same holds with full access for an old photo added to a selected album.
+
+What is **not** affected: widening from limited to full access. A limited drain keeps its
+watermark under a bucket id of its own (`ALLOWED_PHOTOS_BUCKET_ID`), so the library's watermark
+is not the newest allowed photo and the first drain with full access offers the whole library.
+⚠ A device that drained "All Photos" under limited access **before 2026-12-24** wrote that
+watermark on the library's bucket: after widening, its older photos are not offered. Reselecting
+"All Photos" does not clear it on iPhone (only Android's folder screen clears on reselect).
+
+Not fixed: the cheap answer, ignoring the watermark while access is limited, reads and hashes
+every allowed photo on every drain. What it needs is a second way to know an item was handled
+(the destination's own listing, or a set of handled identifiers per bucket) for the cases where
+"newer than" is not the right question.
+
+### Two assets with one file name in a backup folder: the second is never backed up (2026-12-22)
+
+The backup names a file's destination `/Backup/<device>/<bucket>/<original file name>`, and
+`UploadFile` answers an existing path with `AlreadyExists`, which the backup reads as *already
+there* and moves its cursor past. Two **different** photos with the same original name in one
+bucket (two cameras' `IMG_0001.JPG` in one album; an import next to the phone's own) therefore
+collide: the second is skipped for good, with no failure shown. Pre-existing on every platform,
+found in review of the iPhone lease. The fix is to keep both (a suffix, or comparing content
+before skipping). ⚠ Nothing may come to depend on the path collision as a duplicate guard:
+`photos-ios-standalone-library.md` §6.4 says so for the two-app hand-over.
+
+### What a file above 2 GiB still cannot do (2026-12-24) — OPEN
+
+An upload takes a file up to `LargestUploadBytes` (4,032 chunks, a little under 8 GiB)
+since [`file-streaming-upload.md`](proposals/file-streaming-upload.md) §6h. What is left:
+
+- ⚠⚠ **The 8 GiB ceiling should not exist: the quota is the only limit a user should meet**
+  (maintainer, 2026-12-24; the top plan is 2 TiB). It is the relay's: `MAX_REFS_PER_EDGE`
+  (`ContentRouting.kt`) and `ContentDeclarationBackfill.MAX_REFS_PER_DESCRIPTION` cap one
+  description at 4,096 references, and content over it is never declared and so never freed.
+  The fix is on the client, with no relay change: a larger file as several content objects,
+  each under the cap. Designed, not built:
+  [`file-large-file-segments.md`](proposals/file-large-file-segments.md). ⚠ A client let past
+  the limit without it makes exactly that content.
+- **A shared realm rotated more than 63 times** cannot declare a file at the limit: each key
+  it has had adds a manifest copy to the description.
+- **A Finder upload holds the bridge's `exclusive` lock for the whole relay upload**
+  (`createFileFrom`, `modifyContentsFrom`; the op returns with the bytes on the content plane).
+  Hours for an 8 GiB file, in which every Finder request that takes the lock waits.
+- **Android's `GetPreview`** reads through `GetData` with no size check of its own, so a
+  projection of `File.Preview` over a held file larger than an array fails whole.
+- **Explorer (Windows)** no longer reads an upload whole (2026-12-25,
+  [`file-streaming-upload.md`](proposals/file-streaming-upload.md) §6m): it stages a copy,
+  hashed on the way, and uploads it by name up to the desktop's `LargestUpload`; serving a
+  not-yet-synced file above an array copies it out by range. What is left:
+  - ⚠ **Neither path has met a file above 2 GiB on Windows**: the tests generate the sizes,
+    and nothing drives `ExplorerSyncRoot` itself (it needs the Cloud Files API).
+  - ⚠ **A not-yet-synced file above 2 GiB is copied and checked whole before Windows gets a
+    byte**, so the first byte waits on a full local copy. Not run against Windows' fetch
+    timeout; a slow disk and the largest file may exceed it, and the open then fails.
+  - ⚠ **The folder's pass waits for an upload to return**, as before, now for files up to
+    the segmented limit: Explorer's other changes, either way, wait behind it.
+  - **Staging needs the file's size free on disk** (plus 512 MiB); without it the write is
+    retried later and the Settings line says "retrying". ⚠ No test of that refusal.
+- **The Linux mount** takes a third of the heap at most (`LinuxDriveWrites`), and answers EIO
+  for an unsynced file over 256 MiB.
+- **Drive's preview, Open and Save a copy** of a personal file go through `File.Data` across
+  the app socket (`FilePreviewViewModel.materialiseWhole`), whose frame is 256 MiB: they fail
+  above that at any upload limit. Shared files stream; personal ones should.
+- **The web** falls back to `getData` when no stream opens (`saveToDisk.ts`), always where the
+  browser has no file picker, and `IndexedDbFileDatabase` holds a file as one array.
+- **`ReadSharedFile`**, and the shared branch of the bridge's unused `readContents`, read whole, unguarded.
+- **The media index's size guard** (`MediaLibrarySeams`, 256 MiB) has no test, and an image
+  over it is not indexed at all.
+- **The resume record** of a content emit (`landedChunkHashes`) is one string, about 270 KB at
+  the limit. Not measured.
+- **No run above 2 GiB is in the gate**: `ContentAboveTwoGibRun` and
+  `JvmSourceFileUploadTest.aFileLargerThanAnArray_isUploadedWhole` are opt-in, and neither
+  meets a relay. The segmented run was done by hand at 16 and 24 GiB on 2026-12-25
+  (`file-large-file-segments.md` §11.17); nothing re-runs it.
+
+### `UploadFile` checks the destination first and saves last: two writers can both pass (2026-12-22)
+
+`UploadFileImplementation.uploadFile` reads `getData(dataId)` up front, then hashes, writes the
+bytes, renders thumbnails, and only then saves the row. Two processes over one store (Drive and
+Photos on iPhone) can both pass the check; the second save lands on the first's row, leaving one
+row, two sets of content on the relay, and the loser's never freed. The backup's lease keeps two
+engines from being in the same file at once; what is left is a holder **suspended inside the
+upload for longer than its lease** while the other app drains that file
+(`TwoDrainersOnePhoneTest.…InsideTheUpload…_knownOpen`). ⚠ And one case with no lapse at all:
+**one app's rebuilt graph.** `PhotoBackupSurface.start` cancels the old engine without waiting
+for it and the new engine takes over its own app's hold at once, so an old drain whose
+cancellation has not landed and the new one can be in the same file together. Closing it: re-check the path
+immediately before `saveData` and undo what was written ahead of the row (local bytes, sidecar,
+the emit ownership). No shape change; a change of ordering for every caller, so it wants its own
+PR and tests.
+
 ### Synced Folders: a global pause makes every folder toggle silently do nothing (2026-09-25)
 
 **Files**: `apps/drive/drive-shared-ui/.../screens/settings/SyncedFoldersScreen.kt` (status row ~L290-320),
@@ -7396,6 +7736,20 @@ live on current builds.
 ---
 
 ## Photos App
+
+### Photos: the viewer plays a video on macOS and Android 8+ only, (2026-12-23)
+
+`photos-video-support.md` §18 built the viewer's player from Drive's, lifted into `:ui-core`. Open:
+
+- ⚠ **Both device passes are in §18.7.** The Mac one found and fixed sideways portrait video, in the
+  player Drive shares. Not checked on either: sound, a landscape video, a video not on the device.
+- **macOS downloads the whole video before the first frame** (a bounded copy to a private file).
+  Streaming into `AVPlayer` over the same handle removes the wait and the file. M.
+- **No player on iPhone** (SwiftUI viewer, untouched), **Windows or Linux** (nothing behind the
+  seam), **or Android 7** (no proxy fd before API 26, and Photos has no file store there).
+- **Shared-album videos** do not play: the stream is opened for a personal file only.
+- **Drive's bundled manifest declares none of the three content-stream operations** it dispatches
+  (`BundledAppManifestSource`); Photos' now does. Control's Apps screen under-reports Drive. S.
 
 ### Photos: a preview read can deliver 0 bytes while Control is busy (2026-10-01)
 
@@ -7760,9 +8114,32 @@ test written with an early `return` is invisible to that list.
     now records the tombstone, drains the subtree ahead of the delete in slices of
     `DELETE_CASCADE_SLICE_ROWS` (one transaction each, `StagedDeleteCascade`), then deletes the row.
     Pinned by `BigFolderTombstoneSlicesTest` (302 file rows in one transaction without the drain).
-    ⚠ The slice size is a placeholder; a phone's time per reaped file settles it. ⚠ A slice bounds
-    rows, not cost: each reaped member rewrites its parent's whole `FILES` row (`removeFromArray`), so
-    a very large flat folder makes a slice 64 rewrites of a long row.
+  - ✅ **A slice is bounded by time, not only rows — FIXED 2026-12-20, measured on a device first.**
+    The row bound was not the cost: a reaped file's delete also deletes its whole history, and every
+    history row rewrites the realm-wide `MODIFICATIONS` list (`RelationMaintainer` →
+    `removeFromArray`, O(that list) each), none of which the 64 counted. An iPhone right after pairing
+    held one slice 1,000–1,022 ms and fenced at every launch; a fenced slice rolls back, so the retry
+    fenced the same way, for good. Each slice (the reaper's and `FolderMerger`'s superseded reap) now
+    also stops once `DELETE_CASCADE_SLICE_TIME` (250 ms) has passed, after at least one reaped row.
+    Pinned by `BigFolderTombstoneSlicesTest.aFolderOfFilesWithLongHistories_…` (5.12 s of modelled
+    hold without the deadline) and, on the real store, `FolderDeleteCascadeSharedReplicaTest`
+    (`./gradlew :tenshu-sdk-ios-core:iosSimulatorArm64Test`): there the row bound alone fenced
+    `COMMIT_FAILED` at 1,002 ms and rolled back, and the rebuilt graph drained 200 files (10 history
+    rows each, 7k `MODIFICATIONS`) with a longest hold of 512 ms, ~217 ms a file on a debug build.
+    ⚠ One row past the deadline still lands in the slice, so a single file's own fanout has to fit
+    in a hold by itself.
+  - ✅ **A file's history goes in one batch, one rewrite per list — FIXED 2026-12-20.** Each history
+    row's `deleteData` rewrote the whole `MODIFICATIONS` list, so a file at `RETENTION_CAP` (50) held
+    969 ms on the debug simulator by itself, past what the slice deadline can bound.
+    `FileHistoryPolicyObserver.cascadeDeleteHistory` now calls `SessionContext.deleteAllData`: every
+    observer still hears each row, except a `BatchDeleteAwareDataObserver` (`RelationMaintainer`),
+    which hears the batch once and removes it with `removeAllFromArray`. Pinned by
+    `FileHistoryRelationTest.deletingAFileAtTheHistoryCap_rewritesTheRealmWideLogOnce` (50 rewrites
+    without the batch) and `FolderDeleteCascadeSharedReplicaTest.aFileAtTheHistoryCap…`: 26 ms
+    batched against 969 ms row by row, and the 200-file drain went from ~217 ms to ~25 ms a file.
+    ⚠ Still O(files × that list): each reaped file rewrites `MODIFICATIONS` once, and its parent's
+    whole `FILES` row once, so the slice deadline is what bounds a big folder. The retention trim
+    (`enforceRetention`) still deletes row by row; it trims one row a write in practice.
   - ✅ **`FolderMerger` superseded reap — FIXED 2026-11-25, same change.** A tombstone that lost to a
     newer re-create (`rm -rf` then re-copy) reaped every old member, and each old subfolder's whole
     subtree, inside the tombstone's transaction. `reapSupersededMembers` now runs
@@ -8731,10 +9108,11 @@ was fixed in 5d-2a (§14.18.13).
    *before the first read* is closed (`ModelsUiState.consentsRead`: the setters refuse and the
    switches are disabled until a read lands); a read that lands with the default is still
    believed.
-3. **One download at a time, because the progress stream cannot tell two apart.** The client
-   keys a stream by its call site, before the model id is on the chain (*Two identical
-   observers in one session share a stream id*), so a second subscription is handed the first
-   one's stream. The ledger runs one download, **queues** a second model's press
+3. **One download at a time, because the progress stream could not tell two apart.** The client
+   keyed a stream by its call site, before the model id was on the chain (*Two identical
+   observers in one session share a stream id*), so a second subscription was handed the first
+   one's stream. ⚠ That cause is gone since 2026-12-24 (ids are minted per subscription); the
+   ledger's limit below is unchanged. The ledger runs one download, **queues** a second model's press
    (`ModelsState.queued`, started when the running call ends, screen or none) and uses a tick
    only for its own model. Lifting it needs the stream's identity to include the model, and
    would buy little: two downloads share one connection's bandwidth.
@@ -8742,18 +9120,17 @@ was fixed in 5d-2a (§14.18.13).
    else ends as *didn't finish* and frees the slot, while the downloader's job runs on its own
    scope. The model may still land, and a second download or a removal is accepted meanwhile.
    The cure is to ask `isDownloading` before releasing the claim.
-   ⚠ **A download that never ends holds every Download button for the process** (no cancel
-   here). Bounded in practice by the HTTP client's connect and socket timeouts; a server that
-   trickles, or a blocked store thread, is not. The cure is a stall bound or the cancel.
+   ⚠ **A download that never ends holds every Download button until it is cancelled** (OB-1
+   added the cancel; nothing ends one by itself). A server that trickles is not bounded. The cure
+   is a stall bound in `ModelTransferRunner`.
    ⚠ **A removal that never returns holds its row at *Removing…* for the process**
    (`ModelsLedger.delete`, and `OnDeviceModelsRepository.delete` on iOS): the claim is not
    bounded, on purpose, because the operation is not stopped by its caller giving up and a
    released row would take a download beside a removal still running. The caller is told *still
    removing* after 60 s, and that is all. A blocked store thread is the way to get there. The
    cure is the same as above: an operation that can be stopped, or one that reports it is alive.
-4. **A download cannot be stopped there.** The in-process downloader has no cancel and there
-   is no operation for one, so `ControlModelsCapabilities.cancel` is false and the screen draws
-   no stop. A model being updated can therefore not be removed until the update has ended.
+4. ~~**A download cannot be stopped there.**~~ Fixed by OB-1 (`photos-feature-onboarding.md` §12):
+   `CancelModelDownload`, and a removal ends a running update first.
 5. **A missing catalog or an unknown model, when no screen was waiting, is said under the row
    as *didn't finish*.** The row has no sentence of their own for them.
 6. **`SyncRepository.devices` still reads a failed roster read as an empty list**
@@ -8762,7 +9139,8 @@ was fixed in 5d-2a (§14.18.13).
 7. **A failed re-read of what is installed blanks the list**, where a failed catalog keeps it
    as stale. `ModelsAvailability` has no *installed, as last read*.
 8. **How a download ended is the process's memory.** A relaunch shows the row with nothing
-   under it. Nothing journals an in-process download, so nothing could say more.
+   under it. ⚠ Since OB-1 a download still **running** is journalled and joined again at the first
+   read (`ModelDownloads`); only how a finished one ended is lost.
 
 ---
 
@@ -8796,8 +9174,8 @@ which is off, except where a line says otherwise.
    download and a model **deleted** under its update drop their staging with the record, and
    a newer entry drops the staging of a role it no longer has (§14.11, *What becomes of a
    download's bytes*); what is left is the failure with no retry, and a journal of another
-   build's shape, whose roles cannot be read. Off iOS the in-process downloader has no cancel
-   and keeps its staging on every failure.
+   build's shape, whose roles cannot be read. Since OB-1 Android and desktop run the same
+   downloader, so the same holds there.
 4. **No resume data.** On iOS a transfer the system reports as failed starts its artifact
    again from zero; only the system's own retries inside a transfer resume. Using
    `downloadTask(withResumeData:)` means journalling the data, and makes item 1's `200` the
@@ -8807,16 +9185,19 @@ which is off, except where a line says otherwise.
    and leaves the artifacts alone, the installed record is stale until `download` is called
    again. ① Off iOS no screen offers that call: `ModelInventory.stateOf` reads an installed
    older version as *installed*. (Photos' screen offers *Update* through `ModelSetupJoin`.) ② When it is called, the iOS downloader fetches
-   nothing and rewrites the record (§14.11); the shared `DefaultModelDownloader` (Android,
-   desktop) fetches all ~383 MB again before the store adopts the files it already had and
-   writes the same record [C, not run]. Right in the end, wasteful on the way.
-6. **Off iOS, a model deleted under its own running download comes back.** `DeleteModel`
+   nothing and rewrites the record (§14.11), and since OB-1 so do Android and desktop, on the same
+   downloader.
+6. ~~**Off iOS, a model deleted under its own running download comes back.**~~ Fixed by OB-1:
+   Android and desktop run `BackgroundModelDownloader`, whose removal ends the download first.
+   Was: `DeleteModel`
    removes the record; an in-process `DefaultModelDownloader` job for the same model (an
    update, or a re-download) is not cancelled and commits when it ends [C, not run]. On iOS
    the removal ends the download first (`withoutDownloadOf`, §14.11's matrix); the shared
    downloader keeps the default, which does nothing. It cannot outlive the process, and the
    Models screen shows the download as busy while it runs, which is what has hidden it.
-7. **No operation cancels a model download.** `BackgroundModelDownloader.cancel` exists and is
+7. ~~**No operation cancels a model download.**~~ Fixed by OB-1: `CancelModelDownload`, which
+   Control's Android and desktop screen sends (iOS Photos still cancels in-process).
+   Was: `BackgroundModelDownloader.cancel` exists and is
    reachable only in-process; `DeleteModel` on a model that is downloading and not installed
    answers `NOT_INSTALLED` and the download goes on. 5d's screen needs a cancel for it, which
    is an operation (a schema change) or an in-process call from Photos.

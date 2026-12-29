@@ -44,6 +44,7 @@ import app.tenshu.control.shared.resources.account_picker_premium_body
 import app.tenshu.control.shared.resources.account_picker_premium_price
 import app.tenshu.control.shared.resources.account_picker_premium_title
 import app.tenshu.control.shared.resources.account_picker_recommended_badge
+import app.tenshu.control.shared.resources.new_user_plan_your_plan
 import app.tenshu.control.shared.resources.account_picker_subscribe_cta
 import app.tenshu.control.shared.resources.account_picker_title
 import app.tenshu.control.data.CommerceProducts
@@ -111,21 +112,7 @@ fun AccountPickerScreen(
                     textAlign = TextAlign.Center,
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                FreeCard(onPick = onPickFree)
-                if (showPaidTiers) {
-                    PaidCard(
-                        title = stringResource(Res.string.account_picker_basic_title),
-                        body = stringResource(Res.string.account_picker_basic_body),
-                        price = stringResource(Res.string.account_picker_basic_price),
-                        onSubscribe = { onSubscribe(CommerceProducts.BASIC) },
-                    )
-                    PaidCard(
-                        title = stringResource(Res.string.account_picker_premium_title),
-                        body = stringResource(Res.string.account_picker_premium_body),
-                        price = stringResource(Res.string.account_picker_premium_price),
-                        onSubscribe = { onSubscribe(CommerceProducts.PREMIUM) },
-                    )
-                }
+                PlanCards(onPickFree = onPickFree, onSubscribe = onSubscribe, showPaidTiers = showPaidTiers)
                 Spacer(modifier = Modifier.height(4.dp))
                 TextButton(onClick = onHaveCode) {
                     Text(stringResource(Res.string.account_picker_have_code))
@@ -138,8 +125,62 @@ fun AccountPickerScreen(
     }
 }
 
+/** The picker's cards: every plan, for somebody whose account is not known yet. */
 @Composable
-private fun FreeCard(onPick: () -> Unit) {
+internal fun PlanCards(
+    onPickFree: () -> Unit,
+    onSubscribe: (productId: String) -> Unit,
+    showPaidTiers: Boolean = true,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        FreeCard(onPick = onPickFree)
+        if (showPaidTiers) {
+            PaidCard(
+                title = stringResource(Res.string.account_picker_basic_title),
+                body = stringResource(Res.string.account_picker_basic_body),
+                price = stringResource(Res.string.account_picker_basic_price),
+                onSubscribe = { onSubscribe(CommerceProducts.BASIC) },
+            )
+            PaidCard(
+                title = stringResource(Res.string.account_picker_premium_title),
+                body = stringResource(Res.string.account_picker_premium_body),
+                price = stringResource(Res.string.account_picker_premium_price),
+                onSubscribe = { onSubscribe(CommerceProducts.PREMIUM) },
+            )
+        }
+    }
+}
+
+/**
+ * The cards for an account onboarding already knows: the plan it holds, marked and without a button, then what
+ * commerce says it may buy ([offers], lowest first). A plan that is neither is not drawn, so the step cannot
+ * offer the plan the account already pays for.
+ */
+@Composable
+internal fun AccountPlanCards(
+    currentProductId: String?,
+    offers: List<String>,
+    onSubscribe: (productId: String) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (currentProductId == CommerceProducts.FREE) FreeCard(onPick = null)
+        for (productId in listOf(CommerceProducts.BASIC, CommerceProducts.PREMIUM)) {
+            val current = productId == currentProductId
+            if (!current && productId !in offers) continue
+            val basic = productId == CommerceProducts.BASIC
+            PaidCard(
+                title = stringResource(if (basic) Res.string.account_picker_basic_title else Res.string.account_picker_premium_title),
+                body = stringResource(if (basic) Res.string.account_picker_basic_body else Res.string.account_picker_premium_body),
+                price = stringResource(if (basic) Res.string.account_picker_basic_price else Res.string.account_picker_premium_price),
+                onSubscribe = if (current) null else ({ onSubscribe(productId) }),
+            )
+        }
+    }
+}
+
+/** [onPick] null draws the card as the plan the account holds: marked, with nothing to tap. */
+@Composable
+private fun FreeCard(onPick: (() -> Unit)?) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
@@ -157,7 +198,7 @@ private fun FreeCard(onPick: () -> Unit) {
                     fontWeight = FontWeight.SemiBold,
                 )
                 Spacer(modifier = Modifier.width(8.dp))
-                RecommendedBadge()
+                Badge(stringResource(if (onPick == null) Res.string.new_user_plan_your_plan else Res.string.account_picker_recommended_badge))
             }
             Spacer(modifier = Modifier.height(4.dp))
             Text(
@@ -165,20 +206,22 @@ private fun FreeCard(onPick: () -> Unit) {
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onPrimaryContainer,
             )
-            Spacer(modifier = Modifier.height(12.dp))
-            Button(onClick = onPick, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(Res.string.account_picker_free_cta))
+            if (onPick != null) {
+                Spacer(modifier = Modifier.height(12.dp))
+                Button(onClick = onPick, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(Res.string.account_picker_free_cta))
+                }
             }
         }
     }
 }
 
 /**
- * A paid tier (Basic / Premium). `[Subscribe]` opens Stripe hosted checkout for the tier
- * (proposal Phase 4) via [onSubscribe].
+ * A paid tier (Basic / Premium). `[Subscribe]` opens the checkout for the tier via [onSubscribe]; null draws
+ * the card as the plan the account holds.
  */
 @Composable
-private fun PaidCard(title: String, body: String, price: String, onSubscribe: () -> Unit) {
+private fun PaidCard(title: String, body: String, price: String, onSubscribe: (() -> Unit)?) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(
@@ -203,25 +246,29 @@ private fun PaidCard(title: String, body: String, price: String, onSubscribe: ()
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(modifier = Modifier.height(12.dp))
-            Button(
-                onClick = onSubscribe,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(stringResource(Res.string.account_picker_subscribe_cta))
+            if (onSubscribe != null) {
+                Button(
+                    onClick = onSubscribe,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(stringResource(Res.string.account_picker_subscribe_cta))
+                }
+            } else {
+                Badge(stringResource(Res.string.new_user_plan_your_plan))
             }
         }
     }
 }
 
 @Composable
-private fun RecommendedBadge() {
+private fun Badge(text: String) {
     Surface(
         color = MaterialTheme.colorScheme.tertiary,
         contentColor = MaterialTheme.colorScheme.onTertiary,
         shape = MaterialTheme.shapes.small,
     ) {
         Text(
-            text = stringResource(Res.string.account_picker_recommended_badge),
+            text = text,
             style = MaterialTheme.typography.labelSmall,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
         )

@@ -1,5 +1,11 @@
 package org.tenshu.commerce
 
+import ch.qos.logback.classic.Level
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.AppenderBase
+import org.slf4j.LoggerFactory
+import java.util.concurrent.CopyOnWriteArrayList
 import io.ktor.client.HttpClient
 import io.ktor.client.request.post
 import org.tenshu.commerce.store.CommerceStore
@@ -85,3 +91,21 @@ fun CommerceStore.allInvoices(): List<Invoice> = listInvoices(0, Long.MAX_VALUE)
 
 /** The whole credit-note ledger, for assertions. See [allInvoices]. */
 fun CommerceStore.allCreditNotes(): List<CreditNote> = listCreditNotes(0, Long.MAX_VALUE)
+
+/** What is logged at ERROR while [block] runs: the lines an operator has to act on. */
+internal inline fun loggedErrors(block: () -> Unit): List<String> {
+    val root = LoggerFactory.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME) as Logger
+    val lines = CopyOnWriteArrayList<String>()
+    val appender = object : AppenderBase<ILoggingEvent>() {
+        override fun append(event: ILoggingEvent) {
+            if (event.level == Level.ERROR) lines += event.formattedMessage
+        }
+    }.apply { start() }
+    root.addAppender(appender)
+    try {
+        block()
+    } finally {
+        root.detachAppender(appender)
+    }
+    return lines
+}

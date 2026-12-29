@@ -1,5 +1,6 @@
 package app.tenshu.control.data
 
+import kotlin.test.assertFailsWith
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -54,6 +55,7 @@ class EntitlementTokenClientTest {
             baseUrl = "http://commerce.test",
             httpClient = httpClientFor(engine),
             sessionTokenProvider = { "sess-token-123" },
+            onSessionRefused = {},
         )
 
         // ownerId/email args are ignored — the account behind the session decides the tier + owner.
@@ -62,6 +64,12 @@ class EntitlementTokenClientTest {
         assertEquals("tok-abc", token)
         assertEquals(true, "sess-token-123" in seenBody!!, "the request carries the session token")
         assertEquals(false, "ignored@example.com" in seenBody!!, "no email/PII is sent")
+        // ⚠ Not even as null: a commerce service from before purposes refuses a field it does not know.
+        assertEquals("""{"sessionToken":"sess-token-123"}""", seenBody)
+
+        CommerceEntitlementTokenClient("http://commerce.test", httpClientFor(engine), { "sess-token-123" }, {}, purpose = "mail_address")
+            .fetchToken(ownerId = "ignored", email = null)
+        assertEquals("""{"sessionToken":"sess-token-123","purpose":"mail_address"}""", seenBody)
     }
 
     @Test
@@ -72,6 +80,7 @@ class EntitlementTokenClientTest {
             baseUrl = "http://commerce.test",
             httpClient = httpClientFor(engine),
             sessionTokenProvider = { null },
+            onSessionRefused = {},
         )
 
         assertNull(client.fetchToken(ownerId = "owner-1", email = "alice@example.com"))
@@ -85,9 +94,47 @@ class EntitlementTokenClientTest {
             baseUrl = "http://commerce.test",
             httpClient = httpClientFor(engine),
             sessionTokenProvider = { "stale-session" },
+            onSessionRefused = {},
         )
 
         assertNull(client.fetchToken(ownerId = "owner-1", email = null))
+    }
+
+    /** The registry's token names the account signed in now, and only while that account uses this device's realm. */
+    @Test
+    fun mailAddressToken_isFetchedEachTime_andOnlyForThisRealm() = runTest {
+        var answer: String? = tokenWithExp(expSec = 1_000L)
+        val fake = CountingTokenClient { answer }
+        val provider = MailAddressTokenProvider(fake, ownerIdProvider = { "owner-1" })
+
+        assertEquals(answer, provider.token())
+        answer = tokenWithExp(expSec = 2_000L)
+        assertEquals(answer, provider.token())
+        assertEquals(2, fake.calls)
+
+        answer = tokenWithExp(expSec = 2_000L, ownerId = "owner-2")
+        assertNull(provider.token(), "the account moved to another realm")
+        answer = null
+        assertNull(provider.token(), "signed out")
+        assertNull(MailAddressTokenProvider(null, { "owner-1" }).token())
+    }
+
+    /** ⚠ Signed out is `null`; out of reach is thrown, so the app does not tell a signed-in user to sign in. */
+    @Test
+    fun mailAddressToken_tellsSignedOutFromOutOfReach() = runTest {
+        fun providerFor(engine: MockEngine, session: String? = "s") = MailAddressTokenProvider(
+            CommerceEntitlementTokenClient("https://commerce.test", httpClientFor(engine), { session }, {}, purpose = "mail_address"),
+            ownerIdProvider = { "owner-1" },
+        )
+        for (status in listOf(HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden)) {
+            assertNull(providerFor(MockEngine { respond("{}", status) }).token(), "$status")
+        }
+        assertNull(providerFor(MockEngine { error("not asked") }, session = null).token())
+        for (status in listOf(HttpStatusCode.BadRequest, HttpStatusCode.TooManyRequests, HttpStatusCode.ServiceUnavailable)) {
+            assertFailsWith<IllegalStateException>("$status") { providerFor(MockEngine { respond("{}", status) }).token() }
+        }
+        assertFailsWith<Exception> { providerFor(MockEngine { throw RuntimeException("no network") }).token() }
+        assertFailsWith<Exception> { providerFor(MockEngine { respond("not json") }).token() }
     }
 
     // ── CachingEntitlementTokenProvider ─────────────────────────────────────

@@ -72,6 +72,8 @@
     "error_invalid_caller": "Cette application n’est pas autorisée à faire cela.",
     "error_unannounced_session": "Tenshu doit se reconnecter. Veuillez réessayer.",
     "error_unsupported_operation": "Cette version ne le prend pas encore en charge.",
+    "error_service_held": "Impossible de modifier ceci ici tant que Tenshu n’est pas à jour. Un autre de vos appareils l’a enregistré avec une version plus récente. Recharger la page peut aider.",
+    "error_read_needs_update": "Ceci a été enregistré avec une version plus récente de Tenshu. Recharger la page peut aider.",
     "error_mia_empty_utterance": "Saisissez d’abord une question.",
     "error_mia_utterance_too_long": "Cette question est trop longue. Restez sous 500 caractères.",
     "error_mia_invalid_zone": "Mia n’a pas pu déterminer votre fuseau horaire et n’a donc rien demandé. Vérifiez le fuseau horaire de votre navigateur et réessayez.",

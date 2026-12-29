@@ -87,42 +87,46 @@ class MailLabelsAppTest {
     fun label_as_with_also_archive_labels_the_conversation_and_archives_only_the_inbox_message() = vmTest { vms ->
         val (bobMail, threadId, replyId) = conversationWithAReply(MailTestWorld(backgroundScope))
         val mailbox = vms.own(MailboxViewModel(bobMail))
-        mailbox.uiState.first { it.conversations.singleOrNull()?.count == 2 }
+        val rows = mailbox.rows(backgroundScope)
+        rows.first { it.singleOrNull()?.count == 2 }
 
         mailbox.createLabel(MailLabel.Kind.LABEL, " Work ", "#1E88E5", parentId = null)
         val work = mailbox.uiState.first { it.labels.isNotEmpty() }.labels.single()
         assertEquals("Work", work.name, "the name is trimmed")
 
-        mailbox.labelAs(threadId, add = setOf(work.labelId), remove = emptySet(), alsoArchive = true)
+        mailbox.labelAs(threadId, threadId, add = setOf(work.labelId), remove = emptySet(), alsoArchive = true)
         val all = bobMail.messages().first { list -> list.all { work.labelId in it.labels } && list.any { it.folder == MailFolder.ARCHIVE } }
         assertEquals(MailFolder.SENT, all.single { it.messageId == replyId }.folder, "the reply stays in Sent")
 
         mailbox.selectLabel(work.labelId)
-        val row = mailbox.uiState.first { it.label == work.labelId && it.conversations.isNotEmpty() }.conversations.single()
+        mailbox.uiState.first { it.label == work.labelId }
+        val row = rows.first { it.singleOrNull()?.labels?.contains(work.labelId) == true && it.single().count == 2 }.single()
         assertEquals(2, row.count)
         assertEquals(setOf(MailFolder.ARCHIVE, MailFolder.SENT), row.folders.toSet(), "the row says where its mail lives")
 
-        mailbox.labelAs(threadId, add = emptySet(), remove = setOf(work.labelId), alsoArchive = false)
-        mailbox.uiState.first { it.label == work.labelId && it.conversations.isEmpty() && !it.loading }
+        mailbox.labelAs(threadId, threadId, add = emptySet(), remove = setOf(work.labelId), alsoArchive = false)
+        rows.first { it.isEmpty() }
     }
 
     @Test
     fun a_star_toggles_on_the_row_and_the_conversation_shows_in_starred() = vmTest { vms ->
         val (bobMail, threadId, _) = conversationWithAReply(MailTestWorld(backgroundScope))
         val mailbox = vms.own(MailboxViewModel(bobMail))
-        mailbox.uiState.first { it.conversations.singleOrNull()?.count == 2 }
+        val rows = mailbox.rows(backgroundScope)
+        rows.first { it.singleOrNull()?.count == 2 }
 
-        mailbox.toggleStar(threadId)
-        mailbox.uiState.first { it.conversations.singleOrNull()?.starred == true }
+        mailbox.toggleStar(threadId, threadId)
+        rows.first { it.singleOrNull()?.starred == true }
         mailbox.selectLabel(MailLabel.STARRED)
-        assertEquals(threadId, mailbox.uiState.first { it.conversations.isNotEmpty() }.conversations.single().threadId)
+        mailbox.uiState.first { it.label == MailLabel.STARRED }
+        assertEquals(threadId, rows.first { it.isNotEmpty() }.single().threadId)
 
         // Opened from Starred, the conversation unstars itself, leaves the view, and closes.
         val conversation = vms.own(ConversationViewModel(bobMail, threadId, MailFolder.INBOX, label = MailLabel.STARRED))
         assertTrue(conversation.uiState.first { !it.loading }.starred)
         conversation.toggleStar()
         conversation.uiState.first { it.gone }
-        mailbox.uiState.first { it.label == MailLabel.STARRED && it.conversations.isEmpty() }
+        rows.first { it.isEmpty() }
         assertTrue(bobMail.messages().first().none { MailLabel.STARRED in it.labels })
     }
 
@@ -130,7 +134,8 @@ class MailLabelsAppTest {
     fun mail_moves_into_a_nested_user_folder_and_shows_under_archive_once_the_folder_is_deleted() = vmTest { vms ->
         val (bobMail, threadId, replyId) = conversationWithAReply(MailTestWorld(backgroundScope))
         val mailbox = vms.own(MailboxViewModel(bobMail))
-        mailbox.uiState.first { it.conversations.singleOrNull()?.count == 2 }
+        val rows = mailbox.rows(backgroundScope)
+        rows.first { it.singleOrNull()?.count == 2 }
 
         mailbox.createLabel(MailLabel.Kind.FOLDER, "Projects", "", parentId = null)
         val parent = mailbox.uiState.first { it.userFolders.isNotEmpty() }.userFolders.single()
@@ -145,14 +150,16 @@ class MailLabelsAppTest {
         assertTrue(child.labelId in conversation.moveTargets())
         conversation.moveTo(child.labelId)
         mailbox.selectFolder(child.labelId)
-        mailbox.uiState.first { it.folder == child.labelId && it.conversations.singleOrNull()?.count == 2 }
+        mailbox.uiState.first { it.folder == child.labelId }
+        rows.first { it.singleOrNull()?.folders?.contains(child.labelId) == true && it.single().count == 2 }
         assertEquals(MailFolder.SENT, bobMail.messages().first().single { it.messageId == replyId }.folder)
 
         mailbox.deleteLabel(child.labelId)
         val after = mailbox.uiState.first { it.userFolders.size == 1 }
         assertEquals(MailFolder.INBOX, after.folder, "the deleted folder's view closes")
         mailbox.selectFolder(MailFolder.ARCHIVE)
-        mailbox.uiState.first { it.folder == MailFolder.ARCHIVE && it.conversations.isNotEmpty() }
+        mailbox.uiState.first { it.folder == MailFolder.ARCHIVE }
+        rows.first { it.isNotEmpty() }
     }
 
     @Test

@@ -333,7 +333,7 @@
     {
       "id": "ppocr-v5-mobile-latin",
       "name": "Text in images (PP-OCRv5 mobile, Latin)",
-      "version": 1,
+      "version": 2,
       "capabilities": ["textInImages"],
       "runtime": "onnx+ocr",
       "artifactVersion": 1,
@@ -341,21 +341,27 @@
       "artifacts": [
         {
           "role": "textDetector",
-          "path": "ppocr-v5-mobile-latin/1/ch_PP-OCRv5_det_mobile.onnx",
+          "path": "ppocr-v5-mobile-latin/2/ch_PP-OCRv5_det_mobile.onnx",
           "sha256": "4d97c44a20d30a81aad087d6a396b08f786c4635742afc391f6621f5c6ae78ae",
           "byteSize": 4819576
         },
         {
           "role": "textRecogniser",
-          "path": "ppocr-v5-mobile-latin/1/latin_PP-OCRv5_rec_mobile.onnx",
+          "path": "ppocr-v5-mobile-latin/2/latin_PP-OCRv5_rec_mobile.onnx",
           "sha256": "b20bd37c168a570f583afbc8cd7925603890efbcdc000a59e22c269d160b5f5a",
           "byteSize": 7904513
         },
         {
           "role": "textDictionary",
-          "path": "ppocr-v5-mobile-latin/1/ppocrv5_latin_dict.txt",
+          "path": "ppocr-v5-mobile-latin/2/ppocrv5_latin_dict.txt",
           "sha256": "3c0a8a79b612653c25f765271714f71281e4e955962c153e272b7b8c1d2b13ff",
           "byteSize": 1634
+        },
+        {
+          "role": "textOrientation",
+          "path": "ppocr-v5-mobile-latin/2/ch_PP-LCNet_x0_25_textline_ori_cls_mobile.onnx",
+          "sha256": "54379ae5174d026780215fc748a7f31910dee36818e63d49e17dc598ecc82df7",
+          "byteSize": 1018508
         }
       ]
     }

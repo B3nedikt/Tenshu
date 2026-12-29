@@ -42,7 +42,8 @@ class ServicesStatusModel internal constructor(
         combine(
             publisherClient?.account ?: flowOf(null),
             storageStatusFlow,
-        ) { account, status -> servicesStatusSnapshot(account, status) }
+            publisherClient?.endedSignIn ?: flowOf(null),
+        ) { account, status, endedSignIn -> servicesStatusSnapshot(account, status, endedSignIn) }
             .stateIn(scope, SharingStarted.WhileSubscribed(5_000), ServicesStatusSnapshot.EMPTY)
 
     /** Stop observing; call when the view disappears for good (optional — scope is cheap). */

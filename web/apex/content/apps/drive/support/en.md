@@ -103,16 +103,16 @@ the **Trash** folder in Drive, so you can still restore them.
 ::: web
 1. **Open [tenshu.app/start](/start)** in your browser. In the browser, Tenshu Control is part
    of the website, so there is nothing to install.
-   ![The "Welcome to Tenshu" page, with "Sign up free", "I have Tenshu already" and "Just try it locally"](shot:control/01-welcome)
-2. **Set up Tenshu.** Choose **Sign up free**. Save your recovery phrase: write the 24 words on
-   paper or keep them in a password manager. Don't take a screenshot.
-   ![The "Save your recovery phrase" page with 24 numbered words](shot:control/03-recovery-phrase)
+   ![The "Welcome to Tenshu" page, with "Create an account", "I already use Tenshu" and "Use without an account"](shot:control/01-welcome)
+2. **Set up Tenshu.** Choose **Create an account**, set up a passkey and choose a plan. Free is
+   enough to start. Tenshu then offers to add your phone or computer. You can also do that later.
+   ![The sign-up page](shot:control/11-sign-up)
 3. **Open Drive.** Go to [tenshu.app/drive](/drive).
    ![Tenshu Drive in the browser, with an empty file list and an Upload button](shot:07-empty)
 4. **Upload a file.** Click **Upload** and pick a file.
    ![Tenshu Drive in the browser while a file uploads](shot:08-uploading)
 5. **See it on another device.** Set up Tenshu Control on your phone or computer and choose
-   **I have Tenshu on another device**. In the browser, open **Devices** → **Pair a new
+   **I have Tenshu on another device**. In the browser, open **Devices** → **Add a
    device**. Check that both show the same code. Open Drive on the other device. Your file
    appears within a few minutes.
    ![The Devices page in the browser, adding a new device](shot:control/09-add-device)
@@ -239,8 +239,7 @@ sends you to Windows, turn Tenshu Control on there, under **Settings** → **App
 ### I cleared my browser's data
 
 Tenshu keeps this browser's keys in its website data. If you clear it, this browser is no longer
-part of your realm. Files you synced are still on your other devices. Choose **I have Tenshu
-already** at [tenshu.app/start](/start) to add this browser again.
+part of your realm. Files you synced are still on your other devices. Choose **I already use Tenshu** at [tenshu.app/start](/start) to add this browser again.
 :::
 
 ## Requirements {#requirements}

@@ -211,9 +211,11 @@
   "download": {
     "failedKind": "Diese Datei konnte nicht heruntergeladen werden ({kind}).",
     "notHere": "Der Inhalt dieser Datei ist noch nicht auf diesem Gerät.",
-    "saveDialog": "Der Speichern-Dialog konnte nicht geöffnet werden.",
     "failed": "Diese Datei konnte nicht heruntergeladen werden.",
-    "fileFailed": "„{name}“ konnte nicht heruntergeladen werden ({kind})."
+    "fileFailed": "„{name}“ konnte nicht heruntergeladen werden ({kind}).",
+    "archiveFailed": "Der Download konnte nicht erstellt werden. Es wurde nichts gespeichert.",
+    "archiveTooLarge": "Das ist zu viel für einen Download (höchstens 4 GB). Wähle weniger Dateien aus.",
+    "archivePartial": "{saved} heruntergeladen. Nicht enthalten: {failed}."
   },
   "preview": {
     "openFailed": "„{name}“ konnte nicht geöffnet werden.",
@@ -233,7 +235,7 @@
   },
   "shares": {
     "empty": "Du hast noch nichts freigegeben.",
-    "revokeFailed": "Dieser Link konnte nicht widerrufen werden.",
+    "revokeFailed": "Dieser Link konnte nicht widerrufen werden und funktioniert möglicherweise noch. Prüfe deine Verbindung und versuche es erneut.",
     "revokeTitle": "Link widerrufen",
     "revoke": "Widerrufen",
     "revokeMessage": "Den Freigabelink für „{name}“ widerrufen? Alle, die den Link haben, verlieren den Zugriff.",

@@ -1,9 +1,17 @@
 package app.tenshu.ui.chrome
 
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -18,9 +26,9 @@ import app.tenshu.ui.theme.spacing
 import androidx.compose.ui.tooling.preview.Preview
 
 /**
- * App-styled modal bottom sheet that skips the partially-expanded state and
- * pads around the system navigation bars. Thin wrapper over Material 3
- * [ModalBottomSheet].
+ * App-styled modal bottom sheet that skips the partially-expanded state,
+ * keeps its content clear of the system bars and scrolls that content when it
+ * is taller than the window. Thin wrapper over Material 3 [ModalBottomSheet].
  *
  * ### When to use
  *
@@ -40,6 +48,10 @@ import androidx.compose.ui.tooling.preview.Preview
  *
  * ### Accessibility
  *
+ * The content is a vertical scroll container, so every row stays reachable
+ * in landscape and at large text. ⚠ Do not put a `LazyColumn` directly in
+ * [content]: it would be measured with unbounded height.
+ *
  * On phones, the drag handle and scrim provide discoverable dismiss
  * affordances. On desktop (Compose Multiplatform), the Escape key dismisses
  * the sheet — callers don't have to wire this up.
@@ -48,8 +60,8 @@ import androidx.compose.ui.tooling.preview.Preview
  *                          from caller state.
  * @param onDismissRequest  called when the sheet wants to dismiss (scrim
  *                          tap, drag-to-dismiss, system back).
- * @param content           sheet body, rendered inside a `ColumnScope`
- *                          provided by [ModalBottomSheet]. Only composed
+ * @param content           sheet body, rendered
+ *                          inside a scrolling column. Only composed
  *                          while [visible] is true.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -63,12 +75,25 @@ fun AppBottomSheet(
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
+    val windowWidth = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
+
     ModalBottomSheet(
-        modifier = Modifier.navigationBarsPadding(),
         sheetState = sheetState,
-        onDismissRequest = onDismissRequest
+        onDismissRequest = onDismissRequest,
+        // The sheet itself runs to the bottom edge; only its content keeps clear of the
+        // navigation bar, the status bar once it is fully expanded, and a cutout beside it. A window
+        // wider than the sheet's own maximum centres it clear of the sides.
+        contentWindowInsets = {
+            if (windowWidth > BottomSheetDefaults.SheetMaxWidth) {
+                WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical)
+            } else {
+                WindowInsets.safeDrawing
+            }
+        },
     ) {
-        content()
+        Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+            content()
+        }
     }
 }
 

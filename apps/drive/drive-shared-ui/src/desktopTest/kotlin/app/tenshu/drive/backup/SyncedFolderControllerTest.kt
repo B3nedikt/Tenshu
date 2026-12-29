@@ -21,6 +21,7 @@ import app.tenshu.ingest.backup.IngestRegistry
 import app.tenshu.ingest.backup.MediaAccess
 import app.tenshu.ingest.backup.MediaBucket
 import app.tenshu.ingest.backup.MediaItem
+import app.tenshu.ingest.backup.MediaType
 import app.tenshu.ingest.backup.MAX_CONSECUTIVE_BUCKET_FAILURES
 import app.tenshu.ingest.backup.MediaSourceProvider
 import app.tenshu.ingest.backup.StorageStatusModel
@@ -138,6 +139,7 @@ class SyncedFolderControllerTest {
             listNewItemsCalls++
             val cur = sinceCursor?.toLongOrNull() ?: Long.MIN_VALUE
             return (itemsByBucket[bucketId] ?: emptyList())
+                .filter { includeVideo || it.type == MediaType.IMAGE }
                 .filter { (it.cursor.toLongOrNull() ?: 0L) > cur }
                 .sortedBy { it.cursor.toLongOrNull() ?: 0L }
         }
@@ -238,6 +240,9 @@ class SyncedFolderControllerTest {
         override suspend fun clearCursor(sourceId: String, bucketId: String) {
             cursors.remove("$sourceId/$bucketId")
         }
+        /** Set by a test that pairs this device anew. */
+        var newDevice: String? = null
+        override suspend fun cursorDevice() = newDevice ?: device
         override suspend fun deviceLabel() = device
     }
 
@@ -730,6 +735,25 @@ class SyncedFolderControllerTest {
 
         assertEquals(listOf("wa"), announcer.announced)
         assertTrue(files.backupUploadCalls.isEmpty(), "drain must still be paused")
+    }
+
+    /** ⚠⚠ The new pairing never uploaded these: with their cursor it would skip them for good. */
+    @Test
+    fun aDrainThatOutlivesItsPairingLeavesTheNewDevicesCursorAlone() = vmTest { vms ->
+        val prefs = FakePrefs(enabled = true, buckets = listOf("cam"))
+        val media = FakeMediaSource(listOf(camBucket), mapOf("cam" to listOf(item("a.jpg", 1), item("b.jpg", 2))))
+        val files = FakeFilesRepository(storageStatusResult = StorageStatusModel(true, 0, 100), backupOutcome = {
+            // Forgotten and paired anew while this file uploads: the new device's backup is off.
+            prefs.newDevice = "dev2"
+            prefs.enabledFlow.value = false
+            BackupUploadOutcome.Uploaded
+        })
+
+        controller(unconfinedScope(vms), prefs, media, files).start()
+        advanceUntilIdle()
+
+        assertEquals(listOf("a.jpg"), files.backupUploadCalls.map { it.second })
+        assertNull(prefs.cursors["drive.gallery/cam"])
     }
 
     @Test
@@ -2555,6 +2579,36 @@ class SyncedFolderControllerTest {
             backupFolderGrants = NoopBackupFolderGrants,
         ),
     )
+
+    /**
+     * The settings screen's videos switch (Android). ⚠ The video is older than the photo already
+     * backed up: under one watermark for both kinds it sat behind that watermark for good.
+     */
+    @Test
+    fun turningVideosOnInTheSettingsScreen_backsUpTheVideosOlderThanThePhotosAlreadyDone() = vmTest { vms ->
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val prefs = FakePrefs(enabled = true, buckets = listOf("cam"))
+            val older = item("older.mp4", 1).copy(type = MediaType.VIDEO)
+            val media = FakeMediaSource(listOf(camBucket), mapOf("cam" to listOf(older, item("a.jpg", 2))))
+            val files = FakeFilesRepository(storageStatusResult = StorageStatusModel(true, 0, 100))
+            val ctrl = controller(unconfinedScope(vms), prefs, media, files)
+            ctrl.start()
+            advanceUntilIdle()
+            assertEquals(listOf("a.jpg"), files.backupUploadCalls.map { it.second }, "videos are off")
+
+            val vm = vms.syncedFoldersVm(ctrl, prefs, media, files)
+            advanceUntilIdle()
+            vm.setVideos(true)
+            advanceUntilIdle()
+
+            assertEquals(listOf("a.jpg", "older.mp4"), files.backupUploadCalls.map { it.second })
+            assertEquals("2", prefs.cursors["drive.gallery/cam"], "the photos' watermark did not move")
+            assertEquals("1", prefs.cursors["drive.gallery#video/cam"])
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
 
     @Test
     fun backUpNowOnMobileData_asksFirst_andRunsOnlyIfTheUserAgrees() = vmTest { vms ->

@@ -61,7 +61,9 @@ const fileOf = (files: readonly { file: string; content: string }[], name: strin
 }
 const article = (html: string) => html.slice(html.indexOf('<article'), html.indexOf('</article>'))
 
-describe('Android download pages', () => {
+// Every test here builds the whole support site, which takes seconds on a loaded CI runner; the
+// default 5 s limit has failed one there at 5.4 s.
+describe('Android download pages', { timeout: 30_000 }, () => {
   it('without a release file: every app and language is built, says "not available yet" and links no APK', async () => {
     const site = await withRelease(undefined, (dir) => buildSupportSite({ chrome, storeDir: dir }))
     for (const app of ANDROID_APPS) {

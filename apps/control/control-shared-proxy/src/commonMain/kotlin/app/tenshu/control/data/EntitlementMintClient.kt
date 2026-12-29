@@ -30,7 +30,7 @@ import kotlin.io.encoding.Base64
  * **ignored here** — the account, not the caller, decides them. [sessionTokenProvider] supplies the
  * token; a `null`/blank token short-circuits to `null` (no request). Any non-200 (401 no session,
  * 403 no entitlement, 4xx/5xx, transport failure) yields `null` — the writer no-ops, leaving any
- * existing entitlement untouched.
+ * existing entitlement untouched. A 401 also goes to [onSessionRefused].
  *
  * In Phase 3a the provider returns `null` (no device-side session flow yet), so this is a **dormant
  * but contract-correct** client; Phase 3b supplies a real session source.
@@ -39,6 +39,8 @@ class CommerceEntitlementMintClient(
     private val baseUrl: String,
     private val httpClient: HttpClient,
     private val sessionTokenProvider: () -> String?,
+    /** Told the session token commerce answered with `401`: `PublisherClient.onSessionRefused`. */
+    private val onSessionRefused: suspend (String) -> Unit,
 ) : EntitlementMintClient {
 
     override suspend fun mint(
@@ -55,6 +57,7 @@ class CommerceEntitlementMintClient(
             }
         }.getOrNull() ?: return null
 
+        if (response.status == HttpStatusCode.Unauthorized) onSessionRefused(sessionToken)
         if (response.status != HttpStatusCode.OK) return null
 
         val minted = runCatching { response.body<MintedEntitlementResponse>() }.getOrNull()

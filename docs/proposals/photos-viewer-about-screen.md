@@ -239,7 +239,7 @@ devices"* for the info sheet, and this is its home.
 | **PH-13** | **PH-G7**, the platform slice: `ReverseGeocoder` moves to `:place-service`. Upgrades D2's degraded line everywhere at once — Photos, and the Places section too. | its own review |
 | **PH-14** | Workout / trip association + *Open in Timeline* (D3). | PH-13, `PhotosClientGraphTest` rows |
 | **PH-15** ✅ | Pinch-zoom + drag-to-dismiss, under D4's one rule — §10. ⚠ Drag-**up** is left free on purpose: §3.2 owes it to the sheet. | D4 |
-| **PH-16** | The caption (D6) — a synced per-photo string in `:photo-service`, with its HR #9 bump. ⚠ The two ✎ pencils are deliberately **not** here. | PH-10 |
+| **PH-16** ✅ | The caption (D6) — a synced per-photo string in `:photo-service`, with its HR #9 bump. Built as `photos-embedded-captions.md` CAP-5a (§13): `PhotoCaption`, `:photo-service` v4. ⚠ The two ✎ pencils are deliberately **not** here. | PH-10 |
 
 ⚠ PH-9 and PH-11 are the two with the best ratio of value to risk, and they are independent of the
 blocked half. PH-13 is the one that unblocks the most and belongs to no single app.
@@ -999,3 +999,11 @@ that ordering** — it is the one path here that has never run.
 **Place** row (the venue and its city, so the `:place-service` lookup resolves) and the top bar's place
 subtitle (time · city).
 
+**Amended 2026-12-14 (`photos-embedded-captions.md` CAP-2).** The file's caption is the first thing
+that makes this content taller than the panel, and that surfaced a defect the short content had
+hidden. The panel layer is viewport-tall but rises only `maxReveal`, so its bottom
+`PANEL_TOP_FRACTION` is always below the screen. A sheet scrolled to its end therefore parked its
+last rows in that strip, where no drag could reach them. ⚠⚠ Fixed by padding the scrolled content
+by that strip (`panelHiddenStrip`, after `verticalScroll`), and pinned by
+`PhotoViewerLongCaptionTest`, which fails without it. ⚠ The `onPreScroll`/`onPostScroll` ordering in
+the table above is now live code for the first time: checked by reading it, **not yet on a device**.

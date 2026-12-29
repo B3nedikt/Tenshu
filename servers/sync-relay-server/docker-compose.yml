@@ -98,9 +98,15 @@ services:
       # Relay-wide stored-bytes ceiling in GiB (cost brake): past it new uploads/shares get 507.
       # Unset = none. docs/how-to/relay-storage-ceiling.md.
       STORAGE_CEILING_GIB: "${STORAGE_CEILING_GIB:-}"
+      # Free MiB to keep on the volume holding relay.db: under it pushes get 507 and /health fails.
+      # Empty => the relay's own default (512); "0" = no floor. docs/how-to/relay-storage-ceiling.md.
+      MIN_FREE_DISK_MIB: "${MIN_FREE_DISK_MIB:-}"
       # Per-IP (IPv6: per /64) per-MINUTE cap on the unauthenticated GET /sync/recovery-challenge
       # (threat model T-RC-08 (a)). Empty => the relay's own default (6); "0" disables.
       RECOVERY_CHALLENGE_RATE_LIMIT_PER_MINUTE: "${RECOVERY_CHALLENGE_RATE_LIMIT_PER_MINUTE:-}"
+      # Per-IP (IPv6: per /64) per-MINUTE cap on the anonymous share reads (GET /share/{id} and its
+      # chunks, one budget; threat model T-S-02). Empty => the relay's own default (1200); "0" disables.
+      SHARE_READ_RATE_LIMIT_PER_MINUTE: "${SHARE_READ_RATE_LIMIT_PER_MINUTE:-}"
       # Per-IP budget for FAILED authentications; empty => the relay's own default (600).
       AUTH_FAILURE_LIMIT_PER_HOUR: "${AUTH_FAILURE_LIMIT_PER_HOUR:-}"
       # ⚠⚠ Accepts commerce closure records and PERMANENTLY DELETES that owner's content.
@@ -152,6 +158,10 @@ services:
     environment:
       RELAY_DOMAIN: "${RELAY_DOMAIN}"
       ACME_EMAIL: "${ACME_EMAIL}"
+      # The incident switch (docs/how-to/server-logging.md "Incident switch"): `delete` writes no client
+      # address to any log. ⚠⚠ Set it only on the command line of the timed recreate in that runbook,
+      # never in an env file, so the next plain `up -d` turns it off again.
+      INCIDENT_IP_FILTER: "${INCIDENT_IP_FILTER:-delete}"
     ports:
       - "80:80"
       - "443:443"
@@ -169,6 +179,16 @@ services:
 networks:
   relaynet:
     driver: bridge
+    # ⚠⚠ IPv6 on, so a client's real IPv6 address reaches Caddy (its logs) and, through
+    # X-Forwarded-For, the server's per-client rate limits. Without it Docker publishes the ports on
+    # IPv6 through docker-proxy, which connects over IPv4 from the bridge gateway: every IPv6 client
+    # then shares ONE address and one budget. With it, ip6tables DNATs IPv6 like IPv4 (Docker >= 27
+    # has ip6tables on by default). The /64 is a ULA, private to the box; IPv4 is still allocated.
+    # docs/how-to/server-logging.md "Client addresses over IPv6".
+    enable_ipv6: true
+    ipam:
+      config:
+        - subnet: fdd0:d9b4:ef32:1::/64
 
 volumes:
   # On the production box these are bind-backed by /mnt/relay_data via the

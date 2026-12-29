@@ -61,7 +61,7 @@ export function SettingsView() {
 
 // Read-only storage-provision summary (web-storage-status.md). Display only —
 // the upload/share gate that reads the same status lands once it's backed by a
-// real entitlement. `hasStorage: false` (a device with no storage plan) shows a
+// real entitlement. `hasStorage: false` or `provisional` (no plan yet) shows a
 // hand-off to the apex; a bound plan shows "used of limit".
 function StorageSection() {
   const { t } = useTranslation()
@@ -74,7 +74,7 @@ function StorageSection() {
     <Section title={t('settings.storage')}>
       {isPending ? (
         <p className="text-sm text-text-2">{t('settings.checking')}</p>
-      ) : isError || !data || !data.hasStorage ? (
+      ) : isError || !data || !data.hasStorage || data.provisional === true ? (
         <p className="text-sm text-text-2">{t('settings.noPlan')}</p>
       ) : (
         <p className="text-sm text-text">

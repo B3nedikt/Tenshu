@@ -13,9 +13,10 @@ plugins {
 // that **all three** platform `PlatformProxyModule`s read as their final fallback. Precedence for each: `-P<key>` → `$ENV` →
 // `local.properties` (gitignored) → the production default. So an un-configured build hits the
 // real relay + real commerce; point at a local stack with
-// `tenshu.relayUrl=http://10.0.2.2:8080`, `tenshu.commerceUrl=http://10.0.2.2:8081`,
-// `tenshu.billingMock=false` in `local.properties` (`10.0.2.2` = the emulator's host loopback;
-// use `localhost` for the iOS simulator) — nothing in git.
+// `tenshu.relayUrl=http://localhost:8080`, `tenshu.commerceUrl=http://localhost:8081`,
+// `tenshu.billingMock=false` in `local.properties` — nothing in git. An Android emulator also
+// needs `adb reverse tcp:<port> tcp:<port>` per port: on an Android 17 image `10.0.2.2` is local
+// network and times out.
 //
 // ⚠⚠ Every platform's origins must come from here. A hardcoded fallback in a platform module
 // ships as-is: a release iPhone build has no env knob to correct it with, so a loopback default
@@ -81,10 +82,9 @@ val generateProxyRelayConfig = tasks.register("generateProxyRelayConfig") {
              * device) and iOS honours `NSProcessInfo` only in a debug binary, so these are baked at
              * build time. Precedence for each: `-P<key>` → `${'$'}ENV` → `local.properties`
              * (gitignored) → the production default. Override for a local stack in
-             * `local.properties`: `tenshu.relayUrl=http://10.0.2.2:8080`,
-             * `tenshu.commerceUrl=http://10.0.2.2:8081`, `tenshu.billingMock=false`
-             * (`10.0.2.2` = the Android emulator's host loopback; the iOS simulator uses
-             * `localhost`).
+             * `local.properties`: `tenshu.relayUrl=http://localhost:8080`,
+             * `tenshu.commerceUrl=http://localhost:8081`, `tenshu.billingMock=false`
+             * (an Android emulator also needs `adb reverse` for each port).
              *
              * ⚠ `RELAY_URL` is read by androidMain only — iosMain and desktopMain both bind
              * `syncRelayUrl` directly (iOS carries its own debug-only `TENSHU_DEV_RELAY`
@@ -129,7 +129,7 @@ kotlin {
 
     android {
         namespace = "app.tenshu.control.proxy"
-        compileSdk = 37
+        compileSdk { version = release(37) { minorApiLevel = 2 } }
         minSdk = 24
         // The Android central-notifications strings consumed by
         // `AndroidPendingRequestNotifier`. Plain Android resources — generate
@@ -293,6 +293,8 @@ kotlin {
             // carries the task dependency, so the Android Kotlin compile waits on generation.
             kotlin.srcDir(generateProxyRelayConfig)
             dependencies {
+                // `timeline-home-load-performance.md` §6: the transit stop names Control keeps.
+                implementation(project(":app-outbox"))
                 // Index now's long-running worker (`ManualIndexWorker`, §5.6.1).
                 implementation(libs.androidx.work.runtime)
                 implementation(project(":core-client"))
@@ -351,11 +353,15 @@ kotlin {
             // COMMERCE_URL + BILLING_MOCK only; desktop binds `syncRelayUrl` directly.
             kotlin.srcDir(generateProxyRelayConfig)
             dependencies {
+                // `timeline-home-load-performance.md` §6: the transit stop names Control keeps.
+                implementation(project(":app-outbox"))
                 implementation(libs.kotlinx.coroutines.swing)
                 implementation(project(":macos-helpers"))
                 // DPAPI for the Windows master-key store (desktop-windows-port.md §3.1), and the
                 // power/idle + network-cost probes (§3.6).
                 implementation(project(":windows-helpers"))
+                // `diagnostics/motion.log`: the Windows motion mint's one line per attempt — an MSIX has no stdout.
+                implementation(project(":diagnostics"))
                 // The freedesktop Secret Service over the session bus, for the Linux master-key store
                 // (desktop-linux-port.md §3.2). Pure Java: no JDK-25 module, no native library.
                 implementation(libs.dbus.java.core)

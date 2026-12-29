@@ -283,7 +283,12 @@ class NativeBridgeServer(
             // '$…'"), which discloses nothing: the peer supplied it. See the KDoc note below on
             // the one shape that is not caller-supplied.
             errorReply(id, e.code, e.message ?: e.code)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
+            // ⚠⚠ `Throwable`, not `Exception`: a request is answered whatever its handler did. An
+            // `Error` (a handler out of memory on a large upload) that escaped here ended the
+            // request's coroutine with nothing written, and a peer that waits for its reply
+            // waited for good.
+            //
             // ⚠⚠ A FIXED string, never `e.message`. An arbitrary throwable's message is written
             // for a developer, not for a peer, and on this bridge it routinely carries an absolute
             // realm path — `java.nio` alone renders as

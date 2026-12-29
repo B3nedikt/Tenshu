@@ -1,7 +1,6 @@
 // Shared tail screens reused by §4a (existing device), §4b (new user),
-// and §6 (recovery). Every path sets up a passkey. A new realm additionally
-// gets "Get Tenshu on your devices", and a new account (not try-mode) the
-// plan step.
+// and §6 (recovery). Every path sets up a passkey; a new account (not
+// try-mode) additionally gets the plan step.
 //
 // WebAuthn ceremonies live on the web side: `registerPasskey` runs the
 // `navigator.credentials.create()` ceremony, then we hand the result
@@ -12,7 +11,6 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useOnboardingSdk } from '../../lib/useOnboardingSdk'
-import { CONTROL_MAC_DOWNLOAD_URL, CONTROL_PLAY_URL } from '../../lib/storeLinks'
 import { TierCard } from '../../control/services/AccountPickerPage'
 import { TIERS } from '../../control/services/tiers'
 import {
@@ -134,57 +132,6 @@ function PasskeyErrorBanner({ error }: { readonly error: WebAuthnFailure }) {
     >
       {message}
     </p>
-  )
-}
-
-// The native apps, most-installed first. An entry without a URL has no store
-// listing yet and renders as "coming soon"; give it one in `lib/storeLinks.ts`.
-type AppPlatformId = 'android' | 'iphone' | 'mac'
-
-const APP_PLATFORMS: readonly { readonly id: AppPlatformId; readonly url?: string }[] = [
-  { id: 'android', url: CONTROL_PLAY_URL },
-  { id: 'mac', url: CONTROL_MAC_DOWNLOAD_URL },
-  { id: 'iphone' },
-]
-
-export function GetAppsScreen({
-  onContinue,
-}: {
-  readonly onContinue: () => void
-}) {
-  const { t } = useTranslation('onboarding')
-  return (
-    <OnboardingCard>
-      <OnboardingTitle>{t('tail.getApps.title')}</OnboardingTitle>
-      <OnboardingProse>
-        <p>{t('tail.getApps.body')}</p>
-      </OnboardingProse>
-      <ul className="mt-6 space-y-3">
-        {APP_PLATFORMS.map(p => (
-          <li key={p.id}>
-            {p.url === undefined ? (
-              <div className="flex items-center justify-between rounded-lg border border-line px-4 py-3 text-sm text-text-2">
-                <span>{t(`tail.getApps.platform.${p.id}`)}</span>
-                <span className="text-xs">{t('tail.getApps.comingSoon')}</span>
-              </div>
-            ) : (
-              <a
-                href={p.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex items-center justify-between rounded-lg bg-text px-4 py-3 text-sm font-medium text-surface shadow-sm transition-opacity hover:opacity-90"
-              >
-                <span>{t(`tail.getApps.platform.${p.id}`)}</span>
-                <span aria-hidden>→</span>
-              </a>
-            )}
-          </li>
-        ))}
-      </ul>
-      <OnboardingActions>
-        <PrimaryButton onClick={onContinue}>{t('tail.getApps.continue')}</PrimaryButton>
-      </OnboardingActions>
-    </OnboardingCard>
   )
 }
 

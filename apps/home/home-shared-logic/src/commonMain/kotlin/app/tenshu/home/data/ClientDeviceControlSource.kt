@@ -3,6 +3,8 @@ package app.tenshu.home.data
 import org.tenshu.core.TResult
 import org.tenshu.core.common.TenshuClient
 import org.tenshu.home.device.client.homeDeviceService
+import org.tenshu.home.device.client.setDeviceColor
+import org.tenshu.home.device.client.setDeviceColorTemp
 import org.tenshu.home.device.client.setDeviceLevel
 import org.tenshu.home.device.client.setDevicePower
 
@@ -28,6 +30,18 @@ class ClientDeviceControlSource(
 
     override suspend fun setLevel(deviceId: String, percent: Int, commandId: String): Boolean = try {
         client.homeDeviceService.setDeviceLevel(deviceId, percent, commandId) is TResult.Success
+    } catch (t: Throwable) {
+        false
+    }
+
+    override suspend fun setColorTemp(deviceId: String, mireds: Int, commandId: String): Boolean = try {
+        client.homeDeviceService.setDeviceColorTemp(deviceId, mireds, commandId) is TResult.Success
+    } catch (t: Throwable) {
+        false
+    }
+
+    override suspend fun setColor(deviceId: String, hue: Int, saturation: Int, commandId: String): Boolean = try {
+        client.homeDeviceService.setDeviceColor(deviceId, hue, saturation, commandId) is TResult.Success
     } catch (t: Throwable) {
         false
     }

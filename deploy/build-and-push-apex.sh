@@ -41,6 +41,11 @@ CONSTRUCTION_CODE="${CONSTRUCTION_CODE:-}"
 PLATFORM="${PLATFORM:-linux/amd64}"
 BUILDER="tenshu-builder"
 
+# A site ahead of the released apps stops them from syncing (docs/how-to/deploy-apex.md).
+if [[ "${WEB_AHEAD_OF_APPS:-}" != 1 ]]; then
+  python3 "$REPO_ROOT/scripts/check-web-schema-versions.py"
+fi
+
 SHA="$(git -C "$REPO_ROOT" rev-parse --short HEAD)"
 
 if ! docker buildx version >/dev/null 2>&1; then

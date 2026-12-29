@@ -106,6 +106,18 @@ here and should be tested, not assumed.
    whole `Pager` per settled change via `flatMapLatest` (the Android folder-listing-staleness fix).
    A keyset source is *insert-tolerant by construction*, so it may not need the rebuild — which
    would also retire the `INVALIDATION_COOLDOWN_MS` dance for these callers.
+   ⚠⚠ **Answered 2026-12-17: the reload stays, the rebuild went.** A reload is still the only thing
+   that puts a new row into pages already loaded. But a new `Pager` starts at the head, and the
+   reload signal is `changes()`, which ticks for any write to an array the chain reads, shown or
+   not: mail arriving in Spam took a reader 120 rows deep in the Inbox back to the newest 20
+   (`mail-mailbox-thread-index.md` §10.2). `keysetPagingSource` now keeps one `Pager` and
+   invalidates its source per settled change, so the refresh goes through `getRefreshKey` and opens
+   where the reader is. ⚠⚠ `getRefreshKey` is now **always a rank**, never the old page's cursor:
+   a refresh is a new generation over a changed list, and a carried cursor's tie skip (and the
+   refreshed page's positional `prevKey`) are of the old list, which re-served or skipped rows
+   once the reload no longer started at the head. A rank past a shrunk list's end re-opens at its
+   end. A write elsewhere still costs one reload, now one `O(rank)` seek at the reader's place.
+   `KeysetListingKeepsItsPlaceTest` pins it. `pagingSource` (offset) still rebuilds.
 2. **Do Drive and Fit want this too?** Both are offset today and both read realms that can grow.
    Drive's exposure is smaller (a folder, not the whole realm) but `drive-folder-listing-consistency.md`
    exists because it is not zero.
@@ -242,7 +254,7 @@ cannot step through a run with a value that never changes.
 ⚠ **The total is counted once per source, not once per page.** For Photos it is a `count()` over a
 *filtered* whole-realm traversal, which has no O(1) member-hash count to fall back on and walks the
 tree — per page that roughly doubles what a page costs, to keep a placeholder region exact to the
-row. A source *is* one generation (the factory rebuilds the `Pager` per settled change), so a row
+row. A source serves at most one generation (a settled change invalidates it, §6.1), so a row
 arriving means a fresh count anyway; the window a count can be wrong in is the invalidation
 debounce. ⚠ This reverses what the first draft's KDoc argued, which was written before anyone
 looked at what the only real caller would actually pass.

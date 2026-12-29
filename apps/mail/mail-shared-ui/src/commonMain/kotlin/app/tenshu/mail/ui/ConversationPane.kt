@@ -1,6 +1,8 @@
 package app.tenshu.mail.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,6 +21,7 @@ import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.MarkEmailUnread
+import androidx.compose.material.icons.filled.Report
 import androidx.compose.material.icons.filled.Unarchive
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
@@ -60,6 +63,8 @@ import app.tenshu.mail.model.MailThreads
 import org.tenshu.mail.MailLabel
 import app.tenshu.mail.model.MailAttachmentInfo
 import app.tenshu.mail.model.MailMessageDetail
+import app.tenshu.mail.model.SenderCheck
+import app.tenshu.mail.model.senderCheckLine
 import app.tenshu.mail.shared.resources.*
 import kotlin.time.Clock
 import kotlinx.coroutines.CancellationException
@@ -77,6 +82,11 @@ fun ConversationPane(
     onClose: () -> Unit,
     onReply: (MailReply) -> Unit,
     onEditDraft: (messageId: String) -> Unit,
+    /**
+     * The pane is narrow (a phone, or beside the list on a tablet): the actions get a row of their
+     * own under the subject, which scrolls sideways, instead of squeezing the subject to nothing.
+     */
+    compact: Boolean = false,
     files: MailFiles = koinInject(),
     images: MailImages = koinInject(),
 ) {
@@ -92,8 +102,8 @@ fun ConversationPane(
     LaunchedEffect(state.gone) { if (state.gone) onClose() }
 
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
+        val subjectAndPeople: @Composable (Modifier) -> Unit = { modifier ->
+            Column(modifier) {
                 Text(
                     state.subject.ifBlank { stringResource(Res.string.mail_no_subject) },
                     style = MaterialTheme.typography.titleLarge,
@@ -112,6 +122,8 @@ fun ConversationPane(
                     )
                 }
             }
+        }
+        val actions: @Composable () -> Unit = {
             // A label view is not a folder: only the actions that do not depend on one.
             val folder = if (state.label == null) state.folder else null
             val inTrash = folder == MailFolder.TRASH
@@ -137,11 +149,31 @@ fun ConversationPane(
             if (folder == MailFolder.INBOX || folder == MailFolder.SENT) {
                 Action(Icons.Default.Archive, Res.string.mail_action_archive, viewModel::archive)
             }
+            if (folder == MailFolder.INBOX && state.messages.any { !it.summary.own && it.summary.folder == MailFolder.INBOX }) {
+                Action(Icons.Default.Report, Res.string.mail_action_report_spam, viewModel::reportSpam)
+            }
+            // Out of Spam, "Move back" is the user saying the edge was wrong.
+            if (folder == MailFolder.SPAM) Action(Icons.Default.Unarchive, Res.string.mail_action_not_spam, viewModel::restore)
             if (inTrash || folder == MailFolder.ARCHIVE) Action(Icons.Default.Unarchive, Res.string.mail_action_restore, viewModel::restore)
             if (inTrash) {
                 Action(Icons.Default.DeleteForever, Res.string.mail_action_delete_forever) { confirmDelete = true }
             } else {
                 Action(Icons.Default.Delete, Res.string.mail_action_trash, viewModel::trash)
+            }
+        }
+        if (compact) {
+            Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                subjectAndPeople(Modifier.fillMaxWidth().padding(horizontal = 16.dp))
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp)
+                        .testTag("conversation-actions"),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) { actions() }
+            }
+        } else {
+            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                subjectAndPeople(Modifier.weight(1f))
+                actions()
             }
         }
         state.problem?.let { ProblemLine(it.text(), viewModel::dismissProblem) }
@@ -230,6 +262,35 @@ private fun Action(icon: ImageVector, label: org.jetbrains.compose.resources.Str
     IconButton(onClick = onClick) { Icon(icon, contentDescription = stringResource(label)) }
 }
 
+/**
+ * What the mail edge found about a received message's sender, and its results. ⚠⚠ Verified only
+ * on an aligned DMARC pass: otherwise the `From` shown above is the sender's claim (§3.10).
+ */
+@Composable
+private fun SenderCheckLine(message: MailMessageDetail) {
+    val line = message.senderCheckLine()
+    val (text, color) = when (line.check) {
+        SenderCheck.NONE -> return
+        SenderCheck.VERIFIED -> stringResource(Res.string.mail_sender_verified, line.names) to MaterialTheme.colorScheme.primary
+        SenderCheck.NOT_VERIFIED -> stringResource(Res.string.mail_sender_not_verified) to MaterialTheme.colorScheme.onSurfaceVariant
+        SenderCheck.FAILED -> stringResource(Res.string.mail_sender_failed, line.names) to MaterialTheme.colorScheme.error
+    }
+    val results = message.senderResults
+    val detail = stringResource(
+        Res.string.mail_sender_results,
+        results["spf"].orEmpty(),
+        results["dkim"].orEmpty(),
+        results["dmarc"].orEmpty(),
+    )
+    Text(text, Modifier.testTag("mail-sender-check"), style = MaterialTheme.typography.bodySmall, color = color)
+    Text(
+        detail,
+        Modifier.testTag("mail-sender-results"),
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
 @Composable
 private fun MessageCard(
     message: MailMessageDetail,
@@ -273,6 +334,7 @@ private fun MessageCard(
                     if (summary.own) stringResource(Res.string.mail_you) else summary.sender?.label().orEmpty(),
                     fontWeight = FontWeight.SemiBold,
                 )
+                if (!summary.own) SenderCheckLine(message)
                 val to = summary.recipients.map { it.label() }.joinToString(", ")
                 if (summary.own && to.isNotEmpty()) {
                     Text(
@@ -315,7 +377,8 @@ private fun MessageCard(
             val sender = summary.sender
             val trustable = sender?.fingerprint?.takeIf { !summary.own && it.isNotBlank() }
             val alwaysFromSender = trustable != null && trustable in imagesAlwaysFrom
-            val loadImages = summary.messageId in remoteImages.allowed || alwaysFromSender
+            // ⚠ A platform that cannot fetch (Android: no network of its own) never starts one.
+            val loadImages = images.loadsRemote && (summary.messageId in remoteImages.allowed || alwaysFromSender)
             if (loadImages) {
                 LaunchedEffect(sources) {
                     for (batch in sources.filter { it !in remoteImages.tried }.chunked(IMAGE_LOADS_AT_ONCE)) {
@@ -330,6 +393,7 @@ private fun MessageCard(
             if (document.blocks.any { block -> block.runs.any { it.image && (it.imageCid == null || imageOf(it) == null) } }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     val status = when {
+                        !images.loadsRemote -> Res.string.mail_images_not_on_this_device
                         !loadImages -> Res.string.mail_images_not_loaded
                         sources.any { it in remoteImages.loaded } -> Res.string.mail_images_loaded
                         summary.messageId in remoteImages.done -> Res.string.mail_images_failed
@@ -341,7 +405,7 @@ private fun MessageCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    if (!loadImages && sources.isNotEmpty()) {
+                    if (images.loadsRemote && !loadImages && sources.isNotEmpty()) {
                         Spacer(Modifier.width(8.dp))
                         TextButton(onClick = { remoteImages.allowed += summary.messageId }) { Text(stringResource(Res.string.mail_load_images)) }
                         if (trustable != null) {
@@ -351,7 +415,7 @@ private fun MessageCard(
                         }
                     }
                 }
-                if (alwaysFromSender) {
+                if (alwaysFromSender && images.loadsRemote) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             stringResource(Res.string.mail_images_always_on, sender?.label().orEmpty()),

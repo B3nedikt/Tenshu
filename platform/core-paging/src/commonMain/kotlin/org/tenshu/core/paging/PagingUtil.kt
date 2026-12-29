@@ -344,10 +344,11 @@ fun <T : Data, P : Data, R : Any> TList<T>.pagingSource(
 }
 
 /**
- * When to rebuild the `Pager` — one emission to start, then one per settled change to the list.
+ * When to reload — one emission to start, then one per settled change to the list.
  *
- * Shared by [pagingSource] and [keysetPagingSource]; the rebuild strategy above explains *why* it
- * is a rebuild rather than an `invalidate()`, and this is the signal that drives it.
+ * Shared by [pagingSource], which rebuilds its `Pager` on each (the strategy above explains why), and
+ * [keysetPagingSource], which invalidates its one `Pager`'s source instead so the reader keeps their
+ * place (`mail-mailbox-thread-index.md` §10.2).
  *
  * Signal-only observation (`changes()`, not `flow().drop(1)`): the observer only needs a change
  * *signal*; `flow()` would ship the whole raw list proxy→client on subscribe just to discard it.

@@ -48,6 +48,20 @@ interface OwnerBytesStore : OwnerScopedStore {
     fun eraseOwnerBytes(ownerId: String): ContentBlobRegistry.ReclaimResult
 }
 
+/**
+ * An [OwnerScopedStore] whose rows are too many for the one row transaction: the ordered log, which can be as large as the
+ * database. Its [eraseOwner] leaves them, and [eraseOwnerLog] deletes them after the commit.
+ *
+ * ⚠⚠ SQLite writes every page a transaction touches to the WAL before it can reuse any, and `secure_delete` touches them
+ * all: one transaction needs as much free disk as the log is large, so on the full disk an erasure would relieve it could
+ * never succeed. ⚠ The rows are their own ledger: a crash part way leaves the rest under an owner no route serves any
+ * more, and the next closure post finishes them.
+ */
+interface OwnerLogStore : OwnerScopedStore {
+    /** Deletes [ownerId]'s log in batches, each its own transaction. Idempotent; returns how many rows went. */
+    fun eraseOwnerLog(ownerId: String): Int
+}
+
 /** The shared precondition, so every store refuses a blank owner identically. */
 internal fun requireErasableOwner(ownerId: String) {
     require(ownerId.isNotBlank()) { "eraseOwner requires a non-blank ownerId." }

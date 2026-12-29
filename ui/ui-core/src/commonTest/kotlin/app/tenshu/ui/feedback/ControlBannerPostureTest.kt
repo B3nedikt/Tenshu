@@ -160,6 +160,20 @@ class ControlBannerPostureTest {
         assertEquals(CONTROL_PAGE, updatePageFor(fenced, bothPages))
     }
 
+    /** A held service is an update problem on a reachable device: the fence's button and glyph. */
+    @Test
+    fun aHeldServiceOffersTheOwningAppsPageAndTheUpdateGlyph() {
+        val held = UnreachableReason.Held(UpdateTarget.CONTROL, listOf("tenshu/photos"))
+        assertEquals(ControlBannerAction.Kind.UPDATE, bannerActionKind(held, store, bothPages))
+        assertEquals(CONTROL_PAGE, updatePageFor(held, bothPages))
+        assertEquals(THIS_APP_PAGE, updatePageFor(UnreachableReason.Held(UpdateTarget.THIS_APP), bothPages))
+        assertEquals(Icons.Default.SystemUpdateAlt, controlBannerIcon(held))
+
+        assertNull(bannerActionKind(held, store, none))
+        assertNull(bannerActionKind(UnreachableReason.Held(null), store, bothPages))
+        assertNull(bannerActionKind(UnreachableReason.Held(UpdateTarget.BOTH), store, bothPages))
+    }
+
     /** ⚠ A fence no host claimed names nothing, so it cannot open anything either. */
     @Test
     fun aFenceWithNoKnownOwnerOffersNothing() {

@@ -66,6 +66,7 @@ class SyncedFolderForegroundService : Service() {
                 backupNotificationContent(state) { kind ->
                     when (kind) {
                         BackupFailureKind.COULD_NOT_CHECK_REALM -> getString(R.string.synced_folders_failure_could_not_check)
+                        BackupFailureKind.NOT_ENOUGH_DEVICE_SPACE -> getString(R.string.synced_folders_failure_device_space)
                     }
                 }
             },

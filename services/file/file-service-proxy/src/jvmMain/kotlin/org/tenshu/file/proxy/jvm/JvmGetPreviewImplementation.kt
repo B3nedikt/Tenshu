@@ -7,6 +7,7 @@ import org.tenshu.core.TBoolean
 import org.tenshu.core.TByteArray
 import org.tenshu.core.TString
 import org.tenshu.core.common.impl.TByteArrayDto
+import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.NoOpPreviewCache
 import org.tenshu.core.common.proxy.OperationContext
@@ -17,6 +18,8 @@ import org.tenshu.core.common.proxy.executor.read
 import org.tenshu.core.common.util.sha256
 import org.tenshu.core.entity.Entity
 import org.tenshu.core.file.File
+import org.tenshu.core.file.ContentId
+import org.tenshu.core.schema.propertyRef
 import org.tenshu.core.file.FileCategory
 import org.tenshu.core.file.Folder
 import org.tenshu.core.file.GetData
@@ -25,6 +28,7 @@ import org.tenshu.core.file.readMediaMetadata
 import org.tenshu.file.proxy.ExifUpright
 import org.tenshu.core.file.GetStoredThumbnail
 import org.tenshu.core.file.fileCategoryForName
+import org.tenshu.core.file.isCameraRawName
 import org.tenshu.core.file.isPdf
 import org.tenshu.core.file.path
 import org.tenshu.core.id
@@ -39,6 +43,15 @@ internal class JvmGetPreviewImplementation(
     private val previewCache: PreviewCache = NoOpPreviewCache,
     /** The full-size decode; a seam so P1a's decode-count test can see how many this path does. */
     private val decoder: JvmImageDecoder = JvmImageDecoder.Default,
+    /** A video's poster frame: Media Foundation on Windows, AVFoundation on a Mac, nothing on Linux (`photos-video-support.md` §16, §20). */
+    private val videoPoster: JvmVideoPosterExtractor = JvmVideoPosterExtractor.Default,
+    /**
+     * Where a file's size is read before the file is. ⚠ Null (a narrowed harness) decodes at any
+     * size, and one above an array's limit then fails in the read.
+     */
+    private val fileDatabase: FileDatabase? = null,
+    /** The decode budget of `file-streaming-upload.md` D4: nothing larger is read whole here. */
+    private val maxDecodeBytes: Long = MAX_DECODE_BYTES,
 ) : SyncOperationImplementation {
 
     @Suppress("UNCHECKED_CAST")
@@ -100,11 +113,12 @@ internal class JvmGetPreviewImplementation(
         // applies (mirrors AndroidGetPreviewImplementation). A bare `File` previously
         // fell through to "" here, which silently disabled the video/PDF branches at
         // upload (the path-derived category was always Other).
-        val fileName = when (file) {
+        val filePath = when (file) {
             is Entity<*> -> @Suppress("UNCHECKED_CAST") (file as Entity<out File>).path.get()
             is File -> file.path.get()
             else -> ""
-        }.substringAfterLast('/')
+        }
+        val fileName = filePath.substringAfterLast('/')
         val typeId = if (file is Entity<*>) file.type.get() else file.id
         if (typeId == Folder.ID) {
             return null
@@ -122,6 +136,11 @@ internal class JvmGetPreviewImplementation(
         // view) keep computing sharp previews from local bytes. Mirrors
         // AndroidGetPreviewImplementation.
         val requestedMaxEdge = maxOf(width, height)
+        val isVideo = fileCategoryForName(fileName) == FileCategory.Video
+        // Whether this device can mint a video's poster itself: Windows (Media Foundation) or a Mac (AVFoundation).
+        // ⚠ Lazy: the first probe starts Media Foundation (up to seconds on a cold boot), and a read a
+        // stored class answers must not wait for it.
+        val rendersVideo by lazy(LazyThreadSafetyMode.NONE) { isVideo && videoPoster.isAvailable }
 
         // §12.5 D-2: a stored class that covers this request to within `GetStoredThumbnail.COVER_TOLERANCE` beats
         // reading the whole file — which below means decrypting every byte and sha256-ing it just
@@ -135,20 +154,40 @@ internal class JvmGetPreviewImplementation(
 
         if (!generateFresh && requestedMaxEdge <= LIST_THUMBNAIL_PX) {
             storedThumbnail(sessionContext, file, requestedMaxEdge)?.let { return it }
-            // No stored class and no compute path that could succeed (not an
-            // image/PDF — the video branch below only serves stored posters,
-            // which we just missed): skip the full-byte read, show the icon.
-            if (!isPdf(fileName) && fileCategoryForName(fileName) != FileCategory.Image) {
+            // No stored class and no compute path that could succeed (not an image/PDF, and not a
+            // video this device can take a frame from): skip the full-byte read, show the icon.
+            if (!isPdf(fileName) && fileCategoryForName(fileName) != FileCategory.Image && !rendersVideo) {
                 return null
             }
         }
 
-        // Desktop/JVM has no built-in video frame decoder (FFmpeg is out of scope —
-        // drive-content-preview.md §5), so it can't generate a poster. For a video,
-        // serve any stored poster thumbnail synced from a device that can (Android)
-        // instead of attempting an image decode that would just fail to null — on a read.
-        // A generation call gets null: this device has nothing to render (`storedFallback`).
-        if (fileCategoryForName(fileName) == FileCategory.Video) {
+        // The JVM ships no video frame decoder (FFmpeg is out of scope — drive-content-preview.md
+        // §5); Windows and macOS have their own ([videoPoster]). Elsewhere, serve any stored
+        // poster synced from a device that can mint one instead of attempting an image decode that
+        // would just fail to null — on a read. A generation call gets null: this device has nothing
+        // to render (`storedFallback`).
+        if (isVideo && !rendersVideo) {
+            return storedFallback(sessionContext, file, generateFresh, requestedMaxEdge = maxOf(width, height))
+        }
+
+        // ⚠ A read of a video this device recently failed to take a frame from does not read and hash
+        // the whole clip again: a list or a grid binds the same rows over and over, and a video is
+        // hundreds of megabytes where an undecodable image is a few. A generation call always tries.
+        val videoKey = if (isVideo && !generateFresh) contentIdOf(sessionContext, file) else null
+        if (videoKey != null && UnreadableVideos.contains(videoKey)) {
+            return storedFallback(sessionContext, file, generateFresh, requestedMaxEdge = maxOf(width, height))
+        }
+
+        // ⚠⚠ A Mac takes the frame from the stored file by its path. Before the size gate and the
+        // whole-file read below, neither of which applies: nothing of the video is held here.
+        if (isVideo && videoPoster.readsStoredFiles) {
+            return storedVideoPreview(sessionContext, file, filePath, generateFresh, width, height, format, quality)
+        }
+
+        // ⚠ A camera raw on a machine with no codec for it (Linux; Windows without the Raw Image
+        // Extension) is not read at all: decrypting and hashing a 25–60 MB file on every list bind, only to
+        // fail the decode, is what this branch exists to avoid. It shows any class another device minted.
+        if (isCameraRawName(fileName) && !decoder.decodesCameraRaw()) {
             return storedFallback(sessionContext, file, generateFresh, requestedMaxEdge = maxOf(width, height))
         }
 
@@ -159,6 +198,16 @@ internal class JvmGetPreviewImplementation(
         // This makes `File.Preview` the single "best available preview" API — the
         // byte-less / stored-thumbnail-class selection lives here in the resolver,
         // not in the consumer (drive-synced-thumbnails.md §10.1 / §10.2).
+        // ⚠⚠ Before the read below, which holds the whole file: an upload is streamed into the
+        // store at any size, and every decoder here takes an array. A file over the budget shows
+        // what was stored for it, as a byte-less one does.
+        // ⚠⚠ A mint is failed, not declined: a decline is recorded for good by whoever asked
+        // (the view mint), and this file is not unrenderable, only too large to render this way.
+        if ((fileDatabase?.fileSize(filePath) ?: 0L) > maxDecodeBytes) {
+            check(!generateFresh) { "a file over the decode budget is not rendered here" }
+            return storedFallback(sessionContext, file, generateFresh, requestedMaxEdge = maxOf(width, height))
+        }
+
         val bytes = sessionContext.execute<TByteArray?>(
             operationId = GetData.ID,
             caller = file
@@ -175,7 +224,9 @@ internal class JvmGetPreviewImplementation(
         // Previews Are Regenerated From the Full File on Every Access".
         // ⚠ The orientation is part of the key: renders are upright now (`ExifUpright`), and the
         // unturned ones cached before 2026-11-01 would otherwise be served for good.
-        val orientation = if (isPdf(fileName)) null else readMediaMetadata(bytes).orientation
+        // A video's frame comes back upright from its own track rotation (`MfVideoFrameExtractor`), so
+        // it has no EXIF turn to key on — as on Android.
+        val orientation = if (isPdf(fileName) || isVideo) null else readMediaMetadata(bytes).orientation
         val contentHash = cacheKey(sha256(bytes).toHexString(), format, quality, orientation)
         previewCache.get(contentHash, width, height)?.let { cached ->
             println("JVM Proxy -> Preview cache hit for $fileName (${width}x${height}, $format)")
@@ -189,11 +240,29 @@ internal class JvmGetPreviewImplementation(
             // encode) is identical to an image. If the render fails (corrupt /
             // password-protected) a read falls back to any stored thumbnail, same as a
             // byte-less file, rather than failing the best-effort thumbnail render.
+            // A video's "preview" is its poster frame, run through the same scale + encode path; a
+            // frame that cannot be taken (no codec for it here, a corrupt file) falls back like a PDF.
             val originalImage = if (isPdf(fileName)) {
                 renderPdfFirstPage(bytes, maxEdge = maxOf(width, height))
                     ?: return storedFallback(sessionContext, file, generateFresh, requestedMaxEdge = maxOf(width, height))
+            } else if (isVideo) {
+                when (val poster = videoPoster.extract(fileName, bytes)) {
+                    is JvmVideoPosterExtractor.Poster.Frame -> poster.image
+                    JvmVideoPosterExtractor.Poster.Unreadable -> {
+                        videoKey?.let(UnreadableVideos::remember)
+                        return storedFallback(sessionContext, file, generateFresh, requestedMaxEdge = maxOf(width, height))
+                    }
+                    // ⚠⚠ A generation call throws, so the mint records a failure it retries — a null
+                    // here would be a decline the backfill keeps for good. A read just falls back.
+                    JvmVideoPosterExtractor.Poster.NotNow ->
+                        if (generateFresh) {
+                            throw VideoPosterNotNowException()
+                        } else {
+                            return storedFallback(sessionContext, file, generateFresh, requestedMaxEdge = maxOf(width, height))
+                        }
+                }
             } else {
-                decoder.decode(bytes) ?: return null
+                decoder.decode(bytes, fileName) ?: return null
             }
 
             val (outWidth, outHeight) = JvmThumbnailRaster.fitWithin(
@@ -212,9 +281,111 @@ internal class JvmGetPreviewImplementation(
             previewCache.put(contentHash, width, height, previewBytes)
 
             TByteArrayDto(previewBytes)
+        } catch (e: VideoPosterNotNowException) {
+            throw e
+        } catch (e: InterruptedException) {
+            // A cancellation (the extractor's wait was interrupted): never a null a mint would keep as a decline.
+            throw e
         } catch (e: Exception) {
             null
         }
+    }
+
+    /**
+     * A video's preview where the frame is read from the stored file ([JvmVideoPosterExtractor.readsStoredFiles]).
+     *
+     * ⚠ No bytes are in hand to hash, so the preview cache is keyed by the stored file's size and
+     * write time beside the content id: a row can name content this device does not hold yet, or no
+     * longer, and the id alone would file the frame of one version under another. Only on a read.
+     *
+     * ⚠⚠ A generation call for a file that is not here fails, it does not decline: a file moved
+     * between the backfill's walk and its render would otherwise be declined for good under a
+     * content id the move keeps.
+     */
+    private fun storedVideoPreview(
+        sessionContext: SessionContext,
+        file: Composite,
+        filePath: String,
+        generateFresh: Boolean,
+        width: Int,
+        height: Int,
+        format: String,
+        quality: Int?,
+    ): TByteArray? {
+        val maxEdge = maxOf(width, height)
+        fun fallback() = storedFallback(sessionContext, file, generateFresh, requestedMaxEdge = maxEdge)
+        val localPath = fileDatabase?.localPath(filePath)
+            ?: if (generateFresh) throw VideoPosterNotNowException() else return fallback()
+        val contentId = if (generateFresh) null else contentIdOf(sessionContext, file)
+        val cacheHash = contentId?.let {
+            val version = "${fileDatabase.fileSize(filePath)}:${fileDatabase.lastModifiedMs(filePath)}"
+            cacheKey("video:$it:$version", format, quality, orientation = null)
+        }
+        cacheHash?.let { previewCache.get(it, width, height) }?.let { return TByteArrayDto(it) }
+        return try {
+            val frame = when (val poster = videoPoster.extractStored(filePath.substringAfterLast('/'), localPath, maxEdge)) {
+                is JvmVideoPosterExtractor.Poster.Frame -> poster.image
+                JvmVideoPosterExtractor.Poster.Unreadable -> {
+                    contentId?.let(UnreadableVideos::remember)
+                    return fallback()
+                }
+                // ⚠⚠ As for a frame from an array: a mint must fail, not decline. ⚠ A read is not
+                // repeated on every bind of the row: each try is a process.
+                JvmVideoPosterExtractor.Poster.NotNow ->
+                    if (generateFresh) {
+                        throw VideoPosterNotNowException()
+                    } else {
+                        contentId?.let(UnreadableVideos::remember)
+                        return fallback()
+                    }
+            }
+            val (outWidth, outHeight) = JvmThumbnailRaster.fitWithin(frame.width, frame.height, width, height) ?: return null
+            val previewBytes = JvmThumbnailRaster.encode(JvmThumbnailRaster.scale(frame, outWidth, outHeight), format, quality)
+                ?: return null
+            cacheHash?.let { previewCache.put(it, width, height, previewBytes) }
+            TByteArrayDto(previewBytes)
+        } catch (e: VideoPosterNotNowException) {
+            throw e
+        } catch (e: InterruptedException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /** The file's content id — what identifies these bytes across renames — or `null` when it has none. */
+    private fun contentIdOf(sessionContext: SessionContext, file: Composite): String? = runCatching {
+        (sessionContext.resolveProperty(file, propertyRef(File.ContentId.id)) as? TString)?.get()
+    }.getOrNull()?.takeIf { it.isNotEmpty() }
+
+    /**
+     * Videos whose frame this process could not take, by content id, each for [UNREADABLE_FOR_MS] —
+     * long enough to spare a scrolling list, short enough that installing the *HEVC Video Extensions*
+     * is seen without a restart. Bounded, oldest first out.
+     */
+    internal object UnreadableVideos {
+        private const val UNREADABLE_FOR_MS = 10 * 60_000L
+        private const val CAPACITY = 512
+
+        private val until = object : LinkedHashMap<String, Long>(64, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>?): Boolean = size > CAPACITY
+        }
+
+        @Synchronized
+        fun remember(contentId: String) {
+            until[contentId] = System.nanoTime() + UNREADABLE_FOR_MS * 1_000_000
+        }
+
+        @Synchronized
+        fun contains(contentId: String): Boolean {
+            val deadline = until[contentId] ?: return false
+            if (System.nanoTime() - deadline < 0) return true
+            until.remove(contentId)
+            return false
+        }
+
+        @Synchronized
+        fun clear() = until.clear()
     }
 
     /**
@@ -358,5 +529,8 @@ internal class JvmGetPreviewImplementation(
 
         /** Upper bound on the PDF first-page raster width (px), to cap memory. */
         const val MAX_PDF_RENDER_PX = 2048
+
+        /** The upload's own budget, so a file it made no still from is not decoded here either. */
+        const val MAX_DECODE_BYTES: Long = org.tenshu.file.impl.UploadFileImplementation.DERIVED_FROM_WHOLE_FILE_MAX_BYTES
     }
 }

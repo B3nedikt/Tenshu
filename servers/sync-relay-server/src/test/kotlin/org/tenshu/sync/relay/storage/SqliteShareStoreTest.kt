@@ -9,6 +9,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -110,6 +111,52 @@ class SqliteShareStoreTest {
         }
     }
 
+    /** `File.delete` fails silently, so a share whose file is still there must keep its row, the only record of it. */
+    @Test
+    fun aChunkTheStoreWouldNotDelete_keepsItsShare_whoeverAsked() {
+        RelayDatabase(url).use { db ->
+            val files = FileBlobStore(blobDir)
+            var stuck = true
+            val stubborn = object : BlobStore by files {
+                override fun deleteAll(keys: Collection<String>) = files.deleteAll(keys.filterNot { stuck && it == "share/a1/0" })
+            }
+            val store = SqliteShareStore(db, stubborn, revokedRetentionWindowMs = 100)
+            for (id in listOf("a1", "a2")) {
+                store.create(record(shareId = id, expiresAtMillis = 50))
+                store.putChunk(id, 0, ByteArray(5))
+            }
+
+            assertEquals(1, store.gcSweep(nowMs = 200), "a2 went")
+            assertFalse(store.takeDown("a1", TakedownReason.entries.first(), null, 1L).bytesDeleteCompleted)
+            store.create(record(shareId = "a3"))
+            store.putChunk("a3", 0, ByteArray(5))
+            store.eraseOwner("alice")
+            val failure = assertFailsWith<BlobsNotDeletedException> { store.eraseOwnerBytes("alice") }
+            assertEquals(setOf("share/a1/0"), failure.keys)
+            assertFalse("a1" in failure.message.orEmpty(), "the id is logged nowhere: ${failure.message}")
+            assertNull(store.peek("a3"), "the share behind it was erased")
+            assertTrue(store.peek("a1") != null)
+
+            stuck = false
+            assertEquals(5L, store.eraseOwnerBytes("alice").bytesFreed)
+            assertEquals(0, store.recordCount())
+        }
+    }
+
+    /** An empty file's share declares no chunk, so it has none, for as long as its link is meant to work. */
+    @Test
+    fun anEmptyFilesShare_isNoOrphan() {
+        RelayDatabase(url).use { db ->
+            val durable = SqliteShareStore(db, FileBlobStore(blobDir), revokedRetentionWindowMs = 100)
+            for (store in listOf(durable, ShareStore(revokedRetentionWindowMs = 100))) {
+                store.create(record(shareId = "empty", createdAtMs = 0).copy(chunkCount = 0, chunkHashes = emptyList()))
+                assertEquals(0, store.gcSweep(nowMs = 1_000), store::class.simpleName)
+                store.revoke("empty", "alice", nowMs = 1_000)
+                assertEquals(1, store.gcSweep(nowMs = 2_000), store::class.simpleName)
+            }
+        }
+    }
+
     /** The in-memory twin reports the same measured bytes. */
     @Test
     fun inMemory_eraseOwnerBytes_reportsStoredCiphertextBytes() {
@@ -207,6 +254,75 @@ class SqliteShareStoreTest {
             assertEquals("live", store.peek("live")?.shareId)
 
             assertEquals(0, store.gcSweep(nowMs = 300)) // idempotent on the survivor
+        }
+    }
+
+    /** The row is the only record of which chunks exist, so it must outlive a failed delete. */
+    @Test
+    fun gcSweep_whoseByteDeleteFails_keepsThatShare_collectsTheOthers_andFinishesNextRun() {
+        RelayDatabase(url).use { db ->
+            val files = FileBlobStore(blobDir)
+            var refuse = true
+            val flaky = object : BlobStore by files {
+                override fun deleteAll(keys: Collection<String>) {
+                    if (refuse && keys.any { it.startsWith("share/exp/") }) error("bucket unreachable")
+                    files.deleteAll(keys)
+                }
+            }
+            val store = SqliteShareStore(db, flaky, revokedRetentionWindowMs = 100)
+            for (id in listOf("exp", "other")) {
+                store.create(record(shareId = id, expiresAtMillis = 50))
+                store.putChunk(id, 0, byteArrayOf(1))
+            }
+
+            assertEquals(1, store.gcSweep(nowMs = 200))
+            assertNull(store.peek("other"))
+            assertTrue(store.peek("exp") != null && files.exists("share/exp/0"))
+
+            refuse = false
+            assertEquals(1, store.gcSweep(nowMs = 201), "due again at once, not one more window on")
+            assertFalse(files.exists("share/exp/0"))
+            assertEquals(0, store.recordCount())
+        }
+    }
+
+    /** On S3 each question is a round trip, and every request on the relay waits for the database lock. */
+    @Test
+    fun gcSweep_neverAsksTheBlobStoreWhileItHoldsTheDatabase() {
+        RelayDatabase(url).use { db ->
+            val files = FileBlobStore(blobDir)
+            var calls = 0
+            fun assertDatabaseFree() {
+                calls++
+                val free = java.util.concurrent.CountDownLatch(1)
+                val other = kotlin.concurrent.thread { db.withConnection { free.countDown() } }
+                assertTrue(free.await(10, java.util.concurrent.TimeUnit.SECONDS), "another request could not get the database")
+                other.join()
+            }
+            val probing = object : BlobStore by files {
+                override fun exists(key: String): Boolean { assertDatabaseFree(); return files.exists(key) }
+                override fun deleteAll(keys: Collection<String>) { assertDatabaseFree(); files.deleteAll(keys) }
+            }
+            val store = SqliteShareStore(db, probing, revokedRetentionWindowMs = 100)
+            store.create(record(shareId = "orphan", createdAtMs = 0))
+            store.create(record(shareId = "rev", createdAtMs = 0))
+            store.revoke("rev", "alice", nowMs = 0)
+
+            assertEquals(2, store.gcSweep(nowMs = 200))
+            assertEquals(3, calls, "orphan: exists + delete; revoked: delete")
+        }
+    }
+
+    @Test
+    fun aChunkPut_thatLandsAfterItsRowIsGone_isDroppedAgain() {
+        RelayDatabase(url).use { db ->
+            val files = FileBlobStore(blobDir)
+            val store = SqliteShareStore(db, files, revokedRetentionWindowMs = 100)
+            store.create(record(shareId = "s1", createdAtMs = 0))
+            assertEquals(1, store.gcSweep(nowMs = 200))
+            // The route looked the share up before the sweep; the write lands after it.
+            store.putChunk("s1", 0, byteArrayOf(1))
+            assertFalse(files.exists("share/s1/0"), "no row names these bytes, so nothing would ever delete them")
         }
     }
 

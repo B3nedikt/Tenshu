@@ -3,6 +3,7 @@ package app.tenshu.drive.ui.screens.settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.tenshu.drive.data.BackupFolderGrants
+import app.tenshu.ingest.backup.BackupCursors
 import app.tenshu.ingest.backup.BackupPreferences
 import app.tenshu.drive.data.FilesRepository
 import app.tenshu.ingest.backup.FullMediaAccessProvider
@@ -273,7 +274,11 @@ class SyncedFoldersViewModel(
         selectedIds = next
         recomputeRows()
         viewModelScope.launch {
-            if (selected) preferences.clearCursor(GALLERY_SOURCE_ID, bucketId)
+            if (selected) {
+                preferences.clearCursor(GALLERY_SOURCE_ID, bucketId)
+                // The bucket's videos have a watermark of their own; a re-tick offers them again too.
+                preferences.clearCursor(BackupCursors.videoSource(GALLERY_SOURCE_ID), bucketId)
+            }
             preferences.setSelectedBuckets(next.toList())
         }
     }

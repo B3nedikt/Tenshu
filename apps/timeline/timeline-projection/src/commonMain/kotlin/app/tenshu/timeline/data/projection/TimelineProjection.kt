@@ -982,7 +982,7 @@ object TimelineProjection {
      *
      * ### ⭐ The station is already known, and nothing was reading it
      *
-     * `TimelineProjectionRepository.withTransitStops` resolves every transit leg's `originStop` and
+     * `TimelineProjectionRepository.resolveStops` resolves every transit leg's `originStop` and
      * `destinationStop` from the tiles' POI layer (§32.14). So when the leg **arriving** names the
      * same stop the leg **departing** names, the stay between them is *that station* — established
      * without a new lookup, a new cache, or a byte of extra egress, all of which a fresh

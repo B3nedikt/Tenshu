@@ -1,5 +1,7 @@
 package org.tenshu.commerce
 
+import kotlin.test.assertTrue
+import org.tenshu.core.common.security.EntitlementTokenClaims
 import io.ktor.client.HttpClient
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
@@ -13,6 +15,7 @@ import org.tenshu.commerce.routing.TokenResponse
 import org.tenshu.commerce.store.InMemoryCommerceStore
 import org.tenshu.core.common.security.BouncyCastleEd25519Backend
 import org.tenshu.core.common.security.EntitlementTokenVerifier
+import org.tenshu.core.common.security.MailAccountKey
 import org.tenshu.identity.EntitlementSignature
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -64,6 +67,34 @@ class TokenRoutingTest {
         val valid = assertIs<EntitlementTokenVerifier.Result.Valid>(verifier.verify(body.token))
         assertEquals("owner-1", valid.claims.ownerId)
         assertEquals(ProductCatalog.FREE, valid.claims.tier)
+    }
+
+    /**
+     * ⚠⚠ The relay sees the ordinary token, and an account's realms could be linked by a value that stays the same across
+     * them. So the account's mail key is in a token only when a device asks for one for the address registry.
+     */
+    @Test
+    fun onlyATokenForTheAddressRegistryNamesTheAccount() = appTest { client ->
+        val sessionToken = client.registerAndVerify(sender, "alice@example.com", ownerId = "owner-1")
+        suspend fun ask(purpose: String) = client.post("/commerce/entitlement/token") {
+            contentType(ContentType.Application.Json)
+            setBody("""{"sessionToken":"$sessionToken"$purpose}""")
+        }
+        suspend fun claimsIn(purpose: String): EntitlementTokenClaims {
+            val token = json.decodeFromString<TokenResponse>(ask(purpose).bodyAsText()).token
+            return EntitlementTokenVerifier(mapOf(null to EntitlementSignature.COMMERCE_PUBLIC_KEY), ed, { System.currentTimeMillis() / 1000 })
+                .verify(token).let { assertIs<EntitlementTokenVerifier.Result.Valid>(it) }.claims
+        }
+
+        val account = store.findAccountByEmail("alice@example.com")!!.id
+        val named = claimsIn(""","purpose":"mail_address"""")
+        assertEquals(MailAccountKey.of(account), named.mailAccountKey)
+        // ⚠ Minutes: whoever holds it can move the account's address.
+        assertEquals(EntitlementTokenMinter.MAIL_ADDRESS_TOKEN_SEC, named.expiresAtSec - named.issuedAtSec)
+        val ordinary = claimsIn("")
+        assertEquals(null, ordinary.mailAccountKey)
+        assertTrue(ordinary.expiresAtSec - ordinary.issuedAtSec > EntitlementTokenMinter.MAIL_ADDRESS_TOKEN_SEC)
+        assertEquals(HttpStatusCode.BadRequest, ask(""","purpose":"anything else"""").status)
     }
 
     @Test

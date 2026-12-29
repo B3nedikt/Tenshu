@@ -30,7 +30,8 @@ struct TimelineHomeView: View {
                 @unknown default: homeFeed
                 }
             }
-            .padding(.vertical, 12)
+            // ⚠ No top padding: the large title brings its own space, and the switch belongs to it.
+            .padding(.bottom, 12)
         }
         .navigationTitle("Timeline")
         .navigationBarTitleDisplayMode(.large)
@@ -75,7 +76,8 @@ struct TimelineHomeView: View {
                 onOpenSettings: { showingSettings = true }
             )
         }
-        VStack(alignment: .leading, spacing: 28) {
+        // ⚠ Lazy, or the footer below lays out at once and walks the whole history in (§7).
+        LazyVStack(alignment: .leading, spacing: 28) {
             ForEach(Array((state?.days ?? []).enumerated()), id: \.offset) { index, day in
                 DayChapter(day: day, strength: strength)
                 if index == 0, let suggestion = state?.suggestion {
@@ -84,6 +86,13 @@ struct TimelineHomeView: View {
                                   onAccept: { model.acceptSuggestion() },
                                   onDismiss: { model.dismissSuggestion() })
                 }
+            }
+            if state?.hasOlderDays == true {
+                // Laid out only once scrolled to, so reaching the feed's end is what widens it;
+                // keyed on the day count, so a widening that leaves it in view widens again.
+                ProgressView()
+                    .frame(maxWidth: .infinity)
+                    .task(id: state?.days.count ?? 0) { model.showOlderDays() }
             }
             if let bound = state?.boundTrips, !bound.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
@@ -104,7 +113,11 @@ struct TimelineHomeView: View {
 
     @ViewBuilder private var placesTab: some View {
         if model.state?.placesLoaded == true && model.state?.places.isEmpty == true {
-            TabEmptyNote(text: "Places appear as your timeline fills in.")
+            PlacesEmptyState(
+                captureAvailable: captureAvailable,
+                captureEnabled: captureEnabled,
+                onOpenSettings: { showingSettings = true }
+            )
         }
         VStack(spacing: 0) {
             ForEach(model.state?.places ?? [], id: \.id) { place in
@@ -121,7 +134,9 @@ struct TimelineHomeView: View {
 
     @ViewBuilder private var activitiesTab: some View {
         if model.state?.activitiesLoaded == true && model.state?.activities.isEmpty == true {
-            TabEmptyNote(text: "Walks, runs and rides appear here once your timeline has some.")
+            // ⚠ Names where the rows come from: this tab reads Tenshu Fit's workouts, and nothing
+            // in Timeline can fill it (`docs/how-to/ios-5-6-audit.md` T3).
+            TabEmptyNote(text: "Workouts you record in Tenshu Fit appear here: walks, runs, rides and more. Timeline itself records places and trips, which you find under Home and Places.")
         }
         VStack(spacing: 0) {
             ForEach(model.state?.activities ?? [], id: \.kind) { activity in
@@ -136,8 +151,9 @@ struct TimelineHomeView: View {
 
 /// The Home feed with nothing in it — the iOS twin of Compose `TimelineEmptyState`, minus its Takeout
 /// import button (no import on iOS). What to say depends on the one thing the user can act on: the
-/// capture switch. ⚠ Recording ON still owes a wait — iOS delivers a visit only after the user has
-/// stayed somewhere and left — so that copy must not read as broken.
+/// capture switch. ⚠⚠ Every branch ends in something to tap (`docs/how-to/app-store-release.md` §4):
+/// with recording on, iOS still reports a stay only after the user has left it, so the way to a
+/// first row on a phone that stays put is *Add this place*.
 private struct FeedEmptyState: View {
     let captureAvailable: Bool
     let captureEnabled: Bool
@@ -152,16 +168,18 @@ private struct FeedEmptyState: View {
                 .font(.timelineSerif(24, weight: .semibold))
                 .multilineTextAlignment(.center)
             if captureEnabled {
-                Text("Your day will appear here once Timeline has recorded a visit. This can take a little while after you start moving.")
+                Text("Recording is on. Places and trips appear here as you go about your day. You can also add the place you are at right now.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
+                AddThisPlaceButton()
+                    .padding(.top, 4)
             } else if captureAvailable {
                 Text("Turn on \u{201C}Record places and trips\u{201D} in Settings, and the places you visit and the trips between them will appear here.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
-                Button("Open Settings", action: onOpenSettings)
+                Button(action: onOpenSettings) { Text("Open Settings").onProminentButton() }
                     .buttonStyle(.borderedProminent)
                     .padding(.top, 4)
             } else {
@@ -175,6 +193,77 @@ private struct FeedEmptyState: View {
         .frame(maxWidth: .infinity)
         .padding(.horizontal, 32)
         .padding(.vertical, 48)
+    }
+}
+
+/// Places with nothing in it: the same two ways forward as the feed's empty state.
+private struct PlacesEmptyState: View {
+    let captureAvailable: Bool
+    let captureEnabled: Bool
+    let onOpenSettings: () -> Void
+
+    var body: some View {
+        VStack(spacing: 12) {
+            if captureEnabled {
+                Text("The places you visit appear here. You can add the place you are at right now.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                AddThisPlaceButton()
+            } else if captureAvailable {
+                Text("Places appear here once Timeline records them. Turn on \u{201C}Record places and trips\u{201D} in Settings.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                Button(action: onOpenSettings) { Text("Open Settings").onProminentButton() }
+                    .buttonStyle(.borderedProminent)
+            } else {
+                Text("Places and trips appear here once Timeline can record them.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 32)
+        .padding(.vertical, 48)
+    }
+}
+
+/// *Add this place*: a visit for where the device is now (`timeline-movement-capture.md` §41). The
+/// row and the place arrive through the feed's own read, so success needs no handling here; only a
+/// missing location is said.
+private struct AddThisPlaceButton: View {
+    @State private var adding = false
+    @State private var failed = false
+
+    var body: some View {
+        VStack(spacing: 8) {
+            Button {
+                adding = true
+                failed = false
+                Task {
+                    let added = (try? await TimelineCaptureRuntime.shared.addCurrentPlace())?.boolValue ?? false
+                    adding = false
+                    failed = !added
+                }
+            } label: {
+                if adding {
+                    ProgressView().tint(Color(.systemBackground))
+                } else {
+                    Text("Add this place").onProminentButton()
+                }
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(adding)
+            .accessibilityIdentifier("add-this-place")
+            if failed {
+                Text("Timeline could not find where this device is. Check that Location Services are on for Timeline, then try again.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+        }
     }
 }
 
@@ -307,7 +396,7 @@ private struct InterludeCard: View {
             Text("\(suggestion.dateRange) · \(suggestion.daysSpan) days · \(suggestion.placesCount) places")
                 .font(.footnote).foregroundStyle(.secondary)
             HStack(spacing: 12) {
-                Button("Read as a trip", action: onAccept).buttonStyle(.borderedProminent)
+                Button(action: onAccept) { Text("Read as a trip").onProminentButton() }.buttonStyle(.borderedProminent)
                 Button("Not a trip", action: onDismiss).buttonStyle(.bordered)
             }
             .font(.subheadline)
@@ -431,4 +520,5 @@ final class HomeModel: ObservableObject {
     func selectTab(_ tab: HomeTab) { vm.selectTab(tab: tab) }
     func acceptSuggestion() { vm.acceptSuggestion() }
     func dismissSuggestion() { vm.dismissSuggestion() }
+    func showOlderDays() { vm.showOlderDays() }
 }

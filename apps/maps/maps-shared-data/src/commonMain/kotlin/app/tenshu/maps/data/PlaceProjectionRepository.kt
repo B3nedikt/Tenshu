@@ -12,12 +12,19 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import org.tenshu.core.TString
 import org.tenshu.core.fold
+import org.tenshu.core.equalTo
 import org.tenshu.core.collection.list.fields
+import org.tenshu.core.collection.list.filter
 import org.tenshu.core.collection.list.flow
 import org.tenshu.core.collection.list.getAll
 import org.tenshu.core.collection.list.select
 import org.tenshu.core.collection.list.toList
 import org.tenshu.core.common.TenshuClient
+import org.tenshu.core.common.impl.UnixInstantDto
+import org.tenshu.core.place.LabelSource
+import org.tenshu.core.place.recordPlace
+import org.tenshu.core.time.UnixInstant
+import kotlin.time.Clock
 import org.tenshu.core.entity.Entity
 import org.tenshu.core.number.TInteger
 import org.tenshu.core.place.Place as SvcPlace
@@ -34,6 +41,9 @@ import org.tenshu.place.client.placeService
  * `{placeId, latE7, lngE7, label}`, so [savedLists] is empty, [setSaved] is a no-op (no `saved`
  * field to persist), and all places project under **Yours** — the Saved / For-you tabs are empty and
  * detail loses photos/visit-history until `:place-service` graduates those fields.
+ *
+ * **It also writes:** [addPlace] and [renamePlace] go through `recordPlace`, which needs nothing the
+ * store does not already carry.
  */
 class PlaceProjectionRepository(
     private val client: TenshuClient,
@@ -43,6 +53,8 @@ class PlaceProjectionRepository(
      * (ADR 0025 §8.6): a silent probe-less fallback here is the inert-seam trap.
      */
     internal val reach: ControlReachability,
+    /** Epoch milliseconds, for a new place's `capturedAt`. A parameter so a test can pin it. */
+    private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) : PlaceRepository {
 
     /**
@@ -114,7 +126,9 @@ class PlaceProjectionRepository(
 
     override suspend fun place(id: String): Place? =
         try {
-            client.placeService.places.select { fields(*PLACE_FIELDS) }.getAll()
+            // Filtered in the store: each place projects from its own row, so one row answers.
+            client.placeService.places.filter<SvcPlace> { placeId equalTo id }
+                .select { fields(*PLACE_FIELDS) }.getAll()
                 .fold(
                     onSuccess = { it.toList() },
                     onFailure = { reach.markUnreachable(); emptyList() },
@@ -134,6 +148,117 @@ class PlaceProjectionRepository(
     /** No `saved` field in the store → a bookmark has nowhere to persist. Documented no-op. */
     override suspend fun setSaved(id: String, saved: Boolean) = Unit
 
+    /**
+     * A place pinned and named in Maps, written through `recordPlace` — the same op and the same row
+     * shape Timeline writes, so the place syncs and shows in every app that reads `:place-service`.
+     * The label is [LabelSource.USER]: no later lookup may replace a name the user typed.
+     *
+     * The id is the coordinate ([PlaceDraft.placeId]). ⚠ A pin with the same name on a spot that
+     * already has one is that place and is not written again; a pin with a **different** name there
+     * is a new place under the next free id, never a rename of the first.
+     *
+     * ⚠ The row says [PIN_ACCURACY_M], not `0`: `0` reads as "accuracy unknown" and the place
+     * service then treats anything within 100 m as possibly the same place. A hand-placed pin is
+     * precise, so it is folded only within the service's 60 m floor (`PlaceProximity.radiusFor`).
+     */
+    override suspend fun addPlace(name: String, latitude: Double, longitude: Double): String? {
+        val draft = PlaceDraft.of(name, latitude, longitude) ?: return null
+        return writing("addPlace") {
+            val id = freeIdFor(draft) ?: return@writing draft.placeId
+            val stored = client.placeService.recordPlace(
+                SvcPlace.create(
+                    context = client.environment.tContext,
+                    placeId = id,
+                    latE7 = draft.latE7,
+                    lngE7 = draft.lngE7,
+                    capturedAt = UnixInstantDto(now()),
+                    label = draft.name,
+                    city = "",
+                    countryCode = "",
+                    labelSource = LabelSource.USER,
+                    accuracyM = PIN_ACCURACY_M,
+                ),
+            ).fold(onSuccess = { true }, onFailure = { false })
+            if (stored) id else null
+        }
+    }
+
+    /**
+     * The id to store [draft] under, or `null` when the place is already stored: a row at this
+     * coordinate with this name.
+     */
+    private suspend fun freeIdFor(draft: PlaceDraft): String? {
+        var candidate = draft.placeId
+        var n = 1
+        while (true) {
+            val taken = storedRow(candidate) ?: return candidate
+            if (candidate == draft.placeId && taken.text(SvcPlace.Fields.LABEL) == draft.name) return null
+            n += 1
+            candidate = "${draft.placeId}#$n"
+        }
+    }
+
+    /**
+     * A user-authored name for a stored place: the row is written again with the new label and
+     * everything else as it stood. A place Timeline recorded can be renamed here too; it is the
+     * same row.
+     *
+     * ⚠ Maps lists stored rows without folding merged ones (`maps-app.md` §7.2). A row the place
+     * service has already folded into another takes the new name, but Timeline shows the surviving
+     * row and so keeps the old one.
+     */
+    override suspend fun renamePlace(id: String, name: String): Boolean {
+        val newName = name.trim()
+        if (newName.isEmpty()) return false
+        return writing("renamePlace") {
+            val row = storedRow(id) ?: return@writing false
+            client.placeService.recordPlace(
+                SvcPlace.create(
+                    context = client.environment.tContext,
+                    placeId = id,
+                    latE7 = row.number(SvcPlace.Fields.LAT_E7),
+                    lngE7 = row.number(SvcPlace.Fields.LNG_E7),
+                    capturedAt = row.getOptionalFieldValue<UnixInstant>(SvcPlace.Fields.CAPTURED_AT)
+                        ?: UnixInstantDto(now()),
+                    label = newName,
+                    city = row.text(SvcPlace.Fields.CITY),
+                    countryCode = row.text(SvcPlace.Fields.COUNTRY_CODE),
+                    labelSource = LabelSource.USER,
+                    accuracyM = row.number(SvcPlace.Fields.ACCURACY_M).toInt(),
+                ),
+            ).fold(onSuccess = { true }, onFailure = { false })
+        } ?: false
+    }
+
+    /**
+     * Runs a write and folds a throw to `null` ("not stored"). ⚠ The Swift caller reaches these
+     * through a suspend bridge that declares no exception, where an escaped throw ends the process.
+     */
+    private suspend fun <T> writing(what: String, block: suspend () -> T?): T? =
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            println("[maps] $what failed: ${e::class.simpleName}: ${e.message}")
+            null
+        }
+
+    /** The whole stored row for [id], or `null`. Every field, because a re-record replaces the row. */
+    private suspend fun storedRow(id: String): Entity<out SvcPlace>? =
+        client.placeService.places.filter<SvcPlace> { placeId equalTo id }
+            .select { fields(*PLACE_ROW_FIELDS) }.getAll()
+            .fold(onSuccess = { it.toList() }, onFailure = { emptyList() })
+            .firstOrNull { it.getOptionalFieldValue<TString>(SvcPlace.Fields.PLACE_ID)?.get() == id }
+
+    // ⚠ Optional reads: another app's build may have written the row without a field this build
+    // knows (`Place.kt`, "Every one of them is nullable").
+    private fun Entity<out SvcPlace>?.text(field: String): String =
+        this?.getOptionalFieldValue<TString>(field)?.get().orEmpty()
+
+    private fun Entity<out SvcPlace>?.number(field: String): Long =
+        this?.getOptionalFieldValue<TInteger>(field)?.get() ?: 0L
+
     private fun placeInput(e: Entity<out SvcPlace>, roles: Map<String, String> = emptyMap()) = PlaceInput(
         id = e.getFieldValue<TString>(SvcPlace.Fields.PLACE_ID).get(),
         label = e.getFieldValue<TString>(SvcPlace.Fields.LABEL).get(),
@@ -146,6 +271,14 @@ class PlaceProjectionRepository(
         val PLACE_FIELDS = arrayOf(
             SvcPlace.Fields.PLACE_ID, SvcPlace.Fields.LAT_E7, SvcPlace.Fields.LNG_E7,
             SvcPlace.Fields.CAPTURED_AT, SvcPlace.Fields.LABEL,
+        )
+        /** Metres. What a pin put on a street map by hand is good to; see [addPlace]. */
+        const val PIN_ACCURACY_M = 10
+
+        val PLACE_ROW_FIELDS = arrayOf(
+            SvcPlace.Fields.PLACE_ID, SvcPlace.Fields.LAT_E7, SvcPlace.Fields.LNG_E7,
+            SvcPlace.Fields.CAPTURED_AT, SvcPlace.Fields.LABEL, SvcPlace.Fields.CITY,
+            SvcPlace.Fields.COUNTRY_CODE, SvcPlace.Fields.LABEL_SOURCE, SvcPlace.Fields.ACCURACY_M,
         )
         val PLACE_ROLE_FIELDS = arrayOf(
             SvcPlaceRole.Fields.PLACE_ID, SvcPlaceRole.Fields.ROLE, SvcPlaceRole.Fields.ROLE_SOURCE,

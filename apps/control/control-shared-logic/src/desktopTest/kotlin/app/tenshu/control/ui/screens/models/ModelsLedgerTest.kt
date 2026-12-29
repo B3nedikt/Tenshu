@@ -151,14 +151,15 @@ class ModelsLedgerTest {
         assertEquals(ModelSetup.Absent::class, f.row().setup::class)
 
         val answer = async { f.ledger.download("siglip") }
-        assertEquals(ModelSetup.Download(true, null, 383, null), f.row().setup.download)
+        // ⚠ Pressed Wi-Fi only (the default), and said so: what lets the row say it waits (§12.4).
+        assertEquals(ModelSetup.Download(false, null, 383, null), f.row().setup.download)
         assertFalse(answer.isCompleted, "answered before anything said the download was under way")
 
         f.calls.begin("siglip")
         settle()
         assertFalse(answer.isCompleted, "a stream that has not ticked says nothing yet")
         f.calls.tick("siglip", 100, total = 400)
-        assertEquals(ModelSetup.Download(true, 100, 400, null), f.row().setup.download)
+        assertEquals(ModelSetup.Download(false, 100, 400, null), f.row().setup.download)
         assertEquals(ModelActionResult.Accepted, answer.await())
 
         // A screen opened now.
@@ -375,7 +376,7 @@ class ModelsLedgerTest {
         settle()
 
         assertFalse(answer.isCompleted, "answered accepted on another model's tick")
-        assertEquals(ModelSetup.Download(true, null, 383, null), f.row("b").setup.download)
+        assertEquals(ModelSetup.Download(false, null, 383, null), f.row("b").setup.download)
         calls.running.getValue("b").complete(ModelDownloadOutcome.NoCatalog)
         assertEquals(ModelActionResult.Refused(ModelActionResult.Why.NoCatalog), answer.await())
     }
@@ -412,13 +413,19 @@ class ModelsLedgerTest {
         assertTrue(f.seen.drop(from).none { state -> state.removing.isEmpty() && (state.availability as ModelsAvailability.Listed).models.single().installed })
         assertEquals(emptyList(), calls.downloads)
 
-        // And the other way round: a model being downloaded is not removed under it.
+        // And the other way round: a model being downloaded is not removed under it. ⚠ OB-1: the
+        // download is ended first, and the removal runs once its call has ended.
+        calls.installed = ModelRead.Got(listOf(facts(version = 2)))
+        f.ledger.checkAgain()
         val download = async { f.ledger.download("siglip") }
         runCurrent()
-        assertEquals(ModelDeleteOutcome.Busy, f.ledger.delete("siglip"))
+        calls.cancelTaken = false
+        assertEquals(ModelDeleteOutcome.Busy, f.ledger.delete("siglip"), "a download the proxy would not end")
         assertEquals(listOf("siglip"), calls.deletions)
-        calls.running.getValue("siglip").complete(ModelDownloadOutcome.UnknownModel)
-        download.await()
+        calls.cancelTaken = true
+        assertEquals(ModelDeleteOutcome.Removed, f.ledger.delete("siglip"))
+        assertEquals(listOf("siglip", "siglip"), calls.deletions)
+        assertEquals(ModelActionResult.Refused(ModelActionResult.Why.Said(ModelSetup.DownloadSaid.Cancelled)), download.await())
 
         // ⚠⚠ A removal that takes long: the WAIT is bounded, the removal is not. Its caller is
         // told *still removing*, never *failed*; the row stays removing and still refuses a
@@ -781,5 +788,188 @@ class ModelsLedgerTest {
         assertEquals(ModelDeleteOutcome.StoreLockUnavailable, f.ledger.delete("siglip"))
         assertEquals(StoreReadOnly.LockUnavailable(), f.now.storeReadOnly)
         assertEquals(listOf("siglip", "siglip"), f.calls.deletions)
+    }
+
+    /** OB-1: the mobile-data choice is sent as pressed, and a queued press keeps its own to its start. */
+    @Test
+    fun eachDownloadIsAskedWithTheChoiceItWasPressedWith() = runTest {
+        val f = fixture(FakeModelCalls(available = ModelRead.Got(listOf(facts("a"), facts("b")))))
+        f.now
+        backgroundScope.launch { f.ledger.download("a", allowsCellular = true) }
+        runCurrent()
+        assertEquals(ModelActionResult.Accepted, f.ledger.download("b", allowsCellular = false))
+
+        f.calls.running.getValue("a").complete(ModelDownloadOutcome.Landed)
+        runCurrent()
+
+        assertEquals(false, f.row("b").setup.download?.allowsCellular, "the row carries its press's choice (§12.4)")
+        assertEquals(listOf("a" to true, "b" to false), f.calls.choices)
+    }
+
+    /**
+     * ⚠⚠ OB-1: a download outlives the process that started it. A ledger that starts after one
+     * joins it at its first read, **with the download's own choice** (the other would be refused),
+     * and its row is fetching; nobody pressed, so how it ends is the row's.
+     */
+    @Test
+    fun aDownloadUnderWayFromBeforeIsJoinedWithItsOwnChoice() = runTest {
+        val calls = FakeModelCalls(available = ModelRead.Got(listOf(facts("a"))))
+        calls.underWay = mapOf("a" to true)
+        val f = fixture(calls)
+
+        assertTrue(f.row("a").fetching, "a download under way is shown as one")
+        assertEquals(listOf("a" to true), calls.choices)
+        assertEquals(true, f.row("a").setup.download?.allowsCellular, "the joined download's own choice")
+
+        calls.running.getValue("a").complete(ModelDownloadOutcome.IntegrityFailed)
+        runCurrent()
+        assertEquals(ModelSetup.DownloadSaid.Failed(integrity = true), (f.row("a").setup as ModelSetup.Absent).last)
+
+        // A second read while it runs joins nothing twice.
+        calls.underWay = mapOf("a" to true)
+        f.ledger.checkAgain()
+        f.ledger.checkAgain()
+        runCurrent()
+        assertEquals(listOf("a" to true, "a" to true), calls.choices)
+    }
+
+    /** OB-1: a proxy that cannot say what is under way joins nothing, and shows nothing as fetching. */
+    @Test
+    fun anUnknownListJoinsNothing() = runTest {
+        val calls = FakeModelCalls(available = ModelRead.Got(listOf(facts("a"))))
+        calls.underWay = null
+        val f = fixture(calls)
+
+        assertFalse(f.row("a").fetching)
+        assertEquals(emptyList(), calls.choices)
+    }
+
+    /**
+     * OB-1: cancelling a running download is the proxy's to do; its call then ends *cancelled*,
+     * which the row says nothing of. A queued one is withdrawn here and never started; the proxy is
+     * asked too, since a queued model may be one joined while fetching there.
+     */
+    @Test
+    fun aCancelEndsARunningDownloadQuietlyAndWithdrawsAQueuedOne() = runTest {
+        val f = fixture(FakeModelCalls(available = ModelRead.Got(listOf(facts("a"), facts("b")))))
+        f.now
+        val pressed = async { f.ledger.download("a") }
+        runCurrent()
+        f.ledger.download("b")
+
+        assertEquals(ModelActionResult.Accepted, f.ledger.cancel("b"))
+        assertEquals(emptySet(), f.now.queued)
+        assertEquals(listOf("b"), f.calls.cancels)
+        assertEquals(listOf("a" to false), f.calls.choices, "a withdrawn press was started")
+
+        assertEquals(ModelActionResult.Accepted, f.ledger.cancel("a"))
+        runCurrent()
+        assertEquals(listOf("b", "a"), f.calls.cancels)
+        assertEquals(ModelActionResult.Refused(ModelActionResult.Why.Said(ModelSetup.DownloadSaid.Cancelled)), pressed.await())
+        assertFalse(f.row("a").fetching)
+        assertEquals(listOf("a"), f.calls.downloads, "the withdrawn press never started")
+        assertEquals(ModelActionResult.Accepted, f.ledger.cancel("a"), "nothing to cancel is what was asked for")
+    }
+
+    /** OB-1: a cancel the proxy did not take is said to have failed, never taken as done. */
+    @Test
+    fun aCancelTheProxyRefusedIsNotAccepted() = runTest {
+        val calls = FakeModelCalls(available = ModelRead.Got(listOf(facts("a"))))
+        calls.cancelTaken = false
+        val f = fixture(calls)
+        f.now
+        backgroundScope.launch { f.ledger.download("a") }
+        runCurrent()
+
+        assertEquals(ModelActionResult.Refused(ModelActionResult.Why.Unnamed), f.ledger.cancel("a"))
+        assertTrue(f.row("a").fetching)
+    }
+
+    /**
+     * ⚠⚠ Joining goes through `DownloadModel`, which starts a download where none is left. So a
+     * list asked for before the user cancelled must not start the model again when it answers.
+     */
+    @Test
+    fun aListAskedForBeforeACancelDoesNotStartTheModelAgain() = runTest {
+        val calls = FakeModelCalls(available = ModelRead.Got(listOf(facts("a"))))
+        val f = fixture(calls)
+        f.now
+        calls.underWay = mapOf("a" to false)
+        calls.underWayGate = CompletableDeferred()
+        backgroundScope.launch { f.ledger.checkAgain() }
+        runCurrent()
+
+        assertEquals(ModelActionResult.Accepted, f.ledger.cancel("a"))
+        calls.underWayGate!!.complete(Unit)
+        runCurrent()
+
+        assertEquals(emptyList(), calls.choices, "the cancelled model was asked for again")
+        assertFalse(f.row("a").fetching)
+    }
+
+    /** ⚠⚠ Joining keeps one call at a time: beside a running call, a download under way is queued. */
+    @Test
+    fun aDownloadUnderWayBesideARunningCallIsQueuedWithItsChoice() = runTest {
+        val calls = FakeModelCalls(available = ModelRead.Got(listOf(facts("a"), facts("b"))))
+        val f = fixture(calls)
+        f.now
+        backgroundScope.launch { f.ledger.download("a") }
+        runCurrent()
+
+        calls.underWay = mapOf("a" to false, "b" to true)
+        f.ledger.checkAgain()
+        runCurrent()
+        assertEquals(listOf("a" to false), calls.choices)
+        assertEquals(setOf("b"), f.now.queued)
+
+        calls.running.getValue("a").complete(ModelDownloadOutcome.Landed)
+        runCurrent()
+        assertEquals(listOf("a" to false, "b" to true), calls.choices)
+    }
+
+    /**
+     * ⚠⚠ A joined download that waits in the queue is fetching at the proxy all the same: its
+     * cancel is asked of the proxy, never only taken off the queue.
+     */
+    @Test
+    fun aCancelOfAJoinedQueuedDownloadReachesTheProxy() = runTest {
+        val calls = FakeModelCalls(available = ModelRead.Got(listOf(facts("a"), facts("b"))))
+        val f = fixture(calls)
+        f.now
+        backgroundScope.launch { f.ledger.download("a") }
+        runCurrent()
+        calls.underWay = mapOf("a" to false, "b" to true)
+        f.ledger.checkAgain()
+        runCurrent()
+        assertEquals(setOf("b"), f.now.queued)
+
+        assertEquals(ModelActionResult.Accepted, f.ledger.cancel("b"))
+
+        assertEquals(listOf("b"), calls.cancels)
+        assertEquals(emptySet(), f.now.queued)
+    }
+
+    /** A second press on a queued model with the other mobile-data choice is refused, as the proxy would. */
+    @Test
+    fun aQueuedModelRefusesAPressWithTheOtherChoice() = runTest {
+        val f = fixture(FakeModelCalls(available = ModelRead.Got(listOf(facts("a"), facts("b")))))
+        f.now
+        backgroundScope.launch { f.ledger.download("a") }
+        runCurrent()
+        assertEquals(ModelActionResult.Accepted, f.ledger.download("b", allowsCellular = false))
+
+        assertEquals(ModelActionResult.Refused(ModelActionResult.Why.OtherCellularChoice), f.ledger.download("b", allowsCellular = true))
+    }
+
+    /** A press with the other mobile-data choice is refused, never answered with the running call's answer. */
+    @Test
+    fun aPressWithTheOtherChoiceIsRefused() = runTest {
+        val f = fixture(FakeModelCalls(available = ModelRead.Got(listOf(facts("a")))))
+        f.now
+        backgroundScope.launch { f.ledger.download("a", allowsCellular = false) }
+        runCurrent()
+
+        assertEquals(ModelActionResult.Refused(ModelActionResult.Why.OtherCellularChoice), f.ledger.download("a", allowsCellular = true))
+        assertEquals(listOf("a" to false), f.calls.choices)
     }
 }

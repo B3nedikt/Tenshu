@@ -22,6 +22,7 @@ internal sealed record Strings
     public required string NotRunningBody { get; init; }
 
     public required string Synced { get; init; }
+    public required string UpdatePending { get; init; }
     public required string Syncing { get; init; }
     public required string Offline { get; init; }
     public required string ConsistencyWarning { get; init; }
@@ -50,6 +51,10 @@ internal sealed record Strings
     public required string PairingTitle { get; init; }
     public required string PairingBody { get; init; }
     public required string FenceBody { get; init; }
+    /// <summary>{0} the app's name (photos-feature-onboarding.md §25).</summary>
+    public required string FeatureSetupTitle { get; init; }
+    public required string FeatureSetupTitleUnnamed { get; init; }
+    public required string FeatureSetupBody { get; init; }
 
     public required string FileAdded { get; init; }
     public required string FolderAdded { get; init; }
@@ -74,6 +79,7 @@ internal sealed record Strings
         NotRunningBody = "Control isn't running. Open it to start syncing.",
 
         Synced = "Synced",
+        UpdatePending = "Synced. Some data is waiting for a Control update",
         Syncing = "Syncing…",
         Offline = "Offline",
         // ⚠ Not "Sync issue detected": every other signal can be green. One peer's signed clock did not line up.
@@ -104,6 +110,9 @@ internal sealed record Strings
         PairingTitle = "A device wants to join",
         PairingBody = "Open Control to review and approve.",
         FenceBody = "Tenshu Control on this PC is older than on your other devices, so new changes aren't arriving. Your files here are safe.",
+        FeatureSetupTitle = "{0} turned on features",
+        FeatureSetupTitleUnnamed = "An app turned on features",
+        FeatureSetupBody = "They are set up on this PC. Open Control to see them or turn them off.",
 
         FileAdded = "Added {0}",
         FolderAdded = "Added folder {0}",
@@ -129,6 +138,7 @@ internal sealed record Strings
         NotRunningBody = "Control läuft nicht. Öffne es, um zu synchronisieren.",
 
         Synced = "Synchronisiert",
+        UpdatePending = "Synchronisiert. Ein Teil der Daten wartet auf ein Control-Update",
         Syncing = "Synchronisiere…",
         Offline = "Offline",
         ConsistencyWarning = "Konsistenzwarnung",
@@ -156,6 +166,9 @@ internal sealed record Strings
         PairingTitle = "Ein Gerät möchte beitreten",
         PairingBody = "Öffne Control, um es zu prüfen und zu bestätigen.",
         FenceBody = "Tenshu Control auf diesem PC ist älter als auf deinen anderen Geräten, deshalb kommen neue Änderungen nicht an. Deine Dateien hier sind sicher.",
+        FeatureSetupTitle = "{0} hat Funktionen eingeschaltet",
+        FeatureSetupTitleUnnamed = "Eine App hat Funktionen eingeschaltet",
+        FeatureSetupBody = "Sie sind auf diesem PC eingerichtet. Öffne Control, um sie anzusehen oder auszuschalten.",
 
         FileAdded = "{0} hinzugefügt",
         FolderAdded = "Ordner {0} hinzugefügt",

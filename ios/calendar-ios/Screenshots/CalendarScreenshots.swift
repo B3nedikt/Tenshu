@@ -85,7 +85,7 @@ final class CalendarScreenshots: XCTestCase {
             let allow = springboard.buttons[l: "Allow"].firstMatch
             XCTAssertTrue(allow.waitForExistence(timeout: 15), "the notification permission alert")
             allow.tap()
-            XCTAssertTrue(reminders.waitForNonExistence(timeout: 15), "the reminders row stayed after Allow")
+            XCTAssertTrue(reminders.waitForNonExistence(timeout: 15), "the Turn on reminders button stayed after Allow")
         }
         settle(seconds: 2)
         shot("05-calendars")

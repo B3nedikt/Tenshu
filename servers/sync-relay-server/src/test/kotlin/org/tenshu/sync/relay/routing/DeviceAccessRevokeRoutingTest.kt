@@ -91,6 +91,7 @@ class DeviceAccessRevokeRoutingTest {
     private fun runCase(
         seedRealm: Boolean = true,
         admittedAt: HlcStamp? = null,
+        diskFloor: org.tenshu.sync.relay.storage.DiskFloor? = null,
         block: suspend Harness.() -> Unit,
     ) = testApplication {
         val realms = RealmStore().apply {
@@ -104,6 +105,7 @@ class DeviceAccessRevokeRoutingTest {
                 config = RelayConfig(devMode = false, bindHost = "127.0.0.1", port = 8080),
                 knownDevices = devices,
                 realmStore = realms,
+                diskFloor = diskFloor,
             )
         }
         Harness(devices, client).block()
@@ -174,6 +176,24 @@ class DeviceAccessRevokeRoutingTest {
         assertEquals(HttpStatusCode.OK, revoke(byMaster(memberA)).status)
         assertRevoked(memberA)
     }
+
+    /**
+     * ⚠⚠ The client sends removals in order and stops at the first `507`: a device the relay never had (a pairing nobody
+     * finished) must not hold up the stolen phone behind it. Past the allowance it is refused, never "applied" and not
+     * written down, or that device could be admitted later.
+     */
+    @Test
+    fun underHalfTheDiskFloor_aDeviceTheRelayNeverHad_waitsOnlyPastTheAllowance_everyOtherOneIsRemoved() =
+        runCase(diskFloor = org.tenshu.sync.relay.storage.DiskFloor(1, volumeBytes = { 0 })) {
+            assertEquals(HttpStatusCode.OK, revoke(byMaster("never-finished-pairing")).status)
+            assertTrue(devices.wasRemoved(realmId, "never-finished-pairing"))
+            repeat(org.tenshu.sync.relay.mailbox.MAX_REVOCATIONS_UNDER_HALF_THE_FLOOR - 1) { devices.recordRemoval(realmId, "made-up-$it") }
+            assertEquals(HttpStatusCode.InsufficientStorage, revoke(byMaster("made-up-device")).status)
+            assertFalse(devices.wasRemoved(realmId, "made-up-device"))
+            assertEquals(HttpStatusCode.OK, revoke(byMaster(memberA)).status)
+            assertRevoked(memberA)
+            assertEquals(HttpStatusCode.OK, revoke(byMaster(memberA)).status, "asked again")
+        }
 
     // ── staleness: the tombstone's rule ─────────────────────────────────────────────────────────
 

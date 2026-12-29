@@ -1,5 +1,7 @@
 package org.tenshu.sync.proxy
 
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.tenshu.core.common.util.IncrementalSha256
 import org.tenshu.core.common.util.toHexLower
 
@@ -27,6 +29,11 @@ import org.tenshu.core.common.util.toHexLower
  * the last can, and that is the reader producing a durable copy: when [expectedWholeFileHash] is
  * given, the chunks are folded as they first decrypt in order, and a last chunk that contradicts
  * the manifest fails the read and every read after it.
+ *
+ * ⚠⚠ **One read at a time.** A player keeps more than one request open on a handle (a file's index
+ * and its samples), and a read suspends while a chunk is fetched. Two reads inside each other
+ * would fold one chunk into the whole-file hash twice, failing a good file at its last chunk, and
+ * would change the cache under each other. [reads] is what prevents that.
  */
 internal class StreamingContentSession(
     private val decryptor: FileChunkDecryptor,
@@ -75,8 +82,10 @@ internal class StreamingContentSession(
      * it. Taking it here lets its copy be kept like any other (§3.6). A no-op for a file with bytes.
      */
     suspend fun takeEmptyFile() {
-        if (totalSize == 0L && copy != null) chunk(0)
+        if (totalSize == 0L && copy != null) reads.withLock { chunk(0) }
     }
+
+    private val reads = Mutex()
 
     override fun close() {
         copy?.abandon()
@@ -119,7 +128,11 @@ internal class StreamingContentSession(
      * chunk covering the range fails its per-chunk gate (tamper / missing blob) — the caller
      * surfaces that as a read error, never partial/forged bytes.
      */
-    override suspend fun readRange(offset: Long, length: Int): ByteArray? {
+    override suspend fun readRange(offset: Long, length: Int): ByteArray? = reads.withLock {
+        readRangeLocked(offset, length)
+    }
+
+    private suspend fun readRangeLocked(offset: Long, length: Int): ByteArray? {
         if (offset < 0L || length < 0) return null
         if (hasEnded()) {
             cache.clear()

@@ -1,0 +1,10 @@
+[Unit]
+Description=Nightly restore test of the Tenshu mail registry backup
+
+[Timer]
+# An hour after the backup, so it restores tonight's copy (and fails if there is none).
+OnCalendar=*-*-* 04:57:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

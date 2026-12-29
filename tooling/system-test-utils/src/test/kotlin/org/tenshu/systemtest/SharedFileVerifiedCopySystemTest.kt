@@ -50,6 +50,7 @@ import org.tenshu.sync.proxy.SharedRealmCleanupStep
 import org.tenshu.sync.removeSharedRealmMember
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -100,6 +101,34 @@ class SharedFileVerifiedCopySystemTest {
             assertNotNull(share.member.fileDatabase.readBytes(share.recordPath))
             share.dropRelayContent()
             assertContentEquals(payload, share.streamWhole())
+        }
+    }
+
+    /**
+     * `file-large-file-segments.md` §11.14's open check: a member streams a shared file stored as segments. The cut is
+     * one chunk, so the payload is three segments.
+     */
+    @Test
+    fun aSegmentedFile_isStreamedInOrder_acrossASegmentBoundary_andFromItsEnd(): Unit = runBlocking {
+        val cut = 2L * 1024 * 1024
+        withShare(cut = cut) { share ->
+            share.forgetCopy()
+            val sync = share.member.tenshuClient.syncService
+            assertContentEquals(payload, share.streamWhole(), "in order, from the relay, through every segment")
+
+            share.forgetCopy()
+            val handle = share.open()
+            try {
+                // A read that starts in one segment and ends in the next.
+                val across = (sync.readContentRange(handle, cut - 500, 1_000) as TResult.Success).value!!.get()
+                assertContentEquals(payload.copyOfRange((cut - 500).toInt(), (cut - 500).toInt() + across.size), across)
+                assertEquals(1_000, across.size, "one read, served from both segments")
+                // And the end first, as a player does: the last segment alone.
+                val tail = (sync.readContentRange(handle, payload.size - 100L, 100) as TResult.Success).value!!.get()
+                assertContentEquals(payload.copyOfRange(payload.size - 100, payload.size), tail)
+            } finally {
+                sync.closeContentStream(handle)
+            }
         }
     }
 
@@ -396,11 +425,12 @@ class SharedFileVerifiedCopySystemTest {
         assertTrue(member.notice(realmId)?.cleanedUp?.get() == true, "access never ended")
     }
 
-    private suspend fun withShare(block: suspend (Fixture) -> Unit) {
+    /** [cut]: where both devices cut content into segments (`file-large-file-segments.md`); the production cut when null. */
+    private suspend fun withShare(cut: Long? = null, block: suspend (Fixture) -> Unit) {
         val system = TestSystem.builder().stepped().build()
         try {
-            val owner = system.client("owner", TestClientRole.RealmHost)
-            val member = system.client("member", TestClientRole.RealmHost)
+            val owner = system.client("owner", TestClientRole.RealmHost, contentSegmentBytes = cut)
+            val member = system.client("member", TestClientRole.RealmHost, contentSegmentBytes = cut)
             owner.bootstrapAsHost(deviceName = "Owner")
             member.bootstrapAsHost(deviceName = "Member")
             block(establish(system, owner, member))

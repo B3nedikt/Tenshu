@@ -289,7 +289,9 @@ Stop / Resume control in the Synced Folders status row.
 drain stops the current upload at a chunk boundary (D2, ≤ `chunkTransferConcurrency × 2 MB` in
 flight) rather than after the whole file. On a 200 MB video that is the difference between Stop
 feeling instant and Stop meaning "in a few minutes". ⚠ The mechanism already existed; nothing had
-been wired to it.
+been wired to it. ⚠ Since [`file-remove-bg-upload-variants.md`](file-remove-bg-upload-variants.md)
+§9 the stop is the task's: `uploadForBackup` is a plain call inside the drain's task, and
+`awaitOrWireCancel` is gone.
 
 **Order matters in `stop()`**: persist the pause *first*, then cancel. Cancelling first races the
 trigger loop into starting the next drain before the gate can see the pause.

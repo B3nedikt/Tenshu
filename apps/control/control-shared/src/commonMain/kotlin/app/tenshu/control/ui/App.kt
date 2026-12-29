@@ -27,7 +27,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -38,6 +37,7 @@ import app.tenshu.control.data.LandingStateRepository
 import app.tenshu.control.data.PublisherClient
 import app.tenshu.control.epc.EpcPairingViewModel
 import app.tenshu.control.ui.navigation.Destination
+import app.tenshu.control.ui.navigation.rememberControlNavState
 import app.tenshu.control.ui.screens.apps.AppDetailScreen
 import app.tenshu.control.ui.screens.apps.AppDetailViewModel
 import app.tenshu.control.ui.screens.apps.AppsScreen
@@ -57,7 +57,11 @@ import app.tenshu.control.ui.screens.home.OfflineMapsSuggestion
 import app.tenshu.control.ui.screens.home.OfflineMapsSuggestionViewModel
 import app.tenshu.control.ui.screens.home.QuotaSoftLimitViewModel
 import app.tenshu.control.ui.screens.home.SchemaFenceBanner
+import app.tenshu.control.ui.screens.home.SchemaHoldRow
 import app.tenshu.control.ui.screens.home.SchemaFenceBannerViewModel
+import app.tenshu.control.ui.screens.home.SchemaHoldRowViewModel
+import app.tenshu.control.ui.screens.home.SignInEndedBanner
+import app.tenshu.control.ui.screens.home.SignInEndedViewModel
 import app.tenshu.control.ui.screens.home.RecoveryAffordance
 import app.tenshu.control.ui.screens.home.RecoveryAffordanceViewModel
 import app.tenshu.control.ui.screens.locked.LockedScreen
@@ -303,7 +307,7 @@ private fun AppContent(initialDestination: Destination) {
     val appLockController: app.tenshu.control.data.AppLockController = koinInject()
     val pendingPairingRequest by pairingMonitor.activeRequest.collectAsState()
     val pairingApprovalError by pairingMonitor.approvalError.collectAsState()
-    val backStack = remember { mutableStateListOf<Destination>(initialDestination) }
+    val backStack = rememberControlNavState(initialDestination).backStack
     val currentDestination = backStack.lastOrNull()
     val exitApp = rememberAppExit()
 
@@ -393,6 +397,8 @@ private fun AppContent(initialDestination: Destination) {
                     val affordanceVm = koinViewModel<RecoveryAffordanceViewModel>()
                     val quotaVm = koinViewModel<QuotaSoftLimitViewModel>()
                     val schemaFenceVm = koinViewModel<SchemaFenceBannerViewModel>()
+                    val schemaHoldVm = koinViewModel<SchemaHoldRowViewModel>()
+                    val signInEndedVm = koinViewModel<SignInEndedViewModel>()
                     val offlineMapsVm = koinViewModel<OfflineMapsSuggestionViewModel>()
                     val notificationsVm = koinViewModel<NotificationsViewModel>()
                     // Unread (not-yet-dismissed) drives the badge + pinned slot;
@@ -419,6 +425,11 @@ private fun AppContent(initialDestination: Destination) {
                             // everything else on this page from changing — a fenced device
                             // pulls nothing until Control is updated.
                             SchemaFenceBanner(viewModel = schemaFenceVm)
+                            SchemaHoldRow(viewModel = schemaHoldVm)
+                            SignInEndedBanner(
+                                viewModel = signInEndedVm,
+                                onSignIn = { backStack.add(Destination.FreeAccountSignup(signIn = true)) },
+                            )
                             RecoveryAffordance(
                                 viewModel = affordanceVm,
                                 onSavePhrase = {
@@ -503,7 +514,6 @@ private fun AppContent(initialDestination: Destination) {
                         // account card (with billing controls) replaces the synced one.
                         onSignIn = { backStack.add(Destination.FreeAccountSignup(signIn = true)) },
                         onGetMoreStorage = { backStack.add(Destination.AccountPicker) },
-                        onChangeIdentityMethod = { backStack.add(Destination.AccountPicker) },
                         onDisconnect = { backStack.add(Destination.DisconnectConfirm) },
                         onDeleteAccount = { backStack.add(Destination.AccountDeletion) },
                         // Same gate as the Subscribe CTA: no link to external payment in a store build.
@@ -857,11 +867,20 @@ private fun AppContent(initialDestination: Destination) {
                             backStack.clear()
                             backStack.add(Destination.Home)
                         },
-                        // Pushed, not replaced: verifying pops back to "You're set up" so the user
-                        // still leaves through Continue. ⚠ Straight to the OTP screen rather than
-                        // via AccountPicker — a first-run user turning on sync is not shopping for
-                        // a plan, and Free is what the picker would have sent them to anyway.
+                        // Each pushed, not replaced: finishing or cancelling pops back to this flow,
+                        // whose plan step then shows what the account it finds may buy.
                         onSignIn = { backStack.add(Destination.FreeAccountSignup()) },
+                        onSubscribe = { productId ->
+                            backStack.add(
+                                if (publisherClient.currentSessionToken() != null) {
+                                    Destination.Checkout(productId)
+                                } else {
+                                    // The session ended between the plans being shown and the tap.
+                                    Destination.FreeAccountSignup(thenCheckout = productId)
+                                },
+                            )
+                        },
+                        onHaveCode = { backStack.add(Destination.ReiKey) },
                     )
                 }
             }

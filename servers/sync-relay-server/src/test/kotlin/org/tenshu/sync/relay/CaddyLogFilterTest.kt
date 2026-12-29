@@ -94,6 +94,94 @@ class CaddyLogFilterTest {
         }
     }
 
+    /**
+     * ⚠⚠ **Every log Caddy writes is filtered**, the default logger (stdout, so `docker logs`)
+     * included: `reverse_proxy` logs a WARN carrying the whole request object, URI and headers,
+     * whenever a client drops a response half-way. A `log` with no `format filter` would write that
+     * object raw, which the route check above never sees, because it reads only the filters that exist.
+     * So: every `log` block holds a filter, and each filter deletes both addresses (behind the
+     * incident switch, whose default must stay `delete`), drops the source port and every request and
+     * response header, rewrites the URI, and rewrites the `error` field, whose Go text names the
+     * connection (`write tcp 172.18.0.3:443->203.0.113.4:51234: …`) outside the request object.
+     * ⚠ Response headers count in the default log too: the plain-HTTP redirect's access line lands
+     * there, and its `Location` repeats the whole URI with its query.
+     */
+    @Test
+    fun everyCaddyLogIsFiltered() {
+        val errors = listOf(
+            "writing: write tcp 172.18.0.3:443->203.0.113.4:51234: write: broken pipe",
+            "readfrom tcp [fdd0:d9b4:ef32:1::3]:443->[2001:db8:1:2::5]:40001: write: connection reset by peer",
+        )
+        for (caddyfile in caddyfiles + "servers/commerce-service/Caddyfile" + "deploy/ovh-mail/stack/Caddyfile") {
+            val text = repoFile(caddyfile).readLines().filterNot { it.trim().startsWith("#") }.joinToString("\n")
+            // A bare `log` (or `log <name>` with no block) turns on an access log with Caddy's default
+            // encoder, every address in it, and the block search below would never see it.
+            for (line in text.lines().filter { tokens(it.trim()).firstOrNull() == "log" }) {
+                assertTrue(line.trimEnd().endsWith("{"), "$caddyfile: `${line.trim()}` opens a log with no filter block")
+            }
+            val logs = blocks(text, Regex("""(?m)^\s*log(\s[^{\n]*)?\{"""))
+            assertTrue(logs.size >= 3, "$caddyfile: expected the default, error and access logs, found ${logs.size}")
+            assertTrue(Regex("""(?m)^\s*log default \{""").containsMatchIn(text), "$caddyfile: no `log default` block")
+            for ((index, log) in logs.withIndex()) {
+                val where = "$caddyfile, log #${index + 1}"
+                val filter = blocks(log, Regex("""format filter \{""")).singleOrNull() ?: fail("$where has no `format filter`")
+                for (rule in listOf(
+                    "request>headers delete", "request>remote_port delete", "resp_headers delete",
+                    "request>remote_ip {\$INCIDENT_IP_FILTER:delete}", "request>client_ip {\$INCIDENT_IP_FILTER:delete}",
+                    "request>uri ",
+                )) {
+                    assertTrue(rule in filter, "$where lacks `$rule`")
+                }
+                // The only `ip_mask` is the one the incident switch passes in; none is written down.
+                assertTrue("ip_mask" !in filter, "$where masks an address instead of deleting it")
+                val errorRule = filter.lineSequence().map { tokens(it.trim()) }
+                    .singleOrNull { it.firstOrNull() == "error" } ?: fail("$where does not rewrite the `error` field")
+                assertEquals("regexp", errorRule.getOrNull(1), "$where: `error` needs a regexp rule")
+                val (regex, replacement) = rule(repoFile(caddyfile), errorRule.drop(2))
+                for (error in errors) {
+                    val logged = regex.replace(error, replacement)
+                    for (address in listOf("203.0.113.4", "2001:db8:1:2::5", "51234", "40001")) {
+                        assertTrue(address !in logged, "$where logs `$logged`: the client's address survives")
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * ⚠⚠ **The incident switch is off unless an operator turns it on for one recreate.** Each compose
+     * file hands Caddy `INCIDENT_IP_FILTER` with `delete` as its default, so an unset or empty value
+     * logs no address; a different default here would log one on every box after the next deploy.
+     */
+    @Test
+    fun theIncidentSwitchDefaultsToDelete() {
+        for (compose in listOf(
+            "servers/sync-relay-server/docker-compose.yml",
+            "servers/commerce-service/docker-compose.yml",
+            "web/apex/docker-compose.yml",
+            "deploy/ovh-mail/stack/docker-compose.yml",
+            "deploy/scaleway-dev/stack/dev-overlay.yml",
+        )) {
+            val lines = repoFile(compose).readLines().filter { "INCIDENT_IP_FILTER" in it && !it.trim().startsWith("#") }
+            assertTrue(lines.isNotEmpty(), "$compose does not pass INCIDENT_IP_FILTER to Caddy")
+            for (line in lines) {
+                assertEquals("""INCIDENT_IP_FILTER: "${'$'}{INCIDENT_IP_FILTER:-delete}"""", line.trim(), compose)
+            }
+        }
+    }
+
+    /** Each brace-balanced block opened by [start], its body only. */
+    private fun blocks(text: String, start: Regex): List<String> = start.findAll(text).map { match ->
+        var depth = 1
+        var i = match.range.last + 1
+        while (depth > 0) {
+            if (i >= text.length) fail("unbalanced braces after `${match.value}`")
+            when (text[i]) { '{' -> depth++; '}' -> depth-- }
+            i++
+        }
+        text.substring(match.range.last + 1, i - 1)
+    }.toList()
+
     // --- the routes -------------------------------------------------------------------------
 
     private fun relayRouteTemplates(): Set<String> {

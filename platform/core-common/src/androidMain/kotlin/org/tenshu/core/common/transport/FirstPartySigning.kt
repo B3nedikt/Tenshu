@@ -10,14 +10,14 @@ import java.security.MessageDigest
  * merely took the package name (threat model T-C-20, T-C-19).
  *
  * A package name proves nothing on its own. Play keeps names unique, but a sideloaded app can claim
- * any name that is not installed yet. So an app counts as first-party only if it has one of the ten
- * names below **and** is signed by one of these:
+ * any name that is not installed yet. So an app counts as first-party only if it has one of the
+ * names below ([PACKAGES]) **and** is signed by one of these:
  *
  * - **that app's Play signing key** ([PLAY_SIGNING_CERT_SHA256]). Play generated a separate key for
  *   each app (`docs/how-to/android-release.md` "Which key signs what"). That is why a
  *   `protectionLevel="signature"` permission cannot work between them, and why `knownSigner`, which
  *   needs API 31 with minSdk at 24, cannot either.
- * - **the side-channel key** ([SIDE_CHANNEL_SIGNING_CERT_SHA256]): one key of ours for all ten apps,
+ * - **the side-channel key** ([SIDE_CHANNEL_SIGNING_CERT_SHA256]): one key of ours for every app here,
  *   signing every copy that does not come from Play (the APK download on tenshu.app, our own
  *   F-Droid repo). Pinned so apps from **different** channels admit each other: Play Control with a
  *   downloaded Drive, or the reverse. `null` until the key exists; while it is, nothing extra is
@@ -71,7 +71,7 @@ object FirstPartySigning {
 
     /**
      * The side-channel signing certificate, SHA-256, colon-separated like [PLAY_SIGNING_CERT_SHA256]
-     * (`docs/how-to/android-release.md` "The side-channel key"). The same for all ten apps.
+     * (`docs/how-to/android-release.md` "The side-channel key"). The same for every app here.
      *
      * ⚠⚠ **Only** the side-channel key's digest belongs here (created 2026-11-06 with
      * `scripts/android-release.sh --init-key --direct`; it lives in the maintainer's Keychain).
@@ -87,8 +87,23 @@ object FirstPartySigning {
     val SIDE_CHANNEL_SIGNING_CERT_SHA256: String? =
         "C4:D4:81:6E:D4:65:6D:59:3A:6B:FA:A6:ED:35:04:AE:C3:4B:95:C8:26:16:0B:CF:2B:C2:A5:77:3B:9D:AC:F3"
 
-    /** The ten first-party package names. */
-    val PACKAGES: Set<String> get() = PLAY_SIGNING_CERT_SHA256.keys
+    /**
+     * First-party apps built in this repository that **Play delivers to nobody**, so no Play key to
+     * pin: an internal app (`app.tenshu.mail.android`, `mail-private-email-service.md` §9 *No release
+     * work until parity*), whose Play listing only reserves the package name. One of these is admitted by the side-channel key or by being signed like
+     * the app asking, never by a Play key. So a debug build reaches a debug Control, and a Play
+     * Control refuses it unless it was signed with the side-channel key.
+     *
+     * ⚠⚠ This admits nothing a listed app is not already admitted by: the same two rules, minus the
+     * Play pin. When an app here gets a Play release sent for review, move it to [PLAY_SIGNING_CERT_SHA256] with its
+     * key (and the release doc's table), and take it out of here.
+     */
+    val UNLISTED_PACKAGES: Set<String> = setOf(
+        "app.tenshu.mail.android",
+    )
+
+    /** Every first-party package name: the Play-listed ones and [UNLISTED_PACKAGES]. */
+    val PACKAGES: Set<String> get() = PLAY_SIGNING_CERT_SHA256.keys + UNLISTED_PACKAGES
 
     /**
      * The decision itself, with the package manager's two answers passed in so it can be tested on
@@ -103,8 +118,9 @@ object FirstPartySigning {
         sharesSignerWithSelf: () -> Boolean,
         sideChannelDigest: String? = SIDE_CHANNEL_SIGNING_CERT_SHA256,
     ): Boolean {
-        val pinned = PLAY_SIGNING_CERT_SHA256[packageName] ?: return false
-        return hasPinnedCertificate(digestBytes(pinned)) ||
+        val pinned = PLAY_SIGNING_CERT_SHA256[packageName]
+        if (pinned == null && packageName !in UNLISTED_PACKAGES) return false
+        return (pinned != null && hasPinnedCertificate(digestBytes(pinned))) ||
             (sideChannelDigest != null && hasPinnedCertificate(digestBytes(sideChannelDigest))) ||
             sharesSignerWithSelf()
     }

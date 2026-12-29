@@ -2,6 +2,7 @@ package org.tenshu.sync.relay.auth
 
 import org.tenshu.core.common.util.HlcStamp
 import org.tenshu.sync.relay.mailbox.HlcTipRegistry
+import org.tenshu.sync.relay.mailbox.MAX_REVOCATIONS_UNDER_HALF_THE_FLOOR
 
 /**
  * Revoking a device, and forgetting what the relay held about its sync progress in the same step
@@ -44,6 +45,11 @@ class DeviceRevocation(
      * latest one (threat model T-K-02, *Amended 2026-11-25*).
      */
     private val pendingAdmittedAt: (ownerId: String, deviceId: String) -> HlcStamp? = { _, _ -> null },
+    /**
+     * Whether such an admission is queued at all. ⚠ Not the same question: the stamp is the approver's to leave out, and
+     * a removal of a device that is about to register must reach the ledger without one too.
+     */
+    private val isAdmissionQueued: (ownerId: String, deviceId: String) -> Boolean = { owner, device -> pendingAdmittedAt(owner, device) != null },
     // Last, so a trailing lambda at the call site stays the transaction.
     private val transaction: (() -> Unit) -> Unit = { it() },
 ) {
@@ -71,13 +77,26 @@ class DeviceRevocation(
         // strictly newer survives; an absent stamp on either side lets the revocation apply.
         val pending = pendingAdmittedAt(ownerId, deviceId)
         if (authoredAt != null && pending != null && authoredAt < pending) return false
+        // ⚠ Asked last: it can cost hundreds of signature checks, and only a realm past the cap needs the answer.
+        val queued = pending != null || knownDevices.getPublicKey(ownerId, deviceId) == null &&
+            knownDevices.hasRemovals(ownerId, DeviceRegistry.MAX_REMOVALS_OF_UNKNOWN_DEVICES) && isAdmissionQueued(ownerId, deviceId)
         var applied = false
         transaction {
-            applied = knownDevices.revokeIfNotStale(ownerId, deviceId, authoredAt)
+            applied = knownDevices.revokeIfNotStale(ownerId, deviceId, authoredAt, admissionQueued = queued)
             if (applied) forget(ownerId, deviceId)
         }
         return applied
     }
+
+    /**
+     * Whether removing [deviceId] may add a row while the disk has less than half its floor free: it is, was or is about to
+     * be in the realm, so it is no made-up id, or the realm has few removals on record
+     * ([MAX_REVOCATIONS_UNDER_HALF_THE_FLOOR], which says why they are taken at all).
+     */
+    fun mayRecordOnAFullDisk(ownerId: String, deviceId: String): Boolean =
+        !knownDevices.hasRemovals(ownerId, MAX_REVOCATIONS_UNDER_HALF_THE_FLOOR) ||
+            knownDevices.getPublicKey(ownerId, deviceId) != null || knownDevices.wasRemoved(ownerId, deviceId) ||
+            isAdmissionQueued(ownerId, deviceId)
 
     /** Shared-realm member removal: [DeviceRegistry.revoke] (no removal-ledger entry) plus the prune. */
     fun revokeMemberDevice(realmId: String, deviceId: String) {

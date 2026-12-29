@@ -54,15 +54,18 @@ internal class SearchImplementation : SyncOperationImplementation {
                 } else item
             } else item
 
-            val predicateResult = evaluateCallstack(
-                sessionContext = sessionContext,
-                contextData = elementWithContext as Composite,
-                callstack = predicateCallstack,
-                allowDeferring = false
-            )
+            // An element that is not the searched type is not tested, but is still descended into.
+            if (predicateAppliesTo(item, predicateCallstack, sessionContext)) {
+                val predicateResult = evaluateCallstack(
+                    sessionContext = sessionContext,
+                    contextData = elementWithContext as Composite,
+                    callstack = predicateCallstack,
+                    allowDeferring = false
+                )
 
-            if (predicateResult is TBoolean && predicateResult.get()) {
-                return Maybe.Some.create(sessionContext.context, item)
+                if (predicateResult is TBoolean && predicateResult.get()) {
+                    return Maybe.Some.create(sessionContext.context, item)
+                }
             }
 
             // Recursive walk into nested lists

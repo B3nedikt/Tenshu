@@ -57,7 +57,7 @@ set -u
 apt-get update -qq && apt-get install -y -qq \
   openjdk-17-jdk-headless openjdk-25-jdk-headless unzip || true
 
-# 2) Android SDK — the minimum for compileSdk 37.
+# 2) Android SDK — the minimum for compileSdk 37.2.
 export ANDROID_HOME=/opt/android-sdk
 export ANDROID_SDK_ROOT="$ANDROID_HOME"
 CLT="$ANDROID_HOME/cmdline-tools"
@@ -74,14 +74,14 @@ if [ ! -x "$CLT/latest/bin/sdkmanager" ]; then
 fi
 SDKM="$CLT/latest/bin/sdkmanager"
 yes | "$SDKM" --sdk_root="$ANDROID_HOME" --licenses >/dev/null 2>&1 || true
-# ⚠⚠ The platform package for compileSdk 37 is `platforms;android-37.0` — WITH the
+# ⚠⚠ The platform package for compileSdk 37.2 is `platforms;android-37.2` — WITH the
 # minor suffix. Google publishes minor platform revisions now (36.1, 37.0, 37.1, …)
 # and there is no bare `platforms;android-37`; asking for one gets a
 # `Warning: Failed to find package` that sdkmanager reports on stdout while still
 # exiting 0. That is exactly how this script sat installing android-36 against a
 # compileSdk-37 repo — so the verification block below exists, and is the point.
 "$SDKM" --sdk_root="$ANDROID_HOME" \
-  "platform-tools" "platforms;android-37.0" "build-tools;37.0.0" >/dev/null 2>&1 || true
+  "platform-tools" "platforms;android-37.2" "build-tools;37.0.0" >/dev/null 2>&1 || true
 
 # 3) Warm the Gradle wrapper distribution (the version is pinned in
 #    gradle/wrapper/gradle-wrapper.properties). `--version` fetches + unpacks the
@@ -155,7 +155,7 @@ fi
 missing=""
 [ -d /usr/lib/jvm/java-17-openjdk-amd64 ] || missing="$missing JDK-17"
 [ -d /usr/lib/jvm/java-25-openjdk-amd64 ] || missing="$missing JDK-25"
-[ -d "$ANDROID_HOME/platforms/android-37.0" ] || missing="$missing platforms/android-37.0"
+[ -d "$ANDROID_HOME/platforms/android-37.2" ] || missing="$missing platforms/android-37.2"
 [ -d "$ANDROID_HOME/build-tools/37.0.0" ] || missing="$missing build-tools/37.0.0"
 [ -f /root/.gradle/init.d/tenshu-maven-mirror.gradle ] || missing="$missing maven-mirror-init"
 command -v google-chrome-stable >/dev/null 2>&1 || missing="$missing google-chrome"
@@ -165,7 +165,7 @@ if [ -n "$missing" ]; then
   echo "!! Check the environment's allowed hosts (dl.google.com, maven.google.com) and"
   echo "!! re-run the setup script. See docs/how-to/claude-web-environment.md."
 else
-  echo "cloud-setup.sh: OK — JDK 17 + 25, Android platform 37.0, build-tools 37.0.0, Maven mirror, Chrome."
+  echo "cloud-setup.sh: OK — JDK 17 + 25, Android platform 37.2, build-tools 37.0.0, Maven mirror, Chrome."
 fi
 
 exit 0

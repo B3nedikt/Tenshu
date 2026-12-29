@@ -52,7 +52,20 @@ interface FileService : Service {
             // v4: `File.TextOcr` (`drive-content-search.md` §24.10), for v2's reason.
             // v5: `SharedFile.Thumbnails`, a named slot listing the thumbnail classes placed in the realm, plus
             // `ReadSharedThumbnail` (`drive-shared-placements.md` §11, PL1c). Fenced for the same reason as v3.
-            version = 5,
+            // v6: the four replace ops (`ReplaceFile`, `ReplaceSourceFile` and their background twins) take
+            // an optional `sourceModifiedAt`. An op's parameters are a positional composite, so even an optional
+            // one is a reshape; nothing stored moved (`drive-folder-upload.md` §9.5).
+            // v7: `SyncPolicy` descends from `PreferenceValue.ConstantRoot` and `PathSyncOverrideSet` carries
+            // `PreferenceValue`, which is how the preference slot admits them. A constant's parent is part of
+            // its pinned shape; no stored or sent byte moved (`core-schema-fence-relaxation.md` §3.9).
+            version = 7,
+            // API 8: the four background upload ops (`uploadFiles/bg`, `replaceFile/bg`,
+            // `sourceFileUpload/bg`, `sourceFileReplace/bg`) are gone
+            // (`file-remove-bg-upload-variants.md` R3). Nothing stored or synced moved, so the data
+            // version stays. ⚠ An op removed is a floor: an app built before folder upload and backup
+            // moved to the plain ops would call one this Control no longer has.
+            apiVersion = 8,
+            apiFloor = 8,
             relations = listOf(
                 serviceRelation(
                     id = Relations.DEFAULT_FILE_SYSTEM,

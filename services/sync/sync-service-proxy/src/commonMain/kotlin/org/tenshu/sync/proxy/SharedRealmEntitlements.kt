@@ -62,6 +62,8 @@ class CommerceRealmEntitlementIssuer(
     private val cryptoManager: SyncCryptoManager,
     private val sessionTokenProvider: () -> String?,
     private val nowMs: () -> Long,
+    /** Told the session token commerce answered with `401`, so whoever holds that sign-in can end it. */
+    private val onSessionRefused: suspend (String) -> Unit,
 ) : RealmEntitlementIssuer {
     override fun sessionMarker(): String? =
         sessionTokenProvider()?.takeIf { it.isNotBlank() }?.let { RealmAllowanceProof.sessionHash(it) }
@@ -125,6 +127,7 @@ class CommerceRealmEntitlementIssuer(
                 setBody(body)
             }
         }.getOrNull() ?: return null
+        if (response.status == HttpStatusCode.Unauthorized) onSessionRefused(sessionToken)
         if (response.status != HttpStatusCode.OK) return null
         return runCatchingCancellable {
             val minted = json.decodeFromString(RealmEntitlementResponseDto.serializer(), response.bodyAsText())

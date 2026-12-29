@@ -1,5 +1,8 @@
 package org.tenshu.sync.proxy
 
+import org.tenshu.core.common.content.contentSegmentBytes
+import org.tenshu.core.TenshuException
+import org.tenshu.sync.ReadNeedsUpdateError
 import org.tenshu.core.Composite
 import org.tenshu.core.Data
 import org.tenshu.core.common.parser.BinaryParser
@@ -9,6 +12,7 @@ import org.tenshu.core.common.proxy.RefusedFilePathException
 import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.SchemaRegistry
 import org.tenshu.core.common.schema.migration.PayloadUpcaster
+import org.tenshu.core.common.util.HlcStamp
 import org.tenshu.core.common.util.HLCManager
 import org.tenshu.core.time.HybridLogicalClock
 import org.tenshu.core.common.proxy.DELETE_CASCADE_SLICE_ROWS
@@ -33,7 +37,9 @@ import org.tenshu.identity.EntitlementUnverifiedError
 import org.tenshu.core.collection.list.toList
 import org.tenshu.sync.DeltaBatchPayload
 import org.tenshu.sync.DeleteBlock
+import org.tenshu.core.common.content.segmentContentId
 import org.tenshu.sync.FileContentManifestPayload
+import org.tenshu.sync.FileSegmentIndexPayload
 import org.tenshu.sync.SyncBlock
 import org.tenshu.sync.DataBlockPayload
 import org.tenshu.sync.common.BlockPayloadEnvelope
@@ -155,8 +161,15 @@ class SyncProcessor(
      * The shared realm this processor ingests, set exactly when [realmKeys] is: a processor holding a
      * realm's key always enforces that realm's [RealmWriteBoundary].
      */
-    realmId: String? = null,
-
+    private val realmId: String? = null,
+    /**
+     * Sets aside a block this build cannot read yet, or one of a held service
+     * (`core-schema-fence-relaxation.md` §4.3). `null` ingests every block that opens, as a
+     * processor built without one always did.
+     */
+    internal val schemaHold: SchemaHold? = null,
+    /** Where content is cut into segments; anything but the default is a test's. */
+    private val contentSegmentBytes: Long = sessionContext.context.contentSegmentBytes(),
 ) {
 
     init {
@@ -485,11 +498,11 @@ class SyncProcessor(
      * Also advances local HLC state — kept here so both the sync and
      * async ingest paths update the clock exactly once per block.
      */
-    private fun decryptAndParse(block: SyncBlock): Data? {
+    private fun decryptAndParse(block: SyncBlock, beforeParse: StampCheck? = null): Data? {
         // ⭐⭐ Open FIRST, observe after (`sync-envelope-authentication.md` §3.4). The envelope — and
         // so `block.hlc` — is authenticated only by a successful bound open; observing before it let a
         // relay drag every device's clock with a block that never decrypted.
-        val opened = openBoundPayload(block) ?: return null
+        val opened = openBoundPayload(block, beforeParse) ?: return null
         observe(block.hlc)
         return opened
     }
@@ -500,19 +513,37 @@ class SyncProcessor(
      * D-c rule. A wrong-key candidate that yields garbage is rejected at the stamp or parse and the
      * next is tried, exactly as before.
      */
-    private fun openBoundPayload(block: SyncBlock): Data? {
+    private fun openBoundPayload(block: SyncBlock, beforeParse: StampCheck? = null): Data? {
         if (block.encryptedPayload.get().isEmpty()) return null // body-dropped by the relay: not a forgery
         val keys = realmKeys ?: (syncManager.currentRealmContext()?.derivedKeys ?: return null)
         var anyOpened = false
-        fun tryKey(identityKey: ByteArray): Data? {
+        var refused = false
+        fun tryKey(identityKey: ByteArray, retiredCutoff: Long? = null): Data? {
             val plain = EnvelopeAuth.openSyncBlock(cryptoManager, block, identityKey) ?: return null
             anyOpened = true
+            beforeParse?.openedUnderAKey = true
+            // A retired key's block past its cutoff is rejected below whatever it says of itself.
+            // It is not judged first: its stamp would otherwise put it in the ledger, where a
+            // removed member's block could fence the realm.
+            if (retiredCutoff != null && block.hlc.physicalTime.get() >= retiredCutoff) return openAndParse(plain)
+            // The stamp is authentic once the bound open succeeded, and it is read before anything
+            // in the payload is: a block that is ahead of this build is not parsed at all.
+            if (beforeParse != null) {
+                val envelope = BlockPayloadEnvelope.open(plain) ?: return null
+                if (!beforeParse.judge(envelope)) {
+                    refused = true
+                    return null
+                }
+            }
             return openAndParse(plain)
         }
         tryKey(keys.sharedIdentityKey)?.let { return it }
+        if (refused) return null
         for (retired in realmRetiredKeys) {
-            val parsed = tryKey(retired.keys.sharedIdentityKey) ?: continue
             val cutoff = retired.retiredAtMs + RETIRED_KEY_SKEW_MS
+            val parsed = tryKey(retired.keys.sharedIdentityKey, retiredCutoff = cutoff)
+            if (refused) return null
+            parsed ?: continue
             // ⚠⚠ Every clock the payload will be merged at, not just the envelope's: a `DeltaBatchPayload`
             // applies each delta at its OWN inner HLC (`applyDeltaBatch`), so a removed member could
             // otherwise backdate the container and carry post-retirement deltas inside it — overwriting
@@ -572,7 +603,7 @@ class SyncProcessor(
      * no chains registered the stamp is not even parsed. A payload with no readable stamp is
      * still dropped like any other parse failure.
      */
-    private fun decryptAndParseCipher(cipher: ByteArray): Data? {
+    private fun decryptAndParseCipher(cipher: ByteArray, ahead: MutableSet<String>? = null): Data? {
         val keys = realmKeys ?: (syncManager.currentRealmContext()?.derivedKeys ?: return null)
         // ⚠ Content-plane manifest blobs only (no envelope, no HLC): the retired keyring is tried
         // without the D-c rule, which needs a block HLC to judge by.
@@ -587,13 +618,22 @@ class SyncProcessor(
             } catch (_: Exception) {
                 null
             } ?: return@firstNotNullOfOrNull null
-            openAndParse(decryptedData)
+            openAndParse(decryptedData, ahead)
         }
     }
 
     /** Envelope-open + parse a decrypted payload; `null` when either fails under this candidate key. */
-    private fun openAndParse(decryptedData: ByteArray): Data? {
+    private fun openAndParse(decryptedData: ByteArray, ahead: MutableSet<String>? = null): Data? {
         val opened = BlockPayloadEnvelope.open(decryptedData) ?: return null
+        // A read that asks why reads the stamp first: what is ahead of this build is named and
+        // not parsed, since its bytes mean something else under this build's schemas.
+        if (ahead != null) {
+            val services = schemaHold?.aheadOf(opened).orEmpty()
+            if (services.isNotEmpty()) {
+                ahead += services
+                return null
+            }
+        }
         return try {
             parsePayload(opened)
         } catch (_: Exception) {
@@ -648,21 +688,41 @@ class SyncProcessor(
      */
     suspend fun contentChunkRefs(contentId: String): List<String>? {
         val applier = manifestApplier ?: return null
-        val manifest = (fetchContentManifest(applier, contentId) as? ManifestLookup.Opened)?.manifest ?: return null
+        val manifest = when (val found = fetchContentManifest(applier, contentId)) {
+            is ManifestLookup.Opened -> found.manifest
+            // Segmented content has no chunks of its own, only its index at the manifest's address:
+            // each segment is content of its own id (`file-large-file-segments.md` §3.2).
+            is ManifestLookup.Segmented -> return emptyList()
+            else -> return null
+        }
         return runCatching { manifest.chunks.toList().map { it.ref.get() } }.getOrNull()
     }
 
     /** [cipher] opened as [contentId]'s manifest; `null` if unreadable or it names other content. */
-    private fun openContentManifest(cipher: ByteArray, contentId: String): FileContentManifestPayload? =
-        (decryptAndParseCipher(cipher) as? FileContentManifestPayload)?.ifManifestOf(contentId)
+    private fun openContentManifest(
+        cipher: ByteArray,
+        contentId: String,
+        ahead: MutableSet<String>,
+    ): ManifestLookup? = describing(decryptAndParseCipher(cipher, ahead), contentId)
+
+    /** [opened] as what describes [contentId]: its manifest, or the index of its segments. */
+    private fun describing(opened: Data?, contentId: String): ManifestLookup? = when (opened) {
+        is FileContentManifestPayload -> opened.ifManifestOf(contentId)?.let { ManifestLookup.Opened(it) }
+        is FileSegmentIndexPayload -> opened.ifIndexOf(contentId, contentSegmentBytes)?.let { ManifestLookup.Segmented(it) }
+        else -> null
+    }
 
     /** What [fetchContentManifest] found. */
     private sealed interface ManifestLookup {
         class Opened(val manifest: FileContentManifestPayload) : ManifestLookup
+        /** The content is stored as segments, and this is their index (`file-large-file-segments.md`). */
+        class Segmented(val index: FileSegmentIndexPayload) : ManifestLookup
         /** No manifest at any address: what a dangling reference, or an upload in flight, looks like. */
         data object Absent : ManifestLookup
         /** A manifest exists, and none this device holds a key for opens as [contentId]'s. */
         data object Refused : ManifestLookup
+        /** A manifest opened under a key here and is stamped ahead of this build: it waits for an update. */
+        class Ahead(val services: Set<String>) : ManifestLookup
     }
 
     /**
@@ -680,9 +740,10 @@ class SyncProcessor(
      */
     private suspend fun fetchContentManifest(applier: FileContentManifestApplier, contentId: String): ManifestLookup {
         var sawAny = false
+        val ahead = HashSet<String>()
         applier.fetchManifestCiphertext(contentId)?.let { cipher ->
             sawAny = true
-            openContentManifest(cipher, contentId)?.let { return ManifestLookup.Opened(it) }
+            openContentManifest(cipher, contentId, ahead)?.let { return it }
         }
         val current = realmKeys
         if (current != null) {
@@ -690,9 +751,12 @@ class SyncProcessor(
                 val ref = keyScopedManifestRefOf(contentId, manifestKeyTag(keys.sharedIdentityKey))
                 val cipher = applier.fetchCiphertext(ref) ?: continue
                 sawAny = true
-                openKeyScopedManifest(cipher, contentId, keys)?.let { return ManifestLookup.Opened(it) }
+                openKeyScopedManifest(cipher, contentId, keys, ahead)?.let { return it }
             }
         }
+        // ⚠ Before Absent and Refused: an ahead manifest is there and is this device's to read
+        // after an update, so it is neither repaired nor reported as "not synced".
+        if (ahead.isNotEmpty()) return ManifestLookup.Ahead(ahead)
         return if (sawAny) ManifestLookup.Refused else ManifestLookup.Absent
     }
 
@@ -701,13 +765,29 @@ class SyncProcessor(
         cipher: ByteArray,
         contentId: String,
         keys: SyncCryptoManager.DerivedKeys,
-    ): FileContentManifestPayload? {
+        ahead: MutableSet<String>,
+    ): ManifestLookup? {
         val plain = try {
             cryptoManager.decrypt(cipher, keys.sharedIdentityKey)
         } catch (_: Exception) {
             null
         } ?: return null
-        return (openAndParse(plain) as? FileContentManifestPayload)?.ifManifestOf(contentId)
+        return describing(openAndParse(plain, ahead), contentId)
+    }
+
+    /**
+     * Segment [index] of the content [segments] describes: its manifest, fetched at the segment's
+     * own id and taken only if it agrees with the index. `null` when it is not there, is ahead of
+     * this build, or disagrees.
+     */
+    private suspend fun segmentManifest(
+        applier: FileContentManifestApplier,
+        segments: FileSegmentIndexPayload,
+        index: Int,
+    ): FileContentManifestPayload? {
+        val lookup = fetchContentManifest(applier, segmentContentId(segments.fileId.get(), index))
+        if (lookup is ManifestLookup.Ahead) throw readNeedsUpdate(lookup.services)
+        return (lookup as? ManifestLookup.Opened)?.manifest?.let { segments.ifSegment(index, it) }
     }
 
     /**
@@ -742,6 +822,25 @@ class SyncProcessor(
             if (propertyId != null) contentRepair?.repair(entityId, propertyId, contentId)
             return
         }
+        if (lookup is ManifestLookup.Ahead) throw readNeedsUpdate(lookup.services)
+        if (lookup is ManifestLookup.Segmented) {
+            val segments = lookup.index
+            if (writeBoundary?.admitsManifest(entityId, segments.propertyId.get()) == false) return
+            applier.applyContent(
+                sessionContext = sessionContext,
+                content = FileContentManifestApplier.ContentToApply(
+                    contentId = contentId,
+                    propertyId = segments.propertyId.get(),
+                    totalSize = segments.totalSize.get(),
+                    wholeFileHash = segments.wholeFileHash.get(),
+                    partCount = segments.segments.toList().size,
+                    manifestOf = { index -> segmentManifest(applier, segments, index) },
+                ),
+                targetEntityHash = wireIds.of(entityId),
+                tombstoneRegistry = tombstoneRegistry,
+            )
+            return
+        }
         // ⚠ After the absent branch, so a manifest naming other content never reaches the repair.
         val manifest = (lookup as? ManifestLookup.Opened)?.manifest ?: return
         if (writeBoundary?.admitsManifest(entityId, manifest.propertyId.get()) == false) return
@@ -764,9 +863,30 @@ class SyncProcessor(
         propertyId: String,
         /** Keep a verified copy here if the stream is read whole (`drive-streaming-preview.md` §3.6). */
         keepAt: VerifiedCopyTarget? = null,
-    ): StreamingContentSession? {
+    ): ContentRangeSession? {
         val applier = manifestApplier ?: return null
-        val manifest = (fetchContentManifest(applier, contentId) as? ManifestLookup.Opened)?.manifest ?: return null
+        val lookup = fetchContentManifest(applier, contentId)
+        if (lookup is ManifestLookup.Ahead) throw readNeedsUpdate(lookup.services)
+        if (lookup is ManifestLookup.Segmented) {
+            val index = lookup.index
+            if (index.propertyId.get() != propertyId) return null
+            // ⚠ A segment a newer build wrote is a read that fails here, not "needs update": the
+            // stream is open by then, and its reads answer with bytes or nothing.
+            return applier.openSegmentedSession(
+                totalSize = index.totalSize.get(),
+                segmentCount = index.segments.toList().size,
+                segmentBytes = contentSegmentBytes,
+            ) { k ->
+                try {
+                    segmentManifest(applier, index, k)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    null
+                }
+            }
+        }
+        val manifest = (lookup as? ManifestLookup.Opened)?.manifest ?: return null
         if (manifest.propertyId.get() != propertyId) return null
         return applier.openStreamingSession(manifest, keepAt)
     }
@@ -794,7 +914,62 @@ class SyncProcessor(
      * unhandled manifest never crashes / misapplies.
      */
     fun processSyncBlock(block: SyncBlock) {
-        val payload = decryptAndParse(block) ?: return
+        ingest(block, replayHeld = null)
+    }
+
+    /**
+     * A ledger block handed back after an update (`core-schema-fence-relaxation.md` §4.4): the same
+     * ingest as a pull, judged against [held], the services that stay held behind the blocks the
+     * replay has already passed over. Returns what became of it and, when it stays, why.
+     */
+    internal fun replayHeldBlock(block: SyncBlock, held: Set<String>): Pair<SchemaHold.Replayed, Set<String>> =
+        ingest(block, replayHeld = held)
+
+    /**
+     * Asked of each block's stamp once a key has opened it and before its payload is parsed:
+     * [judge] returns whether to parse. [openedUnderAKey] reports whether any key opened it.
+     */
+    private class StampCheck(val judge: (BlockPayloadEnvelope.Opened) -> Boolean) {
+        var openedUnderAKey = false
+    }
+
+    /**
+     * A block fetched by id and not served by the pull (`EntitlementRecovery`): applied even
+     * while the realm is fenced, which is what lets a fenced device still renew what its pushes
+     * need. A block that is itself ahead of this build, or of a held service, is left for the pull.
+     */
+    internal fun processFetchedBlock(block: SyncBlock) {
+        ingest(block, replayHeld = schemaHold?.held(realmId).orEmpty())
+    }
+
+    private fun ingest(block: SyncBlock, replayHeld: Set<String>?): Pair<SchemaHold.Replayed, Set<String>> {
+        val hold = schemaHold
+        var aside: SchemaHold.StampVerdict.SetAside? = null
+        val check = hold?.let {
+            StampCheck { opened ->
+                val verdict = it.judgeStamp(realmId, opened, replaying = replayHeld != null)
+                if (verdict is SchemaHold.StampVerdict.SetAside) aside = verdict
+                verdict is SchemaHold.StampVerdict.Parse
+            }
+        }
+        val payload = decryptAndParse(block, check)
+        aside?.let {
+            if (replayHeld == null) hold?.setAside(realmId, block, it.services)
+            return SchemaHold.Replayed.STILL_HELD to it.services
+        }
+        if (payload == null) {
+            val opened = check == null || check.openedUnderAKey
+            return (if (opened) SchemaHold.Replayed.DONE else SchemaHold.Replayed.NOT_OPENED) to emptySet()
+        }
+        if (hold != null) {
+            // Nothing in the block is ahead, so it parsed. It still waits if it carries rows of a
+            // service that is held: those rows must not overtake the blocks already set aside.
+            val contained = hold.containedHeld(payload, replayHeld ?: hold.held(realmId))
+            if (contained.isNotEmpty()) {
+                if (replayHeld == null) hold.setAside(realmId, block, contained)
+                return SchemaHold.Replayed.STILL_HELD to contained
+            }
+        }
         when (payload) {
             is org.tenshu.sync.DataBlockPayload -> applyDataBlockPayload(payload, block)
             is DeltaBatchPayload -> applyDeltaBatch(payload, block)
@@ -804,6 +979,7 @@ class SyncProcessor(
             }
             else -> Unit
         }
+        return SchemaHold.Replayed.DONE to emptySet()
     }
 
     /**
@@ -860,14 +1036,78 @@ class SyncProcessor(
         entityWireId: String,
     ): StreamingContentSession? {
         val applier = manifestApplier ?: return null
+        val ahead = HashSet<String>()
         for (block in blocks) {
             if (block.targetEntityIdHash?.get() != entityWireId) continue
-            val payload = decryptAndParse(block)
+            val payload = when (val read = readOnDemand(block)) {
+                is OnDemandRead.Ahead -> {
+                    ahead += read.services
+                    continue
+                }
+                is OnDemandRead.Parsed -> read.payload
+                OnDemandRead.Unreadable -> continue
+            }
             if (payload is FileContentManifestPayload && payload.propertyId.get() == propertyId) {
                 return applier.openStreamingSession(payload)
             }
         }
+        // No manifest this build can read, and a block it cannot: that block may be the manifest.
+        if (ahead.isNotEmpty()) throw readNeedsUpdate(ahead)
         return null
+    }
+
+    /** What a read made at the user's request found in one block. */
+    private sealed interface OnDemandRead {
+        class Parsed(val payload: Data) : OnDemandRead
+
+        /** Stamped ahead of this build and not parsed, or it carries rows of a held service. */
+        class Ahead(val services: Set<String>) : OnDemandRead
+
+        /** No key opened it, or it is malformed: dropped. */
+        data object Unreadable : OnDemandRead
+    }
+
+    /**
+     * Open [block] for a read made at the user's request (`core-schema-fence-relaxation.md`
+     * §4.15). The stamp is read before the payload, as the pull reads it. A parsed payload that
+     * carries rows of a service held alone is refused too, so it cannot overtake that service's
+     * blocks in the ledger. ⚠ Nothing is set aside here: the pull owns the ledger, and it is
+     * served this block in its own order.
+     *
+     * A manifest is exempt from the held-service rule: the pull never applies one, so there is
+     * nothing for it to overtake, and the manifest fetched by content id is judged by its stamp
+     * alone. ⚠ A realm fenced as a whole does not stop a readable row here; only a hold does.
+     */
+    private fun readOnDemand(block: SyncBlock): OnDemandRead {
+        val hold = schemaHold
+        var ahead: Set<String> = emptySet()
+        val check = hold?.let {
+            StampCheck { opened ->
+                ahead = it.aheadOf(opened)
+                ahead.isEmpty()
+            }
+        }
+        val payload = decryptAndParse(block, check)
+        if (ahead.isNotEmpty()) return OnDemandRead.Ahead(ahead)
+        payload ?: return OnDemandRead.Unreadable
+        if (payload is FileContentManifestPayload) return OnDemandRead.Parsed(payload)
+        val contained = hold?.containedHeld(payload, hold.held(realmId)).orEmpty()
+        return if (contained.isEmpty()) OnDemandRead.Parsed(payload) else OnDemandRead.Ahead(contained)
+    }
+
+    private fun readNeedsUpdate(services: Set<String>): TenshuException =
+        TenshuException(ReadNeedsUpdateError.create(sessionContext.context, services))
+
+    /** What [processSyncBlockAsync] did with one block. */
+    sealed interface OnDemandOutcome {
+        /** Content of [propertyIds] was written: a manifest applied, or a property's value. */
+        class Content(val propertyIds: Set<String>) : OnDemandOutcome
+
+        /** Applied as a row, dropped, or unreadable. */
+        data object Other : OnDemandOutcome
+
+        /** Not applied: ahead of this build, or of a held service. */
+        class Ahead(val services: Set<String>) : OnDemandOutcome
     }
 
     /**
@@ -878,17 +1118,29 @@ class SyncProcessor(
     fun admitsContentStream(entityId: org.tenshu.core.entity.DataId, propertyId: String): Boolean =
         writeBoundary?.admitsManifest(entityId, propertyId) != false
 
-    suspend fun processSyncBlockAsync(block: SyncBlock) {
-        val payload = decryptAndParse(block) ?: return
+    suspend fun processSyncBlockAsync(block: SyncBlock): OnDemandOutcome {
+        val payload = when (val read = readOnDemand(block)) {
+            is OnDemandRead.Ahead -> return OnDemandOutcome.Ahead(read.services)
+            is OnDemandRead.Parsed -> read.payload
+            OnDemandRead.Unreadable -> return OnDemandOutcome.Other
+        }
         when (payload) {
-            is org.tenshu.sync.DataBlockPayload -> applyDataBlockPayload(payload, block)
-            is DeltaBatchPayload -> applyDeltaBatch(payload, block)
+            is org.tenshu.sync.DataBlockPayload -> {
+                applyDataBlockPayload(payload, block)
+                val written = payload.propertyId?.get()
+                if (!written.isNullOrEmpty()) return OnDemandOutcome.Content(setOf(written))
+            }
+            is DeltaBatchPayload -> {
+                applyDeltaBatch(payload, block)
+                val written = payload.deltas.toList().mapNotNullTo(HashSet()) { it.propertyId?.get()?.takeIf(String::isNotEmpty) }
+                if (written.isNotEmpty()) return OnDemandOutcome.Content(written)
+            }
             is FileContentManifestPayload -> {
-                val applier = manifestApplier ?: return
-                val targetEntityHash = block.targetEntityIdHash?.get() ?: return
+                val applier = manifestApplier ?: return OnDemandOutcome.Other
+                val targetEntityHash = block.targetEntityIdHash?.get() ?: return OnDemandOutcome.Other
                 if (writeBoundary != null) {
-                    val target = tombstoneRegistry.resolveDataId(targetEntityHash) ?: return
-                    if (!writeBoundary.admitsManifest(target, payload.propertyId.get())) return
+                    val target = tombstoneRegistry.resolveDataId(targetEntityHash) ?: return OnDemandOutcome.Other
+                    if (!writeBoundary.admitsManifest(target, payload.propertyId.get())) return OnDemandOutcome.Other
                 }
                 applier.apply(
                     sessionContext = sessionContext,
@@ -896,9 +1148,11 @@ class SyncProcessor(
                     targetEntityHash = targetEntityHash,
                     tombstoneRegistry = tombstoneRegistry
                 )
+                return OnDemandOutcome.Content(setOf(payload.propertyId.get()))
             }
             else -> Unit
         }
+        return OnDemandOutcome.Other
     }
 
     private fun applyDataBlockPayload(
@@ -1161,6 +1415,11 @@ class SyncProcessor(
             )
         } else {
             // Incoming is older or equal
+            if (existingHlc != null && hlc.compare(existingHlc) == 0) {
+                // The same write seen twice (a page pulled again after a crash, a ledger block
+                // replayed): there is nothing to lose to and nothing to merge.
+                return@transaction
+            }
             if (strategy == ConflictStrategy.Manual) {
                 println("SyncProcessor -> MANUAL CONFLICT detected for $dataId")
                 sessionContext.saveData(
@@ -1175,8 +1434,26 @@ class SyncProcessor(
             } else if (strategy == ConflictStrategy.Merge) {
                 // Not newer and a row is stored, so there is a last-ingested mark.
                 mergeOlderState(existingData!!, incomingData, hlc, lastIngested = existingHlc!!)
+            } else if (isUnseenWriteOfAnotherDevice(hlc, ingestedHlc)) {
+                sessionContext.proxy.observerRegistry.onIncomingWriteLost(
+                    existingData!!,
+                    incomingData,
+                    HlcStamp(hlc.physicalTime.get(), hlc.logicalCounter.get(), hlc.deviceId.get()),
+                )
             }
         }
+    }
+
+    /**
+     * Whether a block that lost against the stored row is a write this device had not seen when it made its own: it
+     * is another device's, and newer than anything taken in for the row. ⚠ So it lost against a local write, and not
+     * against a later one of its own writer's that a bystander took in first. ⚠⚠ This device's own older blocks come
+     * back from the relay and lose in the same way.
+     */
+    private fun isUnseenWriteOfAnotherDevice(hlc: HybridLogicalClock, ingestedHlc: HybridLogicalClock?): Boolean {
+        val own = syncManager.currentRealmContext()?.deviceId?.takeIf { it.isNotEmpty() } ?: return false
+        if (hlc.deviceId.get() == own) return false
+        return ingestedHlc == null || hlc.compare(ingestedHlc) > 0
     }
 
     /**
@@ -1430,5 +1707,10 @@ class SyncProcessor(
 /** A bound on [SyncProcessor]'s container walk: deeper than any real tree, and no cycle can spin it. */
 private const val MAX_CONTAINER_DEPTH = 256
 
-/** [SyncProcessor]'s backstop on one superseded reap: 640k units at the default slice, far past any folder. */
-private const val MAX_REAP_SLICES = 10_000
+/**
+ * [SyncProcessor]'s backstop on one superseded reap, far past any folder. ⚠ Counted in slices, and a
+ * slice that ends on its time limit may have reaped a single member: so the bound must hold even at
+ * one unit a slice, or a slow phone reaches the whole-reap fallback, whose one transaction outruns
+ * `HOLD_MAX` and fences the store this slicing exists to protect.
+ */
+private const val MAX_REAP_SLICES = 1_000_000

@@ -1,0 +1,98 @@
+# matter-server — the Matter controller sidecar beside `tenshu-hub`
+# (home-device-matter.md MT-D1: the JVM is the brain, radios and protocols
+# are sidecars — an upstream controller rather than a Matter stack of our own).
+# Install: docs/how-to/hub-pi-deploy.md §8.
+#
+# Assumes the pinned install of deploy/matter-server/ at /opt/matter-server
+# (`npm ci --ignore-scripts`), its storage on the encrypted sidecar volume,
+# and a dedicated `matter` user.
+#
+# ⚠ Unlike everything else on this node, this service LISTENS on the home
+# network: Matter devices report to their controller, and are found by mDNS.
+# That was accepted with four bounds (home-device-matter.md MT-D2), and this
+# unit is where three of them are enforced. Do not loosen a line below without
+# reading that decision and threat model §8.29.
+
+[Unit]
+Description=Matter controller (matter.js server, sidecar for the Tenshu Hub)
+Wants=network-online.target bluetooth.service
+After=network-online.target bluetooth.service
+# The encrypted disk with the fabric's root key and the Wi-Fi passphrase.
+RequiresMountsFor=/var/lib/tenshu-sidecars
+# The hub tolerates the sidecar being absent (it reconnects with backoff), so
+# this is an ordering hint, not a hard dependency.
+
+[Service]
+Type=simple
+User=matter
+Group=matter
+WorkingDirectory=/opt/matter-server
+Environment=NODE_ENV=production
+# Bluetooth through BlueZ over D-Bus. ⚠ Never the raw-HCI backend: it needs
+# privileges this unit must not have, and the install skips the native build
+# that would provide it.
+Environment=NOBLE_BINDINGS=dbus
+# A commissioning that failed can leave a half-open Bluetooth device behind in
+# BlueZ, and the next attempt then fails before it connects (MT-D6). Every
+# start clears what is not paired; `tenshu-hub matter pair` tells the operator
+# to restart this unit after a failure.
+ExecStartPre=-/opt/matter-server/forget-unpaired-bluetooth.sh
+# --listen-address is the WebSocket the hub talks to: loopback only, with no
+#   dashboard on it. It is unauthenticated; anything that reaches it controls
+#   every device.
+# --dcl-offline: attestation is checked against the certificates the package
+#   ships. Nothing is fetched from the CSA's ledger.
+# --disable-ota: this node pushes no firmware to devices.
+ExecStart=/usr/bin/node /opt/matter-server/node_modules/.bin/matter-server \
+    --storage-path /var/lib/tenshu-sidecars/matter \
+    --listen-address 127.0.0.1 --port 5580 \
+    --disable-dashboard \
+    --bluetooth-adapter 0 \
+    --dcl-offline --disable-ota \
+    --default-fabric-label Tenshu \
+    --log-level info
+Restart=always
+RestartSec=10s
+
+# ---- Bound 1: the wired interface only -----------------------------------
+# The server's own interface setting only picks where link-local traffic goes;
+# it does not restrict what is bound, so the restriction is made here.
+# ⚠ Name YOUR wired interface in BOTH lines (`ip -br link`): with a wrong name
+# the service starts and reaches nothing. ⚠ systemd applies this line and the
+# address lines below with BPF; where it cannot, it logs a warning and starts
+# the service UNRESTRICTED. hub-pi-deploy.md §8.3 has the check.
+Environment=PRIMARY_INTERFACE=eth0
+RestrictNetworkInterfaces=lo eth0
+
+# ---- Bound 2: the home network and nothing else --------------------------
+# The server picks its Matter port at random and has no switch for its TCP
+# listener (bound 3 could not be had), so the limit is on addresses rather
+# than ports, for traffic in both directions: loopback, link-local, multicast
+# (mDNS), and the private ranges. No route to or from the internet — which is
+# also what holds --dcl-offline and --disable-ota to their word.
+IPAddressDeny=any
+IPAddressAllow=localhost link-local multicast
+IPAddressAllow=10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 fc00::/7
+
+# ---- Bound 4: a process that can touch its storage and nothing else ------
+# ⚠ The fabric's ROOT KEY and the household's WI-FI PASSPHRASE live in the
+# storage path. Same at-rest class as the Zigbee network key: an encrypted
+# disk mounted before the first start (hub-pi-deploy.md §8.2).
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ReadWritePaths=/var/lib/tenshu-sidecars/matter
+# IP, the D-Bus socket, and netlink (interface enumeration). No AF_BLUETOOTH:
+# the raw-HCI path is closed here as well.
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+CapabilityBoundingSet=
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

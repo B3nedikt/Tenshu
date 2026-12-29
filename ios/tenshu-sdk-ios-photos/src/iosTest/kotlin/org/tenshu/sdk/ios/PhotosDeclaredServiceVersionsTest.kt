@@ -46,8 +46,9 @@ class PhotosDeclaredServiceVersionsTest {
             inferenceRoot = replica + "-inference",
         ).koin
         assertDeclaresPinnedServiceVersions("Photos", koin)
-        // D6: every runtime but Drive's binds the base reader, which has no PhotoKit in it.
-        assertSame<IosUploadSourceReader>(IosFileUploadSource, koin.get())
+        // D6: Photos backs up the photo library while Drive is not on the iPhone, so it binds the
+        // PhotoKit-capable reader, as Drive does (`photos-ios-standalone-library.md` §6).
+        assertSame<IosUploadSourceReader>(IosPhotoUploadSource, koin.get())
         // §3.3: the Face ID realm unlock is Control's alone (P3).
         assertNull(koin.getOrNull<BiometricUnlockDelegate>(), "Photos' graph binds a BiometricUnlockDelegate")
     }

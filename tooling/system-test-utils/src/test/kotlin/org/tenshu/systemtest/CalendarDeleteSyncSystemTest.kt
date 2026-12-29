@@ -173,6 +173,7 @@ class CalendarDeleteSyncSystemTest {
             client = phone.tenshuClient,
             deviceIdentity = CalendarDeviceIdentity { phone.syncManager.currentDeviceId },
             reachability = null /* test: no reachability engine */,
+            held = { false } /* test: nothing is held */,
         )
         val standup = imported("standup", rule = WEEKLY)
         val moved = imported("standup", start = "2026-07-08T11:00", recurrenceId = MOVED)

@@ -84,11 +84,21 @@ interface MembershipRegistry : OwnerScopedStore {
      * Append a master-signed revocation. The caller verifies the master
      * signature against the realm's `masterPublicKey` **before** appending;
      * the store is a plain ledger.
+     *
+     * Answers `false`, having stored nothing, when the realm already has [maxOnRecord] others: the signer
+     * picks the key, and the relay creates a realm for anybody (T-R-19). ⚠⚠ Never for an authority with a device admitted
+     * here: a stolen owner device could otherwise fill the list, and the owner could remove nobody from the folder again.
      */
-    fun appendRevocation(record: RevocationRecord)
+    fun appendRevocation(record: RevocationRecord, maxOnRecord: Int = MAX_REVOCATIONS_PER_REALM): Boolean
 
     /** The revocation list for [realmId] (empty if none). */
     fun revocations(realmId: String): List<RevocationRecord>
+
+    /**
+     * The revocation of one member authority, or null. ⚠ What a route that names an authority asks, rather than
+     * filtering [revocations]: `/sync/realm-member/standing` takes no credential, and must not read a whole realm's list.
+     */
+    fun revocationOf(realmId: String, memberAuthorityPublicKey: ByteArray): RevocationRecord?
 
     /** Total revocation records held (test/diagnostics hook). */
     fun recordCount(): Int

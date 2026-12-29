@@ -2022,7 +2022,7 @@ itself on a phone whose Control is not set up.
 
 ### 19.5 Out of scope, deliberately
 
-- The grants UI on iOS — `MiaSettingsView` is still "Coming soon", so on an iPhone the grants
+- The grants UI on iOS — `MiaSettingsView` has no grant switches, so on an iPhone the grants
   are whatever another device set.
 - Citation taps — `MiaSurface` passes no opener; the rows are inert rather than failing.
 - Durable history (MQ-D8), visual search (no model backend on iOS), any action.

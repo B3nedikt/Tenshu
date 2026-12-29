@@ -12,6 +12,8 @@ import org.tenshu.mail.MailLabel
 import org.tenshu.mail.MailMessage
 import org.tenshu.mail.MailMessageValues
 import org.tenshu.mail.MailOrigin
+import org.tenshu.mail.MailSecurity
+import org.tenshu.mail.MailParty
 import org.tenshu.mail.MailService
 import org.tenshu.mail.applyMailLabel
 import org.tenshu.mail.common.importedMailContentId
@@ -98,6 +100,7 @@ class MailRereadTest {
         subject: String? = null,
         html: String? = null,
         sentAt: Long? = null,
+        change: (MailMessageValues) -> MailMessageValues = { it },
     ): String {
         val messageId = importedMailMessageId(raw)
         val mime = MailMime.read(raw)
@@ -116,7 +119,7 @@ class MailRereadTest {
                 // Dated by the file, as the import dates it, unless the test says otherwise.
                 MailMessageValues(messageId = messageId, threadId = messageId, origin = MailOrigin.RECEIVED, sentAtEpochMs = at, receivedAtEpochMs = at, folder = MailFolder.ARCHIVE)
             },
-        ).let { if (subject != null) it.copy(subject = subject) else it }
+        ).let { if (subject != null) it.copy(subject = subject) else it }.let(change)
         proxy.sessionContext.saveData(MailMessage.create(proxy.sessionContext.context, values))
         return messageId
     }
@@ -193,6 +196,26 @@ class MailRereadTest {
         assertEquals(importedMailContentId(id, 2), alice.message(id).contentId)
         val body = alice.piecesOf(id).single { it.kind.get() == MailAttachment.Kind.BODY }
         assertEquals("<p>Bis bald, Ana</p>", alice.bytesOf(body)!!.decodeToString())
+    }
+
+    /** ⚠⚠ The row does not say which domain a pass is for, so it cannot follow the message to another sender. */
+    @Test
+    fun aDmarcPass_staysOnlyWithTheSenderItWasStoredWith() = runTest {
+        val pass = MailSecurity.ofEdge(spf = "pass", dkim = "pass", dmarc = "pass", arc = "none")
+        for (misreadSender in listOf(false, true)) {
+            val alice = device(readerVersion = 2)
+            val id = alice.importedByVersion1(letter, subject = MISREAD) { row ->
+                val parties = if (misreadSender) row.parties.map { if (it.role == MailParty.Role.FROM) it.copy(address = "mallory@evil.example") else it } else row.parties
+                row.copy(parties = parties, security = pass)
+            }
+
+            ok(alice.service().syncMail(), "syncMail")
+
+            val after = alice.message(id)
+            assertEquals("Grüße", after.subject)
+            assertEquals(!misreadSender, MailSecurity.isVerifiedSender(after.security))
+            assertEquals("pass", MailSecurity.edgeResultsOf(after.security)["spf"], "the other results stay")
+        }
     }
 
     /** Undated, the message was dated by each import's clock, which two devices do not share. */

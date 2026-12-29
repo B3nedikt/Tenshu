@@ -1,5 +1,6 @@
 package app.tenshu.control.ui.screens.data
 
+import app.tenshu.ui.chrome.AppDialog
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,7 +15,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -242,10 +242,10 @@ private fun DeleteAllConfirmDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    AppDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(Res.string.data_delete_dialog_title, typeName)) },
-        text = { Text(stringResource(Res.string.data_delete_dialog_body, typeName)) },
+        title = stringResource(Res.string.data_delete_dialog_title, typeName),
+        content = { Text(stringResource(Res.string.data_delete_dialog_body, typeName)) },
         confirmButton = {
             TextButton(onClick = onConfirm) {
                 Text(

@@ -30,6 +30,7 @@ import { basename, dotSegmentMessage, formatBytes, formatDate, hasDotSegment, is
 import { defaultDescending, type ListingPrefs, type SortKey } from '../lib/listingPrefs'
 import { useListingPrefs } from '../lib/deviceSettings'
 import { queryKeys } from '../lib/queryKeys'
+import { archiveName, downloadArchive } from '../lib/downloadArchive'
 import { downloadFile } from '../lib/downloadFile'
 import { Breadcrumbs } from './Breadcrumbs'
 import { ConfirmDialog, PromptDialog } from './Dialog'
@@ -348,13 +349,25 @@ export function FileBrowser({
     return null
   }
 
+  // One plain file saves as itself. A folder, or more than one file, saves as one zip: a save
+  // dialog per file was the old shape, and inside the apex not even that is on offer.
+  // ⚠ One at a time: inside the apex an archive is built in memory, and a second click would
+  // build a second one beside it.
+  const downloading = useRef(false)
   async function download(paths: readonly string[]) {
-    for (const target of paths) {
-      const problem = await downloadFile(target)
-      if (problem) {
-        setNotice(problem)
-        return
-      }
+    const chosen = entries.filter((entry) => paths.includes(entry.path))
+    if (chosen.length === 0 || downloading.current) return
+    const only = chosen.length === 1 ? chosen[0] : undefined
+    // Said before any save dialog: there is nothing to put in an archive.
+    if (only && isFolder(only) && only.itemCount === 0) return setNotice(t('browser.empty'))
+    downloading.current = true
+    setNotice(null)
+    try {
+      const problem =
+        only && !isFolder(only) ? await downloadFile(only.path) : await downloadArchive(chosen, archiveName(chosen))
+      if (problem) setNotice(problem)
+    } finally {
+      downloading.current = false
     }
   }
 
@@ -382,7 +395,7 @@ export function FileBrowser({
     }
     return [
       { label: t('common.open'), shortcut: '↵', onSelect: () => open(entry) },
-      ...(folder ? [] : [{ label: t('common.download'), onSelect: () => void download([entry.path]) }]),
+      { label: t('common.download'), onSelect: () => void download([entry.path]) },
       { label: folder ? t('browser.shareFolder') : t('common.share'), groupStart: true, onSelect: () => share(entry) },
       { label: t('common.move'), groupStart: true, onSelect: () => setMover({ sources: [entry.path] }) },
       { label: t('common.rename'), shortcut: 'F2', onSelect: () => setAction({ type: 'rename', entry }) },
@@ -763,9 +776,7 @@ export function FileBrowser({
           <span className="font-medium">{t('browser.selected', { count: selected.size })}</span>
           {selectedBytes > 0 && <span className="text-text-3">· {formatBytes(selectedBytes)}</span>}
           <div className="ml-auto flex items-center gap-1">
-            {selectedEntries.every((entry) => !isFolder(entry)) && (
-              <BarButton onClick={() => void download([...selected])}>{t('common.download')}</BarButton>
-            )}
+            <BarButton onClick={() => void download([...selected])}>{t('common.download')}</BarButton>
             <BarButton onClick={() => setMover({ sources: [...selected] })}>{t('common.move')}</BarButton>
             <BarButton danger onClick={() => setAction({ type: 'deleteMany', paths: [...selected] })}>
               {t('common.delete')}

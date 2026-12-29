@@ -109,6 +109,13 @@ tasks.withType<Test>().configureEach {
         "Caddyfile",
         "../../web/apex/Caddyfile",
         "../../deploy/scaleway-dev/stack/Caddyfile",
+        // CaddyLogFilterTest.everyCaddyLogIsFiltered also checks commerce's; ComposeClientAddressTest
+        // reads the compose file of every stack that publishes ports.
+        "../commerce-service/Caddyfile",
+        "../commerce-service/docker-compose.yml",
+        "../../deploy/ovh-mail/stack/docker-compose.yml",
+        // RestoredSnapshotTest runs the SQL in it.
+        "../../deploy/scaleway-relay/backup-relay-db.sh",
         "../../web/apex/src/RuntimeApp.tsx",
         // RelayMigrationVersionDerivationTest runs the reset script's version parser.
         "../../deploy/lib/migration-max-version.sh",

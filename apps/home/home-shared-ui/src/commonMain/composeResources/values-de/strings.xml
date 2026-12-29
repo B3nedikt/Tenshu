@@ -29,6 +29,11 @@
 
     <string name="home_device_power">Ein/Aus</string>
     <string name="home_device_brightness">Helligkeit</string>
+    <string name="home_device_light_white">Weiß</string>
+    <string name="home_device_light_color">Farbe</string>
+    <string name="home_device_white_tone">Weißton, warm bis kalt</string>
+    <string name="home_device_color_hue">Farbton</string>
+    <string name="home_device_color_saturation">Farbstärke</string>
     <string name="home_device_command_failed">Das hat nicht funktioniert – das Gerät ist möglicherweise nicht erreichbar.</string>
     <string name="home_device_command_unconfirmed">Noch keine Antwort vom Hub. Der Befehl kann trotzdem noch ausgeführt werden.</string>
     <string name="home_device_command_dismiss">Schließen</string>

@@ -96,6 +96,37 @@ suspend fun HomeDeviceService.setDeviceLevel(
 )
 
 /**
+ * Sets [targetDeviceId]'s white tone to [mireds]
+ * ([DeviceCommand.VERB_SET_COLOR_TEMP]; the light keeps to its own range).
+ */
+suspend fun HomeDeviceService.setDeviceColorTemp(
+    targetDeviceId: String,
+    mireds: Int,
+    commandId: String = generateId(),
+): TResult<Data?> = issueDeviceCommand(
+    commandId = commandId,
+    targetDeviceId = targetDeviceId,
+    verb = DeviceCommand.VERB_SET_COLOR_TEMP,
+    argValue = mireds.coerceIn(DeviceCommand.MIN_COLOR_TEMP_MIREDS, DeviceCommand.MAX_COLOR_TEMP_MIREDS).toString(),
+)
+
+/**
+ * Sets [targetDeviceId]'s colour ([DeviceCommand.VERB_SET_COLOR]): [hue] in
+ * degrees, [saturation] in percent.
+ */
+suspend fun HomeDeviceService.setDeviceColor(
+    targetDeviceId: String,
+    hue: Int,
+    saturation: Int,
+    commandId: String = generateId(),
+): TResult<Data?> = issueDeviceCommand(
+    commandId = commandId,
+    targetDeviceId = targetDeviceId,
+    verb = DeviceCommand.VERB_SET_COLOR,
+    argValue = DeviceCommand.colorArg(hue, saturation),
+)
+
+/**
  * Opens [bridgeId]'s pairing window for [seconds] (HD-2 "Add device"):
  * a [DeviceCommand.VERB_PERMIT_JOIN] addressed to the **bridge row**
  * ([HomeDevice.CAP_PERMIT_JOIN] advertises which rows accept it).

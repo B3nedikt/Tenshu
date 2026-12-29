@@ -48,7 +48,7 @@ import java.io.File
 
 // Fit desktop entry point (docs/proposals/fit-app.md). Desktop has no Android
 // ViewModelStore / SavedState infra, so we provide them manually (same shims as
-// :timeline-desktop) before wrapping in TenshuTheme { App(openTargets = GlobalContext.get().get<OpenTargetInbox>().targets) }. The default window is
+// :timeline-desktop) before wrapping in TenshuTheme { App(openTargets = koin.get<OpenTargetInbox>().unhandledTargets) }. The default window is
 // phone-portrait-ish — the design's primary frame is 412 px — but resizing exercises
 // the nav-rail / drawer branches of AdaptiveNavScaffold.
 //
@@ -88,7 +88,10 @@ fun main() {
             ) {
                 TenshuTheme {
                     UpgradedAppNotice(onExit = ::exitApplication) {
-                        App()
+                        // ⚠⚠ The whole receiving half (`control-cross-app-open.md` §5n). ⚠ Not `targets`:
+                        // App's collector restarts whenever a Control wall lifts, and a replayed target
+                        // would replace the back stack it kept across the wall.
+                        App(openTargets = koin.get<OpenTargetInbox>().unhandledTargets)
                     }
                 }
             }

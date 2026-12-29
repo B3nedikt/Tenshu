@@ -1,9 +1,5 @@
 package app.tenshu.fit.di
 
-import java.io.File
-import org.tenshu.core.common.storage.DesktopAppPaths
-import app.tenshu.mapregion.app.JvmRegionBundleStager
-import app.tenshu.mapregion.app.RegionBundleStager
 import org.koin.core.module.Module
 import org.koin.core.qualifier.named
 import org.koin.dsl.module
@@ -51,13 +47,9 @@ val platformClientModule: Module = module {
 
     single<List<ModuleConfiguration>>(named("platformSchemaConfigs")) { emptyList() }
 
-    // Desktop staging dir (the schematic basemap ignores it today, but the store is built so the
-    // swap is ready when MapLibre's desktop offline path lands — §9 impl notes).
-    // ⚠ Under DesktopAppPaths.root() — the App Group container on a packaged Mac — never a
-    // hard-coded ~/.tenshu, which a packaged build must not touch.
-    single<RegionBundleStager> {
-        JvmRegionBundleStager(File(DesktopAppPaths.root(), "fit/map-regions"))
-    }
+    // ⚠⚠ No `RegionBundleStager` on the desktop: an installed region is read in place through Control,
+    // never copied into the app (`maps-region-delivery.md` §7.2). A copy an older build staged under
+    // `fit/map-regions` is no longer read.
 
     single<TenshuClient>(named("platformTenshuClient")) {
         DefaultTenshuClient(get()).apply { init() }

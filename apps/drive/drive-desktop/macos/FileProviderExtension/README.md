@@ -20,10 +20,10 @@ write path is Phase 3.
 - `TenshuFileProviderEnumerator.swift` — listings from `listFolder` / `listAll` (the working
   set is every item), changes from the daemon's anchor-based feed.
 - `TenshuFileProviderExtension.swift` — the principal class: read, write, thumbnails
-  (`NSFileProviderThumbnailing`, from the realm's stored thumbnail classes — proposal §5a D4)
-  and the change poll.
+  (`NSFileProviderThumbnailing`, from the realm's stored thumbnail classes — proposal §5a D4),
+  the change poll, and *Keep Downloaded* (`NSFileProviderCustomAction`, proposal §5c).
 - `Info.plist` — extension point `com.apple.fileprovider-nonui` + principal
-  class.
+  class, and the two Finder actions (*Keep Downloaded*, *Stop Keeping Downloaded*).
 - `Assets.xcassets/tenshu.cat.symbolset` — the Finder sidebar glyph: the Control tray's cat, drawn
   as an outline to match Finder's other sidebar symbols, as a custom SF Symbol named by
   `CFBundleIcons`/`CFBundleSymbolName` in `Info.plist`. Without one Finder draws a plain folder.
@@ -110,6 +110,12 @@ domain registered:
   round-trips to other devices (`createItem` / `modifyItem` / `deleteItem`); a
   duplicate name surfaces a collision.
 - With the daemon stopped, items report unavailable rather than hanging.
+- Keep Downloaded (proposal §5c): the context menu of a personal file or folder offers *Keep
+  Downloaded*; choosing it on a folder downloads everything in it, offers *Stop Keeping
+  Downloaded* on the folder and neither entry on its files, and *Remove Download* on them is
+  refused ("cannot be evicted"). ⚠ **Not yet done:** a file added to the folder from another
+  device downloads by itself; nothing inside a folder shared with this account offers either
+  entry.
 - ⚠ **Not yet done for thumbnails:** a dataless image, video and PDF show a picture in icon
   and gallery view **and stay dataless**; a text file shows its type icon; an image whose only
   stored class is an Android-minted WebP shows a picture; replacing a file's content replaces
@@ -122,6 +128,10 @@ domain registered:
   app.tenshu.drive.ios.fileprovider` shows the last error and the `next:` retry time; the time the
   extension last actually *tried* is in the log (`/usr/bin/log show --predicate 'process ==
   "TenshuFileProvider"'`), not in that dump.
+- **Only a Control that did not answer is "unreachable".** A write Control refused is reported
+  per item — a full realm as `insufficientQuota`, a missing destination folder as `noSuchItem`,
+  anything unclassified as a transient error on that item alone — so one bad file does not
+  take the whole drive offline. The table is in `desktop-macos-integration.md` §6.
 - **The error names the cause.** `BridgeClient` waits ~7 s for a socket nobody is listening on
   yet, then reports the errno: `2` (no socket file — Control is not running; it removes its
   sockets on a clean quit), `61` (refused — a file left by a killed Control, or one still
@@ -134,8 +144,14 @@ domain registered:
 - **Remote changes need someone looking.** The extension signals for changes when it starts and
   every 30 s while alive; nothing signals while it is not running (proposal §5a D2).
 - **A move made on another device is delete + create here** (§5a D1).
+- **Symbolic links are not synced** (the realm has none); a package is a realm folder, and is a
+  plain folder on every other platform (proposal §6c).
 - **Permission posture** (`tenshu-rei.md` §2.2): enforcement is proxy-side and currently ungated.
-- **Conflict versions** for concurrent edits.
-- **Uploads are held in memory once** by the daemon (the file-service takes a `ByteArray`), and
-  are refused above 2 GiB. Downloads are chunked. Contents cross as files in the group
+- **Concurrent edits become a conflict copy, not a system conflict version.** A save names the
+  version it started from; when the realm has moved on, the edit lands beside the file as
+  `name (conflict, <this Mac>).ext` and Finder fetches the newer one. A delete of something that
+  changed since Finder was last told is refused and the item comes back (proposal §6b). ⚠ A
+  folder whose subfolders were never opened still deletes whole.
+- **Uploads are held in memory once** by the daemon (the file-service takes a `ByteArray`), one
+  upload at a time, and are refused above 2 GiB. Listings wait behind a large one (§6d). Downloads are chunked. Contents cross as files in the group
   container's `fileprovider-staging/`, never through the bridge (proposal §5b).

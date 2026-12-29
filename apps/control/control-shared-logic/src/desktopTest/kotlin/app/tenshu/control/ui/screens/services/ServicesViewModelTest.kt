@@ -1,6 +1,9 @@
 package app.tenshu.control.ui.screens.services
 
+import app.tenshu.control.data.BillingPeriod
 import app.tenshu.control.data.CommerceProducts
+import kotlinx.coroutines.CompletableDeferred
+import app.tenshu.control.data.EndedSignIn
 import app.tenshu.control.data.PublisherAccount
 import app.tenshu.control.data.PublisherClient
 import kotlinx.coroutines.Dispatchers
@@ -210,6 +213,141 @@ class ServicesViewModelTest {
         assertEquals(1, client.syncPlanCalls)
     }
 
+    // ── when the paid period ends ─────────────────────────────────────────────
+
+    /** ⚠ After the sync: a cancellation made in the browser arrives with it, and the date belongs to that plan. */
+    @Test
+    fun theScreenOpening_asksWhenThePlanRenews_afterThePlanItself() = vmTest { vms ->
+        val client = FakePublisherClient(PublisherClient.PortalResult.Unavailable, account = freeAccount())
+        client.period = BillingPeriod("Stripe", periodEnd = 5_000, renews = true)
+        val vm = vms.own(ServicesViewModel(client, MutableStateFlow(null)))
+        assertNull(vm.planPeriod.value)
+
+        vm.onResumed()
+        advanceUntilIdle()
+
+        assertEquals(BillingPeriod("Stripe", 5_000, true), vm.planPeriod.value)
+        assertEquals(listOf("syncPlan", "billingPeriod"), client.calls)
+    }
+
+    @Test
+    fun aCancellationMadeInTheBrowser_showsOnComingBack() = vmTest { vms ->
+        val client = FakePublisherClient(PublisherClient.PortalResult.Unavailable, account = freeAccount())
+        client.period = BillingPeriod("Stripe", periodEnd = 5_000, renews = true)
+        val vm = vms.own(ServicesViewModel(client, MutableStateFlow(null)))
+        vm.onResumed()
+        advanceUntilIdle()
+
+        client.period = BillingPeriod("Stripe", periodEnd = 5_000, renews = false)
+        vm.onResumed()
+        advanceUntilIdle()
+
+        assertEquals(false, vm.planPeriod.value?.renews)
+    }
+
+    @Test
+    fun commerceOutOfReach_keepsTheDateShown_andAPlanWithoutAnEndShowsNone() = vmTest { vms ->
+        val client = FakePublisherClient(PublisherClient.PortalResult.Unavailable, account = freeAccount())
+        client.period = BillingPeriod("Stripe", periodEnd = 5_000, renews = true)
+        val vm = vms.own(ServicesViewModel(client, MutableStateFlow(null)))
+        vm.onResumed()
+        advanceUntilIdle()
+
+        client.period = null
+        vm.onResumed()
+        advanceUntilIdle()
+        assertEquals(BillingPeriod("Stripe", 5_000, true), vm.planPeriod.value)
+
+        // The paid plan lapsed: Free has no end, and the old date must not stay.
+        client.period = BillingPeriod("Free", periodEnd = null, renews = null)
+        vm.onResumed()
+        advanceUntilIdle()
+        assertNull(vm.planPeriod.value)
+    }
+
+    /** ⚠ Unknown until commerce answers, and known for a Free plan too, which has no period at all. */
+    @Test
+    fun whoBills_isUnknownUntilCommerceAnswers_andClearedOnSigningOut() = vmTest { vms ->
+        val client = FakePublisherClient(PublisherClient.PortalResult.Unavailable, account = freeAccount())
+        client.period = BillingPeriod("Free", periodEnd = null, renews = null)
+        val vm = vms.own(ServicesViewModel(client, MutableStateFlow(null)))
+        assertNull(vm.billedBy.value)
+
+        vm.onResumed()
+        advanceUntilIdle()
+        assertEquals("Free", vm.billedBy.value)
+        assertNull(vm.planPeriod.value)
+
+        // A failed ask keeps what was known a moment ago.
+        client.period = null
+        vm.onResumed()
+        advanceUntilIdle()
+        assertEquals("Free", vm.billedBy.value)
+
+        client.sessionToken = null
+        client.accountState.value = null
+        advanceUntilIdle()
+        assertNull(vm.billedBy.value)
+    }
+
+    /** ⚠ The signed-out card still shows the realm's plan, so a late answer would put a date under it. */
+    @Test
+    fun anAnswerArrivingAfterSigningOut_isDropped() = vmTest { vms ->
+        val client = FakePublisherClient(PublisherClient.PortalResult.Unavailable, account = freeAccount())
+        client.period = BillingPeriod("Stripe", periodEnd = 5_000, renews = true)
+        val gate = CompletableDeferred<Unit>().also { client.periodGate = it }
+        val vm = vms.own(ServicesViewModel(client, MutableStateFlow(null)))
+        vm.onResumed()
+        advanceUntilIdle()
+
+        client.sessionToken = null
+        client.accountState.value = null
+        advanceUntilIdle()
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        assertNull(vm.planPeriod.value)
+    }
+
+    /** Signed out and in again as someone else while the ask ran: the answer is the first account's. */
+    @Test
+    fun anAnswerForThePreviousSignIn_isNotShownUnderTheNextOne() = vmTest { vms ->
+        val client = FakePublisherClient(PublisherClient.PortalResult.Unavailable, account = freeAccount())
+        client.period = BillingPeriod("Stripe", periodEnd = 5_000, renews = true)
+        val gate = CompletableDeferred<Unit>().also { client.periodGate = it }
+        val vm = vms.own(ServicesViewModel(client, MutableStateFlow(null)))
+        vm.onResumed()
+        advanceUntilIdle()
+
+        client.sessionToken = "session-2"
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        assertNull(vm.planPeriod.value)
+    }
+
+    @Test
+    fun aDateIsOnlyForThePlanItBelongsTo() {
+        val basic = BillingPeriod("Stripe", 5_000, true, productId = CommerceProducts.BASIC)
+        assertEquals(true, basic.isFor(SyncedPlanTier.Basic))
+        assertEquals(false, basic.isFor(SyncedPlanTier.Premium))
+        assertEquals(false, BillingPeriod("Stripe", 5_000, true, productId = null).isFor(SyncedPlanTier.Basic))
+    }
+
+    @Test
+    fun signingOut_clearsTheDate() = vmTest { vms ->
+        val client = FakePublisherClient(PublisherClient.PortalResult.Unavailable, account = freeAccount())
+        client.period = BillingPeriod("Stripe", periodEnd = 5_000, renews = true)
+        val vm = vms.own(ServicesViewModel(client, MutableStateFlow(null)))
+        vm.onResumed()
+        advanceUntilIdle()
+
+        client.accountState.value = null
+        advanceUntilIdle()
+
+        assertNull(vm.planPeriod.value)
+    }
+
     private class FakePublisherClient(
         private val portalResult: PublisherClient.PortalResult,
         account: PublisherAccount? = null,
@@ -218,11 +356,25 @@ class ServicesViewModelTest {
         var syncPlanCalls = 0
             private set
         override val account: StateFlow<PublisherAccount?> = accountState
+        /** What commerce answers about the period; null = it could not be asked. */
+        var period: BillingPeriod? = null
+        val calls = mutableListOf<String>()
         override suspend fun syncPlan(): PublisherClient.PlanSyncResult {
             syncPlanCalls += 1
+            calls += "syncPlan"
             return PublisherClient.PlanSyncResult.Unavailable
         }
-        override fun currentSessionToken(): String? = null
+        /** Completed by a test to let an ask that is under way finish. */
+        var periodGate: CompletableDeferred<Unit>? = null
+        override suspend fun billingPeriod(): BillingPeriod? {
+            calls += "billingPeriod"
+            val answer = period
+            periodGate?.await()
+            return answer
+        }
+        /** One session per sign-in, as the real client holds it. */
+        var sessionToken: String? = account?.let { "session-1" }
+        override fun currentSessionToken(): String? = sessionToken
         override suspend fun register(email: String, displayName: String?) =
             PublisherClient.RegisterResult.OtpSent
         override suspend fun verifyOtp(code: String) = PublisherClient.VerifyResult.Verified
@@ -231,5 +383,13 @@ class ServicesViewModelTest {
             PublisherClient.CheckoutResult.CompletedLocally
         override suspend fun openBillingPortal() = portalResult
         override suspend fun disconnect() {}
+    }
+
+    @Test
+    fun anEndedSignInIsSaidSo_untilSignedInAgain() {
+        val ended = EndedSignIn("b@example.com", noticeDismissed = true)
+        assertEquals(true, servicesCardState(account = null, status = null, endedSignIn = ended).signInEnded)
+        assertEquals(false, servicesCardState(account = null, status = null).signInEnded)
+        assertEquals(false, servicesCardState(account = freeAccount(), status = null, endedSignIn = ended).signInEnded)
     }
 }

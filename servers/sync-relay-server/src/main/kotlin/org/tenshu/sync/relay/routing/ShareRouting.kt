@@ -1,10 +1,12 @@
 package org.tenshu.sync.relay.routing
 
 import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.server.plugins.origin
 import io.ktor.server.request.receive
+import io.ktor.server.response.header
 import io.ktor.server.response.respond
-import io.ktor.server.response.respondBytes
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.delete
 import io.ktor.server.routing.get
@@ -12,13 +14,18 @@ import io.ktor.server.routing.post
 import io.ktor.server.routing.put
 import io.ktor.server.routing.route
 import java.util.Base64
+import kotlinx.coroutines.withContext
 import org.tenshu.sync.relay.RelayConfig
+import org.tenshu.sync.relay.auth.ClientRateLimiter
 import org.tenshu.sync.relay.auth.JwtAuthenticator
 import org.tenshu.sync.relay.auth.RelayEntitlementVerifier
+import org.tenshu.sync.relay.auth.clientNetworkKey
+import org.tenshu.sync.relay.auth.refuseIfLimited
 import org.tenshu.sync.relay.mailbox.MembershipRegistry
 import org.tenshu.sync.relay.mailbox.SHARE_ID_SHAPE
 import org.tenshu.sync.relay.mailbox.ShareRegistry
 import org.tenshu.sync.relay.mailbox.ShareStore
+import org.tenshu.sync.relay.storage.BlobIo
 import org.tenshu.sync.relay.storage.StorageCeiling
 
 /**
@@ -59,7 +66,11 @@ fun Route.configureShareRouting(
     entitlementVerifier: RelayEntitlementVerifier? = null,
     /** The relay-wide cost brake ([StorageCeiling]); null = no ceiling. */
     storageCeiling: StorageCeiling? = null,
+    diskFloor: org.tenshu.sync.relay.storage.DiskFloor? = null,
+    /** Per-source cap on the two anonymous reads (T-S-02); null = the cap is configured off. */
+    anonymousReadLimiter: ClientRateLimiter? = null,
 ) {
+    val chunkBodies = BodySlots(MAX_SHARE_BODIES_PER_CLIENT, MAX_SHARE_BODIES, SHARE_BODY_WAIT_MS)
     route("/share") {
         post {
             val ownerId = requireOwnerId(call, config, jwtAuthenticator) ?: return@post
@@ -89,21 +100,24 @@ fun Route.configureShareRouting(
                 call.respond(HttpStatusCode.BadRequest, "Invalid share descriptor")
                 return@post
             }
+            val chunkHashes = runCatching { body.chunkHashes.map { Base64.getUrlDecoder().decode(it) } }.getOrNull()
+                ?: return@post call.respond(HttpStatusCode.BadRequest, "Invalid share descriptor")
             val record = ShareStore.ShareRecord(
                 shareId = body.shareId,
                 ownerId = ownerId,
                 sealedMeta = sealedMeta,
                 chunkCount = body.chunkCount,
-                chunkHashes = body.chunkHashes.map { Base64.getUrlDecoder().decode(it) },
+                chunkHashes = chunkHashes,
                 expiresAtMillis = body.expiresAtMillis.takeIf { it != null && it > 0L },
                 maxOpens = body.maxOpens.takeIf { it != null && it > 0 },
                 createdAtMs = System.currentTimeMillis(),
             )
             // Relay-wide ceiling. Charged here, at create, for every declared chunk at the per-chunk
             // cap — chunk sizes are never indexed, so this is the upper bound the ceiling's own
-            // measurement uses too. The chunk PUTs that follow are therefore never refused: their
-            // bytes were admitted with the descriptor. ⚠ A same-owner retry of a create is not new
+            // measurement uses too. The ceiling therefore never refuses the chunk PUTs that follow:
+            // their bytes were admitted with the descriptor. (The disk floor does refuse them.) ⚠ A same-owner retry of a create is not new
             // storage and is let through.
+            if (refuseUnderDiskFloor(call, diskFloor)) return@post
             val declaredBytes = record.chunkCount.toLong() * MAX_SHARE_CHUNK_BYTES
             val isRetry = shareStore.peek(record.shareId)?.ownerId == ownerId
             if (storageCeiling != null && !isRetry && !storageCeiling.admits(declaredBytes)) {
@@ -170,6 +184,7 @@ fun Route.configureShareRouting(
                 call.respond(HttpStatusCode.BadRequest, "Invalid chunk address")
                 return@put
             }
+            if (refuseUnderDiskFloor(call, diskFloor)) return@put
             // Same hard cap shape as the content plane (T-R-09 P3a): keeps an
             // accidentally-non-chunked client (or a malicious admitted device)
             // from spamming the in-memory store with oversized blobs.
@@ -189,7 +204,8 @@ fun Route.configureShareRouting(
                 )
                 return@put
             }
-            shareStore.putChunk(shareId, chunkIndex, ciphertext)
+            if (refuseUnderDiskFloor(call, diskFloor)) return@put
+            withContext(BlobIo.trusted) { shareStore.putChunk(shareId, chunkIndex, ciphertext) }
             call.respond(HttpStatusCode.NoContent)
         }
 
@@ -197,6 +213,7 @@ fun Route.configureShareRouting(
             // Anonymous. Atomically bumps `opensSoFar` (so a `maxOpens` cap
             // counts descriptor fetches, not chunk fetches — one open = one
             // recipient view session).
+            if (anonymousReadLimiter.refuseIfLimited(call, "Too many share reads from this address")) return@get
             val shareId = call.parameters["shareId"]
             if (shareId.isNullOrBlank()) {
                 call.respond(HttpStatusCode.BadRequest, "Missing shareId")
@@ -229,18 +246,28 @@ fun Route.configureShareRouting(
             // Anonymous chunk fetch — relay serves opaque ciphertext from its
             // chunk store. The viewer JS performs AEAD + per-chunk hash check
             // client-side using `K_share` from the URL fragment.
+            // ⚠ One budget with the descriptor route, spent before anything is looked up: an id that does
+            // not exist costs the store the same question.
+            if (anonymousReadLimiter.refuseIfLimited(call, "Too many share reads from this address")) return@get
             val shareId = call.parameters["shareId"]
             val chunkIndex = call.parameters["chunkIndex"]?.toIntOrNull()
             if (shareId.isNullOrBlank() || chunkIndex == null || chunkIndex < 0) {
                 call.respond(HttpStatusCode.BadRequest, "Invalid chunk address")
                 return@get
             }
-            val ciphertext = shareStore.getChunk(shareId, chunkIndex)
-            if (ciphertext == null) {
-                call.respond(HttpStatusCode.Gone, "Chunk is no longer available")
-                return@get
+            val client = clientNetworkKey(call.request.origin.remoteAddress)
+            val served = chunkBodies.withSlot(client) {
+                val ciphertext = withContext(BlobIo.anonymous) { shareStore.getChunk(shareId, chunkIndex) }
+                if (ciphertext == null) {
+                    call.respond(HttpStatusCode.Gone, "Chunk is no longer available")
+                    return@withSlot
+                }
+                respondHeld(call, ContentType.Application.OctetStream, ciphertext)
             }
-            call.respondBytes(ciphertext, contentType = ContentType.Application.OctetStream)
+            if (!served) {
+                call.response.header(HttpHeaders.RetryAfter, "1")
+                call.respond(HttpStatusCode.ServiceUnavailable, "Too many downloads in progress")
+            }
         }
     }
 }

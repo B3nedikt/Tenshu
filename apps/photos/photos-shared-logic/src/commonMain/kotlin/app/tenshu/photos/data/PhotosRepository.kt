@@ -3,17 +3,21 @@ package app.tenshu.photos.data
 import app.tenshu.reachability.UnreachableReason
 import androidx.paging.PagingData
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
 import app.tenshu.photos.model.FaceGroup
+import app.tenshu.photos.model.GroupFace
 import app.tenshu.photos.model.NamingOutcome
 import app.tenshu.photos.model.PeopleStatus
 import app.tenshu.photos.model.Photo
+import app.tenshu.photos.model.UserCaption
 import app.tenshu.photos.model.PhotoDetails
 import app.tenshu.photos.model.PhotoLabel
 import app.tenshu.photos.model.SemanticSearchStatus
+import app.tenshu.photos.model.TextSearchStatus
 import app.tenshu.photos.model.PhotoPlace
 import org.tenshu.core.file.MediaMetadata
 
@@ -135,6 +139,27 @@ interface PhotosRepository {
      * caller must log that, never read it as "nothing will change".
      */
     fun peopleIndexChanges(): Flow<Unit>? = null
+
+    /**
+     * Emits when something the Collections tab reads has changed in the realm — a photograph, an album,
+     * a favourite, a place, a label, on this device or synced from another (`photos-app.md` §36). `null`
+     * where this repository has nothing to follow.
+     *
+     * ⚠⚠ Weaker than [libraryWatch]: it speaks only of changes made WHILE it is collected, so silence
+     * never means "nothing changed since the last read". ⚠ Collected, it keeps observers open in
+     * Control; collect it only while its answer is on screen.
+     */
+    fun libraryChanges(): Flow<Unit>? = null
+
+    /**
+     * Moves whenever the library's photographs, or their edits, may have changed: [LibraryWatch.revision]
+     * alone, for a reader of [allMediaRead] that notes it before a read and compares it after. `null`
+     * where this repository cannot tell.
+     *
+     * ⚠⚠ It opens no observer of its own: the files are watched by the collected feed, so it is never
+     * staler than the Library's own grid, and says nothing before that grid was ever built.
+     */
+    fun mediaRevision(): StateFlow<Long>? = null
 
     /**
      * Preview bytes for one photo at roughly [width]×[height], or `null` when this device holds
@@ -384,6 +409,14 @@ interface PhotosRepository {
     suspend fun originalBytes(path: String): ByteArray? = null
 
     /**
+     * Open [path]'s original as a range stream, for the viewer's video player
+     * (`photos-video-support.md` §18): each read decrypts only the chunks it touches, so a long
+     * video is never held whole. `null` when it cannot be opened (not synced yet, the proxy
+     * unreachable). ⚠ The caller closes what it is given.
+     */
+    suspend fun openOriginalStream(path: String): org.tenshu.sync.StreamingContentHandle? = null
+
+    /**
      * Upload [rendered] (an upright JPEG) as a **new** file in [original]'s folder, and answer the
      * copy as a [Photo] — `null` when it was not written.
      *
@@ -396,6 +429,17 @@ interface PhotosRepository {
      * EXIF (`photos-creation-features.md` §9.2) — so camera, lens and EXIF date are gone, by design.
      */
     suspend fun saveEditedCopy(original: Photo, rendered: ByteArray): Photo? = null
+
+    /**
+     * Add [picked] to the library (`photos-ios-standalone-library.md` §5): each becomes a new file in
+     * [addedPhotosFolder], unless the realm already holds its bytes. One outcome per photo, in order;
+     * [onProgress] is told how many are done after each.
+     *
+     * ⚠⚠ A library that cannot be reached is every photo [AddPhotoOutcome.FAILED], never an empty
+     * success.
+     */
+    suspend fun addPhotos(picked: List<PickedPhoto>, onProgress: (done: Int) -> Unit = {}): AddPhotosResult =
+        AddPhotosResult.allFailed(picked.size)
 
     /**
      * The stored non-destructive edit of the photo with [contentId] (`photos-editing.md` §12), for
@@ -467,6 +511,112 @@ interface PhotosRepository {
      */
     suspend fun searchSemantic(query: String, limit: Int): Pair<List<Photo>, SemanticSearchStatus>
 
+    /**
+     * Photos whose own words contain [query] (S2, source 4): a caption the file carries
+     * (`photos-embedded-captions.md` CAP-D4), or text read out of it where text in images is on. Each
+     * with its snippet, best first, at most [limit].
+     *
+     * ⚠⚠ Returns a status, as [searchSemantic] does: *Search inside documents* is off by default
+     * (CS-D7), and its refusal must not read as "nothing matched".
+     */
+    suspend fun searchText(query: String, limit: Int): Pair<List<Pair<Photo, String>>, TextSearchStatus>
+
+    /**
+     * The photos whose caption the user wrote here holds every word of [query], newest first, up to
+     * [limit], each with its caption marked around the match (`photos-embedded-captions.md` CAP-6).
+     * `null` when the read failed, which search says as a source that could not look.
+     *
+     * ⚠ Trashed photos are never cited. A caption whose photo is gone is not a hit.
+     */
+    suspend fun searchUserCaptions(query: String, limit: Int): List<Pair<Photo, String>>?
+
+    /**
+     * The photos taken at one of [matched], newest first, up to [limit], each with its place, and
+     * whether that is all of them
+     * (`photos-places-map.md` PS-1). A photo belongs to the nearest of [all] within
+     * `DEFAULT_PLACE_RADIUS_M`, as in Collections' Places (`photosTakenAt`). `null` when the read
+     * failed, which search says as a source that could not look.
+     *
+     * ⚠ Trashed photos are never cited. ⚠⚠ The default reads the whole library: right for a fake,
+     * wrong for a real store, which reads only the photos inside [matched]'s areas (`placeAreas`).
+     */
+    suspend fun photosAtPlaces(
+        matched: List<PhotoPlace>,
+        all: List<PhotoPlace>,
+        limit: Int,
+    ): app.tenshu.photos.model.PlacePhotos? =
+        allPhotosRead()?.let { photos ->
+            val found = app.tenshu.photos.model.photosTakenAt(photos, matched, all)
+            app.tenshu.photos.model.PlacePhotos(found.take(limit), complete = found.size <= limit)
+        }
+
+    /**
+     * The photos taken in one of [codes] (ISO 3166-1 alpha-2), as [lookup]'s borders have it, newest
+     * first, up to [limit], each with its country, and whether that is all of them
+     * (`photos-places-map.md` PS-2). `null` when the read failed: could not look.
+     *
+     * ⚠ Trashed photos are never cited. ⚠⚠ The default reads the whole library: right for a fake,
+     * wrong for a real store, which reads only the photos inside the countries' boxes (`countryAreas`)
+     * within the same page budget as [photosAtPlaces].
+     */
+    suspend fun photosInCountries(
+        codes: Set<String>,
+        lookup: org.tenshu.country.CountryLookup,
+        limit: Int,
+    ): app.tenshu.photos.model.CountryPhotos? =
+        allPhotosRead()?.let { photos ->
+            val found = app.tenshu.photos.model.photosTakenIn(photos, codes, lookup)
+            app.tenshu.photos.model.CountryPhotos(found.take(limit), complete = found.size <= limit)
+        }
+
+    /**
+     * The photos taken inside [areas], newest first, up to [limit], and whether that is all of them:
+     * the online place source's read of a candidate's area (`photos-feature-onboarding.md` §19.1 step 4).
+     * `null` when the read failed: could not look.
+     *
+     * ⚠ Trashed photos are never cited. ⚠⚠ The default reads the whole library: right for a fake,
+     * wrong for a real store, which reads only inside the boxes within the place source's page budget.
+     */
+    suspend fun photosInBoxes(
+        areas: List<app.tenshu.photos.model.PlaceArea>,
+        limit: Int,
+    ): app.tenshu.photos.model.AreaPhotos? =
+        allPhotosRead()?.let { photos ->
+            val found = photos.filter { p -> areas.any { p in it } }.sortedByDescending { it.capturedAtMs }
+            app.tenshu.photos.model.AreaPhotos(found.take(limit), complete = found.size <= limit)
+        }
+
+    /**
+     * The caption another device read out of [path]'s file and published as its text layer
+     * (`photos-embedded-captions.md` CAP-D3 step 1), or `null` for none, or none reachable.
+     *
+     * ⚠⚠ For a photo whose original is **not** on this device: where it is, the file's own read
+     * ([photographicSettings]) is the answer and nothing is fetched. ⚠ It fetches one small blob, and
+     * only when asked: the About sheet asks for the photo it shows, never ahead.
+     */
+    suspend fun syncedCaption(path: String): String?
+
+    /**
+     * Whether the viewer shows each photo's caption over it (CAP-D5), on this device. Off unless the
+     * user turned it on, and off while that cannot be read.
+     */
+    suspend fun showsCaptionsInViewer(): Boolean
+
+    /**
+     * The caption the user wrote for the photo with [contentId] (CAP-5a), never the file's own.
+     * ⚠ [UserCaption.Unreadable] when the read failed, which is not [UserCaption.None].
+     */
+    suspend fun userCaption(contentId: String): UserCaption
+
+    /**
+     * Write the user's caption for the photo with [contentId]; a blank [text] removes it. ⚠ Never into
+     * the file (CAP-D1). `false` when the write did not land, or the photo has no content id.
+     */
+    suspend fun setUserCaption(contentId: String, text: String): Boolean
+
+    /** ⚠ Best effort: a write that cannot land leaves the viewer's own state as the user set it. */
+    suspend fun setShowsCaptionsInViewer(shown: Boolean)
+
     // ── the shared index (§20) ───────────────────────────────────────────────────────────────
 
     /**
@@ -487,6 +637,17 @@ interface PhotosRepository {
      * a walk that stopped half way. ⚠ Defaults to [allPhotos] so a fake that cannot fail needs nothing.
      */
     suspend fun allPhotosRead(): List<Photo>? = allPhotos()
+
+    /**
+     * [allPhotosRead], videos included: every photograph **and video** in the library, newest
+     * first, `null` when any page failed. What the places map reads (`photos-places-map.md` PM-D8),
+     * since a video recorded somewhere is as much "where" as a photograph taken there.
+     *
+     * ⚠ Its own member rather than a flag on [allPhotosRead]: Collections' years, places and people
+     * are images-only on purpose (`photos-app.md` §39.2), and a parameter would let one caller's
+     * answer leak into the other's. Defaults to [allPhotos], which a fake already fills with both.
+     */
+    suspend fun allMediaRead(): List<Photo>? = allPhotos()
 
     /**
      * Every label any model has attached to any file in the realm (`inference-service.md` §12).
@@ -535,6 +696,23 @@ interface PhotosRepository {
      * screen over an older Control keeps its People row exactly as before.
      */
     suspend fun petGroups(limit: Int): Pair<List<FaceGroup>, PeopleStatus>? = null
+
+    /**
+     * *"Are these the same pet?"* (`photos-pets.md` PT-5a): lookalike animals the 0.85 cut left alone, one
+     * [FaceGroup] per card, its anchor first — [petGroups]' rows and three-way status.
+     *
+     * ⚠⚠ Questions, never pets: nothing here is drawn in the People & pets row. ⚠ `null` (the default) when
+     * this repository cannot ask: no cards, never an error.
+     */
+    suspend fun petGroupingCandidates(limit: Int): Pair<List<FaceGroup>, PeopleStatus>? = null
+
+    /**
+     * *"Not the same"*: a device-local No between each pair of animals, so they are never asked about
+     * together again (`photos-pets.md` §11.4). Writes no realm data.
+     *
+     * @return whether it was recorded. ⚠ Defaults to `false` — nothing recorded is never "saved".
+     */
+    suspend fun rejectPetGrouping(pairs: List<Pair<GroupFace, GroupFace>>): Boolean = false
 
     /**
      * The `contentId` of every edited photo — the edit index's keys. `null` when it cannot be known.

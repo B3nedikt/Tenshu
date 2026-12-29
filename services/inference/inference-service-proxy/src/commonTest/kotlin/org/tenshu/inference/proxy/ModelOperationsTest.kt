@@ -17,13 +17,18 @@ import org.tenshu.inference.InferenceCapability
 import org.tenshu.inference.InferenceService
 import org.tenshu.inference.ModelUnavailable
 import org.tenshu.inference.availableModels
+import org.tenshu.inference.cancelModelDownload
 import org.tenshu.inference.capabilityIds
 import org.tenshu.inference.client.inferenceServiceClientModule
 import org.tenshu.inference.common.inferenceServiceCommonModule
 import org.tenshu.inference.deleteModel
 import org.tenshu.inference.downloadModel
 import org.tenshu.inference.installedModels
+import org.tenshu.inference.modelDownloads
 import org.tenshu.inference.proxy.catalog.InMemoryModelStore
+import org.tenshu.inference.proxy.catalog.InstalledModelData
+import org.tenshu.inference.proxy.catalog.JournalledModelDownload
+import org.tenshu.inference.proxy.catalog.downloadKey
 import org.tenshu.inference.proxy.catalog.ModelArtifactData
 import org.tenshu.inference.proxy.catalog.ModelArtifactRole
 import org.tenshu.inference.proxy.catalog.ModelCatalogData
@@ -308,6 +313,15 @@ class ModelOperationsTest {
                 to ModelUnavailable.Reasons.INTEGRITY_FAILED,
             org.tenshu.inference.proxy.catalog.ModelDownloadException("503")
                 to ModelUnavailable.Reasons.TRANSPORT_FAILED,
+            // OB-1: what the background downloader refuses with, each said on its own row.
+            org.tenshu.inference.proxy.catalog.ModelStorageInsufficientException(neededBytes = 900, freeBytes = 100)
+                to ModelUnavailable.Reasons.NOT_ENOUGH_SPACE,
+            org.tenshu.inference.proxy.catalog.ModelDownloadChoiceConflictException()
+                to ModelUnavailable.Reasons.OTHER_CELLULAR_CHOICE,
+            org.tenshu.inference.proxy.catalog.ModelDownloadCancelledException("cancelled")
+                to ModelUnavailable.Reasons.CANCELLED,
+            org.tenshu.inference.proxy.catalog.ModelTransfersUnknownException()
+                to ModelUnavailable.Reasons.NOT_STARTED,
         )
 
         cases.forEach { (thrown, expected) ->
@@ -423,7 +437,7 @@ class ModelOperationsTest {
     /**
      * ⚠⚠ **One mapping for every operation.** Whatever a downloader or the store throws, it has the
      * same reason whichever operation met it — a reason typed in one operation and not another
-     * reaches the executor's catch-all with no reason at all. ⚠ The last five are the retryable
+     * reaches the executor's catch-all with no reason at all. ⚠ The last three are the retryable
      * bucket because the vocabulary has no reason of their own for them yet.
      */
     @Test
@@ -434,9 +448,9 @@ class ModelOperationsTest {
             org.tenshu.inference.proxy.catalog.ModelIntegrityException("sha mismatch") to ModelUnavailable.Reasons.INTEGRITY_FAILED,
             org.tenshu.inference.proxy.catalog.ModelStoreNotOwnedException(org.tenshu.inference.proxy.catalog.ModelStoreRefusal.OwnedElsewhere("another Control")) to ModelUnavailable.Reasons.STORE_NOT_OWNED,
             org.tenshu.inference.proxy.catalog.ModelDownloadException("503") to ModelUnavailable.Reasons.TRANSPORT_FAILED,
-            org.tenshu.inference.proxy.catalog.ModelDownloadJournalUnreadableException() to ModelUnavailable.Reasons.TRANSPORT_FAILED,
-            org.tenshu.inference.proxy.catalog.ModelDownloadCancelledException("torn down") to ModelUnavailable.Reasons.TRANSPORT_FAILED,
-            org.tenshu.inference.proxy.catalog.ModelStorageInsufficientException(2, 1) to ModelUnavailable.Reasons.TRANSPORT_FAILED,
+            org.tenshu.inference.proxy.catalog.ModelDownloadJournalUnreadableException() to ModelUnavailable.Reasons.NOT_STARTED,
+            org.tenshu.inference.proxy.catalog.ModelDownloadCancelledException("torn down") to ModelUnavailable.Reasons.CANCELLED,
+            org.tenshu.inference.proxy.catalog.ModelStorageInsufficientException(2, 1) to ModelUnavailable.Reasons.NOT_ENOUGH_SPACE,
             org.tenshu.inference.proxy.catalog.ModelIndexUnreadableException("the index is there and could not be read") to ModelUnavailable.Reasons.TRANSPORT_FAILED,
             IllegalStateException("I/O error") to ModelUnavailable.Reasons.TRANSPORT_FAILED,
         )
@@ -466,8 +480,11 @@ class ModelOperationsTest {
             listOf("DownloadModel" to download, "DeleteModel" to delete, "DeleteModel, index read" to deleteUnread)
                 .forEach { (operation, error) ->
                     assertEquals(expected, error.reason.get(), "$operation, $what")
-                    // The sentence travels: it is all a screen has to tell these apart with.
-                    assertEquals(thrown.message, error.message.get(), "$operation, $what")
+                    // The sentence travels: it is all a screen has to tell these apart with. ⚠ Space
+                    // sends its figures instead, which a row words.
+                    val said = (thrown as? org.tenshu.inference.proxy.catalog.ModelStorageInsufficientException)
+                        ?.let { ModelUnavailable.Space.said(it.neededBytes, it.freeBytes) } ?: thrown.message
+                    assertEquals(said, error.message.get(), "$operation, $what")
                 }
             // ⚠ `InstalledModels` asks `ModelStore.read()`, which answers every failed read as one
             // thing: *could not be read*, with the sentence. It is a read, so the retryable bucket.
@@ -545,5 +562,66 @@ class ModelOperationsTest {
                 "device-a",
             )
         )
+    }
+
+    /**
+     * OB-1: the mobile-data choice crosses the wire as asked, and a caller that did not say may not
+     * spend mobile data. ⚠ The default (`false`) is the one that matters: a `true` that arrived when
+     * nobody asked would spend a metered plan.
+     */
+    @Test
+    fun theMobileDataChoiceReachesTheDownloaderAsAsked() = runTest {
+        val asked = mutableListOf<Boolean>()
+        val recording = object : ModelDownloader {
+            override suspend fun download(modelId: String): InstalledModelData = error("the choice was dropped")
+            override suspend fun download(modelId: String, allowsCellular: Boolean): InstalledModelData {
+                asked += allowsCellular
+                throw org.tenshu.inference.proxy.catalog.ModelDownloadException("stop here")
+            }
+            override suspend fun isDownloading(modelId: String) = false
+        }
+        val svc = service(proxy(delivery(catalogOf(entry()), downloader = recording)))
+
+        svc.downloadModel("siglip")
+        svc.downloadModel("siglip", allowsCellular = true)
+
+        assertEquals(listOf(false, true), asked)
+    }
+
+    /** OB-1: a cancel reaches the downloader, and one that cannot cancel says so rather than succeeding. */
+    @Test
+    fun aCancelReachesTheDownloaderOrIsRefused() = runTest {
+        val cancelled = mutableListOf<String>()
+        val cancelling = object : ModelDownloader {
+            override suspend fun download(modelId: String): InstalledModelData = error("unused")
+            override suspend fun isDownloading(modelId: String) = false
+            override suspend fun cancel(modelId: String) { cancelled += modelId }
+        }
+
+        val accepted = service(proxy(delivery(catalogOf(entry()), downloader = cancelling))).cancelModelDownload("siglip")
+        val refused = service(proxy(delivery(catalogOf(entry())))).cancelModelDownload("siglip")
+
+        assertTrue(accepted is TResult.Success, "a cancel the downloader took failed: $accepted")
+        assertEquals(listOf("siglip"), cancelled)
+        assertEquals(
+            ModelUnavailable.Reasons.TRANSPORT_FAILED,
+            ((refused as TResult.Failure).error as ModelUnavailable).reason.get(),
+        )
+    }
+
+    /** OB-1: a download nobody waits on is still listed, with its total, so a screen opened later finds it. */
+    @Test
+    fun aDownloadUnderWayIsListedWithItsTotal() = runTest {
+        val model = entry().copy(artifacts = listOf(ModelArtifactData(ModelArtifactRole.VISION, "p", "x", 700)))
+        val listing = object : ModelDownloader {
+            override suspend fun download(modelId: String): InstalledModelData = error("unused")
+            override suspend fun isDownloading(modelId: String) = true
+            override suspend fun downloadsUnderWay() = listOf(JournalledModelDownload(model.downloadKey(), allowsCellular = false))
+        }
+
+        val rows = (service(proxy(delivery(catalogOf(model), downloader = listing))).modelDownloads() as TResult.Success).value!!.toList()
+
+        assertEquals(listOf(Triple("siglip", 0L, 700L)), rows.map { Triple(it.modelId.get(), it.downloadedBytes.get(), it.totalBytes.get()) })
+        assertEquals(listOf(false), rows.map { it.allowsCellular.get() }, "the choice a joining call must ask with")
     }
 }

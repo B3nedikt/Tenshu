@@ -1,9 +1,20 @@
 package app.tenshu.drive.ui
 
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.WindowInsets
 import app.tenshu.drive.data.BackupFolderPickResult
 import app.tenshu.drive.shared.resources.Res
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
+import app.tenshu.drive.export.DeviceExportState
+import app.tenshu.drive.ui.common.DeviceExportProgressCard
+import app.tenshu.drive.ui.common.deviceExportControllerOrNull
+import app.tenshu.drive.ui.common.deviceExportMessage
+import app.tenshu.drive.shared.resources.device_export_busy
+import kotlinx.coroutines.flow.MutableStateFlow
+import androidx.compose.foundation.layout.Column
 import app.tenshu.reachability.ControlReachability
 import app.tenshu.reachability.UnreachableReason
 import app.tenshu.ui.feedback.appControlBlockedLabel
@@ -322,10 +333,38 @@ fun App(
         }
     }
     val offlinePaths by selectionViewModel.offlinePaths.collectAsState()
+
+    // Save to device (`drive-save-to-device.md`). The controller is app-scoped, so a running
+    // export and its result survive the sheet that started it.
+    val exportController = remember { deviceExportControllerOrNull() }
+    val exportState by (exportController?.state ?: remember { MutableStateFlow(null) }).collectAsState()
+    LaunchedEffect(exportState) {
+        val finished = exportState as? DeviceExportState.Finished ?: return@LaunchedEffect
+        // ⚠ Dismissed first and shown from the app's own scope: this effect is cancelled the
+        // moment the state moves on, and a result must not be lost to the next export starting.
+        exportController?.dismiss()
+        snackbarScope.launch {
+            val message = deviceExportMessage(finished.outcome)
+            snackbarHostState.currentSnackbarData?.dismiss()
+            snackbarHostState.showSnackbar(message)
+        }
+    }
+    LaunchedEffect(exportController) {
+        exportController?.refused?.collect {
+            snackbarScope.launch { snackbarHostState.showSnackbar(getString(Res.string.device_export_busy)) }
+        }
+    }
     val canShareSelection by selectionViewModel.canShareSelection.collectAsState()
     val storageGateBlock by selectionViewModel.storageGateBlock.collectAsState()
     val selectionDeleteConfirmation by selectionViewModel.deleteConfirmation.collectAsState()
     val scaffoldState = rememberBottomSheetScaffoldState()
+    // ⚠⚠ An action taken from the EXPANDED sheet empties the selection while the sheet is still
+    // up. Its content is then a transparent full-screen box, which swallows every touch on the
+    // screen beneath it. So an emptied selection always puts the sheet back down.
+    val nothingSelected = selectedPaths.isEmpty()
+    LaunchedEffect(nothingSelected) {
+        if (nothingSelected) scaffoldState.bottomSheetState.partialExpand()
+    }
     val fabUiState by fabViewModel.uiState.collectAsState()
 
     // Mode-A *Share link* (docs/file-sharing.md): the create-link sheet
@@ -396,10 +435,14 @@ fun App(
         )
     }
 
+    // The collapsed sheet shows its handle and first row, measured, plus the navigation bar it
+    // runs under, so the row shows whole at any text size and above a 3-button bar.
+    var selectionPeek by remember { mutableStateOf(140.dp) }
+    val navigationBarHeight = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     Box(Modifier.fillMaxSize()) {
     BottomSheetScaffold(
         scaffoldState = scaffoldState,
-        sheetPeekHeight = if (selectedPaths.isNotEmpty()) 140.dp else 0.dp,
+        sheetPeekHeight = if (selectedPaths.isNotEmpty()) selectionPeek + navigationBarHeight else 0.dp,
         sheetDragHandle = null,
         sheetContainerColor = Color.Transparent,
         sheetShadowElevation = 0.dp,
@@ -431,7 +474,16 @@ fun App(
                     onDelete = selectionViewModel::onDeleteClicked,
                     onMove = showMovePickerForSelection,
                     onOfflineToggled = selectionViewModel::onOfflineToggled,
-                    onClose = selectionViewModel::clearSelection
+                    onClose = selectionViewModel::clearSelection,
+                    onSaveToDevice = exportController?.let { controller ->
+                        {
+                            // A refused start keeps the selection; the controller reports it.
+                            if (controller.start(selectionViewModel.exportItems())) {
+                                selectionViewModel.clearSelection()
+                            }
+                        }
+                    },
+                    onPeekHeightChanged = { selectionPeek = it },
                 )
             } else {
                 Box(Modifier.fillMaxSize())
@@ -443,7 +495,14 @@ fun App(
             // The picker is a task with its own Cancel / Move here bar; the app's tabs under it
             // would offer a way out that silently drops the move.
             showNav = backStack.lastOrNull() !is Destination.MovePicker,
-            overlay = { SnackbarHost(snackbarHostState, Modifier.align(Alignment.BottomCenter)) },
+            overlay = {
+                Column(Modifier.align(Alignment.BottomCenter)) {
+                    (exportState as? DeviceExportState.Running)?.let { running ->
+                        DeviceExportProgressCard(running.progress, onCancel = { exportController?.cancel() })
+                    }
+                    SnackbarHost(snackbarHostState)
+                }
+            },
         ) {
             KmpNavHost(
                 backStack = backStack,
@@ -734,6 +793,7 @@ fun App(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
+                        .navigationBarsPadding()
                         .padding(16.dp),
                 )
             }

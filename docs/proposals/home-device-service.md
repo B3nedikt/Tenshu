@@ -3,9 +3,10 @@
 **Status:** v0.2 — design settled 2026-07-24 (session with the maintainer, following
 the H1–H4 hub prototype track + the Home storage-tile slice). **HD-1 + HD-2 IMPLEMENTED
 2026-07-25, HD-3 (Android runtime) and control from Home 2026-07-26** (as-built notes inline
-in §3). ⚠ **HD-2's Pi/bulb pass is still the outstanding verification** — no real radio has
-been driven. HD-4 (relay long-poll) is not started: it waits on `sync-relay-api.md` Phase 5,
-so a command still rides the sync poll. This is the doc
+in §3). **HD-2 had its Pi/bulb pass on 2026-12-27** (§3 HD-2); the at-most-once
+journal is not yet exercised on hardware. **Light colour and white tone are built (§3 HD-6)** and run on a node with a Matter bulb; the Zigbee half has met no colour light. HD-4 (relay long-poll) is not started: it waits on `sync-relay-api.md` Phase 5,
+so a command still rides the sync poll. **Matter is spiked (§3 HD-5), designed and its first phase built**
+([`home-device-matter.md`](home-device-matter.md) §4.1): a bridge behind `--matter`, paired at the node, run on a Pi (§4.2 there). This is the doc
 that `home-and-mia-apps.md` §"Not in scope" promised for "the smart-home device service
 protocol".
 
@@ -107,7 +108,8 @@ process embedded in our tree likewise (deploy two proven upstream services inste
 
 **Thread/Matter is deliberately second** (OTBR + a Matter controller is a bigger lift
 with its own doc-worthy decisions — fabric credentials, commissioning flow); nothing in
-the seam presumes Zigbee.
+the seam presumes Zigbee. The 2026-12-27 spike (§3 HD-5) proved the Wi-Fi half
+feasible and lists those decisions.
 
 ### HD-D4 — HD-1 ships on a simulated bridge
 
@@ -241,9 +243,11 @@ lives with the hub the way `HubManagementAgent` does.
   "Add device", RF threat-model amendment. Verified on the Pi with a real bulb — the
   first physical light bulb moment.
 
-  **HD-2 IMPLEMENTED (2026-07-25, one PR) — hardware pass pending.** Everything but the
-  mosquitto socket and the 2.4 GHz airspace is exercised by tests; the Pi run is the
-  outstanding verification (checklist in the PR + `hub-pi-deploy.md` §7.5).
+  **HD-2 IMPLEMENTED (2026-07-25, one PR) — hardware pass done 2026-12-27** (zigbee2mqtt 2.14.4, an EFR32MG24
+  coordinator with `adapter: ember`; a Philips bulb joined through Home's pairing window opened from a phone and
+  switched from it. Colour temperature and the at-most-once journal were not exercised on hardware.) Everything but the
+  mosquitto socket and the 2.4 GHz airspace is exercised by tests; the Pi run above
+  covered those two (checklist: `hub-pi-deploy.md` §7.5).
 
   - *The seam that made it testable*: a thin `MqttClient` interface (connect / subscribe /
     publish / hot `messages()` / `connected()` state) in front of the library, with
@@ -277,7 +281,8 @@ lives with the hub the way `HubManagementAgent` does.
     deliberately **outside** `DeviceStatePublishGate`'s change comparison: `linkquality` moves
     on every report and would otherwise defeat the flood brake.
   - *Permit-join shape (the decision)*: the bridge announces **itself** as one inventory row
-    whose `deviceId` **IS** its `bridgeId` (`"zigbee2mqtt"`) — a deliberate exception to
+    whose `deviceId` **IS** its `bridgeId` (`"zigbee2mqtt:<device id of the hub>"`, so that two
+    hubs are two bridges; Home opens the window on all of them) — a deliberate exception to
     `"<bridgeId>:<local-id>"`, because that row *is* the bridge. It advertises the new
     `CAP_PERMIT_JOIN`, and `permitJoin` (arg = seconds) is an ordinary `DeviceCommand`
     addressed to it. Consequences, all free: the ownership check passes, the durable consumed
@@ -427,15 +432,123 @@ lives with the hub the way `HubManagementAgent` does.
     control appears → switch → the simulated light really turns on → the echoed outcome
     resolves the row → dim to 45% likewise. That last test is the one that pins the
     `ClientDeviceSource` mapping of the correlation fields, which no fake source can prove.
-  - *Not in this slice*: thermostat set-points and colour temperature (no verb yet), a
-    per-device detail screen, rename/re-room from the UI (`UpdateHomeDevice` exists),
+  - *Not in this slice*: thermostat set-points (no verb yet; a light's white tone and colour
+    came with HD-6), a per-device detail screen, rename/re-room from the UI (`UpdateHomeDevice` exists),
     room-grouped dashboard.
 - **HD-4 — latency.** Relay long-poll (sync-relay-api Phase 5) consumed by the hub's
   drain loop; drop the fast-poll cadence to a fallback. May land earlier inside the
   relay-api track; HD-4 is then just adoption.
+- **HD-5 — Matter (a second HD-D3 backend). Spiked 2026-12-27.** The design the spike asked for is
+  [`home-device-matter.md`](home-device-matter.md) (MT-D1..D7); its first phase, MT-1, is built (§4.1 there).
+  The spike asked whether the hub's own node can commission and drive a Matter device, and what
+  a bridge would talk to. It ran beside a live hub on a Pi 5 and left no code in the tree.
+  - *What ran*: the matter.js server (`matter-server` 1.6.2 on npm, matter.js 0.18.2 — the
+    successor of the archived python-matter-server) as an unprivileged user, WebSocket on
+    loopback, state in tmpfs. One Matter-over-Wi-Fi bulb (an extended-colour light, device type
+    269) was commissioned over the Pi's own Bluetooth and driven from the Pi.
+  - *Confirmed*:
+    - **BLE commissioning needs no root and no extra radio.** With `NOBLE_BINDINGS=dbus` the
+      server goes through BlueZ over D-Bus; the default raw-HCI path is the one that needs
+      privileges. PASE, device attestation, credentials and the Wi-Fi hand-over all ran over
+      it; a good attempt takes about 90 s from code to online.
+    - **The contract is a small JSON-over-WebSocket protocol**: `set_wifi_credentials`,
+      `commission_with_code` (the 11-digit code or the QR's `MT:` text), `start_listening`
+      (the whole inventory, then pushed `attribute_updated` events), `device_command`,
+      `read_attribute`. A `MatterBridge` is a WebSocket client on loopback, the same posture as
+      the MQTT client of HD-2, and it needs no poll: state arrives as events.
+    - **The existing capabilities map directly.** OnOff, LevelControl (1–254) and
+      ColorControl's colour temperature (153–370 mireds on this bulb) answered in 20–50 ms on
+      the LAN. Colour temperature stays state-only on our side: `DeviceCommand` still has no verb
+      for it (HD-3, *Not in this slice*). The bulb also reports hue/saturation and XY, which
+      `HomeDevice` has no capability for.
+  - *Found, and each needs an answer in the design*:
+    - ⚠⚠ **A failed commissioning blocks the next one.** After a failed attempt BlueZ keeps the
+      device object, and the next attempt dies before connecting (`interface not found in proxy
+      object: org.freedesktop.DBus.Properties`). It took removing the device from BlueZ and
+      restarting the server. A bridge has to clear that itself, or "try again" never works.
+    - ⚠⚠ **The controller listens.** Beside the loopback WebSocket it binds a TCP and a UDP
+      port on all interfaces for Matter's operational traffic, and mDNS on 5353. That is how
+      Matter works on an IP network, and it is at odds with the hub never listening (hub
+      proposal §11, HD-D2's rejected LAN listener). Not a detail to settle in code (AV-D5 owes the same argument).
+    - ⚠ **It calls out.** At start it fetches attestation and vendor data from the CSA's
+      ledger (`on.dcl.csa-iot.org`); `--dcl-offline` turns that off; what attestation is
+      then checked against was not looked at.
+    - ⚠ **It keeps the Wi-Fi passphrase**, to hand to each new device. That and the fabric's
+      root key are household credentials: the same at-rest class as the Zigbee network key
+      (HD-D7), so the storage path belongs on an encrypted volume from the first start.
+    - The first attempt failed at the network step: the bulb took the credentials, dropped
+      BLE and never appeared on the LAN; the retry with the passphrase typed again worked.
+      The cause was not established. Either way a wrong passphrase surfaces only as a
+      four-minute timeout (`Operative reconnection with device failed`), which the pairing UI
+      must expect.
+    - The server labels its fabric `HomeAssistant` unless `--default-fabric-label` is set.
+  - *Not covered*: **Thread.** A Thread device needs a border router (OTBR) and a radio of its
+    own running OpenThread firmware — the Zigbee coordinator cannot serve both — and none of
+    that was run. Nor: a second device, behaviour across a server restart, removing a device,
+    what the bulb's own firmware sends to its vendor, and how a setup code and Wi-Fi
+    credentials should travel from Home to the hub.
+  - *Open decisions before a build*: the listener question above; where the fabric key and
+    Wi-Fi passphrase live and who may read them; the commissioning flow in Home (a code and
+    network credentials, not a permit-join window — so a new command shape and a change to
+    `DeviceBridge`, whose admission member is `setPermitJoin(seconds)`; both the code and the
+    passphrase would be secrets in a synced row); DCL online or offline; a colour capability. The threat-model
+    amendment (HD-D7's third surface: an IP-network controller and a fabric key) lands with the
+    first change that ships the sidecar ([`home-device-matter.md`](home-device-matter.md) §3,
+    MT-1), per House Rule #2.
+
+- **HD-6 — a light's white tone and colour. Built 2026-12-27; run on a node with a Matter bulb 2026-12-28.**
+  - *No shape changes.* Verbs and capability ids are strings and both rows have an `extras`
+    slot, so colour adds **vocabulary, not fields**: no service version moves, no device is
+    fenced, and a phone's Control needs no update (the proxy passes a verb through unread).
+    Only the hub and Home change. ⚠ The price is that colour is untyped on the wire; a later
+    version bump made for another reason is the time to give it fields.
+  - *Vocabulary.* Verbs `setColorTemp` (argument: mireds) and `setColor` (argument:
+    `"<hue>,<saturation>"`, hue 0–359°, saturation 0–100 %). Capability `color`, beside the
+    existing `colorTemp`. The state row's `extras` JSON gains `colorHue`, `colorSaturation`
+    and `colorMode` (`colorTemp` or `color`: a light holds a white and a colour and shows
+    one). The inventory row's `extras` gains `colorTempMinMireds` / `colorTempMaxMireds`,
+    the whites this light can show. `DeviceExtras.kt` is the one reader; anything that is
+    not a JSON object, or a number out of range, reads as absent.
+  - *Hue and saturation, not xy,* because that is what a person picks and what both
+    protocols accept. Where a light only reports or only accepts CIE xy the bridge converts
+    (`LightColorMath`), so a colour read back can differ by a degree or two from the one
+    sent. `CommandConfirmation` therefore accepts a small distance (hue on the circle), and
+    ignores hue when saturation is near zero, where hue means nothing.
+  - *A colour verb changes nothing else*: not power, not brightness. Home shows the controls
+    only on a light that is on, because an off light gives nothing to judge them by.
+  - *Bridges.* Matter: `MoveToColorTemperature`, `MoveToHueAndSaturation`, or `MoveToColor`
+    for a light with the xy feature and no hue/saturation one; state from ColorControl's
+    attributes; the range from its physical-min/max mireds. Zigbee2MQTT: `color_temp` and
+    `color: {x, y}` on the set topic; state from `color_mode` and `color`'s xy; the
+    range from the `color_temp` expose. ⚠ xy both ways on purpose: zigbee2mqtt's own
+    hue/saturation arithmetic is not ours, and a colour sent through one and read back
+    through the other comes back paler, so it would never confirm. The simulated bridge takes a `colour` flag.
+  - *Home.* Under the brightness slider: a white-tone slider drawn warm to cool over the
+    light's own range, and hue and strength sliders, with a White/Colour switch between
+    them on a light that has both, opened on the one the light shows. The switch alone
+    sends nothing. Every slider issues on release, like brightness. iOS has no device
+    controls at all yet, so none of this either.
+  - *Tests.* `DeviceColourTest` (reading the extras and the argument codec),
+    `LightColorMathTest`, colour cases in `MatterMappingTest` (against the recorded bulb),
+    `MatterBridgeTest`, `Zigbee2MqttMappingTest` and `CommandConfirmationTest`, Home's
+    `DeviceControlViewModelTest` and `DevicesScreenTest`, and `HomeDeviceControlSystemTest`,
+    which picks a colour in the real view model and reads it back off the synced row.
+  - ⚠ *Known and left*: a light that cannot show a colour (a saturated green on a narrow-gamut
+    lamp) reports the nearest one it can, which is too far to confirm: the row then says
+    "no answer" although the light changed, and the sliders move to what it reported.
+  - *On a node (2026-12-28)*: the hub and Home built from this change, one Matter-over-Wi-Fi
+    extended-colour bulb (hue/saturation, xy and colour temperature features). The controls
+    appeared in Home on a phone and drove the bulb. Seen from the phone only; no log or row
+    was read for it.
+  - ⚠ *Unverified*: the Zigbee half, which rests on zigbee2mqtt's documented payloads alone
+    (no Zigbee colour light has been in front of it), and the xy-only Matter path.
+  - *Not in this slice*: transitions, scenes, a colour for Mia or a routine to set, the web
+    and iOS apps.
 
 ## 4. Pointers
 
+- [`home-device-matter.md`](home-device-matter.md) — Matter as the second bridge: the
+  controller sidecar, commissioning, the fabric key, and the LAN-listener question.
 - `home-and-mia-apps.md` — Home IA (Devices tab, D5 rooms), the mock this replaces.
 - [`camera-service.md`](camera-service.md) — cameras: identity/control stay in *this*
   service (CD-D1), media/events live there; ONVIF-first, Matter later; starts after HD-2.

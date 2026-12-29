@@ -24,11 +24,10 @@ import app.tenshu.basemap.offlineBasemapStyleJson
 import app.tenshu.basemap.resolveBasemapSource
 import app.tenshu.ui.theme.spacing
 import org.maplibre.compose.camera.CameraPosition
-import org.maplibre.compose.interaction.MapInteractions
-import org.maplibre.compose.map.MapUiOptions
+import org.maplibre.compose.interaction.GestureOptions
 import org.maplibre.compose.map.MaplibreMap
-import org.maplibre.compose.map.StyleLoadState
 import org.maplibre.compose.map.rememberMapState
+import org.maplibre.compose.style.StyleLoadState
 import org.maplibre.compose.style.BaseStyle
 import org.maplibre.spatialk.geojson.Position
 
@@ -129,8 +128,9 @@ actual fun OfflineBasemap(
         MaplibreMap(
             modifier = Modifier.matchParentSize(),
             state = mapState,
-            interactions = MapInteractions.None,
-            uiOptions = MapUiOptions.None,
+            // A static frame: no gesture moves the camera. ⚠ Unlike 0.20's `MapUiOptions.None` the map
+            // still takes focus and input (`ui-map-agent.md` *Render backend*).
+            gestureOptions = GestureOptions.None,
             overlay = {},
         )
         BasemapLoadingOverlay(phase = mapState.style.loadState.toBasemapLoadPhase(), palette = palette)

@@ -1,5 +1,6 @@
 import SwiftUI
 import TenshuSdk
+import UniformTypeIdentifiers
 
 /// The badged contact list (`contacts-app.md` D3), over the shared `ContactListViewModel`.
 ///
@@ -15,6 +16,11 @@ struct ContactsListView: View {
     /// arrives a main-loop turn after each keystroke (the view model's StateFlow, through SKIE), so
     /// a fast typist's field was reset to the stale query mid-word and kept only some letters.
     @State private var query = ""
+
+    @StateObject private var importer = ContactImportModel()
+    @State private var addingContact = false
+    @State private var draftName = ""
+    @State private var pickingFile = false
 
     var body: some View {
         List {
@@ -45,17 +51,23 @@ struct ContactsListView: View {
                 // An empty address book and an unreachable Control are different situations. The
                 // banner above owns the second; this copy owns the first, and must not claim to
                 // explain the other.
-                // ⚠ iOS-only wording: this app can neither add a contact nor create or accept an
-                // invitation, so every contact arrives through the realm from another of the user's
-                // devices. The Compose string ("…anyone you add yourself") is true on Android, where
-                // adding exists — do not copy it back here.
+                // ⚠ iOS-only wording: this app adds and imports contacts but can neither create
+                // nor accept an invitation, so a *connected* contact still arrives through the realm
+                // from another of the user's devices.
                 ContentUnavailableCompat(
                     title: String(localized: "No contacts yet", comment: "Contacts list: empty state title"),
                     body: String(
-                        localized: "People you add or connect with on your other Tenshu devices appear here.",
-                        comment: "Contacts list: empty state body (iOS cannot add contacts or send invitations)"
+                        localized: "Add a contact or import a .vcf file. People you add or connect with on your other Tenshu devices appear here too.",
+                        comment: "Contacts list: empty state body (iOS adds and imports contacts, but sends no invitations)"
                     )
                 )
+                // The same two actions as the toolbar's menu, where an empty screen is looked at.
+                Button { startAdding() } label: {
+                    Label("Add a contact", systemImage: "person.badge.plus")
+                }
+                Button { pickingFile = true } label: {
+                    Label("Import a .vcf file", systemImage: "square.and.arrow.down")
+                }
             } else if searching && state?.isEmptySearch == true {
                 ContentUnavailableCompat(
                     title: String(localized: "No matches", comment: "Contacts search: no results title"),
@@ -81,6 +93,63 @@ struct ContactsListView: View {
         .searchable(text: $query, prompt: "Search your contacts")
         .onChange(of: query) { model.viewModel.onQueryChange(query: $0) }
         .task { await model.observe() }
+        .task { await importer.observe() }
+        // The two ways to get someone who is not arriving through a handshake, the Compose
+        // screen's FAB sheet. Inviting is not here: it belongs to *You* (D6).
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Menu {
+                    Button { startAdding() } label: {
+                        Label("Add a contact", systemImage: "person.badge.plus")
+                    }
+                    Button { pickingFile = true } label: {
+                        Label("Import a .vcf file", systemImage: "square.and.arrow.down")
+                    }
+                } label: {
+                    Image(systemName: "plus")
+                }
+                .accessibilityLabel("Add")
+            }
+        }
+        .alert("Add a contact", isPresented: $addingContact) {
+            TextField("Name", text: $draftName)
+            Button("Cancel", role: .cancel) {}
+            Button("Add") { model.add(name: draftName) }
+        } message: {
+            Text("You can add someone without connecting to them.")
+        }
+        .fileImporter(isPresented: $pickingFile, allowedContentTypes: [.vCard]) { result in
+            importer.picked(result)
+        }
+        .alert("Import contacts", isPresented: importOutcomeBinding) {
+            Button("OK") { importer.viewModel.onDismissed() }
+        } message: {
+            Text(importer.outcomeText ?? "")
+        }
+        .alert("That did not work", isPresented: errorBinding) {
+            Button("OK") { model.dismissError() }
+        } message: {
+            Text("The contact could not be saved. Try again.")
+        }
+    }
+
+    private func startAdding() {
+        draftName = ""
+        addingContact = true
+    }
+
+    private var importOutcomeBinding: Binding<Bool> {
+        Binding(
+            get: { importer.outcomeText != nil },
+            set: { if !$0 { importer.viewModel.onDismissed() } }
+        )
+    }
+
+    private var errorBinding: Binding<Bool> {
+        Binding(
+            get: { model.state?.errorCopyKey != nil },
+            set: { if !$0 { model.dismissError() } }
+        )
     }
 }
 
@@ -220,5 +289,70 @@ final class ContactListModel: ObservableObject {
         // SKIE renders a `StateFlow` as a throwing `AsyncSequence`; it never actually throws here
         // (the unreachable-`catch` warning is a known SKIE artefact — parity doc §6).
         do { for try await value in viewModel.uiState { state = value } } catch {}
+    }
+
+    /// The shared view model's manual add (D5), driven in one go: the alert owns the text field,
+    /// so the draft reaches the view model only when *Add* is tapped. A blank name adds nothing.
+    func add(name: String) {
+        viewModel.onAddClicked()
+        viewModel.onDraftNameChanged(name: name)
+        viewModel.onAddConfirmed()
+        if name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { viewModel.onAddDismissed() }
+    }
+
+    func dismissError() {
+        viewModel.onErrorDismissed()
+        viewModel.onAddDismissed()
+    }
+}
+
+/// The `.vcf` import, over the shared `ContactImportViewModel`. The file picker is the system's
+/// (`fileImporter`), which hands over only the file the user chose: no permission is asked, and the
+/// system address book is never read.
+@MainActor
+final class ContactImportModel: ObservableObject {
+    let viewModel = ContactsSurface.shared.contactImportViewModel()
+    @Published var state: ContactImportUiState?
+
+    func observe() async {
+        do { for try await value in viewModel.uiState { state = value } } catch {}
+    }
+
+    func picked(_ result: Result<URL, Error>) {
+        guard case .success(let url) = result else {
+            // Backing out of the picker is reported as a failure by some providers; either way
+            // nothing was chosen, so nothing is said.
+            viewModel.onPickCancelled()
+            return
+        }
+        viewModel.onPickStarted()
+        // ⚠ A picked file sits outside the sandbox: without the scoped access the read fails.
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        guard let data = try? Data(contentsOf: url) else {
+            viewModel.onPickFailed(problem: .unreadable)
+            return
+        }
+        // vCard 3.0 and 4.0 are UTF-8; a 2.1 export may not be, and still holds its ASCII lines.
+        let text = String(data: data, encoding: .utf8) ?? String(decoding: data, as: UTF8.self)
+        viewModel.onVcardText(text: text)
+    }
+
+    /// What the last import did, or `nil` while there is nothing to report.
+    var outcomeText: String? {
+        guard let state else { return nil }
+        if let count = state.importedCount?.intValue {
+            let imported = count == 1
+                ? String(localized: "Imported 1 contact.")
+                : String(localized: "Imported \(count) contacts.")
+            let note = String(localized: "Everyone you import is added as a new contact, even if you already have them. Possible duplicates show up above your contact list.")
+            return imported + "\n\n" + note
+        }
+        guard let problem = state.problem else { return nil }
+        switch problem {
+        case .unreadable, .permissionDenied: return String(localized: "That could not be read.")
+        case .noCards: return String(localized: "No contacts were found there.")
+        case .nothingImported: return String(localized: "Those contacts could not be saved.")
+        }
     }
 }

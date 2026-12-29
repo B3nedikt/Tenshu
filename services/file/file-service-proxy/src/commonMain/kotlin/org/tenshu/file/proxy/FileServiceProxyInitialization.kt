@@ -1,5 +1,8 @@
 package org.tenshu.file.proxy
 
+import org.tenshu.core.time.clock
+import org.tenshu.file.impl.UploadFileImplementation
+import org.tenshu.core.common.util.bestEffort
 import org.tenshu.core.Composite
 import org.tenshu.core.Data
 import org.tenshu.core.TString
@@ -25,10 +28,12 @@ import org.tenshu.core.file.sync.FileSyncPreferences
 import org.tenshu.core.file.sync.FileSyncSetting
 import org.tenshu.core.file.sync.PathSyncOverrideSetAdapter
 import org.tenshu.core.file.sync.SyncPolicy
+import org.tenshu.core.file.system.OfflineKeeper
 import org.tenshu.core.id
 import org.tenshu.core.schema.CompositeSchema
 import org.tenshu.core.time.HybridLogicalClock
 import org.tenshu.core.time.Instant
+import org.tenshu.file.impl.collectFilePaths
 import org.tenshu.file.impl.deleteBytesOfRow
 import org.tenshu.preference.DeviceSetting
 import org.tenshu.preference.Setting
@@ -46,6 +51,7 @@ import org.tenshu.core.schema.isSubtypeOf
 import org.tenshu.file.common.FileHistoryMembership
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.time.TimeMark
 
 /**
  * Initialises the file service's proxy-side observers.
@@ -100,8 +106,20 @@ fun SessionContext.initFileService(
      * constant).
      */
     sweepExamineLimit: Int? = null,
+    /**
+     * Drops this device's copy of a file another device replaced ([ReplacedCopies]). `null` (a runtime without sync, test
+     * harnesses) drops none: such a copy is then served for good. ⚠ Needs [fileDatabase].
+     */
+    replacedCopies: ReplacedCopiesWiring? = null,
 ): OrphanedFileSweeper? {
     ensureRootFolder()
+    // What a streamed upload that died with its process left (`file-streaming-upload.md` D2).
+    // ⚠ By age, never all of it: on iPhone another app may be writing there right now.
+    bestEffort("FileService -> clearing files no upload finished") {
+        fileDatabase?.incomingFiles()?.deleteWrittenBefore(
+            context.clock().nowEpochMillis() - UploadFileImplementation.ABANDONED_AFTER_MS,
+        )
+    }
     installRelationMaintainer()
     val store = proxy
     // The history policy dispatches before the reaper.
@@ -142,6 +160,36 @@ fun SessionContext.initFileService(
             phase = ObserverPhase.POLICY,
             present = { it is IngestedDeleteRecorder },
             create = { IngestedDeleteRecorder(recorder) },
+        )
+    }
+
+    if (replacedCopies != null && fileDatabase != null) {
+        store.observerRegistry.addIfAbsent(
+            phase = ObserverPhase.POLICY,
+            present = { it is ReplacedCopyObserver },
+            create = {
+                ReplacedCopyObserver(
+                    sessionContext = store.caller,
+                    copies = ReplacedCopies(store.caller, fileDatabase, replacedCopies.emitterHolder, replacedCopies.deviceId),
+                    scope = sessionScope,
+                    fetchKeptOffline = {
+                        store.caller.executeAsync<Data>(operationId = OfflineKeeper.ID, caller = null, params = null)
+                    },
+                    allPaths = if (replacedCopies.hasKeeper) null else fun(): List<String> {
+                        val root = DataId.StringDataId.create(context = store.caller.context, type = File.ID, keyValue = "/")
+                        return mutableListOf<String>().also { collectFilePaths(store.caller, root, it) }
+                    },
+                ).also { it.check() }
+            },
+        )
+        // Store-wide, one copy per proxy, like the observer above: ingest reaches it once, whoever's session it is.
+        store.observerRegistry.addIfAbsent(
+            phase = ObserverPhase.POLICY,
+            present = { it is ConflictCopyObserver },
+            create = {
+                ConflictCopyObserver(ConflictCopies(store.caller, fileDatabase, replacedCopies.emitterHolder), sessionScope)
+                    .also { it.check() }
+            },
         )
     }
 
@@ -350,13 +398,13 @@ internal class DeletedFolderSubtreeReaper(
      * below it at or below T is refused by the ancestor walk in sync's gate, and one above T arrives as
      * a member this drain keeps.
      */
-    override fun drainAhead(dataId: DataId, origin: WriteOrigin, maxRows: Int): Int {
+    override fun drainAhead(dataId: DataId, origin: WriteOrigin, maxRows: Int, deadline: TimeMark?): Int {
         val folderId = dataId as? DataId.StringDataId ?: return 0
         if (folderId.type.get() != File.ID) return 0
         // As in [onDataDeleted]: nothing is ever reaped from under the root.
         if (isStructuralFolderId(folderId)) return 0
         val ordering = tombstoneEmitterHolder?.emitter?.reapOrdering
-        val slice = Slice(left = maxRows, ordering = ordering)
+        val slice = Slice(left = maxRows, ordering = ordering, deadline = deadline)
         drainBelow(folderId, ordering?.deletionPointOf(folderId), slice)
         return maxRows - slice.left
     }
@@ -399,7 +447,17 @@ internal class DeletedFolderSubtreeReaper(
         }
     }
 
-    private class Slice(var left: Int, val ordering: SubtreeReapOrdering?)
+    /**
+     * One slice's budget. ⚠⚠ [deadline] is the real bound: a reaped file's delete also deletes its
+     * whole history, and each history row rewrites the realm-wide `MODIFICATIONS` list, none of which
+     * [left] counts. Checked after each reap, so a slice always reaps at least one row.
+     */
+    private class Slice(var left: Int, val ordering: SubtreeReapOrdering?, val deadline: TimeMark?) {
+        /** After a reap: past the deadline, the slice ends as if its rows had run out. */
+        fun reaped() {
+            if (deadline?.hasPassedNow() == true) left = 0
+        }
+    }
 
     /**
      * Reaps what [folderId]'s subtree holds that is not kept, judged against [point], while [slice]
@@ -497,6 +555,7 @@ internal class DeletedFolderSubtreeReaper(
                     reap(childId, recordPoint = point?.takeIf { slice.ordering != null })
                 }
                 reaped++
+                slice.reaped()
             }
         }
     }
@@ -600,9 +659,9 @@ internal class DeletedFolderSubtreeReaper(
  * their copies via the propagated tombstone, never by re-trimming on ingest
  * (which would double the tombstone traffic).
  *
- * Both work by `sessionContext.deleteData(<FileModification>)`, which fans out
- * to every observer — including the generic `RelationMaintainer`, which drops the
- * row from `MODIFICATIONS` *and* from that file's `File.FileHistory` array. So
+ * Both work by `sessionContext.deleteData(<FileModification>)` (the cascade by
+ * `deleteAllData`, one batch per file), which fans out to every observer —
+ * including the generic `RelationMaintainer`, which drops the row from `MODIFICATIONS` *and* from that file's `File.FileHistory` array. So
  * this observer never touches an array itself; it only decides *which rows die*.
  */
 internal class FileHistoryPolicyObserver(
@@ -691,23 +750,22 @@ internal class FileHistoryPolicyObserver(
     }
 
     private fun cascadeDeleteHistory(filePath: String, origin: WriteOrigin) {
-        // A snapshot (`historyOf` lists it) so deleting rows below doesn't mutate the
-        // collection we're iterating. The array outlives the file row: nothing deletes it.
-        historyOf(filePath).forEach { row ->
-            val key = compositeKeyOf(row) ?: return@forEach
-            // `deleteData` fans back to every observer — re-entrant-safe via the
-            // snapshot-iterate ObserverRegistry. No tombstone is emitted
-            // (SyncObserver.onDataDeleted is a no-op); the parent file's tombstone
-            // already drives this cascade on every device.
-            sessionContext.deleteData(
-                DataId.StringDataId.create(
-                    context = sessionContext.context,
-                    type = FileModification.ID,
-                    keyValue = key
-                ),
-                origin = origin
+        // A snapshot (`historyOf` lists it), so deleting rows below doesn't mutate the collection
+        // read. The array outlives the file row: nothing deletes it.
+        val rows = historyOf(filePath).mapNotNull { row ->
+            val key = compositeKeyOf(row) ?: return@mapNotNull null
+            DataId.StringDataId.create(
+                context = sessionContext.context,
+                type = FileModification.ID,
+                keyValue = key
             )
         }
+        // ⚠⚠ One batch, not a `deleteData` per row: each of those rewrites the whole realm-wide
+        // `MODIFICATIONS` list, and a file at `RETENTION_CAP` then nears the iOS replica's
+        // `HOLD_MAX` by itself, inside a slice whose deadline is only checked between files. The
+        // batch rewrites each array once; every other observer still hears each row. No tombstone is emitted (SyncObserver.onDataDeleted is a no-op):
+        // the parent file's tombstone already drives this cascade on every device.
+        sessionContext.deleteAllData(rows, origin)
     }
 
     private fun Data.isFileModification(): Boolean {

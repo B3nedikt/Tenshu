@@ -4,4 +4,6 @@ After=network-online.target
 
 [Service]
 Type=oneshot
+# ⚠ A oneshot has no limit of its own, and one that never ends keeps every later night from starting.
+TimeoutStartSec=5h
 ExecStart=/opt/tenshu/backup-relay-db.sh

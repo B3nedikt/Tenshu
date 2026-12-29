@@ -1,5 +1,7 @@
 package app.tenshu.photos.ui.screens.settings
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -8,6 +10,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -54,19 +58,26 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
 ) {
     // ⚠ The legal entries — the privacy policy, then the open-source notices
-    // (`docs/oss-licences.md`) — sit OUTSIDE the `when`, pinned under whatever state is showing:
-    // App Store 5.1.1(i) / Play's User Data policy want the policy reachable, and a loading screen
-    // or an unreachable Control is exactly when a link inside one state branch would vanish.
-    Column(modifier.fillMaxSize()) {
-        Box(Modifier.weight(1f)) {
-            SettingsStateContent(
-                state, onToggle, onRetry, onOpenTrash, onSkipExistingContent, onBucketSelected,
-                onPlayVideosInGrid,
-            )
-        }
-        HorizontalDivider()
-        AppPrivacyPolicyListItem()
-        OpenSourceLicencesListItem(onClick = onOpenLicences)
+    // (`docs/oss-licences.md`) — end the scroll of EVERY state: App Store 5.1.1(i) / Play's User
+    // Data policy want the policy reachable, and a loading screen or an unreachable Control is
+    // exactly when a link in one state branch would vanish. In the scroll, not pinned under it: at
+    // large text on a short screen they need the whole height.
+    Box(modifier.fillMaxSize()) {
+        SettingsStateContent(
+            state, onToggle, onRetry, onOpenTrash, onSkipExistingContent, onBucketSelected,
+            onPlayVideosInGrid,
+            // The first-run sheet's rows, the everyday place to change them (`photos-feature-onboarding.md`
+            // §4, §22). ⚠ In the scroll, never pinned: they are taller than a small screen leaves.
+            features = { app.tenshu.photos.ui.setup.SetupFeaturesSection() },
+            // ⚠ Drawn in every state: Apple Maps is kept on this device, and turning it off must not
+            // wait for a Control that cannot be reached.
+            places = { app.tenshu.photos.ui.setup.PlacesSettingsSection() },
+            legal = {
+                HorizontalDivider()
+                AppPrivacyPolicyListItem()
+                OpenSourceLicencesListItem(onClick = onOpenLicences)
+            },
+        )
     }
 }
 
@@ -79,30 +90,35 @@ private fun SettingsStateContent(
     onSkipExistingContent: (Boolean) -> Unit,
     onBucketSelected: (String, Boolean) -> Unit,
     onPlayVideosInGrid: (Boolean) -> Unit,
+    features: @Composable () -> Unit,
+    places: @Composable () -> Unit,
+    legal: @Composable () -> Unit,
 ) {
     when {
-        state.loading -> Column(
-            Modifier.fillMaxSize().padding(32.dp),
-            verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) { CircularProgressIndicator() }
+        state.loading -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+            Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            places()
+            legal()
+        }
 
         state.readFailed -> Column(
-            Modifier.fillMaxSize().padding(32.dp),
-            verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
+                modifier = Modifier.padding(start = 32.dp, end = 32.dp, top = 32.dp),
                 text = "Can't reach Tenshu Control.\nYour backup settings are safe — Control just isn't running.",
                 textAlign = TextAlign.Center,
                 style = MaterialTheme.typography.bodyLarge,
             )
-            Button(onClick = onRetry, modifier = Modifier.padding(top = 16.dp)) { Text("Try again") }
+            Button(onClick = onRetry, modifier = Modifier.padding(top = 16.dp, bottom = 32.dp)) { Text("Try again") }
+            places()
+            legal()
         }
 
         // ⚠ Even with no sources the Trash row must be reachable: a user whose backup is set up
         // on another device still has photos in this realm, and may still have deleted one.
-        state.nothingBackedUp -> Column(Modifier.fillMaxSize()) {
+        state.nothingBackedUp -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             // SS-4c: a joiner with nothing to back up is exactly whose previews are arriving.
             state.previewBackfill?.let {
                 PreviewBackfillRow(it)
@@ -120,6 +136,10 @@ private fun SettingsStateContent(
                 style = MaterialTheme.typography.bodyLarge,
                 modifier = Modifier.fillMaxWidth().padding(32.dp),
             )
+            HorizontalDivider()
+            features()
+            places()
+            legal()
         }
 
         else -> LazyColumn(Modifier.fillMaxSize()) {
@@ -159,13 +179,12 @@ private fun SettingsStateContent(
                     ListItem(
                         headlineContent = { Text(bucket.displayName) },
                         supportingContent = { Text("${bucket.itemCount} items") },
-                        trailingContent = {
-                            Switch(
-                                checked = bucket.selected,
-                                onCheckedChange = { onBucketSelected(bucket.id, it) },
-                            )
-                        },
-                        modifier = Modifier.fillMaxWidth(),
+                        trailingContent = { Switch(checked = bucket.selected, onCheckedChange = null) },
+                        modifier = Modifier.fillMaxWidth().toggleable(
+                            value = bucket.selected,
+                            role = Role.Switch,
+                            onValueChange = { onBucketSelected(bucket.id, it) },
+                        ),
                     )
                 }
                 item(key = "add-divider") { HorizontalDivider() }
@@ -189,13 +208,12 @@ private fun SettingsStateContent(
                         // of those is what this does, across every device in the realm.
                         Text("Don't upload a photo whose exact copy is already saved, even from another device")
                     },
-                    trailingContent = {
-                        Switch(
-                            checked = state.skipExistingContent,
-                            onCheckedChange = onSkipExistingContent,
-                        )
-                    },
-                    modifier = Modifier.fillMaxWidth(),
+                    trailingContent = { Switch(checked = state.skipExistingContent, onCheckedChange = null) },
+                    modifier = Modifier.fillMaxWidth().toggleable(
+                        value = state.skipExistingContent,
+                        role = Role.Switch,
+                        onValueChange = onSkipExistingContent,
+                    ),
                 )
                 HorizontalDivider()
             }
@@ -208,14 +226,10 @@ private fun SettingsStateContent(
                         // and that it is one at a time — not a wall of motion.
                         Text("Videos play silently in the feed, one at a time")
                     },
-                    trailingContent = {
-                        Switch(
-                            checked = state.playVideosInGrid,
-                            onCheckedChange = onPlayVideosInGrid,
-                            modifier = Modifier.testTag(SETTINGS_PLAY_VIDEOS_TAG),
-                        )
-                    },
-                    modifier = Modifier.fillMaxWidth(),
+                    trailingContent = { Switch(checked = state.playVideosInGrid, onCheckedChange = null) },
+                    modifier = Modifier.fillMaxWidth()
+                        .toggleable(value = state.playVideosInGrid, role = Role.Switch, onValueChange = onPlayVideosInGrid)
+                        .testTag(SETTINGS_PLAY_VIDEOS_TAG),
                 )
                 HorizontalDivider()
             }
@@ -233,15 +247,18 @@ private fun SettingsStateContent(
                 ListItem(
                     headlineContent = { Text(source.displayName) },
                     supportingContent = { Text(statusLine(source)) },
-                    trailingContent = {
-                        Switch(
-                            checked = source.enabled,
-                            onCheckedChange = { onToggle(source.sourceId, it) },
-                        )
-                    },
-                    modifier = Modifier.fillMaxWidth(),
+                    trailingContent = { Switch(checked = source.enabled, onCheckedChange = null) },
+                    modifier = Modifier.fillMaxWidth().toggleable(
+                        value = source.enabled,
+                        role = Role.Switch,
+                        onValueChange = { onToggle(source.sourceId, it) },
+                    ),
                 )
             }
+
+            item(key = "features") { features() }
+            item(key = "places") { places() }
+            item(key = "legal") { Column { legal() } }
         }
     }
 }

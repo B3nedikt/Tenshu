@@ -87,6 +87,18 @@ internal object PhotosScreenshotFixture {
      * [motionClip] turns every seventh photograph (#5, #12, …) into a video holding that clip — the
      * `-photosMotion` probe. `null` keeps the plain fixture.
      */
+    /** `-photosPlaces`: where photograph [i] of [day] was taken, in E7 degrees, or `null` for none. */
+    private fun placeOf(i: Int, day: Int): Pair<Long, Long>? {
+        if (!NSProcessInfo.processInfo.arguments.contains("-photosPlaces") || i % 5 == 4) return null
+        return PLACES[day % PLACES.size]
+    }
+
+    /** Munich, Garmisch, Vienna, Valencia, the Algarve, Florence. */
+    private val PLACES = listOf(
+        481_351_000L to 115_820_000L, 474_920_000L to 110_960_000L, 482_082_000L to 163_738_000L,
+        394_699_000L to -3_763_000L, 370_880_000L to -86_590_000L, 437_696_000L to 112_558_000L,
+    )
+
     fun repository(motionClip: ByteArray? = null): PhotosRepository {
         val photos = ArrayList<Photo>(COUNT)
         var day = 0
@@ -107,6 +119,10 @@ internal object PhotosScreenshotFixture {
                     // `-photosPeople`: Leo's first photograph (#60) carries an edit (ED-3), so his
                     // header — which has no face to cut — must draw the rendition, never the original.
                     renditionPath = if (peopleState != null && i == EDITED_PERSON_PHOTO) EDITED_PERSON_RENDITION else null,
+                    // `-photosPlaces` (§21): four in five photographs taken in one of a few places, a day's
+                    // photographs in the same one, a few hundred metres apart.
+                    latE7 = placeOf(i, day)?.let { it.first + ((i * 7_919L) % 40_000L) - 20_000L },
+                    lngE7 = placeOf(i, day)?.let { it.second + ((i * 6_271L) % 40_000L) - 20_000L },
                 )
             }
             day++

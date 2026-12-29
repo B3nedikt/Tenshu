@@ -74,8 +74,11 @@ interface ShareManager {
      */
     fun shares(): Flow<List<ShareSummary>>
 
-    /** Revoke a link share by id: Eager-flips `revoked` + `DELETE`s the relay record. */
-    suspend fun revoke(shareId: String)
+    /**
+     * Revoke a link share by id: `DELETE`s the relay record, then Eager-flips `revoked`.
+     * ⚠⚠ `false`, or a throw, means the link may still open: say so, never show it as revoked.
+     */
+    suspend fun revoke(shareId: String): Boolean
 
     /**
      * Shared **folders** the realm is in — owned (`role = owner`) and joined
@@ -244,12 +247,8 @@ class TenshuShareManager(
             .flowOn(Dispatchers.Default)
     }
 
-    override suspend fun revoke(shareId: String) {
-        // The op owns both the Eager local flip and the relay DELETE; the
-        // result is folded away — the reactive `shares()` projection reflects
-        // the flipped `revoked` flag, so the UI converges without a return value.
-        client.fileService.defaultFileSystem.revokeShareLink(shareId)
-    }
+    override suspend fun revoke(shareId: String): Boolean =
+        client.fileService.defaultFileSystem.revokeShareLink(shareId) is TResult.Success
 
     /**
      * Bumped by [removeMember] so the one-shot roster reads below re-run. `shares()`
@@ -370,10 +369,11 @@ class MockShareManager(
 
     override fun shares(): Flow<List<ShareSummary>> = _shares.asStateFlow()
 
-    override suspend fun revoke(shareId: String) {
+    override suspend fun revoke(shareId: String): Boolean {
         _shares.value = _shares.value.map {
             if (it.shareId == shareId) it.copy(revoked = true) else it
         }
+        return true
     }
 
     override fun sharedFolders(): Flow<List<SharedFolderSummary>> = _folders.asStateFlow()

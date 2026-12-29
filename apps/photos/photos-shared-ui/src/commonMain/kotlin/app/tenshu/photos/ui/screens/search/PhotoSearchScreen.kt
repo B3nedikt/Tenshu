@@ -33,6 +33,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.tenshu.photos.model.Photo
@@ -88,6 +90,15 @@ fun PhotoSearchScreen(
      * trashed there must not still be a result here.
      */
     onReturn: () -> Unit = {},
+    /**
+     * The keyboard's search key, Enter on desktop (`PhotoSearchViewModel.submit`): the one way the
+     * online place lookup runs on its own (`photos-feature-onboarding.md` §19.2).
+     */
+    onSubmit: () -> Unit = {},
+    /** *Look it up online* (`PhotoSearchViewModel.lookUpOnline`): turns the switch on and asks. */
+    onLookUpOnline: () -> Unit = {},
+    /** A chip: another place the words may mean (`PhotoSearchViewModel.pickOnlinePlace`). */
+    onPickOnlinePlace: (app.tenshu.photos.model.OnlinePlace) -> Unit = {},
 ) {
     // ⚠ The query field takes focus when the screen is first opened — by the Search button or by
     // Cmd/Ctrl+F, so the user can type at once without clicking into the field. ⚠ Once per
@@ -130,7 +141,7 @@ fun PhotoSearchScreen(
                 SearchBarDefaults.InputField(
                     query = state.query,
                     onQueryChange = onQueryChanged,
-                    onSearch = {},
+                    onSearch = { onSubmit() },
                     // ⚠ Always expanded: this screen IS the open search. Collapsed, the field clears
                     // its own focus, which would undo the focus-on-open below.
                     expanded = true,
@@ -151,6 +162,7 @@ fun PhotoSearchScreen(
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             SourceNotes(layout, onRetry)
+            OnlinePlaceOffers(layout, onLookUpOnline, onPickOnlinePlace)
 
             when (val body = layout.body) {
                 is PhotoSearchLayout.Body.Idle -> Message(body.text)
@@ -240,6 +252,42 @@ private fun SourceNotes(layout: PhotoSearchLayout, onRetry: () -> Unit) {
     HorizontalDivider()
 }
 
+const val SEARCH_LOOK_UP_ONLINE_TAG = "search_look_up_online"
+
+fun searchOnlineChoiceTag(place: app.tenshu.photos.model.OnlinePlace) = "search_online_choice_${place.label}"
+
+/**
+ * §19's two offers under the notes: *Look it up online* where the place words named nothing offline,
+ * and a chip per other place the words may mean. ⚠ Drawn from the layout alone, like the notes.
+ */
+@Composable
+private fun OnlinePlaceOffers(
+    layout: PhotoSearchLayout,
+    onLookUpOnline: () -> Unit,
+    onPick: (app.tenshu.photos.model.OnlinePlace) -> Unit,
+) {
+    if (!layout.lookUpOnline && layout.onlineChoices.isEmpty()) return
+    Row(
+        modifier = Modifier.fillMaxWidth()
+            .horizontalScroll(androidx.compose.foundation.rememberScrollState())
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (layout.lookUpOnline) {
+            TextButton(onClick = onLookUpOnline, modifier = Modifier.testTag(SEARCH_LOOK_UP_ONLINE_TAG)) {
+                Text(stringResource(Res.string.photos_search_look_up_online))
+            }
+        }
+        layout.onlineChoices.forEach { place ->
+            androidx.compose.material3.AssistChip(
+                onClick = { onPick(place) },
+                label = { Text(place.label) },
+                modifier = Modifier.padding(horizontal = 4.dp).testTag(searchOnlineChoiceTag(place)),
+            )
+        }
+    }
+}
+
 /** Which source found this row — [PhotoSearchCopy.badge]. */
 @Composable
 private fun SourceBadge(hit: PhotoHit) {
@@ -248,6 +296,22 @@ private fun SourceBadge(hit: PhotoHit) {
         PhotoHitSource.LABEL -> hit.matchedLabel?.let { stringResource(Res.string.photos_search_badge_tagged_as, it) }
             ?: stringResource(Res.string.photos_search_badge_tagged)
         PhotoHitSource.SEMANTIC -> stringResource(Res.string.photos_search_badge_semantic)
+        // PS-1: the place's own name, in the app's words around it.
+        PhotoHitSource.PLACE -> hit.matchedPlace?.let { stringResource(Res.string.photos_search_badge_place, PhotoSearchCopy.placeName(it)) }
+            ?: PhotoSearchCopy.badge(hit) ?: return
+        // PS-2: the country's name in the language this copy is in (`PhotoSearchCopy.countryName`).
+        PhotoHitSource.COUNTRY -> hit.matchedCountry?.let {
+            stringResource(
+                Res.string.photos_search_badge_country,
+                PhotoSearchCopy.countryName(it, androidx.compose.ui.text.intl.Locale.current.toLanguageTag()),
+            )
+        } ?: PhotoSearchCopy.badge(hit) ?: return
+        // §19: the place the online lookup named, in its own words, marked as looked up.
+        PhotoHitSource.ONLINE_PLACE -> hit.matchedOnlinePlace?.let { stringResource(Res.string.photos_search_badge_online_place, it) }
+            ?: PhotoSearchCopy.badge(hit) ?: return
+        // ⚠ The photo's own words, quoted: nothing to translate.
+        // The quoted words: the user's own, or the photo's.
+        PhotoHitSource.CAPTION, PhotoHitSource.TEXT -> PhotoSearchCopy.badge(hit) ?: return
     }
     Text(
         text = label,

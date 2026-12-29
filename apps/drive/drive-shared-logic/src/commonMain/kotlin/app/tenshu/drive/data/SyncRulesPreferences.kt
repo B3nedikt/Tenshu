@@ -2,8 +2,6 @@ package app.tenshu.drive.data
 
 import app.tenshu.ingest.DeviceIdentity
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.emitAll
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import org.tenshu.core.common.TenshuClient
 import org.tenshu.core.file.sync.FileSyncPreferences
@@ -62,14 +60,12 @@ class TenshuSyncRulesPreferences(
 
     // Seed the default, then await identity — a read flow that completes while identity is
     // still resolving strands its collector on the default forever (see [DeviceIdentity]).
-    override fun observe(): Flow<SyncRuleSet> = flow {
-        emit(SyncRuleSet.Default)
-        emitAll(client.preferenceService.fileSyncRuleSet(identity.await()))
+    override fun observe(): Flow<SyncRuleSet> = identity.observe(SyncRuleSet.Default) { id ->
+        client.preferenceService.fileSyncRuleSet(id)
     }
 
-    override fun observeDefaultPolicy(): Flow<SyncPolicy> = flow {
-        emit(SyncPolicy.ONLINE_ONLY)
-        emitAll(client.preferenceService.fileSyncDefaultPolicy(identity.await()))
+    override fun observeDefaultPolicy(): Flow<SyncPolicy> = identity.observe(SyncPolicy.ONLINE_ONLY) { id ->
+        client.preferenceService.fileSyncDefaultPolicy(id)
     }
 
     override suspend fun setDefaultPolicy(policy: SyncPolicy) {
@@ -82,9 +78,8 @@ class TenshuSyncRulesPreferences(
         client.preferenceService.setFileSyncOverrides(id, overrides)
     }
 
-    override fun observeMaxLocalBytes(): Flow<Long> = flow {
-        emit(FileSyncPreferences.MaxLocalBytes.default)
-        emitAll(client.preferenceService.fileSyncMaxLocalBytes(identity.await()))
+    override fun observeMaxLocalBytes(): Flow<Long> = identity.observe(FileSyncPreferences.MaxLocalBytes.default) { id ->
+        client.preferenceService.fileSyncMaxLocalBytes(id)
     }
 
     override suspend fun setMaxLocalBytes(maxLocalBytes: Long) {

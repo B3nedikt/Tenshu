@@ -20,6 +20,7 @@ import org.tenshu.sync.FileContentManifestPayload
 import org.tenshu.sync.SyncBlock
 import org.tenshu.sync.SyncService
 import org.tenshu.sync.common.RealmContext
+import org.tenshu.sync.common.SyncGate
 import org.tenshu.sync.common.syncServiceCommonModule
 import org.tenshu.sync.proxy.RealmRegistry.Companion.NAMESPACE_SEP
 import kotlin.test.Test
@@ -49,7 +50,7 @@ class MultiRealmFileContentEmitTest {
         val fileDatabase: InMemoryFileDatabase,
     )
 
-    private fun fixture(): Fixture {
+    private fun fixture(personalPushGate: SyncGate = SyncGate.AlwaysAllow): Fixture {
         val proxy = TestProxy(schemaRegistry = createSyntheticTestRegistry())
         proxy.schemaRegistry.registerConfig(syncServiceCommonModule)
 
@@ -84,6 +85,7 @@ class MultiRealmFileContentEmitTest {
             contentBlobStore = personalSink,
             fileDatabase = fileDatabase,
             realmRegistry = registry,
+            personalPushGate = personalPushGate,
         )
 
         return Fixture(proxy, observer, personalSink, sharedSink, fileDatabase)
@@ -136,6 +138,29 @@ class MultiRealmFileContentEmitTest {
         assertEquals(0, f.sharedSink.putCount, "shared content store untouched for a personal file")
         assertEquals(1, personalQueue(f).size, "manifest in the personal queue")
         assertTrue(sharedQueue(f, "shared-1").isEmpty())
+    }
+
+    /**
+     * ADR 0019: the storage gate speaks for the personal realm alone. A shared realm is funded by its
+     * owner, so its inline upload goes while this device's own realm has no plan, and the drain itself
+     * holds personal entries only. ⚠ The scheduler still runs that drain inside the personal push gate.
+     */
+    @Test
+    fun aShutPersonalPushGate_holdsPersonalContent_andLetsASharedRealmsThrough() = runTest {
+        val f = fixture(personalPushGate = SyncGate { false })
+        f.fileDatabase.writeRawByteArray("/shared.jpg", ByteArray(4096) { it.toByte() })
+        f.fileDatabase.writeRawByteArray("/personal.jpg", ByteArray(2048) { it.toByte() })
+        fun id(key: String) = DataId.StringDataId.create(context = f.proxy.tContext, type = SyntheticTestData.ID, keyValue = key)
+
+        assertTrue(f.observer.emitFileContent(id("shared-1$NAMESPACE_SEP/shared.jpg"), "tenshu/file/file/data", "/shared.jpg"))
+        assertEquals(false, f.observer.emitFileContent(id("/personal.jpg"), "tenshu/file/file/data", "/personal.jpg"))
+
+        assertEquals(1, f.sharedSink.putCount, "the shared realm's content is uploaded")
+        assertEquals(0, f.personalSink.putCount, "the personal realm's is not")
+        assertEquals(1, f.observer.deferredContentFigures().count, "it waits in the journal")
+
+        assertEquals(1, f.observer.drainDeferredContent(force = true), "and a drain, forced or not, leaves it there")
+        assertEquals(0, f.personalSink.putCount)
     }
 
     private fun personalQueue(f: Fixture) = queue(f, SyncService.Collections.PENDING_BLOCKS)

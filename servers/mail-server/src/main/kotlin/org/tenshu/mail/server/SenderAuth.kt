@@ -34,7 +34,18 @@ class SenderAuth(
      * The key a sender's queued mail is counted under, or null after answering 401/403.
      * Never logged, and never returned to a client.
      */
-    suspend fun requireSender(call: ApplicationCall): String? {
+    suspend fun requireSender(call: ApplicationCall): String? = require(call, "entitlement_names_no_sender", ::senderKeyOf)
+
+    /**
+     * The key the address registry holds the caller's account under, or null after answering 401/403.
+     * ⚠⚠ From [EntitlementTokenClaims.mailAccountKey] alone, never the sender key: that one changes when the
+     * account starts fresh on a new owner, which would give it a second address and a new yearly number of them.
+     * ⚠ A token of its own, asked for with `MailAccountKey.TOKEN_PURPOSE` and living minutes, in the same header as a
+     * sender's. What a stolen one buys is in threat model T-ML-12.
+     */
+    suspend fun requireAccount(call: ApplicationCall): String? = require(call, "entitlement_names_no_account", ::accountKeyOf)
+
+    private suspend fun require(call: ApplicationCall, noKey: String, keyOf: (EntitlementTokenClaims) -> String?): String? {
         if (devMode) {
             call.request.headers[DEV_SENDER_HEADER]?.takeIf { it.isNotBlank() }?.let { return "dev:$it" }
         }
@@ -50,8 +61,8 @@ class SenderAuth(
                 null
             }
 
-            is EntitlementTokenVerifier.Result.Valid -> senderKeyOf(result.claims) ?: run {
-                call.respond(HttpStatusCode.Forbidden, mapOf("error" to "entitlement_names_no_sender"))
+            is EntitlementTokenVerifier.Result.Valid -> keyOf(result.claims) ?: run {
+                call.respond(HttpStatusCode.Forbidden, mapOf("error" to noKey))
                 null
             }
         }
@@ -63,6 +74,12 @@ class SenderAuth(
 
         /** Dev mode only: a free-text sender name. */
         const val DEV_SENDER_HEADER = "X-Dev-Sender"
+
+        /** The key an account is registered under, from its [MailAccountKey][org.tenshu.core.common.security.MailAccountKey]. */
+        internal fun accountKey(mailAccountKey: String): String = "a:$mailAccountKey"
+
+        internal fun accountKeyOf(claims: EntitlementTokenClaims): String? =
+            claims.mailAccountKey?.takeIf { it.isNotBlank() }?.let(::accountKey)
 
         /**
          * ⚠⚠ **The account witness, in preference to the `ownerId`.** The witness is a hash over a

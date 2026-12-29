@@ -63,6 +63,13 @@ class FirstPartyLocalRuntime(private val config: Config) {
         val clientId: String,
         /** The app's own per-app Keychain bucket (never Control's; custody purge hits the same items). */
         val secureStorageService: String,
+        /**
+         * The services the app's sync strip speaks for when one is held
+         * (`core-schema-fence-relaxation.md` §4.16): the strip says "update to get everything"
+         * only for a hold of one of these. `null` is every service this runtime registers; the
+         * default names none, so the strip never mentions a hold.
+         */
+        val heldServicesShown: Collection<String>? = emptyList(),
     )
 
     /**
@@ -400,6 +407,28 @@ class FirstPartyLocalRuntime(private val config: Config) {
                 ?.map { it ?: emptyList() }
                 ?.distinctUntilChanged()
                 ?: flowOf(emptyList())
+
+        /**
+         * Which of [shown] THIS runtime holds (`core-schema-fence-relaxation.md` §4.6), empty
+         * when none or not yet known: what a route-1 app's "waiting for an update" banner reads.
+         * [shown] is the services the banner's words speak for, not every one the app reads.
+         *
+         * ⚠⚠ Never the `SchemaHoldStatus` row on route 1, for the reason [ownSchemaFence] gives:
+         * every sibling writes that one row into the shared replica, each judged against its own
+         * versions.
+         */
+        fun ownSchemaHold(shown: Collection<String>): Flow<List<String>> =
+            koin.getOrNull<SyncHealthHolder>()?.observeSchemaHold()
+                ?.map { held -> held.orEmpty().filter { it in shown } }
+                ?.distinctUntilChanged()
+                ?: flowOf(emptyList())
+
+        /** Every service THIS runtime holds: for words that cover all the app reads (Mia's). */
+        fun ownSchemaHold(): Flow<List<String>> =
+            koin.getOrNull<SyncHealthHolder>()?.observeSchemaHold()
+                ?.map { it.orEmpty() }
+                ?.distinctUntilChanged()
+                ?: flowOf(emptyList())
     }
 
     /**
@@ -573,10 +602,18 @@ class FirstPartyLocalRuntime(private val config: Config) {
         // beyond the client already resolved above, so it cannot fail on the startup path.
         // SS-1b: the strip's health is THIS runtime's, read in-process from its own holder — the
         // store's single health row is shared by every app on the replica (`RealmStorageSurface`).
+        // The hold is this runtime's own verdict too, for the reason `Base.ownSchemaHold` gives.
         RealmStorageSurface.install(
             client,
             ownConnectivity = koin.getOrNull<SyncHealthHolder>()?.observe()
                 ?.map { it.connectivity() }
+                ?.distinctUntilChanged(),
+            ownHold = koin.getOrNull<SyncHealthHolder>()?.observeSchemaHold()
+                ?.map { held -> held.orEmpty().filter { config.heldServicesShown?.contains(it) ?: true } }
+                ?.distinctUntilChanged(),
+            // Not narrowed to the app's services: a fenced realm pulls nothing for any of them.
+            ownFence = koin.getOrNull<SyncHealthHolder>()?.observeSchemaFence()
+                ?.map { it.orEmpty() }
                 ?.distinctUntilChanged(),
         )
         // The sync-activity capsule (`ios-sync-activity-indicator.md` §3), at the same seam and for

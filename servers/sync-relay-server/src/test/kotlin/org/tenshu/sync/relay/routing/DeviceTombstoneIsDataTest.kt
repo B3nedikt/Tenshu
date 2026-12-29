@@ -108,6 +108,95 @@ class DeviceTombstoneIsDataTest {
             check(devices, mailbox)
         }
 
+    /**
+     * An old client removes a device with the tombstone alone. Under the disk floor the tombstone has to wait, but the
+     * removed device must not go on syncing until an operator has made room.
+     */
+    @Test
+    fun underTheDiskFloor_anOldClientsRemoval_stillTakesTheDevicesAccess() {
+        val dir = java.io.File.createTempFile("relay-full", "").also { it.delete(); it.mkdirs() }
+        val devices = KnownDevicesStore().apply {
+            register(ownerId, pusher, pusherKey)
+            register(ownerId, victim, victimKey)
+            repeat(org.tenshu.sync.relay.mailbox.MAX_REVOCATIONS_UNDER_HALF_THE_FLOOR) { recordRemoval(ownerId, "gone-$it") }
+        }
+        val mailbox = SyncMailbox()
+        try {
+            testApplication {
+                application {
+                    testModule(
+                        config = RelayConfig(
+                            devMode = false, bindHost = "127.0.0.1", port = 8080, minFreeDiskBytes = Long.MAX_VALUE,
+                            databaseUrl = "jdbc:sqlite:${java.io.File(dir, "relay.db").absolutePath}",
+                        ),
+                        knownDevices = devices,
+                        syncMailbox = mailbox,
+                    )
+                }
+                val (ctx, serializer) = context()
+                suspend fun push(version: Int, named: String) = client.post("/sync/push-tombstone") {
+                    contentType(ContentType.Application.OctetStream)
+                    header("Authorization", "Bearer ${jwt()}")
+                    setBody(serializer.serialize(cascadedTombstone(ctx, deviceTombstone(ctx, named), relayProtocolVersion = version)))
+                }.status
+                assertEquals(HttpStatusCode.InsufficientStorage, push(RELAY_PROTOCOL_VERSION, victim))
+                assertNotNull(devices.getPublicKey(ownerId, victim), "from a current client a tombstone is data")
+                assertEquals(HttpStatusCode.InsufficientStorage, push(TOMBSTONE_REVOKES_PROTOCOL, pusher))
+                assertNotNull(devices.getPublicKey(ownerId, pusher), "the sender still has to deliver it")
+                assertEquals(HttpStatusCode.InsufficientStorage, push(TOMBSTONE_REVOKES_PROTOCOL, victim))
+                assertNull(devices.getPublicKey(ownerId, victim))
+                assertEquals(HttpStatusCode.InsufficientStorage, push(TOMBSTONE_REVOKES_PROTOCOL, "never-had-it"))
+                assertFalse(devices.wasRemoved(ownerId, "never-had-it"), "no row for a made-up id; the tombstone comes again")
+                assertEquals(0L, mailbox.deviceTombstoneCount(ownerId))
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    /**
+     * ⚠⚠ The sender picks the id, the removal ledger keeps it for ever, and this route works under the floor: an id of any
+     * length, or ever new ones, would fill the disk the floor keeps free.
+     */
+    @Test
+    fun aRemoval_recordsOnlyAnIdADeviceCouldHave() {
+        val dir = java.io.File.createTempFile("relay-ids", "").also { it.delete(); it.mkdirs() }
+        try {
+            for (underTheFloor in listOf(false, true)) {
+                val devices = KnownDevicesStore().apply { register(ownerId, pusher, pusherKey) }
+                testApplication {
+                    application {
+                        testModule(
+                            config = RelayConfig(
+                                devMode = false, bindHost = "127.0.0.1", port = 8080, minFreeDiskBytes = 0,
+                                databaseUrl = "jdbc:sqlite:${java.io.File(dir, "relay-$underTheFloor.db").absolutePath}",
+                            ),
+                            knownDevices = devices,
+                            syncMailbox = SyncMailbox(),
+                            diskFloor = if (underTheFloor) org.tenshu.sync.relay.storage.DiskFloor(1_000, volumeBytes = { 501 }) else null,
+                        )
+                    }
+                    val (ctx, serializer) = context()
+                    for (named in listOf("x".repeat(MAX_PAIRING_REQUEST_FIELD_LENGTH + 1), "a b", "gone-device")) {
+                        client.post("/sync/push-tombstone") {
+                            contentType(ContentType.Application.OctetStream)
+                            header("Authorization", "Bearer ${jwt()}")
+                            setBody(
+                                serializer.serialize(
+                                    cascadedTombstone(ctx, deviceTombstone(ctx, named), relayProtocolVersion = TOMBSTONE_REVOKES_PROTOCOL),
+                                ),
+                            )
+                        }
+                    }
+                }
+                assertTrue(devices.hasRemovals(ownerId, 1) && !devices.hasRemovals(ownerId, 2), "under the floor: $underTheFloor")
+                assertTrue(devices.wasRemoved(ownerId, "gone-device"), "a relay that lost its devices still records it")
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
     @Test
     fun theCurrentProtocol_isTheOneAtWhichTombstonesAreData() {
         assertTrue(RELAY_PROTOCOL_VERSION >= RELAY_PROTOCOL_TOMBSTONE_IS_DATA_VERSION)

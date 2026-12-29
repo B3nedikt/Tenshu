@@ -1,4 +1,4 @@
-# Windows — the direct download (Control, Drive and Photos from tenshu.app)
+# Windows — the direct download (Control, Drive, Photos and Calendar from tenshu.app)
 
 **Status:** written 2026-11-17 for D6 of [`desktop-windows-port.md`](../proposals/desktop-windows-port.md) (§5.1
 as-built). Everything below is built and tested off Windows; **nothing has been minted, built on Windows or
@@ -64,11 +64,11 @@ each package — signed by that thumbprint, timestamped, `Identity` name/publish
 leaves `build\windows-release\`:
 
 ```
-TenshuControl-<version>.msix   TenshuDrive-<version>.msix   TenshuPhotos-<version>.msix   TenshuBeta.cer   release.json   SHA256SUMS
+TenshuControl-<version>.msix   TenshuDrive-<version>.msix   TenshuPhotos-<version>.msix   TenshuCalendar-<version>.msix   TenshuBeta.cer   release.json   SHA256SUMS
 ```
 
-The version is the suite's `desktopMarketingVersion` (`apps/control/control-desktop/build.gradle.kts`, lockstep with Drive
-and Photos), packed as `x.y.z.0`. Windows refuses to install a lower version over a higher one; every release that
+The version is the suite's `desktopMarketingVersion` (`apps/control/control-desktop/build.gradle.kts`, lockstep with Drive,
+Photos and Calendar), packed as `x.y.z.0`. Windows refuses to install a lower version over a higher one; every release that
 should reach users needs a bump of every app.
 
 A release carries every app in `windows_publish.py` `APPS`; a manifest published before an app joined stays valid,
@@ -132,7 +132,7 @@ On a **clean** Windows VM (no developer mode, no side-loaded copies, no Store co
 3. Control starts; the tray icon appears; start fresh or pair; a toast shows.
 4. Install Drive the same way; it connects. `%USERPROFILE%\.tenshu\…\diagnostics\ipc-gate.log` says
    `peer attested: 62647B3nedikt.TenshuDrive (publisher xs68hk207yka0)`. Then Photos: the same line for
-   `62647B3nedikt.TenshuPhotos`.
+   `62647B3nedikt.TenshuPhotos`, then Calendar's for `62647B3nedikt.TenshuCalendar`.
 5. Install the next version over it (after a bump): it upgrades in place, data stays.
 6. ❓ Windows 10 1809+: nothing has run there yet (`windows-store-submission.md` §6). Test one, or raise
    `MinVersion` (manifest **and** `TrayAgent.csproj`).
@@ -148,5 +148,5 @@ On a **clean** Windows VM (no developer mode, no side-loaded copies, no Store co
   beside the content-addressed objects. Not built.
 - **winget-pkgs**: supports MSIX installers; needs the publicly trusted signer first (winget's validation will not
   trust A45).
-- **The other seven apps** (W5): `packageMsix` for each module, their identity names in
+- **The other six apps** (W5): `packageMsix` for each module, their identity names in
   `scripts/lib/windows_publish.py` `APPS`, `windows-release.ps1` `$apps` and `windowsDownload.ts` `IDENTITY`.

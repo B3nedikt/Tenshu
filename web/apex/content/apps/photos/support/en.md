@@ -13,8 +13,12 @@
 # platform blocks apart rather than describing Android's People on the iPhone page. No platform can
 # share or export a photo yet (PH-G11). Every one edits: crop, adjust, filters and markup, saved
 # beside the original or as a copy (photos-editing.md ED-1…ED-4; PhotoEditorScreen.kt, EditEngine.*.kt,
-# ios/photos-ios/Sources/PhotoEditorScreen.swift). Windows has no People, no HEIC/RAW thumbnails and
-# no video posters yet (store/photos/windows/en-US/description.txt claims none of them).
+# ios/photos-ios/Sources/PhotoEditorScreen.swift). Windows groups people and pets in Control's
+# Settings → Models, like Android (YuNet + AuraFace, onnx+yunet; docs/proposals/photos-ai-windows.md),
+# and opens HEIC through WIC once the HEIF and HEVC Store extensions are installed
+# (ui-core ImageCodecAdvice.kt names the missing one), and camera RAW through WIC once the Raw Image
+# Extension is installed (desktop-windows-port.md §3.13; verified on generated DNGs only). It has no
+# video posters yet (store/photos/windows/en-US/description.txt claims none).
 app: photos
 name: Tenshu Photos
 lang: en
@@ -32,7 +36,7 @@ your others. Photos works together with Tenshu Control, which holds your keys an
 devices. Set up Control first.
 
 ::: ios
-On iPhone and iPad, Photos does not back anything up itself: Tenshu Drive does.
+On iPhone and iPad, Tenshu Drive backs up your photos when it is installed. Without Drive, Photos can back them up itself: **Settings** → **Backup**.
 
 1. **Install Tenshu Control** from the App Store, and open it.
    ![Tenshu Control's welcome screen on iPhone, with the buttons "Start fresh on this device", "I have Tenshu on another device" and "Recover from a recovery phrase"](shot:control/01-welcome)
@@ -44,7 +48,8 @@ On iPhone and iPad, Photos does not back anything up itself: Tenshu Drive does.
    ![Tenshu Control saying "You're set up", with a "Turn on sync" link above the 24 words of the recovery phrase](shot:control/03-recovery-phrase)
 3. **Back up your photos with Tenshu Drive.** To put photos from this iPhone in your library,
    install Tenshu Drive from the App Store and back up your photos there. Drive asks for access to
-   your photo library. Photos never does. If your photos are backed up from another device
+   your photo library. Without Drive, turn on **Back up my photos** in Photos' **Settings**
+   instead: Photos asks for access only then. If your photos are backed up from another device
    already, you can skip this step.
 4. **Install Tenshu Photos** from the App Store, and open it. Photos finds Control on its own. If
    it asks you to set up Tenshu Control, finish step 2 first. Photos opens on **Library**, which
@@ -116,8 +121,8 @@ On iPhone and iPad, Photos does not back anything up itself: Tenshu Drive does.
      even from another device.
    - **Play videos in the grid** lets videos play silently in your library, one at a time.
 
-   With nothing backed up from this phone yet, **Settings** shows only the **Trash** and says to
-   set up backup in Tenshu Drive.
+   With nothing backed up from this phone yet, **Settings** lists no folders and says to set up
+   backup in Tenshu Drive.
 10. **Group photos by people (optional).** On Android, Photos can show the people in your photos
     under **Collections** → **People**. It is off until you turn it on: in Tenshu Control, open
     **Settings** → **Models**, download the face models, and turn on **Group photos by people**
@@ -167,10 +172,28 @@ On Windows, Photos shows the photos in your Tenshu library. Tenshu Drive adds ph
     search by what is in your photos, such as `beach` or `dog`, open Tenshu Control, go to
     **Settings** → **Models**, download the model and turn on **Search photos by description**.
     The search then runs on this PC.
+11. **Group photos by people and pets (optional).** Photos can show the people in your photos
+    under **Collections** → **People**. It is off until you turn it on: in Tenshu Control, open
+    **Settings** → **Models**, download the face models, and turn on **Group photos by people**
+    for this PC. To group your pets too, download the pet models and turn on **Recognise your
+    pets** in the same screen;
+    **Collections** then shows **People & pets**. People appear after this PC has looked through
+    your photos: click **Index now** in the same screen to start straight away, and leave Control
+    running.
 
-**Not on Windows yet:** **People**, which groups your photos by the faces in them. HEIC and RAW
-photos added on this PC show no thumbnail, and searching by what is in them doesn't find them.
-Videos show no preview frame and don't play in the grid.
+**HEIC photos**, such as those from an iPhone, open on Windows with two extensions from the
+Microsoft Store: the free **HEIF Image Extension** and the **HEVC Video Extensions**, which are a
+paid item on some PCs. Many PCs have both already. With both, HEIC photos get thumbnails, open in
+the viewer, and are looked through for search and **People**. If one is missing, Photos says
+**This format can't be opened on this PC**, names the extension to install, and offers **Open
+Microsoft Store**.
+
+**RAW photos** from a camera open on Windows with Microsoft's free **Raw Image Extension** from
+the Microsoft Store. With it, RAW photos added on this PC get thumbnails, open in the viewer,
+and are looked through for search and **People**. If it is missing, Photos says **This format
+can't be opened on this PC**, names the extension, and offers **Open Microsoft Store**.
+
+**Not on Windows yet:** Videos show no preview frame and don't play in the grid.
 :::
 
 ## How Tenshu Photos keeps your photos private {#privacy}
@@ -189,10 +212,11 @@ Videos show no preview frame and don't play in the grid.
   {source: docs/adr/0019-storage-capacity-gating.md | ADR 0019, storage capacity gating: no subscription means zero relay traffic}
 
 ::: ios
-- **Photos does not read the photo library on your device.** Tenshu Drive backs up the photos
-  you choose, and Photos shows them from your encrypted library.
-  {source: ios/photos-ios/project.yml | No PhotoKit and no photo library usage description}
-  {source: store/photos/privacy-label.md | "Photos itself reads no photo library"}
+- **Photos reads the photo library on your device only after you turn on Backup.** Until then it
+  sees only the photos you pick. With Tenshu Drive installed, Drive runs the backup and Photos
+  does not read the photo library.
+  {source: ios/photos-ios/Sources/PhotoBackup.swift | The backup switch is the one place Photos asks for the photo library}
+  {source: store/photos/privacy-label.md | "Photos reads the photo library only after the user turns on Settings → Backup"}
 - **Grouping by people happens on your iPhone, and only once you turn it on.** Photos finds and
   compares the faces on the device, with Apple's Vision and a face model it downloads from Tenshu.
   What it learns about a face never leaves your iPhone. The names you give people are kept in your
@@ -221,6 +245,12 @@ Videos show no preview frame and don't play in the grid.
   a server to be analysed.
   {source: docs/proposals/inference-service.md | Inference service: on-device models, two-switch consent where absence means no}
   {source: store/photos/windows/en-US/description.txt | Photos' Microsoft Store listing: the AI features run on the device}
+- **Grouping by people and pets happens on your PC, and only once you turn it on.** Tenshu
+  Control finds the faces and your cats and dogs on this PC. What it learns about a face or a pet
+  never leaves your PC. Only the names you give them sync, kept in your encrypted library like your
+  albums.
+  {source: docs/sync/threat-model.md | Threat model A40: face templates stay on the device; person names are encrypted realm data}
+  {source: docs/proposals/photos-ai-windows.md | Photos AI on Windows: faces and pets found by Control on the PC, YuNet and AuraFace}
 :::
 
 ## Common problems {#problems}
@@ -341,11 +371,24 @@ The line under the search says why:
 - **Your photos haven't been looked through on this device yet**: leave Tenshu Control running
   for a while, then search again.
 
-HEIC and RAW photos added on this PC are not found this way yet.
+RAW photos added on this PC are found this way once Microsoft's **Raw Image Extension** is
+installed (see **Get started**).
 
-### There is no People on Windows
+### People is empty
 
-Photos on Windows does not group photos by faces yet.
+The line under **People** says why:
+
+- **To see people here, turn on "Group photos by people" for this device in Control, under
+  Settings → Models.** Open Tenshu Control, **Settings** → **Models**, and turn it on for this
+  PC.
+- **To see people here, download the face models in Control, under Settings → Models.**
+  Download them there.
+- **People appear after this device looks through your photos. To start now, choose Index now
+  in Control, under Settings → Models.** Click **Index now** in Tenshu Control's **Settings** →
+  **Models** to start straight away, and leave Control running while it looks through your
+  photos.
+- **Control doesn't offer a face model for this device yet. Update Control, or try again later.**
+  Update Tenshu Control from the Microsoft Store, or try again later.
 
 ### Nothing syncs after I restart my PC
 
@@ -363,7 +406,7 @@ Photos cannot share or export photos yet. To edit a photo, open it and choose **
 ::: ios
 - iOS 16 or later, on iPhone or iPad.
 - Tenshu Control, installed and set up on the same device.
-- Tenshu Drive, to back up photos from this device.
+- To back up photos from this device: a storage plan. Tenshu Drive is optional.
 :::
 
 ::: android

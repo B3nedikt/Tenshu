@@ -67,7 +67,11 @@ import kotlin.test.assertTrue
  * ⚠⚠ A re-subscription that **overlaps** the previous subscription's end (`docs/tech-debt.md`, "A
  * re-subscription is handed the ended subscription's still-queued elements", the overlap residual).
  *
- * Stream ids are callstack hashes, so two collectors of one chain share an id, and
+ * ⚠ Ids are minted per subscription now (`mintStreamId`), so two collectors of one chain no longer
+ * share one and the in-process case below passes without the wait; the IPC cases reuse one id on
+ * purpose, as a replay after a proxy restart does, and still force it.
+ *
+ * Stream ids were callstack hashes, so two collectors of one chain shared an id, and
  * `DefaultInteractorProvider` replaced a closed interactor at once — before its `EndStream` had
  * reached the proxy. One collector ending while another subscribes (a screen transition: the
  * outgoing view model cleared while the incoming one subscribes) then raced the end at the proxy:

@@ -10,7 +10,9 @@ import org.tenshu.core.common.util.runCatchingCancellable
 import org.tenshu.core.id
 import org.tenshu.core.messageOrNull
 import org.tenshu.core.collection.list.fields
-import org.tenshu.core.collection.list.flow
+import org.tenshu.core.collection.list.filter
+import org.tenshu.core.collection.list.getAll
+import org.tenshu.core.inRange
 import org.tenshu.core.collection.list.select
 import org.tenshu.core.collection.list.toList
 import org.tenshu.core.common.TenshuClient
@@ -32,7 +34,6 @@ import org.tenshu.core.timeline.recordMovementTrace
 import org.tenshu.core.timeline.recordSnappedRoute
 import org.tenshu.mapregion.client.mapRegionService
 import org.tenshu.timeline.client.timelineService
-import kotlinx.coroutines.flow.first
 import kotlin.math.roundToLong
 import app.tenshu.diagnostics.Diagnostics
 
@@ -48,9 +49,16 @@ import app.tenshu.diagnostics.Diagnostics
  *
  * ### Idempotent and interruptible by construction
  *
- * Every write is a content-addressed upsert (`traceId` / `momentId`), the candidate query is derived
- * from the stored version, and there is no cursor to lose. Killing the sweep mid-run costs only the
- * work in flight.
+ * Every write is a content-addressed upsert (`traceId` / `momentId`) and the candidate query is
+ * derived from the stored version. Killing the sweep mid-run costs only the work in flight.
+ *
+ * ### What a pass reads (`timeline-home-load-performance.md` §8.3)
+ *
+ * Only unrefined traces (version 1 to 22, filtered in Control), and of those only the ones that
+ * ended since the last pass ([RailSweepMark]). ⚠ The mark is a cursor, but not one to lose: it never
+ * moves past a candidate still waiting (over [limit][sweep], or with no tiles yet), the read reaches
+ * back [LATE_ARRIVAL_MARGIN_MS] for traces arriving late by sync, and a full pass runs at least every
+ * [FULL_PASS_EVERY_MS] and whenever [CANDIDACY_GENERATION] moves. A lost mark is one full pass.
  */
 class RailRefinementSweep(
     private val client: TenshuClient,
@@ -61,6 +69,10 @@ class RailRefinementSweep(
      * catch-up that the next launch or the next recorded trace runs again. ⚠ Required, never defaulted.
      */
     private val beforeEachWrite: suspend () -> Unit,
+    /** Where the last pass left off. The default keeps none: every pass is a full one. */
+    private val mark: RailSweepMark = RailSweepMark.None,
+    /** Injected so tests control time. */
+    private val nowMs: () -> Long = { kotlin.time.Clock.System.now().toEpochMilliseconds() },
 ) {
 
     /** What one run did. [unavailable] is the retry backlog, not a failure count. */
@@ -102,7 +114,16 @@ class RailRefinementSweep(
     }
 
     private suspend fun sweepUngated(limit: Int): SweepResult {
-        val all = readTraces()
+        val now = nowMs()
+        // A mark from other candidacy rules, or one whose last full pass is old, is not trusted:
+        // this pass reads everything (see the class KDoc).
+        // ⚠ A last full pass "in the future" means the clock moved back: not trusted either.
+        val kept = mark.read()?.takeIf {
+            it.generation == CANDIDACY_GENERATION &&
+                it.lastFullPassMs <= now && now - it.lastFullPassMs < FULL_PASS_EVERY_MS
+        }
+        val fromEndMs = kept?.let { maxOf(0L, it.fromEndMs - LATE_ARRIVAL_MARGIN_MS) } ?: 0L
+        val all = readTraces(fromEndMs)
         if (all == null) {
             // ⚠ Its own log line, not a "0 traces" one: the two readings call for opposite responses
             // (retry vs stop), so they must never render as the same sentence in the log either.
@@ -116,9 +137,9 @@ class RailRefinementSweep(
         // ⚠ S8 (§25): candidacy now reads the fixes too, because a `walk`/`run` trace qualifies only
         // when its middle is blind. Decoding the polyline here is local work over rows already in
         // memory — it buys the tier its pedestrian cases without spending a tile fetch on every walk.
-        val traces = all
+        val candidates = all
             .filter { RailRefinement.needsRefinement(it.classification, MovementTracePolyline.decode(it.polyline)) }
-            .take(limit)
+        val traces = candidates.take(limit)
         // Emitted *before* the early return so "no log" can't hide a run that had nothing to do —
         // "0 candidate(s) of N" tells us the sweep ran and the store held N traces (§3.2 cause 4).
         Diagnostics.i(
@@ -126,9 +147,16 @@ class RailRefinementSweep(
             "rail sweep: ${traces.size} candidate(s) of ${all.size} trace(s)",
             code = "rail_sweep_start",
         )
-        if (traces.isEmpty()) return SweepResult(0, 0, 0)
+        if (traces.isEmpty()) {
+            writeMark(kept, now, candidates, refinedIds = emptySet(), all)
+            return SweepResult(0, 0, 0)
+        }
 
-        val momentsByTrace = readMovementMoments()
+        val momentsByTrace = readMovementMoments(
+            fromMs = traces.minOf { it.startAt.toEpochMilliseconds() } - MOMENT_LOOKUP_SLACK_MS,
+            untilMs = traces.maxOf { it.endAt.toEpochMilliseconds() } + MOMENT_LOOKUP_SLACK_MS,
+        )
+        val refinedIds = mutableSetOf<String>()
 
         var refined = 0
         var unavailable = 0
@@ -192,7 +220,14 @@ class RailRefinementSweep(
                 writeSnappedRoute(trace.traceId, snap)
                 snapped++
             }
-            writeTrace(trace, updated)
+            // ⚠ Only a write Control accepted counts as done: the mark moves past a trace only once it
+            // is stamped, or a refused write (a Control restart mid-pass, a skew refusal) would hide
+            // the trace from every pass until the next full one.
+            if (!writeTrace(trace, updated)) {
+                Diagnostics.w("sweep", "trace ${traceTag(trace)} not written; left for the next pass", code = "rail_sweep_write_failed")
+                continue
+            }
+            refinedIds += trace.traceId
             // ⚠ The moment's stored title carries the mode ("Drive · 34.2 km"). Leaving it while the
             // trace says `transit` would put a contradiction on screen — the card renders the title
             // *and* the mode label. Regenerate it from the same source the mapper used.
@@ -203,6 +238,7 @@ class RailRefinementSweep(
             }
             refined++
         }
+        writeMark(kept, now, candidates, refinedIds, all)
         val result = SweepResult(
             examined = traces.size,
             refined = refined,
@@ -353,10 +389,14 @@ class RailRefinementSweep(
      * `MY_PACKAGE_REPLACED`). Reporting that as an empty store made a failure look like a settled
      * answer. See [SweepResult.tracesUnreadable].
      */
-    private suspend fun readTraces(): List<StoredTrace>? =
+    private suspend fun readTraces(fromEndMs: Long): List<StoredTrace>? =
         client.timelineService.traces
+            // ⚠ In Control, not here: external (0) and refined (23+) traces never cross IPC with
+            // their polylines. The rest of `needsRefinement` needs the fixes, so it stays below.
+            .filter<MovementTrace> { classifierVersion.inRange(1, MOVEMENT_CLASSIFIER_VERSION_RAIL_REFINED.toLong()) }
+            .filter<MovementTrace> { endAt.inRange(fromEndMs, Long.MAX_VALUE) }
             .select { fields(*TRACE_FIELDS) }
-            .flow().first()
+            .getAll()
             .fold(
                 onSuccess = { rows -> rows.toList().map(::storedTrace) },
                 onFailure = { error ->
@@ -410,10 +450,11 @@ class RailRefinementSweep(
     )
 
     /** `MOVEMENT` moments keyed by the trace they point at. */
-    private suspend fun readMovementMoments(): Map<String, StoredMoment> =
+    private suspend fun readMovementMoments(fromMs: Long, untilMs: Long): Map<String, StoredMoment> =
         client.timelineService.moments
+            .filter<Moment> { timestamp.inRange(fromMs, untilMs) }
             .select { fields(*MOMENT_FIELDS) }
-            .flow().first()
+            .getAll()
             .fold(
                 onSuccess = { rows ->
                     rows.toList().mapNotNull { e ->
@@ -435,9 +476,10 @@ class RailRefinementSweep(
 
     // ── writes (content-addressed upserts) ───────────────────────────────────
 
-    private suspend fun writeTrace(trace: StoredTrace, updated: ModeClassification) {
+    /** `true` when Control accepted the write. */
+    private suspend fun writeTrace(trace: StoredTrace, updated: ModeClassification): Boolean {
         beforeEachWrite()
-        client.timelineService.recordMovementTrace(
+        return client.timelineService.recordMovementTrace(
             MovementTrace.create(
                 context = context,
                 traceId = trace.traceId,
@@ -462,7 +504,7 @@ class RailRefinementSweep(
                 polyline = trace.polyline,
                 steps = trace.steps,
             ),
-        )
+        ).fold(onSuccess = { true }, onFailure = { false })
     }
 
     /**
@@ -503,7 +545,56 @@ class RailRefinementSweep(
         )
     }
 
+    /**
+     * Move the mark to where the next pass must start: the earliest candidate still waiting (not
+     * refined this pass, whether over the limit or without evidence), else the latest trace read.
+     * ⚠ Never past a waiting candidate: that is the one way the mark could hide work.
+     */
+    private fun writeMark(
+        kept: RailSweepMark.Mark?,
+        now: Long,
+        candidates: List<StoredTrace>,
+        refinedIds: Set<String>,
+        all: List<StoredTrace>,
+    ) {
+        val waiting = candidates.filter { it.traceId !in refinedIds }
+        val from = (
+            waiting.minOfOrNull { it.endAt.toEpochMilliseconds() }
+                ?: all.maxOfOrNull { it.endAt.toEpochMilliseconds() }
+                ?: kept?.fromEndMs
+                ?: 0L
+            )
+            // ⚠ Never past now: one unrefined trace dated in the future (a device with a bad clock)
+            // would otherwise hold the mark ahead of every new trace until the weekly full pass.
+            .coerceAtMost(now)
+        mark.write(
+            RailSweepMark.Mark(
+                generation = CANDIDACY_GENERATION,
+                fromEndMs = from,
+                lastFullPassMs = kept?.lastFullPassMs ?: now,
+            ),
+        )
+    }
+
     companion object {
+        /**
+         * ⚠⚠ Bump when what makes a trace a candidate changes: [RailRefinement.needsRefinement]'s
+         * rules, or the thresholds of `VehicularKinematics` and `BlindIntervalDetector` it calls. A
+         * trace an older rule turned away was never stamped, and only a full pass offers it to the new
+         * one. The refined stamp is part of it by construction, so a new stamp (re-refining history,
+         * as §39 did) needs no bump here.
+         */
+        const val CANDIDACY_GENERATION = 1 * 1_000 + MOVEMENT_CLASSIFIER_VERSION_RAIL_REFINED
+
+        /** A trace synced from another device can end before the mark; this reaches back for it. */
+        const val LATE_ARRIVAL_MARGIN_MS = 7L * 24 * 60 * 60 * 1000
+
+        /** The backstop: whatever the mark says, every unrefined trace is read at least this often. */
+        const val FULL_PASS_EVERY_MS = 7L * 24 * 60 * 60 * 1000
+
+        /** Around the candidates' span, so a movement moment stamped a little off its trace is found. */
+        const val MOMENT_LOOKUP_SLACK_MS = 60L * 60 * 1000
+
         /** One run's ceiling. Each trace costs a tile-fetching op, so a first sweep stays bounded. */
         const val DEFAULT_LIMIT = 25
 

@@ -127,7 +127,9 @@ three coupled changes that must land together:
 
 1. `dev_mode = "false"` + a real `issuer_seed` (`head -c 32 /dev/urandom | base64`).
 2. The `smtp_*` block (step 3b).
-3. ⚠⚠ **The relay's `ENTITLEMENT_ISSUER_PUBKEY` must be rotated to match** (step 5). A new seed is
+3. ⚠⚠ **The relay's `ENTITLEMENT_ISSUER_PUBKEY` must be rotated to match** (step 5), and so must the mail
+   server's, in its own `deploy.env` ([`deploy/ovh-mail`](../../deploy/ovh-mail/README.md)): with the old one it
+   refuses everybody who registers an address. A new seed is
    a new public key, so every token and entitlement signed by the old one stops verifying. Devices
    re-mint on their next session, but any *already synced* dev-key entitlement record is dead —
    which is fine for a closed test and is exactly why a dev-mode issuer must never accrue real
@@ -217,8 +219,10 @@ To validate the money path end-to-end, use Stripe **test mode** first (`sk_test_
    Premium — and note their `price_…` ids.
 2. Add a **webhook endpoint** → `https://<your-domain>/commerce/webhook/stripe`, subscribed to at least
    `checkout.session.completed`, `checkout.session.async_payment_succeeded`,
-   `checkout.session.async_payment_failed`, `invoice.paid`, and `customer.subscription.deleted`. Copy its
-   signing secret (`whsec_…`). ⚠ The two `async_payment` events matter as soon as a delayed method (SEPA
+   `checkout.session.async_payment_failed`, `invoice.paid`, `customer.subscription.deleted`, `charge.refunded`,
+   `refund.updated`, `refund.failed` and `charge.dispute.closed`. Copy its signing secret (`whsec_…`). ⚠⚠ Without the last four the
+   VAT of a sale that was given back or charged back stays declared, and nothing reports it. ⚠ An endpoint made before
+   December 2026 is not subscribed to the two `refund.` events: add them, live and test. ⚠ The two `async_payment` events matter as soon as a delayed method (SEPA
    Direct Debit) is enabled: a session grants only once it is paid (threat model T-CB-17).
 3. Set these (tfvars `stripe_*`, or `deploy.env`):
 
@@ -277,8 +281,8 @@ TENSHU_BILLING_MOCK=false
 TENSHU_COMMERCE_URL=https://commerce.service.tenshu.app
 ```
 
-(Defaults: `TENSHU_BILLING_MOCK=true`, `TENSHU_COMMERCE_URL=http://localhost:8081` /
-`http://10.0.2.2:8081` on Android.) These are read from env / system properties by
+(Defaults: `TENSHU_BILLING_MOCK=true`, `TENSHU_COMMERCE_URL=http://localhost:8081`; an Android
+emulator needs `adb reverse tcp:8081 tcp:8081` for it.) These are read from env / system properties by
 `PlatformProxyModule`. Sign up a Free account (email-OTP) or buy a tier; the client caches the session +
 token off the hot path and presents `X-Entitlement` on writes.
 

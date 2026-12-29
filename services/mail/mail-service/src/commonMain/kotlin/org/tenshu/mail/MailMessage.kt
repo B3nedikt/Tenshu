@@ -334,6 +334,59 @@ object MailSecurity {
      * sender, date and every other field are the file's word.
      */
     const val IMPORTED = "IMPORTED"
+
+    /**
+     * Received from the internet through the mail edge (§3.10), with the edge's authentication
+     * results after it: `INTERNET;spf=…;dkim=…;dmarc=…;arc=…` ([ofEdge]). ⚠ The message's own
+     * fields are the sender's word; only these results are the edge's.
+     */
+    const val INTERNET = "INTERNET"
+
+    /**
+     * Mirrored from an account at another provider (§3.11): `ACCOUNT;<accountId>` ([ofAccount]).
+     * ⚠⚠ The provider stored and could read it: never shown as protected, and nothing about its
+     * sender was checked here.
+     */
+    const val ACCOUNT = "ACCOUNT"
+
+    /** The `security` value of a message mirrored from the account [accountId]. */
+    fun ofAccount(accountId: String): String = "$ACCOUNT;$accountId"
+
+    /** The account a message was mirrored from, or `null` for any other message. */
+    fun accountIdOf(security: String): String? =
+        security.takeIf { it.startsWith("$ACCOUNT;") }?.substringAfter(';')?.takeIf { it.isNotEmpty() }
+
+    /** The verdicts the edge reports; anything else is stored as `none`. */
+    val RESULTS: Set<String> = setOf("pass", "fail", "softfail", "neutral", "none", "policy", "temperror", "permerror")
+
+    /** The `security` value of a message the edge delivered with these results. */
+    fun ofEdge(spf: String, dkim: String, dmarc: String, arc: String): String {
+        fun known(result: String) = result.lowercase().takeIf { it in RESULTS } ?: "none"
+        return "$INTERNET;spf=${known(spf)};dkim=${known(dkim)};dmarc=${known(dmarc)};arc=${known(arc)}"
+    }
+
+    /** The edge's results in [security], by check name; empty for mail that did not come through the edge. */
+    fun edgeResultsOf(security: String): Map<String, String> {
+        val parts = security.split(';')
+        if (parts.first() != INTERNET) return emptyMap()
+        return parts.drop(1).mapNotNull { part ->
+            val (name, value) = part.split('=', limit = 2).takeIf { it.size == 2 } ?: return@mapNotNull null
+            name to value
+        }.toMap()
+    }
+
+    /** [security] with a DMARC pass taken back, for a row that no longer shows the sender it was given for. */
+    fun withoutDmarcPass(security: String): String =
+        if (security.substringBefore(';') == INTERNET) security.replace(";dmarc=pass", ";dmarc=none") else security
+
+    /**
+     * Whether the sender shows as verified: ⚠⚠ only on the edge's DMARC pass, which is aligned by
+     * definition (§3.10 *Spam and sender trust*). Otherwise `From` is the sender's claim.
+     */
+    fun isVerifiedSender(security: String): Boolean = edgeResultsOf(security)["dmarc"] == "pass"
+
+    /** The `spamReason` of mail the edge suspected: its filter's score. */
+    fun spamReasonOf(score: Double): String = "edge-score=${if (score.isFinite()) score else 0.0}"
 }
 
 /** The parties, in stored order. */
@@ -476,6 +529,9 @@ data class MailMessageValues(
     val answered: Boolean = false,
     val forwarded: Boolean = false,
 ) {
+    /** The internet address a screen shows as the sender: the first `From` the row holds, or `null`. */
+    val shownSender: String? get() = parties.firstOrNull { it.role == MailParty.Role.FROM }?.address
+
     companion object {
         /** The longest [MailMessage.preview]. */
         const val PREVIEW_LENGTH = 200
@@ -510,6 +566,8 @@ val Entity<out MailMessage>.receivedAtEpochMs: TInteger
     get() = getFieldValue(MailMessage.Field.RECEIVED_AT_EPOCH_MS)
 
 val Entity<out MailMessage>.folder: TString get() = getFieldValue(MailMessage.Field.FOLDER)
+
+val Entity<out MailMessage>.security: TString get() = getFieldValue(MailMessage.Field.SECURITY)
 
 val Entity<out MailMessage>.read: TBoolean get() = getFieldValue(MailMessage.Field.READ)
 

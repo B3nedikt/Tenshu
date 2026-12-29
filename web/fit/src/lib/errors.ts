@@ -36,6 +36,8 @@ export const KNOWN_ERROR_KINDS = [
   'error_invalid_caller',
   'error_unannounced_session',
   'error_unsupported_operation',
+  'error_service_held',
+  'error_read_needs_update',
   ...FIT_ERROR_KINDS,
 ] as const
 

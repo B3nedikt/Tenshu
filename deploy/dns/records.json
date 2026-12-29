@@ -85,8 +85,20 @@
     {
       "name": "@",
       "type": "TXT",
-      "content": "v=spf1 include:_spf.tem.scaleway.com include:_spf.mx.cloudflare.net -all",
+      "content": "v=spf1 include:_spf.mx.cloudflare.net include:mailgun.org -all",
+      "ttl": 1
+    },
+    {
+      "name": "@",
+      "type": "TXT",
+      "content": "google-site-verification=ecwbF37Aeyu3u0_ttXpakVt-59CzaK05fYpAIXIxKhk",
       "ttl": 3600
+    },
+    {
+      "name": "mta._domainkey",
+      "type": "TXT",
+      "content": "k=rsa; p=MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQDDt862vImvWhtxQ0/+ZYcpBQH9Wg5fbH2WMVza8fWsnPaH5G5mVY3I9f0PwLVSLEyvYC7mxHVlYa92bAn6pBZFx8W5NA9YMe35L5ReevxOWZJqesRdBv1BqjoXVyd+C+EvV6iEJUvqtzV3rTftl1IZVSsvWEdoKnnGalTu3wxn0wIDAQAB",
+      "ttl": 1
     },
     {
       "name": "cf2024-1._domainkey",
@@ -103,8 +115,8 @@
     {
       "name": "_dmarc",
       "type": "TXT",
-      "content": "v=DMARC1; p=none",
-      "ttl": 3600
+      "content": "v=DMARC1; p=none; pct=100; fo=1; ri=3600; rua=mailto:ff241050@dmarc.mailgun.org,mailto:xeazrj5cijl@inbox.ondmarc.com; ruf=mailto:ff241050@dmarc.mailgun.org,mailto:xeazrj5cijl@inbox.ondmarc.com;",
+      "ttl": 1
     },
     {
       "name": "commerce.service",
@@ -113,9 +125,21 @@
       "ttl": 300
     },
     {
+      "name": "commerce.service",
+      "type": "AAAA",
+      "content": "2001:41d0:304:300::4389",
+      "ttl": 300
+    },
+    {
       "name": "relay",
       "type": "A",
       "content": "91.134.52.26",
+      "ttl": 300
+    },
+    {
+      "name": "relay",
+      "type": "AAAA",
+      "content": "2001:41d0:304:300::4139",
       "ttl": 300
     }
   ]

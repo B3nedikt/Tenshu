@@ -1,8 +1,16 @@
 package app.tenshu.photos.ui.screens.search
 
+import app.tenshu.photos.model.CountrySearchStatus
+import app.tenshu.photos.model.OnlinePlace
+import app.tenshu.photos.model.OnlinePlaceStatus
+import app.tenshu.photos.model.placeLabel
 import app.tenshu.photos.model.PhotoHit
 import app.tenshu.photos.model.PhotoHitSource
+import app.tenshu.photos.model.PhotoPlace
+import app.tenshu.photos.model.PlaceQuery
+import app.tenshu.photos.model.PlaceSearchStatus
 import app.tenshu.photos.model.SemanticSearchStatus
+import app.tenshu.photos.model.TextSearchStatus
 
 /**
  * The Search screen as both shells draw it (`photos-app.md` S2, `photos-ios.md` §8.19).
@@ -34,6 +42,14 @@ data class PhotoSearchLayout(
      * ST-2). ⚠ Set only while that note is showing, so a button never floats without its reason.
      */
     val setup: org.tenshu.core.common.app.SettingsTopic? = null,
+    /**
+     * Whether *Look it up online* is offered (`photos-feature-onboarding.md` §19.1): the place words
+     * named no place of the user's and no country, and nothing was looked up online for them yet.
+     * ⚠ Offered with the switch off (the button turns it on) and on (a query typed but not submitted).
+     */
+    val lookUpOnline: Boolean = false,
+    /** The other places the words may mean, each with photos, for the user to pick (§19.4). */
+    val onlineChoices: List<OnlinePlace> = emptyList(),
 ) {
     /** Whether there is a setup page to offer. ⚠ For Swift, which does not see [setup]'s type. */
     val hasSetup: Boolean get() = setup != null
@@ -72,16 +88,48 @@ data class PhotoSearchLayout(
                 return PhotoSearchLayout(off, Body.Searching, retryInNotes = false, setup = setup)
             }
             val failed = state.couldNotLook
+            val online = state.onlineStatus
+            val onlineLine = PhotoSearchCopy.onlineLine(online)
+            val offer = state.canLookUpOnline && online == null && PhotoHitSource.ONLINE_PLACE !in failed
+            val choices = (online as? OnlinePlaceStatus.Matched)?.alternatives.orEmpty()
             if (state.hits.isEmpty()) {
-                val body = if (failed.isEmpty()) {
-                    Body.Empty(PhotoSearchCopy.empty(state.query))
-                } else {
-                    Body.CouldNotLook(PhotoSearchCopy.couldNotLook(nothingLooked = !anySourceLooked(state)))
+                // ⚠⚠ PM-D3: a query that asked about a place we do not know is answered with THAT,
+                // in the body, never with "No photos match".
+                val placeAnswer = if (failed.isEmpty()) PhotoSearchCopy.placeAnswer(state.placeStatus, state.countryStatus) else null
+                val body = when {
+                    // §19: what the online lookup found (or did not) answers the place question.
+                    onlineLine != null && failed.isEmpty() -> Body.Empty(onlineLine)
+                    placeAnswer != null -> Body.Empty(placeAnswer)
+                    failed.isEmpty() -> Body.Empty(PhotoSearchCopy.empty(state.query))
+                    else -> Body.CouldNotLook(PhotoSearchCopy.couldNotLook(nothingLooked = !anySourceLooked(state)))
                 }
-                return PhotoSearchLayout(off, body, retryInNotes = false, setup = setup)
+                // ⚠⚠ Only over an empty answer. *Search inside documents* is off by default, so a
+                // line under every search would be noise; it is "No photos match" over a photo whose
+                // caption says the word that it must not stand behind.
+                val textOff = listOfNotNull(state.textStatus?.let { PhotoSearchCopy.textOff(it, state.textSwitch) })
+                // ⚠ Said once: a place answer in the body is not repeated as a note.
+                val placeNote = if (placeAnswer != null && onlineLine == null) {
+                    null
+                } else {
+                    PhotoSearchCopy.placeNote(state.placeStatus, emptyAnswer = true, state.countryStatus)
+                }
+                // PS-2: a country the query named, with no photo taken there.
+                val countryNote = PhotoSearchCopy.countryNote(state.countryStatus, emptyAnswer = true)
+                return PhotoSearchLayout(
+                    off + textOff + listOfNotNull(placeNote, countryNote),
+                    body,
+                    retryInNotes = false,
+                    setup = setup,
+                    lookUpOnline = offer,
+                    onlineChoices = choices,
+                )
             }
+            // ⚠ A place found online answers "no place called …": the two lines would contradict.
+            val placeNote = if (online is OnlinePlaceStatus.Matched) null else PhotoSearchCopy.placeNote(state.placeStatus, emptyAnswer = false, state.countryStatus)
             return PhotoSearchLayout(
-                notes = off + PhotoSearchCopy.missed(failed),
+                lookUpOnline = offer,
+                onlineChoices = choices,
+                notes = off + PhotoSearchCopy.missed(failed) + listOfNotNull(placeNote, onlineLine),
                 body = Body.Results(
                     hits = state.hits,
                     footers = listOfNotNull(if (state.capped) PhotoSearchCopy.capped(state.hits.size) else null),
@@ -99,7 +147,17 @@ data class PhotoSearchLayout(
         private fun anySourceLooked(state: PhotoSearchUiState): Boolean {
             val failed = state.couldNotLook
             return PhotoHitSource.NAME !in failed ||
+                PhotoHitSource.CAPTION !in failed ||
+                // ⚠ No places is not looking: there was nothing to look through (PS-1).
+                (state.placeStatus != null && state.placeStatus !is PlaceSearchStatus.NoPlaces && PhotoHitSource.PLACE !in failed) ||
+                // PS-2: a country named is photos read. ⚠ No such country is not looking: the table
+                // answered without a single photo read, as PS-1's no places.
+                (state.countryStatus is CountrySearchStatus.Matched && PhotoHitSource.COUNTRY !in failed) ||
+                // §19: a place found online had its photos read; "nothing found online" read none.
+                ((state.onlineStatus is OnlinePlaceStatus.Matched || state.onlineStatus is OnlinePlaceStatus.NoPhotosThere) &&
+                    PhotoHitSource.ONLINE_PLACE !in failed) ||
                 PhotoHitSource.LABEL !in failed ||
+                (state.textStatus == TextSearchStatus.Available && PhotoHitSource.TEXT !in failed) ||
                 (state.semanticStatus == SemanticSearchStatus.Available && PhotoHitSource.SEMANTIC !in failed)
         }
     }
@@ -166,8 +224,235 @@ object PhotoSearchCopy {
             name -> add("Couldn't search by file name this time, so there may be more.")
             label -> add("Couldn't search by tag this time, so there may be more.")
         }
+        if (PhotoHitSource.CAPTION in couldNotLook) add(CAPTION_FAILED)
+        if (PhotoHitSource.PLACE in couldNotLook) add(PLACE_FAILED)
+        if (PhotoHitSource.COUNTRY in couldNotLook) add(COUNTRY_FAILED)
+        if (PhotoHitSource.ONLINE_PLACE in couldNotLook) add(ONLINE_FAILED)
+        if (PhotoHitSource.TEXT in couldNotLook) add(TEXT_FAILED)
         if (PhotoHitSource.SEMANTIC in couldNotLook) add(SEMANTIC_FAILED)
     }
+
+    const val CAPTION_FAILED = "Couldn't search your captions this time, so there may be more."
+
+    const val PLACE_FAILED = "Couldn't search your places this time, so there may be more."
+
+    const val COUNTRY_FAILED = "Couldn't search by country this time, so there may be more."
+
+    const val ONLINE_FAILED = "Couldn't look this place up online this time, so there may be more."
+
+    // ── find places by name online (`photos-feature-onboarding.md` §19) ─────────────────────────
+    // ⚠⚠ The line names what the lookup found, so a wrong guess is visible. ⚠ No em dashes here.
+
+    /** The offer under PM-D3's line, and its button's words. */
+    const val LOOK_UP_ONLINE = "Look it up online"
+
+    /** The words named a place with photos taken in it. */
+    fun foundOnline(name: String, country: String): String = "In ${placeLabel(name, country)} (looked up online)."
+
+    /** The words named a place, and no photo was taken in it. */
+    fun noPhotosThere(name: String, country: String): String = "${placeLabel(name, country)}: no photos taken there."
+
+    /** The geocoder knows no place by these words. */
+    fun notFoundOnline(query: String): String = "Nothing called \"$query\" found online."
+
+    /** The online lookup's line, or `null` when it was not asked (or failed: [missed]'s line). */
+    fun onlineLine(status: OnlinePlaceStatus?): String? = when (status) {
+        null -> null
+        is OnlinePlaceStatus.Matched -> foundOnline(status.name, status.country)
+        is OnlinePlaceStatus.NoPhotosThere -> noPhotosThere(status.name, status.country)
+        is OnlinePlaceStatus.NotFound -> notFoundOnline(status.query)
+    }
+
+    // ── search by place (`photos-places-map.md` PS-1, PM-D3) ────────────────────────────────────
+    // ⚠⚠ A place we don't know is said, never answered as "nothing matched". ⚠ No em dashes here.
+
+    /**
+     * ⚠⚠ Why a Photos-only user's search finds nothing by place: places come from Timeline
+     * (`photos-app.md` §13.2), and they have none.
+     */
+    const val NO_PLACES = "Searching by place uses the places Timeline saves, and you don't have any yet."
+
+    /** A query that asked about a place ("in Lisbon") and named none of the user's. */
+    fun unknownPlace(name: String): String = "No place called \"$name\" among your places."
+
+    /**
+     * A query that asked about a place and named neither one of the user's nor a country (PS-2: the
+     * country table was searched too, and found nothing).
+     */
+    fun unknownPlaceOrCountry(name: String): String = "No place or country called \"$name\"."
+
+    /** No country has this name, said where the user has no places to search either (PS-2). */
+    fun unknownCountry(name: String): String = "No country is called \"$name\"."
+
+    /**
+     * What an empty answer's body says instead of "No photos match", when the query asked about a
+     * place ([PlaceQuery.anchored]) we could not search for. `null` otherwise.
+     *
+     * ⚠⚠ [country] decides the words (PS-2): a query naming a country is no unknown place, so it gets
+     * nothing here; one the country table was asked about and does not know says so. `null` (not asked,
+     * or the table could not be read) keeps PS-1's words, which claim nothing about countries.
+     */
+    fun placeAnswer(status: PlaceSearchStatus?, country: CountrySearchStatus? = null): String? {
+        if (country is CountrySearchStatus.Matched) return null
+        val searchedCountries = country is CountrySearchStatus.NoSuchCountry
+        return when (status) {
+            is PlaceSearchStatus.NoSuchPlace -> if (!status.query.anchored) null
+            else if (searchedCountries) {
+                unknownPlaceOrCountry(status.query.name) +
+                    " Search by place looks at the places Timeline saved and at the names of countries."
+            } else {
+                unknownPlace(status.query.name) + " Search by place looks only at the places Timeline saved."
+            }
+            is PlaceSearchStatus.NoPlaces -> if (!status.query.anchored) null
+            else if (searchedCountries) "${unknownCountry(status.query.name)} $NO_PLACES"
+            else "\"${status.query.name}\" wasn't searched as a place. $NO_PLACES"
+            is PlaceSearchStatus.Matched, null -> null
+        }
+    }
+
+    /**
+     * The place source's note beside the body, or `null`.
+     * - A place the query asked about and we do not know: said whether or not other sources found
+     *   something, because their hits are not photos taken there.
+     * - No places at all: said for a query that asked about one, and under any empty answer, as
+     *   [textOff] is.
+     * - Places matched with no photos taken there: said under an empty answer, which would otherwise
+     *   leave "is it one of my places?" open.
+     * ⚠ A bare word that names no place says nothing: "dog" is not a question about a place.
+     * ⚠⚠ A query that names a country (PS-2, [country]) is answered by it: no "no such place", and no
+     * "you have no places", which a Photos-only user searching "Portugal" does not need to hear.
+     */
+    fun placeNote(status: PlaceSearchStatus?, emptyAnswer: Boolean, country: CountrySearchStatus? = null): String? {
+        val namedCountry = country is CountrySearchStatus.Matched
+        return when (status) {
+            null -> null
+            is PlaceSearchStatus.NoSuchPlace -> when {
+                !status.query.anchored || namedCountry -> null
+                country is CountrySearchStatus.NoSuchCountry -> unknownPlaceOrCountry(status.query.name)
+                else -> unknownPlace(status.query.name)
+            }
+            is PlaceSearchStatus.NoPlaces -> if (!namedCountry && (status.query.anchored || emptyAnswer)) NO_PLACES else null
+            is PlaceSearchStatus.Matched -> if (emptyAnswer) noPhotosAt(status.names) else null
+        }
+    }
+
+    /**
+     * The country source's note (PS-2), or `null`: said only under an empty answer, when the query
+     * named a country and no photo with a location was taken there. ⚠ "with a location": a photo that
+     * carries no coordinate may well have been taken there, and nothing can say so.
+     */
+    fun countryNote(status: CountrySearchStatus?, emptyAnswer: Boolean): String? = when {
+        !emptyAnswer || status !is CountrySearchStatus.Matched -> null
+        // ⚠⚠ A read that stopped at its budget never says "none": a country's box takes in its
+        // neighbours, so a user living next door can fill the budget before an older trip is reached.
+        status.cut -> noPhotosInSoFar(status.names)
+        else -> noPhotosIn(status.names)
+    }
+
+    /** Countries named, none among the photos read, and the read stopped before the oldest. */
+    fun noPhotosInSoFar(names: List<String>): String =
+        "None of the newest photos looked through were taken in ${names.joinToString(" or ") { englishCountryPhrase(it) }}. " +
+            "Older photos were not looked through."
+
+    /** Countries named, none with a photo taken there. */
+    fun noPhotosIn(names: List<String>): String =
+        "None of your photos with a location were taken in ${names.joinToString(" or ") { englishCountryPhrase(it) }}."
+
+    /**
+     * The languages Photos' own copy is written in (Compose's `values` and `values-de`). ⚠ A country's
+     * name is given in one of these, never in the device's language alone: "in Allemagne" inside an
+     * English sentence is worse than English throughout.
+     */
+    val COPY_LANGUAGES: Set<String> = setOf("en", "de")
+
+    /**
+     * [code]'s name for a badge in [language] (a BCP 47 tag), in Photos' copy language for it: English
+     * with its article where English wants one ("the United Kingdom"), or the German name. ⚠ The table
+     * is built by then: a country badge exists only on a hit the loaded table found.
+     */
+    fun countryName(code: String, language: String): String {
+        val lang = language.replace('_', '-').substringBefore('-').lowercase().takeIf { it in COPY_LANGUAGES } ?: "en"
+        val name = org.tenshu.country.CountryLookup.default.nameIn(org.tenshu.country.CountryCode(code), lang) ?: code
+        return if (lang == "en") englishCountryPhrase(name) else name
+    }
+
+    /**
+     * An English country name as it reads after "in": "the Netherlands", "the United States of America",
+     * "the Bahamas", but "Portugal". ⚠ English grammar, so here in the English copy, not in the table.
+     */
+    fun englishCountryPhrase(name: String): String = when {
+        name.startsWith("The ") -> "the " + name.removePrefix("The ")
+        name in ENGLISH_THE ||
+            ENGLISH_THE_ENDINGS.any { name.endsWith(it) } ||
+            ENGLISH_THE_STARTS.any { name.startsWith(it) } -> "the $name"
+        else -> name
+    }
+
+    private val ENGLISH_THE = setOf("Netherlands", "Philippines", "Maldives", "Comoros", "Seychelles", "Isle of Man")
+    private val ENGLISH_THE_ENDINGS = listOf(" Islands", " Republic", " Emirates", " Kingdom", " Territory", " Territories", " Lands")
+    private val ENGLISH_THE_STARTS = listOf("United ", "Republic of ", "Democratic Republic", "Federated States", "People's Republic")
+
+    /** Places matched, none with a photo taken there. */
+    fun noPhotosAt(names: List<String>): String = when (names.size) {
+        1 -> "\"${names.single()}\" is one of your places, but no photos were taken there."
+        else -> "${names.size} of your places match, but no photos were taken at them."
+    }
+
+    /**
+     * How a place badge names its place: the label, with the city when the label does not already
+     * say it ("Café Luitpold, München").
+     */
+    fun placeName(place: PhotoPlace): String =
+        if (place.city.isBlank() || place.label.contains(place.city, ignoreCase = true)) place.label
+        else "${place.label}, ${place.city}"
+
+    // ⚠ "saved in files": the user's own captions are their own source (CAP-6), searched even when this is off.
+    const val TEXT_FAILED = "Couldn't search captions saved in files and the words in photos this time, so there may be more."
+
+    /**
+     * Why source 4 did not search, or `null` when it did (or failed — [missed]'s line). Shown only over
+     * an empty answer ([PhotoSearchLayout.of]).
+     *
+     * ⚠⚠ Only the consent refusal names an action, and it names the switch by the words Control's
+     * Settings → Models uses for it. ⚠ A too-short query is not a refusal worth a line: nothing could
+     * have matched it.
+     */
+    fun textOff(status: TextSearchStatus, home: TextSwitchHome = TextSwitchHome.CONTROL): String? = when (status) {
+        TextSearchStatus.Available, TextSearchStatus.Failed -> null
+        is TextSearchStatus.Unavailable -> when (status.reason) {
+            "queryTooShort" -> null
+            "noConsent" ->
+                "Captions saved in files and the words in photos weren't searched, because \"Search inside documents\" " +
+                    "is off for this device. " +
+                    when (home) {
+                        TextSwitchHome.CONTROL -> "Turn it on in Control, under Settings → Models."
+                        // ⚠ iOS: Photos' Models screen has no text switch; Drive's Settings does (§22).
+                        TextSwitchHome.DRIVE -> "Turn it on in Drive, under Settings → Search inside documents."
+                    }
+            "notIndexed" -> "Captions saved in files and the words in photos haven't been read on this device yet."
+            else -> "Captions saved in files and the words in photos can't be searched on this device right now."
+        }
+    }
+
+    /**
+     * The words around a text match, short enough for a badge, centred on the first match the index
+     * marked (STX ... ETX). ⚠ The markers are removed: the badge shows the words, not the markup.
+     */
+    fun excerpt(snippet: String, max: Int = EXCERPT_CHARS): String {
+        val flat = snippet.replace(Regex("\\s+"), " ").trim()
+        val at = flat.indexOf('\u0002').coerceAtLeast(0)
+        val clean = flat.replace("\u0002", "").replace("\u0003", "")
+        if (clean.length <= max) return clean
+        var start = (at - max / 3).coerceIn(0, clean.length - max)
+        var end = start + max
+        // ⚠ Never half an emoji at either edge.
+        if (start > 0 && clean[start].isLowSurrogate()) start++
+        if (end < clean.length && clean[end - 1].isHighSurrogate()) end--
+        val cut = clean.substring(start, end).trim()
+        return (if (start > 0) "…" else "") + cut + (if (end < clean.length) "…" else "")
+    }
+
+    const val EXCERPT_CHARS = 40
 
     /**
      * ⚠ Distinct from a named refusal: something broke, and pretending to know what would be a
@@ -223,5 +508,14 @@ object PhotoSearchCopy {
         PhotoHitSource.NAME -> null
         PhotoHitSource.LABEL -> hit.matchedLabel?.let { "tagged \"$it\"" } ?: "tagged"
         PhotoHitSource.SEMANTIC -> "looks like this"
+        // PS-1: the place, which the user can check against the viewer's own place line.
+        PhotoHitSource.PLACE -> hit.matchedPlace?.let { "at ${placeName(it)}" } ?: "at one of your places"
+        // PS-2: the country, in English here; Compose names it in the app's language.
+        PhotoHitSource.COUNTRY -> hit.matchedCountry?.let { "in ${countryName(it, "en")}" } ?: "in a country"
+        // §19: the place the lookup named, marked as looked up.
+        PhotoHitSource.ONLINE_PLACE -> hit.matchedOnlinePlace?.let { "in $it (online)" } ?: "found online"
+        // ⚠ The words themselves, quoted: they are the claim, and the user can check them.
+        PhotoHitSource.CAPTION, PhotoHitSource.TEXT ->
+            hit.matchedText?.let(::excerpt)?.takeIf { it.isNotBlank() }?.let { "“$it”" } ?: "words in it"
     }
 }

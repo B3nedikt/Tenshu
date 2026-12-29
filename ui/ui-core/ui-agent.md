@@ -33,11 +33,11 @@ ML Kit: ML Kit's barcode model logs usage to Google and merged INTERNET into Dri
 ```
 ui/ui-core/src/commonMain/kotlin/app/tenshu/ui/
   theme/        TenshuTheme, Colors, Typography, Shapes, Spacing, Motion
-  chrome/       AppTopAppBar, AppBottomSheet, AppDialog, AppListItem, AppEmptyState, AppFab
+  chrome/       AppTopAppBar, AppBottomSheet, AppDialog, AppListItem, AppSwitchListItem, AppEmptyState, AppFab
   input/        AppSearchBar, AppTextField, AppKeyboardShortcuts
   feedback/     AppLoadingIndicator, AppAutoContinueButton (control-pairing-ux.md §9)
   accessibility/ AccessibilityPreferences — screen-reader + reduced-motion signals (expect/actual)
-  layout/       WindowWidthSizeClass, AdaptiveNavScaffold, ContentWidth
+  layout/       WindowWidthSizeClass, AdaptiveNavScaffold, ContentWidth, AppScrollingPage
   image/        decodeToImageBitmap + encodeToBytes (expect/actual) — upright in, upright out, no EXIF carried
   navigation/   KmpNavHost (expect/actual), KmpNavEntry + DSL
   preview/      PreviewBox (test harness for every @Preview in this module)
@@ -302,6 +302,30 @@ they were extracted at n = 6 from six call sites across Drive, Home, Control and
   at all — including **within one module**, where Drive's `FilesScreen` used the token while its
   own `HomeScreen` and `FolderScreen` used the literal. Same number today; two things to keep in
   step forever otherwise.
+
+### Large text and short windows
+
+Every screen has to work at font scale 2.0 and in a phone held sideways (about 360 dp tall).
+
+* **A full-page form or message is an `AppScrollingPage`**, never a `Column` with
+  `Arrangement.Center` in a `fillMaxSize` box: that pushes the last button below the window with no
+  way to reach it. Inside a `Scaffold`, pass its padding as `innerPadding`; the page consumes it
+  before `imePadding()`, so the navigation bar is not counted twice under the keyboard.
+* **`AppDialog`'s body is already a scroll container**, and from font scale 1.5 or under 480 dp of
+  window height its title scrolls with the body. ⚠⚠ Do not put a `verticalScroll` without a
+  `heightIn(max = …)`, or a `LazyColumn`, in its `content`: nested unbounded scrolling throws at
+  measure time.
+* **`AppBottomSheet`'s content scrolls too**, with the same ⚠⚠ rule. The sheet reaches the bottom
+  edge; its content keeps clear of the system bars.
+* **An on/off row is `AppSwitchListItem`** (or, outside a list, a row with
+  `toggleable(role = Role.Switch)` and the `Switch`'s `onCheckedChange = null`). A `Switch` in an
+  `AppListItem`'s `trailingContent` is a second, unnamed focus stop.
+* **A screen with a text field at the bottom** needs `imePadding()` and, on Android,
+  `android:windowSoftInputMode="adjustResize"` on its activity.
+* **Testing:** render with `runDesktopComposeUiTest(width = 640, height = 360)` and
+  `CompositionLocalProvider(LocalDensity provides Density(1f, fontScale = 2f))`, then assert
+  `performScrollTo().assertIsDisplayed()` on the last element. ⚠
+  `DeviceConfigurationOverride.FontScale` throws on desktop. See `LargeTextReachabilityTest`.
 
 ## 9. Navigation (`KmpNavHost`)
 

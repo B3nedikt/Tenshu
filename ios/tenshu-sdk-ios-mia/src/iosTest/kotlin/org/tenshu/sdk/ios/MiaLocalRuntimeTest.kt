@@ -74,6 +74,20 @@ class MiaLocalRuntimeTest {
         assertTrue(said.endsWith(". Nothing matched here, but " + TenshuConversationRepository.FENCED_NOTE), said)
     }
 
+    /** The hold is read from this runtime's holder too, and says "some of your data". */
+    @Test
+    fun aRuntimeHoldingAServiceSaysSoFromItsOwnVerdict() = runBlocking {
+        val assembly = assemble()
+        val holder = assembly.koin.get<SyncHealthHolder>()
+        // After the runtime's own first word on the hold, or that word would replace this one.
+        holder.observeSchemaHold().first { it != null }
+        holder.onSchemaHold(listOf("tenshu/calendar/service"))
+
+        val said = assertIs<MessageBody.Text>(assembly.reply("find the invoice")).text
+
+        assertTrue(said.endsWith(". Nothing matched here, but " + TenshuConversationRepository.HELD_NOTE), said)
+    }
+
     /**
      * The wiring half of `AskMiaActionOfferTest`: that test proves what `WITHHELD` does, this one
      * that the graph an iPhone actually runs is built with it.

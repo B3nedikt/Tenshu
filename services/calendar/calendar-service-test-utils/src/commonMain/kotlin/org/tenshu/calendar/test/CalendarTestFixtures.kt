@@ -8,6 +8,12 @@ import org.tenshu.calendar.EventOverride
 import org.tenshu.calendar.client.calendarServiceClientModule
 import org.tenshu.calendar.common.calendarServiceCommonModule
 import org.tenshu.calendar.proxy.calendarServiceProxyImplementationFactory
+import org.tenshu.calendar.proxy.InMemoryReminderDeliveryLedger
+import org.tenshu.calendar.proxy.NoReminderHolder
+import org.tenshu.calendar.proxy.NoReminderPlanSignal
+import org.tenshu.calendar.proxy.ReminderHolderState
+import org.tenshu.calendar.proxy.ReminderPlanSignal
+import org.tenshu.calendar.proxy.ReminderDeliveryLedger
 import org.tenshu.calendar.proxy.initCalendarService
 import org.tenshu.core.common.DefaultTenshuClient
 import org.tenshu.core.common.TenshuClient
@@ -59,6 +65,11 @@ fun createCalendarProxy(
     zoneId: () -> String = { "UTC" },
     /** CA-7's subscription fetch; no-op unless a test supplies a real one. */
     fetcher: IcsSubscriptionFetcher = NoopIcsSubscriptionFetcher,
+    /** What this proxy has shown. One per proxy unless a test shares or inspects it. */
+    reminderDeliveryLedger: ReminderDeliveryLedger = InMemoryReminderDeliveryLedger(),
+    /** The app that holds alerts on the device. None unless a test plays one. */
+    reminderHolderState: ReminderHolderState = NoReminderHolder,
+    reminderPlanSignal: ReminderPlanSignal = NoReminderPlanSignal,
 ) =
     TestProxy(
         schemaRegistry = createCalendarTestRegistry(),
@@ -70,6 +81,9 @@ fun createCalendarProxy(
                 fetcher = fetcher,
                 nowEpochMs = nowEpochMs,
                 zoneId = zoneId,
+                reminderDeliveryLedger = reminderDeliveryLedger,
+                reminderHolderState = reminderHolderState,
+                reminderPlanSignal = reminderPlanSignal,
             )
                 ?: preferenceServiceProxyImplementationFactory(id)
         },

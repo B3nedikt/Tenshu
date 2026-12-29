@@ -31,7 +31,10 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.CancellationException
 import kotlin.coroutines.CoroutineContext
@@ -145,6 +148,14 @@ data class CollectionsUiState(
      * user with pets off sees People exactly as before, pet names synced from elsewhere included.
      */
     val petsOn: Boolean = false,
+    /**
+     * Pets PT-5a (`photos-pets.md` §11.5): *"Are these the same pet?"* cards, one per [app.tenshu.photos.model.FaceGroup],
+     * read only while [petsOn]. ⚠⚠ Questions, never pets: never mixed into [people]. The row says only how
+     * many (*"3 possible pets to review"*) — no badge, no notification.
+     */
+    val petCandidates: List<app.tenshu.photos.model.FaceGroup> = emptyList(),
+    /** The candidate card open, one at a time; `null` when none is. */
+    val petReview: PetReview? = null,
     /**
      * Why a name the user typed did NOT save — `null` when nothing has failed.
      *
@@ -390,6 +401,14 @@ class CollectionsViewModel(
      * while it is not — and, unlike [changed], never walked at once with nobody looking.
      */
     private val indexChanges: Flow<Unit>? = null,
+    /**
+     * Emits when the realm changed what this tab reads ([PhotosRepository.libraryChanges]) — for the
+     * shells whose repository has no [watch]. `null`: nothing to follow.
+     *
+     * ⚠⚠ Followed only while a surface is shown, and [UNFOLLOW_AFTER_MS] beyond: Control evaluates each
+     * list it observes on every change. See [followLibrary].
+     */
+    private val libraryChanges: Flow<Unit>? = null,
 ) : ViewModel() {
 
     private val snapshots: CollectionsSnapshotStore? = snapshotStore?.takeIf { currentRealm != null }
@@ -445,6 +464,19 @@ class CollectionsViewModel(
     /** The shell said something changed ([changed]) and no walk has started since. */
     private var toldChanged = false
 
+    /** Who set [toldChanged], for the log line alone. */
+    private var toldBy = "index pass"
+
+    /** Collecting [libraryChanges], and the wait that ends it — see [followLibrary]. */
+    private var following: kotlinx.coroutines.Job? = null
+    private var unfollowing: kotlinx.coroutines.Job? = null
+
+    /** The [generation] at which following last ended: a walk no newer than it may predate a missed change. */
+    private var unfollowedAt = 0
+
+    /** How long the last library walk took — what [followLibrary] spaces the next ones by. */
+    private var lastWalkMs = 0L
+
     /**
      * The watch's revision when the last walk that read EVERY section began — what "clean" means: the
      * same revision now, with the watch still watching, is the same library. `null`: nothing on
@@ -458,8 +490,22 @@ class CollectionsViewModel(
      */
     private var walkedFromLatest: Long? = null
 
+    /**
+     * The library as the last full walk read it, and the revision that walk began at — what a refresh
+     * for an index pass reads People against instead of walking again ([keptLibraryIfCurrent]).
+     * ⚠ `null` whenever no walk stands for it: none yet, one running, one that failed, another realm.
+     */
+    private var keptLibrary: List<app.tenshu.photos.model.Photo>? = null
+    private var keptLibraryAt: Long? = null
+
+    /** This app edited something ([changed]) and no full walk has started since. An index pass never sets it. */
+    private var editedByThisApp = false
+
     /** A change to walk for, while the tab is shown. Conflated: any number of changes is one walk. */
     private val changeTicks = Channel<Unit>(Channel.CONFLATED)
+
+    /** The last library walk, by path — what a PT-5a card is checked against when it opens. `null`: none yet. */
+    private var libraryByPath: Map<String, app.tenshu.photos.model.Photo>? = null
 
     init {
         // §36 step 2: the last tab drawn, as soon as the realm is known and the file is read —
@@ -531,7 +577,7 @@ class CollectionsViewModel(
             }
         }
         // ⚠ Also without a watch: an index change while the tab is shown is walked for by this loop.
-        if (watch != null || indexChanges != null) viewModelScope.launch { walkForChanges() }
+        if (watch != null || indexChanges != null || libraryChanges != null) viewModelScope.launch { walkForChanges() }
         // §38: only the FIRST live refresh waits for the feed's first rows; the snapshot above is
         // applied at construction regardless (§36 step 2).
         val gate = startAfter
@@ -642,7 +688,25 @@ class CollectionsViewModel(
     /** A refresh was asked for while one ran — see [refresh]. */
     private var rerunRequested = false
 
-    fun refresh() {
+    fun refresh() = startRefresh(mayKeepLibrary = false, why = "asked")
+
+    /**
+     * The library the last walk read, if it is still what a walk would read: the watch vouches for it
+     * at the revision that walk began at, and this app has edited nothing since.
+     *
+     * ⚠⚠ For the refresh an index pass asks for: a pass writes face or pet templates on this device and
+     * touches no file, so walking again would spend ~2 s of store reads on the list already held
+     * (`photos-ios.md` §8.22.4). Everything else is read afresh either way.
+     */
+    private fun keptLibraryIfCurrent(): List<app.tenshu.photos.model.Photo>? =
+        keptLibrary?.takeIf { watching() && !editedByThisApp && keptLibraryAt == watch?.revision?.value }
+
+    /**
+     * [quiet]: nobody asked for this one, so a section that has been read stays as it is until its new
+     * answer lands. ⚠ Without it an empty *People* swaps its words for a placeholder and back at every
+     * change that arrives during a sync.
+     */
+    private fun startRefresh(mayKeepLibrary: Boolean, why: String, quiet: Boolean = false) {
         // ⚠⚠ Asked again while one runs: run once more AFTER it, never drop it. A refresh already
         // walking the library captured its albums before a mutation landed; dropping the mutation's
         // own refresh here would let the older walk publish the pre-mutation state. One queued
@@ -656,28 +720,36 @@ class CollectionsViewModel(
         // ⚠ Taken BEFORE any read starts: a change that lands during the walk moves the revision past
         // this, and the walk's answer is then not called clean. `null` while the watch cannot vouch.
         val walkedFrom = watch?.takeIf { it.watching.value }?.revision?.value
+        val kept = if (mayKeepLibrary) keptLibraryIfCurrent() else null
+        if (kept == null) {
+            keptLibrary = null
+            keptLibraryAt = null
+            editedByThisApp = false
+        }
         cleanAt = null
         walkedFromLatest = walkedFrom
         toldChanged = false
         // ⚠ Every section starts LOADING; what is already on screen stays there until its own read
         // replaces it, so a refresh over content never blanks the tab.
+        fun SectionLoad.begun() = if (quiet && this == SectionLoad.LOADED) this else SectionLoad.LOADING
         _state.update {
             it.copy(
                 loading = true,
-                albumsLoad = SectionLoad.LOADING,
+                albumsLoad = it.albumsLoad.begun(),
                 // ⚠ LOADING only while no count has ever been confirmed: a retained count
                 // stays LOADED until the new answer, so the tile shows "0 photos" only after a read said 0.
                 favouritesLoad = if (it.favouritesLoad == SectionLoad.LOADED && it.favouritesConfirmed) SectionLoad.LOADED else SectionLoad.LOADING,
-                libraryLoad = SectionLoad.LOADING,
-                placesLoad = SectionLoad.LOADING,
-                thingsLoad = SectionLoad.LOADING,
-                peopleLoad = SectionLoad.LOADING,
+                libraryLoad = it.libraryLoad.begun(),
+                placesLoad = it.placesLoad.begun(),
+                thingsLoad = it.thingsLoad.begun(),
+                peopleLoad = it.peopleLoad.begun(),
             )
         }
+        val began = TimeSource.Monotonic.markNow()
         current = viewModelScope.launch {
             val timings = ReadTimings(readsOffCaller = workDispatcher != null)
             try {
-                loadSections(timings)
+                loadSections(timings, kept, walkedFrom)
             } finally {
                 // ⚠⚠ Only the refresh in charge may clear the flags: a [retry] cancels the
                 // old one and starts the next at once, and the cancelled one's `finally` can run after the
@@ -685,10 +757,11 @@ class CollectionsViewModel(
                 // placeholders.
                 if (generation == mine) {
                     inFlight = false
+                    if (kept == null) lastWalkMs = began.elapsedNow().inWholeMilliseconds
                     _state.update { it.copy(loading = false) }
                     // ⚠ Kept in the product (§36): this line is what showed the reads take ~0.45 s on an
                     // idle Control, and it is how the next slow tab gets diagnosed.
-                    println("Collections -> ${timings.report()}")
+                    println("Collections -> why=$why library=${if (kept == null) "walked" else "kept"} ${timings.report()}")
                     // §36 step 2: keep what this refresh drew for the next cold start — not when it was
                     // cancelled (a retry, or the screen going away).
                     if (isActive) saveSnapshot(mine)
@@ -748,7 +821,63 @@ class CollectionsViewModel(
     fun setShown(surface: String, shown: Boolean) {
         val wasShown = shownOn.isNotEmpty()
         if (shown) shownOn += surface else shownOn -= surface
+        if (shown && !wasShown) followLibrary()
+        if (wasShown && shownOn.isEmpty()) unfollowLibrarySoon()
         if (shown && !wasShown && aWalkIsOwed()) changeTicks.trySend(Unit)
+    }
+
+    /**
+     * Follows [libraryChanges] while something is shown.
+     *
+     * ⚠⚠ Nobody saw what changed while it was not followed, so starting owes a walk — unless one
+     * begun since is running, which is the ordinary way in: the shell refreshes on the tap that shows
+     * the tab.
+     * ⚠ At most one walk per [FOLLOW_SPACING_MIN_MS], and fewer where a walk is slow: a first sync
+     * changes the library for minutes on end, and every walk takes Control's time from that sync. What
+     * arrives in between is conflated, never dropped: the last change of a burst is always walked for.
+     */
+    private fun followLibrary() {
+        val changes = libraryChanges ?: return
+        unfollowing?.cancel()
+        val previous = following
+        if (previous?.isActive == true) return
+        if (!inFlight || generation <= unfollowedAt) told("shown again")
+        following = viewModelScope.launch {
+            // ⚠ Closed before it is opened again: two observers of one chain share a stream id.
+            previous?.join()
+            try {
+                changes.flowOn(workDispatcher ?: EmptyCoroutineContext).conflate().collect {
+                    told("library changed")
+                    delay((lastWalkMs * FOLLOW_SPACING_WALKS).coerceIn(FOLLOW_SPACING_MIN_MS, FOLLOW_SPACING_MAX_MS))
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                println("CollectionsViewModel -> library-change watch ended: $e")
+            }
+        }
+    }
+
+    /**
+     * ⚠ Not at once: turning the phone hides and shows the tab within a moment, and each new start owes
+     * a walk. ⚠⚠ And not much later: a timer that comes due in a frozen app calls Control as both wake
+     * (`core-client-push-freezer.md`), so it must be over before Android freezes a cached app (10 s).
+     */
+    private fun unfollowLibrarySoon() {
+        if (libraryChanges == null) return
+        unfollowing?.cancel()
+        unfollowing = viewModelScope.launch {
+            delay(UNFOLLOW_AFTER_MS)
+            following?.cancel()
+            unfollowedAt = generation
+        }
+    }
+
+    /** Something no [watch] reports has changed: walked for while shown, owed to the return while not. */
+    private fun told(by: String) {
+        toldChanged = true
+        toldBy = by
+        if (shownOn.isNotEmpty()) changeTicks.trySend(Unit)
     }
 
     /**
@@ -767,7 +896,7 @@ class CollectionsViewModel(
         // A walk is running: its end looks again, and walks once more if a change overtook it.
         if (inFlight) return
         if (needsWalk()) {
-            refresh()
+            startRefresh(mayKeepLibrary = true, why = whyOwed())
         } else {
             // ⚠ Kept in the product, like the read timings: from the phone's console this line is how
             // "the tab did not update" is told from "nothing had changed".
@@ -789,19 +918,26 @@ class CollectionsViewModel(
             return
         }
         toldChanged = true
+        editedByThisApp = true
         if (shownOn.isNotEmpty()) changeTicks.trySend(Unit)
+    }
+
+    /** For the log line alone: what made this walk owed. */
+    private fun whyOwed(): String = when {
+        editedByThisApp -> "edited here"
+        toldChanged -> toldBy
+        changedSinceTheLatestWalk() -> "library changed"
+        else -> "last walk incomplete"
     }
 
     /**
      * This device's index changed what People may draw ([indexChanges]). ⚠⚠ Noted as an edit
      * ([toldChanged]) whether or not the watch is watching: the watch cannot see this change at all,
-     * so its revision says nothing either way. Walked for at once while shown (through the burst
-     * wait); with nobody looking, the return walks — [refreshIfChanged] reads [toldChanged].
+     * so its revision says nothing either way. Refreshed at once while shown (through the
+     * burst wait); with nobody looking, on the return — [refreshIfChanged] reads [toldChanged].
+     * ⚠ The library itself is not read again for it, while nothing else changed ([keptLibraryIfCurrent]).
      */
-    private fun indexChanged() {
-        toldChanged = true
-        if (shownOn.isNotEmpty()) changeTicks.trySend(Unit)
-    }
+    private fun indexChanged() = told("index pass")
 
     /**
      * One walk per BURST of changes, while the tab is shown: waits until [CHANGE_SETTLE_MS] pass with
@@ -817,7 +953,9 @@ class CollectionsViewModel(
             current?.join()
             // ⚠ A tick can be about a change the latest walk already began after — it is delivered
             // late, and the walk it asked for has happened.
-            if (shownOn.isNotEmpty() && aWalkIsOwed() && !inFlight) refresh()
+            if (shownOn.isNotEmpty() && aWalkIsOwed() && !inFlight) {
+                startRefresh(mayKeepLibrary = true, why = whyOwed(), quiet = true)
+            }
         }
     }
 
@@ -911,6 +1049,7 @@ class CollectionsViewModel(
     private fun onRealmChanged(store: CollectionsSnapshotStore, ownerId: String?) {
         snapshotRealm = ownerId
         realmChangedAt = generation
+        keptLibrary = null
         _state.update { CollectionsUiState(favouritesConfirmed = false).allLoading() }
         viewModelScope.launch { offMain(store) { _, _ -> store.clear() } }
         retry()
@@ -923,6 +1062,7 @@ class CollectionsViewModel(
      */
     private fun onTeardown() {
         tornDown = true
+        keptLibrary = null
         _state.update { it.withoutSnapshotCards() }
         snapshots?.let { store -> viewModelScope.launch { offMain(store) { _, _ -> store.clear() } } }
     }
@@ -945,10 +1085,15 @@ class CollectionsViewModel(
      * AND their own read. So the cheap rows appear at once and a slow `faceGroups` delays People
      * alone.
      */
-    private suspend fun loadSections(timings: ReadTimings) = coroutineScope {
+    private suspend fun loadSections(
+        timings: ReadTimings,
+        /** The library to read against, unwalked — or `null` to walk it ([keptLibraryIfCurrent]). */
+        kept: List<app.tenshu.photos.model.Photo>?,
+        walkedFrom: Long?,
+    ) = coroutineScope {
         launch { loadAlbums(timings) }
 
-        val library = async { bounded("allPhotos", timings) { collectFeed() } }
+        val library = async { kept ?: bounded("allPhotos", timings) { collectFeed() } }
         val placesRead = async { bounded("places", timings) { repository.placesRead() } }
         // ⚠ One more read, not one more walk: `allLabels()` reads the `MediaLabel` relation, not the
         // file library, and the grouping below joins against the walk.
@@ -964,6 +1109,8 @@ class CollectionsViewModel(
         // Pets PT-3d: their own read, beside faces'. ⚠ Any failure — an older Control without the op
         // included — costs the pet cards only, never the People row.
         val petsRead = async { bounded("petGroups", timings) { repository.petGroups(PEOPLE_GROUP_LIMIT) } }
+        // Pets PT-5a: the cards worth asking about. ⚠ A failure costs the review line only.
+        val candidatesRead = async { bounded("petGroupingCandidates", timings) { repository.petGroupingCandidates(PET_CANDIDATE_LIMIT) } }
         // F6c.10: the contact names People's question is built from. ⚠ Its own small read, never waited
         // for: a failure costs the question, nothing else.
         launch {
@@ -985,6 +1132,10 @@ class CollectionsViewModel(
                 )
             }
             return@coroutineScope
+        }
+        if (kept == null) {
+            keptLibrary = everything
+            keptLibraryAt = walkedFrom
         }
         // ⚠⚠ Every grouping below is [derived]: each is a pass over the whole library, and inside
         // `_state.update` it would run on the main thread (and again on every contended retry).
@@ -1111,6 +1262,15 @@ class CollectionsViewModel(
                 }
             }
             val mixed = if (petCards.isEmpty()) people else mixPeopleAndPets(people, petCards)
+            // Pets PT-5a. ⚠ Only where pets are on here; a failed read keeps no stale count.
+            val candidates = candidatesRead.await()
+            val walked = derived { everything.associateBy { photo -> photo.path } }
+            libraryByPath = walked
+            val reviewable = if (!petsOn || candidates == null || candidates.second != PeopleStatus.Available) {
+                emptyList()
+            } else {
+                derived { reviewableCandidates(candidates.first, walked) }
+            }
             // ⚠ Keyed by the card the answer is given on: a question on the unnamed group's card, a
             // fold on the NAME's card (where its photographs now are). Only cards on screen.
             val shown = people.mapTo(HashSet()) { it.id }
@@ -1122,6 +1282,7 @@ class CollectionsViewModel(
                     people = mixed,
                     peopleStatus = peopleStatus,
                     petsOn = petsOn,
+                    petCandidates = reviewable,
                     nameSuggestions = suggestions,
                     // ⚠⚠ The naming fields are NOT cleared here: a refresh is how a naming
                     // failure's own state gets to the screen — see [nameFailure].
@@ -1426,6 +1587,130 @@ class CollectionsViewModel(
         _state.update { it.copy(contactMatchDeclined = it.contactMatchDeclined + ContactNameMatch.normalised(title)) }
     }
 
+    // ── Pets PT-5a: *"Are these the same pet?"* (`photos-pets.md` §11.4–§11.5) ──────────────────────
+
+    /**
+     * Opens the first candidate card. ⚠⚠ The candidates are READ AGAIN first, so a card a name from
+     * another device (or an earlier answer here) has settled is not asked about. A read that fails opens
+     * nothing — never a card from the last walk, which may be one the user already answered.
+     */
+    fun openPetReview() {
+        if (_state.value.petReview?.busy == true) return
+        viewModelScope.launch { showNextPetCard() }
+    }
+
+    /** Ticks or unticks one photograph of the open card. */
+    fun togglePetReviewPhoto(path: String) {
+        _state.update { state ->
+            val review = state.petReview ?: return@update state
+            if (review.busy || review.naming) return@update state
+            val unticked = if (path in review.unticked) review.unticked - path else review.unticked + path
+            state.copy(petReview = review.copy(unticked = unticked, failure = null))
+        }
+    }
+
+    /** *Same pet*: the card asks for the name. ⚠ Nothing is written until it is given — a Yes IS a name. */
+    fun samePet() {
+        _state.update { state ->
+            val review = state.petReview ?: return@update state
+            if (!review.canSayYes) return@update state
+            state.copy(petReview = review.copy(naming = true, failure = null))
+        }
+    }
+
+    /** Back from the name field to the crops. */
+    fun cancelPetNaming() {
+        _state.update { state -> state.petReview?.let { state.copy(petReview = it.copy(naming = false)) } ?: state }
+    }
+
+    /**
+     * The name for a Yes: `namePetGroup` over the TICKED photographs — the ordinary pet naming, so the
+     * card survives re-clustering and reaches every device as any pet name does (§11.4). Then each
+     * unticked photograph's No with the ticked ones, then the next card.
+     *
+     * ⚠⚠ No *"confirmed, unnamed"* state exists: a durable group would be the cluster identity IN-D5 keeps
+     * out of stored data. ⚠ Read from the card the user was looking at, never re-derived — [nameGroup]'s rule.
+     */
+    fun namePetReview(name: String) {
+        val typed = name.trim()
+        val review = _state.value.petReview ?: return
+        if (typed.isEmpty() || !review.canSayYes) return
+        _state.update { it.copy(petReview = review.copy(busy = true, failure = null)) }
+        viewModelScope.launch {
+            val outcome = repository.namePetGroup(review.tickedFaces.map { it.path }, typed)
+            if (outcome != NamingOutcome.Saved) {
+                // ⚠ A partial name is durable and synced: the re-read shows it, and the card stays to finish.
+                _state.update { it.copy(petReview = it.petReview?.copy(busy = false, failure = outcome.reviewWords())) }
+                changed()
+                return@launch
+            }
+            // ⚠ Best effort: the name is what the user asked for, and it already landed. An unticked
+            // photograph whose No did not save may be asked about again — never beside these, which
+            // are now named and so out of every card.
+            review.untickedPairs().takeIf { it.isNotEmpty() }?.let { pairs ->
+                if (!repository.rejectPetGrouping(pairs)) println("CollectionsViewModel -> an unticked pet's No was not recorded")
+            }
+            changed()
+            showNextPetCard()
+        }
+    }
+
+    /**
+     * *Not the same*: a No between every pair on the card, then the next card. ⚠ A No that could not be
+     * recorded keeps the card open and says so, rather than vanishing and coming back on the next walk.
+     */
+    fun notSamePet() {
+        val review = _state.value.petReview ?: return
+        if (review.busy) return
+        _state.update { it.copy(petReview = review.copy(busy = true, failure = null)) }
+        viewModelScope.launch {
+            if (repository.rejectPetGrouping(review.allPairs())) {
+                showNextPetCard()
+            } else {
+                _state.update { it.copy(petReview = it.petReview?.copy(busy = false, failure = PetReviewCopy.NO_NOT_SAVED)) }
+            }
+        }
+    }
+
+    /** *Not now*: the card closes and is asked again next time — nothing is recorded. */
+    fun closePetReview() {
+        _state.update { it.copy(petReview = null) }
+    }
+
+    /** Re-reads the candidates, then opens the first — or closes the card when none is left. */
+    private suspend fun showNextPetCard() {
+        val read = try {
+            withTimeoutOrNull(refreshTimeoutMs) { offCaller { repository.petGroupingCandidates(PET_CANDIDATE_LIMIT) } }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            println("CollectionsViewModel -> petGroupingCandidates failed: $e")
+            null
+        }
+        val byPath = libraryByPath
+        if (read == null || read.second != PeopleStatus.Available || byPath == null) {
+            // ⚠ The refresh's rule: a failed read keeps no stale count — the card just answered is still in it.
+            _state.update { it.copy(petReview = null, petCandidates = emptyList()) }
+            return
+        }
+        val cards = derived { reviewableCandidates(read.first, byPath) }
+        _state.update { state ->
+            state.copy(
+                petCandidates = cards,
+                petReview = cards.firstOrNull()?.let { PetReview(candidateId = it.groupId, faces = it.faces) },
+            )
+        }
+    }
+
+    private suspend fun <T> offCaller(block: suspend () -> T): T =
+        if (workDispatcher == null) block() else withContext(workDispatcher) { block() }
+
+    private fun NamingOutcome.reviewWords(): String = when (this) {
+        NamingOutcome.NoConsent -> PetReviewCopy.SWITCHED_OFF
+        NamingOutcome.PartiallySaved -> PetReviewCopy.NAME_PARTLY_SAVED
+        else -> PetReviewCopy.NAME_NOT_SAVED
+    }
+
     /**
      * Dismiss the "that name did not save" surface.
      *
@@ -1465,6 +1750,9 @@ class CollectionsViewModel(
          */
         private const val PEOPLE_GROUP_LIMIT = 200
 
+        /** How many *"Are these the same pet?"* cards are asked for; the proxy serves at most five. */
+        private const val PET_CANDIDATE_LIMIT = 5
+
         /** The `petGroups` refusals that come after the proxy's consent check, and so prove consent. */
         private val CONSENTED_PET_REFUSALS = setOf(
             FaceGroupsUnavailable.Reasons.NOT_INDEXED,
@@ -1476,6 +1764,14 @@ class CollectionsViewModel(
 
         /** The longest a change waits for quiet — the feed's own ceiling (`INVALIDATION_MAX_WAIT_MS`). */
         const val CHANGE_MAX_WAIT_MS = 3_000L
+
+        /** How long [libraryChanges] is still followed once nothing is shown — [unfollowLibrarySoon]. */
+        const val UNFOLLOW_AFTER_MS = 5_000L
+
+        /** The wait between two walks for [libraryChanges]: this many times the last walk, within bounds. */
+        const val FOLLOW_SPACING_WALKS = 4
+        const val FOLLOW_SPACING_MIN_MS = 5_000L
+        const val FOLLOW_SPACING_MAX_MS = 30_000L
     }
 }
 

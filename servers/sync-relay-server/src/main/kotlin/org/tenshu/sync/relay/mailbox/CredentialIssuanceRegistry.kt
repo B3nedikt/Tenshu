@@ -7,7 +7,7 @@ import java.util.concurrent.ConcurrentHashMap
  * milliseconds by commerce's clock) of any valid credential for that owner that **one of the owner's own devices**
  * presented, on a write or on `GET /sync/usage` (`shared-realm-lifecycle.md` §7.4).
  *
- * ⚠⚠ It holds a **contested** closure: commerce issues nothing to a closed account, so a credential issued after the
+ * ⚠⚠ It holds every personal closure older than it, contested or not: commerce issues nothing to a closed account, so a credential issued after the
  * closure that the realm's own devices present shows an open account really is in use on this realm. A stranger cannot
  * raise it, because presenting a credential as the realm needs a device the relay admitted to it.
  *

@@ -1,5 +1,6 @@
 package org.tenshu.core.common.module
 
+import org.tenshu.core.common.schema.migration.SchemaDataClassification
 import org.tenshu.core.Data
 import org.tenshu.core.Operation
 import org.tenshu.core.core.TContext
@@ -119,6 +120,16 @@ interface ModuleConfiguration {
      * no `ServiceSchema.relationSchemas` walk can reach them.
      */
     val relationSpecs: List<org.tenshu.core.common.relation.RelationSpec>
+
+    /**
+     * Type ids declared with [registerPeerPayload]: composites that are never stored as a row and
+     * whose bytes another device reads all the same, such as a sync block's payload wrapper.
+     * Code-side only, never serialised.
+     */
+    val peerPayloads: List<String>
+
+    /** Type ids declared with [registerDeviceLocal]. Code-side only, never serialised. */
+    val deviceLocalTypes: List<String>
 
     fun registerComposite(
         interfaceClass: KClass<out Data>,
@@ -266,6 +277,24 @@ interface ModuleConfiguration {
         requirementId: String,
         property: org.tenshu.core.relation.Property.Value<*>,
     )
+
+    /**
+     * Declares [typeId] as read by other devices without being a stored row. The data/API
+     * classification ([SchemaDataClassification]) finds
+     * stored and `Syncable` types by itself; a payload that travels inside a block or a mailbox
+     * message carries no such mark, and unless it is declared here a reshape of it would read as a
+     * change that cannot leave this device.
+     */
+    fun registerPeerPayload(typeId: String)
+
+    /**
+     * Declares [typeId] as a row this device stores and **never sends**: a queue entry, a ledger
+     * row. Adding one then owes no data version, which would fence every older device over rows
+     * that cannot reach it ([SchemaShapeBaseline.ChangeKind.LOCAL_ADDED]). ⚠ A claim, and checked
+     * only one way: a type a synced row can contain is data whatever is declared here. Reshaping
+     * a declared type still owes the data version, since its stored rows are migrated.
+     */
+    fun registerDeviceLocal(typeId: String)
 
     /** Accumulates into [schemaMigrations]; use the [schemaMigration] DSL extension. */
     fun registerSchemaMigration(migration: SchemaMigration)

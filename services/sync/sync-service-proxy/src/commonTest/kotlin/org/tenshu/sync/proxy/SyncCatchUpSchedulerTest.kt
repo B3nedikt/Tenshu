@@ -188,6 +188,38 @@ class SyncCatchUpSchedulerTest {
         assertNull(f.row())
     }
 
+    // ---- up to when it has heard from the others ----------------------------------------------
+
+    /** ⚠⚠ A timed routine is run on this word (`RoutineEngine`): the last page can say that it was deleted, or done already. */
+    @Test
+    fun whatTheOthersSent_isInOnlyWhenNothingIsLeft_andAsOfTheStartOfThatPull() = runTest {
+        var now = 1_000L
+        val f = CatchUpFixture.create(this, nowMs = { now })
+        f.syncManager.realmRelayRegistered = true
+        f.syncManager.firstPullMarker = FirstPullMarker.COMPLETED
+        f.syncManager.backfillCursor = 0L
+        fun heard() = f.components.syncHealthHolder.caughtUpAtMillis
+        f.onForwardRequest = { now += 500 }
+
+        f.forward += Answer.Page(blocks = f.junkBlocks(1), nextCursor = 2_000, hasMore = true)
+        f.tick(this)
+        assertNull(heard(), "a page, and more to come")
+
+        f.forward += Answer.Fails
+        f.tick(this)
+        assertNull(heard(), "no answer at all")
+
+        now = 10_000
+        f.tick(this)
+        assertEquals(10_000L, heard(), "what was sent while it pulled may be missing")
+
+        now = 20_000
+        f.syncManager.midBackfill()
+        f.backward += Answer.Page(blocks = f.junkBlocks(1), nextCursor = 300, hasMore = true)
+        f.tick(this)
+        assertEquals(10_000L, heard(), "older history is still missing")
+    }
+
     // ---- raise rule 3: one test per apply path -----------------------------------------------
 
     @Test

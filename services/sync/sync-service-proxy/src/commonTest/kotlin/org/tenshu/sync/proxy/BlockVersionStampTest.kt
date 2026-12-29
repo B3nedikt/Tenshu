@@ -17,6 +17,10 @@ import org.tenshu.sync.common.BlockPayloadEnvelope
 import org.tenshu.sync.common.syncServiceCommonModule
 import kotlin.test.BeforeTest
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import org.tenshu.core.common.module.tModule
+import org.tenshu.core.common.module.service as registerService
+import org.tenshu.core.schema.service
 import kotlin.test.assertEquals
 
 /**
@@ -101,6 +105,24 @@ class BlockVersionStampTest {
 
     private fun storedValue(): Long =
         (testProxy.database.getData(localDataId) as SyntheticTestData).value.get()
+
+    /**
+     * The stamp leaves the device, so it carries the data version alone: a service whose API
+     * version moved writes the bytes it wrote before (`core-schema-fence-relaxation.md` §3.3).
+     */
+    @Test
+    fun anApiOnlyBumpLeavesTheStampBytesIdentical() {
+        fun stampWith(apiVersion: Int, apiFloor: Int): ByteArray {
+            val registry = createSyntheticTestRegistry().apply {
+                registerConfig(tModule {
+                    registerService(service("tenshu/test/stamp/service", version = 3, apiVersion = apiVersion, apiFloor = apiFloor))
+                })
+            }
+            return BlockPayloadEnvelope.stampOf(registry, TestProxy(schemaRegistry = registry).tContext)
+        }
+
+        assertContentEquals(stampWith(apiVersion = 3, apiFloor = 1), stampWith(apiVersion = 8, apiFloor = 8))
+    }
 
     @Test
     fun stampedBlockAppliesAndCarriesTheCurrentFormatVersion() = runTest {

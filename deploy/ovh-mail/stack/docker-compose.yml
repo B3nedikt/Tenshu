@@ -1,0 +1,115 @@
+# The mail box's stack: `:mail-server` behind Caddy (automatic HTTPS), its SQLite on the box's data
+# volume (docs/proposals/mail-private-email-service.md §3.10 *M1b-1 as built*).
+#
+# On the box it lives in /opt/tenshu/mail/ beside /opt/tenshu/deploy.env (deploy/ovh-mail/install.sh):
+#
+#   docker compose -f /opt/tenshu/mail/docker-compose.yml --env-file /opt/tenshu/deploy.env up -d
+#
+# ⚠⚠ The container receives ONLY what its `environment:` block lists: `--env-file` feeds compose
+# substitution, nothing more. MailComposeEnvPassthroughTest fails when MailServerConfig reads a
+# variable this block does not pass.
+
+# Docker's json-file driver bounds by size only. The mail server's own lines name route templates,
+# never a path (RouteTemplateLogging.kt), so what it keeps is a few days of `200 OK: GET /inbox/{inboxId}`.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "3"
+
+services:
+  mail:
+    logging: *default-logging
+    image: ghcr.io/b3nedikt/tenshu-mail:${MAIL_IMAGE_TAG:?set MAIL_IMAGE_TAG in deploy.env}
+    restart: unless-stopped
+    # The JVM takes 60% of this as heap. A cap, so the nightly restore test's throwaway server (512 MB)
+    # and Caddy always fit beside it on a 2 GB box.
+    mem_limit: "${MAIL_MEM_LIMIT:-1g}"
+    environment:
+      PORT: "8080"
+      BIND_HOST: "0.0.0.0"
+      LOG_LEVEL: "${MAIL_LOG_LEVEL:-INFO}"
+      # ⚠⚠ false in production: true accepts X-Dev-Sender in place of a token, and `dev-edge` as the
+      # edge credential when EDGE_CREDENTIAL_SHA256 is unset. Only deploy/ovh-mail/local-proof.sh sets it.
+      DEV_MODE: "${MAIL_DEV_MODE:-false}"
+      # ⚠⚠ The file on the data volume (the bind mount below). Unset would be the in-memory store,
+      # which loses every queued message and the whole registry on a restart.
+      DATABASE_URL: "jdbc:sqlite:/data/mail.db"
+      # The commerce issuer's public key (base64): the same value the relay has. Required with DEV_MODE=false.
+      ENTITLEMENT_ISSUER_PUBKEY: "${ENTITLEMENT_ISSUER_PUBKEY:-}"
+      ENTITLEMENT_ISSUER_KEY_ID: "${ENTITLEMENT_ISSUER_KEY_ID:-}"
+      # Hex SHA-256 of the mail edge's credential. The credential itself lives on the edge box only.
+      EDGE_CREDENTIAL_SHA256: "${EDGE_CREDENTIAL_SHA256:-}"
+      MAX_OPEN_MAIL_PER_SENDER: "${MAX_OPEN_MAIL_PER_SENDER:-}"
+      MAX_MAIL_PER_ADDRESS: "${MAX_MAIL_PER_ADDRESS:-}"
+      MAX_INBOX_MESSAGES: "${MAX_INBOX_MESSAGES:-}"
+      # MiB of uncollected mail per inbox (27 or more). Past it new mail is refused and the sender retries.
+      MAX_INBOX_MIB: "${MAX_INBOX_MIB:-}"
+      # Budgets on the anonymous read and ack routes, per client address (IPv6: per /64) per minute.
+      # Empty = the server's defaults (600 and 120); 0 = off.
+      READ_RATE_LIMIT_PER_MINUTE: "${READ_RATE_LIMIT_PER_MINUTE:-}"
+      ACK_RATE_LIMIT_PER_MINUTE: "${ACK_RATE_LIMIT_PER_MINUTE:-}"
+      # Free MiB to keep on the data volume: under it new mail is refused with 507 and /health fails, while
+      # devices go on emptying their queues. Empty = the server's default (512); 0 = no floor.
+      MIN_FREE_DISK_MIB: "${MIN_FREE_DISK_MIB:-}"
+      # The domain addresses are claimed on: unset is `tenshu.me` (`tenshu.example` in DEV_MODE).
+      # ⚠ Not Caddy's hostname, which is MAIL_HOST.
+      MAIL_DOMAIN: "${MAIL_DOMAIN:-}"
+      RESERVED_ADDRESS_NAMES: "${RESERVED_ADDRESS_NAMES:-}"
+      # New addresses one account may register in 365 days. Empty = the server's default (3); 0 = no limit.
+      MAX_NEW_ADDRESSES_PER_YEAR: "${MAX_NEW_ADDRESSES_PER_YEAR:-}"
+    volumes:
+      # ⚠⚠ The box's data volume (deploy/ovh-host mounts it at /mnt/mail_data). The nightly backup
+      # reads mail.db here, from the host.
+      - ${MAIL_DATA_DIR:-/mnt/mail_data}:/data
+    # Not published: only Caddy reaches it, over the compose network. This is also what makes trusting
+    # X-Forwarded-For safe for the rate limits: no client can reach the server without passing Caddy.
+    expose:
+      - "8080"
+    networks:
+      - mailnet
+
+  caddy:
+    # ⚠ Pinned to 2.11: the Caddyfile's logs use `roll_interval`, which 2.10 refuses at startup.
+    image: caddy:2.11
+    logging: *default-logging
+    restart: unless-stopped
+    depends_on:
+      - mail
+    environment:
+      MAIL_HOST: "${MAIL_HOST:?set MAIL_HOST in deploy.env}"
+      ACME_EMAIL: "${ACME_EMAIL:?set ACME_EMAIL in deploy.env}"
+      # The incident switch (docs/how-to/server-logging.md "Incident switch"): `delete` writes no client
+      # address to any log. ⚠⚠ Set it only on the command line of the timed recreate in that runbook,
+      # never in an env file, so the next plain `up -d` turns it off again.
+      INCIDENT_IP_FILTER: "${INCIDENT_IP_FILTER:-delete}"
+    ports:
+      - "${MAIL_HTTP_PORT:-80}:80"
+      - "${MAIL_HTTPS_PORT:-443}:443"
+      - "${MAIL_HTTPS_PORT:-443}:443/udp" # HTTP/3
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data # ACME certificates and account key: keep across restarts
+      - caddy_config:/config
+      - caddy_logs:/var/log/caddy
+    networks:
+      - mailnet
+
+networks:
+  mailnet:
+    driver: bridge
+    # ⚠⚠ IPv6 on, so a client's real IPv6 address reaches Caddy (its logs) and, through
+    # X-Forwarded-For, the server's per-client rate limits. Without it Docker publishes the ports on
+    # IPv6 through docker-proxy, which connects over IPv4 from the bridge gateway: every IPv6 client
+    # then shares ONE address and one budget. With it, ip6tables DNATs IPv6 like IPv4 (Docker >= 27
+    # has ip6tables on by default). The /64 is a ULA, private to the box; IPv4 is still allocated.
+    # docs/how-to/server-logging.md "Client addresses over IPv6".
+    enable_ipv6: true
+    ipam:
+      config:
+        - subnet: fdd0:d9b4:ef32:3::/64
+
+volumes:
+  caddy_data:
+  caddy_config:
+  caddy_logs:

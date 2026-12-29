@@ -1016,6 +1016,9 @@ under House Rule #2 — it is a new durable identity record with a new retention
   both in one ledger is the conflation this section exists to avoid, and it was one line away from
   happening again — pinned by
   `RemovalLedgerTest.aDirectRevokeDoesNotRecord_becauseMemberRemovalIsNotDeviceRemoval`.
+* ⚠ **Made-up ids are bounded since 2026-12-15** (threat model T-R-19 (g)): the id must be one a device could have, and past
+  10 000 rows in a realm only a device the relay knows, or is about to register, is recorded. Those have no bound of their
+  own; under the disk floor no new device is admitted (T-R-16).
 * **Enforced on BOTH admit paths.** ⚠ The join flow and the offer flow each register a device, and
   the offer flow is precisely the route a returning device uses. A rule enforced on one of two
   equivalent routes is not enforced.

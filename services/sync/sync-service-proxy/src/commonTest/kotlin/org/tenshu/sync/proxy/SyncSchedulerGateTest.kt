@@ -498,6 +498,55 @@ class SyncSchedulerGateTest {
         }
     }
 
+    /**
+     * Local-first (ADR 0019) holds for the bytes too: the upload's own inline content emit is held
+     * by the same gate as the scheduler's push, and the journal it leaves is what the drain sends
+     * once a plan is bound.
+     */
+    @Test
+    fun blockingStorageGate_holdsTheUploadsOwnContentEmit_andTheDrainSendsItOnceTheGateOpens() = runTest {
+        var planBound = false
+        val f = fixture(storageGate = SyncGate { planBound })
+        try {
+            f.emitContent()
+            assertEquals(0, f.contentPutCount(), "an unfunded personal realm's upload must not PUT its content")
+            assertEquals(1, f.syncObserver.deferredContentFigures().count, "the intent is journalled")
+
+            f.scheduler.tickOnce()
+            assertEquals(0, f.contentPutCount(), "nor does a tick while the gate is shut")
+            assertEquals(1, f.syncObserver.deferredContentFigures().count, "and the intent is still there")
+
+            planBound = true
+            f.scheduler.tickOnce()
+            assertTrue(f.contentPutCount() > 0, "the journalled upload goes on the first tick after the gate opens")
+            assertEquals(0, f.syncObserver.deferredContentFigures().count, "and leaves the journal")
+        } finally {
+            f.scheduler.stop()
+        }
+    }
+
+    /**
+     * "Upload over mobile data" answers the network rule, not a missing plan: it sends nothing while
+     * the storage gate is shut, and it is still owed on the tick after the gate opens.
+     */
+    @Test
+    fun forceDrainOnce_isKeptWhileTheStorageGateIsShut() = runTest {
+        var planBound = false
+        val f = fixture(syncGate = SyncGate { false }, storageGate = SyncGate { planBound })
+        try {
+            f.emitContent()
+            f.scheduler.forceDrainOnce()
+            f.scheduler.tickOnce()
+            assertEquals(0, f.contentPutCount(), "nothing goes while the realm has no plan")
+
+            planBound = true
+            f.scheduler.tickOnce()
+            assertTrue(f.contentPutCount() > 0, "the override was not spent on a tick that could not drain")
+        } finally {
+            f.scheduler.stop()
+        }
+    }
+
     @Test
     fun allowingStorageGate_drainsPersonalRealm() = runTest {
         val f = fixture(storageGate = SyncGate { true })

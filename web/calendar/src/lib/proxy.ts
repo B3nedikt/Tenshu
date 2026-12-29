@@ -42,6 +42,7 @@ export const ProxyMethod = {
   SetVisible: 'calendar.setVisible',
   Default: 'calendar.default',
   DefaultObserve: 'calendar.default.observe',
+  HeldObserve: 'calendar.held.observe',
   SetDefault: 'calendar.setDefault',
   Save: 'calendar.save',
   Delete: 'calendar.delete',
@@ -128,6 +129,11 @@ export function defaultCalendar(): Promise<DefaultCalendarResult> {
 
 export const subscribeDefaultCalendar: Pushed<DefaultCalendarResult> = (onValue, onError) =>
   subscribe(ProxyMethod.DefaultObserve, undefined, onValue, onError)
+
+// Whether this browser holds Calendar: a newer version saved calendar data, so saves are refused
+// here until a reload brings that version. The current value first.
+export const subscribeHeld: Pushed<boolean> = (onValue, onError) =>
+  subscribe(ProxyMethod.HeldObserve, undefined, onValue, onError)
 
 export function setDefaultCalendar(calendarId: string): Promise<CalendarOk> {
   return call<CalendarOk>(ProxyMethod.SetDefault, { calendarId })

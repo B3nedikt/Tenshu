@@ -13,11 +13,14 @@ WAS DU TUN KANNST
 - Exakte Duplikate finden, die Kopie wählen, die bleiben soll, und den Rest in den Papierkorb legen.
 - Fotos in den Papierkorb legen, wiederherstellen oder endgültig löschen.
 - Deine Fotos nach Dateinamen durchsuchen oder danach, was auf ihnen zu sehen ist: Lade das Suchmodell in Tenshu Control herunter und schalte es ein (Einstellungen > Models), und die Suche läuft auf deinem PC.
+- Deine Fotos nach Personen gruppiert sehen, und auch deine Katzen und Hunde: Lade die Gesichts- und Haustiermodelle herunter und schalte in Tenshu Control "Group photos by people" (Fotos nach Personen gruppieren) und "Recognise your pets" (Erkenne deine Haustiere) ein (Einstellungen > Models). Gesichter und Haustiere werden auf diesem PC gefunden, und du gibst ihnen Namen.
+- HEIC-Fotos öffnen, etwa die von einem iPhone. Windows braucht dazu die HEIF-Bilderweiterung und die HEVC-Videoerweiterungen aus dem Microsoft Store; Photos sagt dir, wenn eine fehlt.
+- RAW-Fotos aus deiner Kamera öffnen. Windows braucht dazu die kostenlose Rohbilderweiterung von Microsoft aus dem Microsoft Store; Photos sagt dir, wenn sie fehlt.
 
 WIE PHOTOS DEINE FOTOS PRIVAT HÄLT
 - Deine Fotos werden auf deinem Gerät verschlüsselt, bevor sie hochgeladen werden. Die Server von Tenshu speichern nur verschlüsselte Daten und haben nicht die Schlüssel, um sie zu lesen.
 - Auch deine Alben und Favoriten sind verschlüsselt. Einige Fakten, die der Server zum Synchronisieren braucht, sieht er trotzdem: wie viel du speicherst, wie viele Geräte du hast und wann sie synchronisieren.
-- Die KI-Funktionen laufen auf deinem Gerät: Das Modell, das Bildinhalte erkennt, wird einmal heruntergeladen und läuft lokal auf deinem PC. Deine Fotos werden nie zur Analyse an einen Server geschickt.
+- Die KI-Funktionen laufen auf deinem Gerät: Die Modelle, die Bildinhalte, Gesichter und deine Haustiere erkennen, werden einmal heruntergeladen und laufen lokal auf deinem PC. Deine Fotos werden nie zur Analyse an einen Server geschickt. Gesichts- und Haustierdaten verlassen deinen PC nie; nur die Namen, die du eingibst, werden verschlüsselt synchronisiert. Das Gruppieren nach Personen und Haustieren bleibt aus, bis du es einschaltest.
 - Ohne Speicherplan verlässt nichts deinen PC. Erst wenn du in Tenshu Control einen Speicherplan wählst, gehen deine Fotos verschlüsselt an die Server von Tenshu.
 
 VORAUSSETZUNGEN

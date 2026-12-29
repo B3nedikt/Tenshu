@@ -265,6 +265,62 @@ class ContentPutOutsideTheLockTest {
         assertTrue(lockFreeDuringDelete, "the refused bytes are removed outside the database lock")
     }
 
+    /** The file store's delete fails silently, S3 names the key: either way the rest goes, and the one left is tried again. */
+    @Test
+    fun oneUndeletableObject_doesNotKeepTheRestOfAnErasedOwner() {
+        val stuckRef = "blob-" + "%02x".format(1).repeat(32)
+        var stuck = true
+        val stubborn = object : BlobStore by FileBlobStore(blobDir) {
+            override fun deleteAll(keys: Collection<String>) =
+                FileBlobStore(blobDir).deleteAll(keys.filterNot { stuck && it.endsWith(stuckRef) })
+            override fun deleteByPrefix(prefix: String) { if (!stuck) FileBlobStore(blobDir).deleteByPrefix(prefix) }
+        }
+        withStore(stubborn) { db, store ->
+            repeat(3) { i -> store.put("alice", "blob-" + "%02x".format(i).repeat(32), ByteArray(4)) }
+            db.inTransaction { store.eraseOwner("alice") }
+
+            val failure = assertFailsWith<BlobsNotDeletedException> { store.eraseOwnerBytes("alice") }
+            assertEquals(setOf("alice/$stuckRef"), failure.keys)
+            assertEquals(1, blobDir.walk().count { it.isFile })
+
+            stuck = false
+            assertEquals(1, store.eraseOwnerBytes("alice").blobsDropped, "its queue row was kept")
+            assertEquals(0, blobDir.walk().count { it.isFile })
+        }
+    }
+
+    /** More refs than one batch holds, the first of them stuck: the rest of the batches still go. */
+    @Test
+    fun anErasureLargerThanOneBatch_getsPastAStuckObject() {
+        val stuckKey = "alice/ref-0000"
+        val asked = mutableListOf<Int>()
+        val stubborn = object : BlobStore by FileBlobStore(blobDir) {
+            override fun deleteAll(keys: Collection<String>) {
+                asked += keys.size
+                if (stuckKey in keys) throw BlobsNotDeletedException(setOf(stuckKey), "1 object was not deleted")
+            }
+            override fun deleteByPrefix(prefix: String) = Unit
+        }
+        withStore(stubborn) { db, store ->
+            db.inTransaction { conn ->
+                conn.prepareStatement(
+                    "INSERT INTO content_free_queue(owner_id, ref, enqueued_at, byte_len) VALUES('alice', ?, 0, 1)",
+                ).use { ps ->
+                    repeat(1_001) { i -> ps.setString(1, "ref-%04d".format(i)); ps.executeUpdate() }
+                }
+            }
+            val failure = assertFailsWith<BlobsNotDeletedException> { store.eraseOwnerBytes("alice") }
+            assertEquals(setOf(stuckKey), failure.keys)
+            assertEquals(listOf(1_000, 1), asked)
+            val left = db.withConnection { conn ->
+                conn.createStatement().use { st ->
+                    st.executeQuery("SELECT ref FROM content_free_queue").use { rs -> buildList { while (rs.next()) add(rs.getString(1)) } }
+                }
+            }
+            assertEquals(listOf("ref-0000"), left)
+        }
+    }
+
     @Test
     fun erasureListsTheOwnersObjectsOnce_andNotUnderTheLock() {
         var listings = 0

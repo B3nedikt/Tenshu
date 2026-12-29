@@ -17,7 +17,7 @@ their account themselves, in Control (Services → Delete account, on Android an
 |---|---|---|
 | The user enters the code | The account is **closed and erased at once**. The email becomes `erased:<id>`; `email_verified_at` and `display_name` are cleared; sessions, both OTP rows, the failed-code row and marketing consent are deleted. Stripe and Play subscriptions are cancelled. **It cannot be undone**: `reopenAccount` is a no-op on an erased row. | commerce `AccountDeletionRouting.kt`, `PostgresCommerceStore.eraseAccount` |
 | Every hour after that | Commerce posts a signed closure record for every closed account whose data store no **open** account still holds. The relay answers `202` while the 30-day grace runs. | `AccountClosureDelivery` (runs at boot, then every `ACCOUNT_CLOSURE_SWEEP_MINUTES`, 60 by default), `/sync/account/closure` |
-| ≥ 30 days after closure (and up to one sweep later) | The relay erases every owner-scoped table for that `ownerId` in one transaction, then its content bytes and the `<ownerId>/` prefix in the content bucket. It writes `erased_realm(owner_id, erased_at)` and refuses to re-create the realm (`410`). Re-posts after that are no-ops. | `AccountErasure`, `SqliteRealmStore.eraseOwner`, [`retention-quota-model.md`](../proposals/retention-quota-model.md) §3.3a |
+| ≥ 30 days after closure (and up to one sweep later) | The relay erases every owner-scoped table for that `ownerId` in one transaction, then its ordered log (`sync_block`, `delete_block`) in batches, its content bytes and the `<ownerId>/` prefix in the content bucket. It writes `erased_realm(owner_id, erased_at)` and refuses to re-create the realm (`410`). Re-posts after that are no-ops. | `AccountErasure`, `SqliteRealmStore.eraseOwner`, [`retention-quota-model.md`](../proposals/retention-quota-model.md) §3.3a |
 | The user signs in again within the 30 days, on a device holding the data store | A **new** account binds to the same `ownerId`, and the sweep skips that owner (`closedAccountsWithOwners`). Nothing on the relay is deleted. | §9.7 |
 
 ⚠ Content deletion happens only while **both** flags are set: `ACCOUNT_CLOSURE_RELAY_URL` on commerce
@@ -26,15 +26,43 @@ either is ever turned off, the notice is wrong. Fix the flag first; do not chang
 
 ⚠⚠ **A closure the relay cannot tie to the realm is held, not deleted** (threat model T-CB-15). The relay
 answers `202 not_witnessed` and logs `Closure for owner … not acted on`. This happens for accounts closed
-before the check shipped, and for accounts whose devices never wrote after it did. Past 30 days that
-overruns the notice, so check for it:
+before the check shipped, and for accounts whose devices never wrote, or asked for usage, after it did.
 
-1. Find the held owners in the relay log, and match each to a request or a closed account.
+⚠⚠ **So is a closure of a realm that was used after it.** The relay answers `202 contested_held` and logs
+`Closure for owner … held: its devices used a credential issued after it`. Usually the person came back on a
+new account and the data is theirs: leave it. It is also what remains when they closed the new account too,
+and no device that is still paired had used it.
+
+Past 30 days either hold overruns the notice, so check for both. Commerce's hourly line counts them
+(`Account-closure sweep … 1×202 contested_held, 1×202 not_witnessed`):
+
+1. Find the held owners in the relay log, and match each to a request or a closed account. The log shows only the
+   first 8 characters of an owner id; every step below needs the whole one, so look it up on the commerce box
+   (`docker exec -it commerce-service-db-1 psql -U commerce -d commerce`):
+   ```sql
+   SELECT DISTINCT owner_id FROM account_owner WHERE owner_id LIKE '<first 8 characters>%';
+   ```
+   A `contested_held` line ending in *an open account is bound to the realm* needs nothing: a release would not
+   lift it, and the person is using the realm.
 2. Confirm the closure is genuine. ⚠ A stranger's closure looks the same, and releasing it **permanently
-   deletes someone else's data**. An owner with recent writes from its devices is a warning sign.
+   deletes someone else's data**. An owner with recent writes from its devices is a warning sign. ⚠⚠ For a
+   `contested_held` one, look up **every** account that was ever bound to the owner, on the commerce box, and when a
+   device last presented a credential, on the relay box:
+   ```sql
+   SELECT a.id, a.status, to_timestamp(a.closed_at / 1000), to_timestamp(o.bound_at / 1000), o.superseded_at IS NULL AS live
+   FROM account_owner o JOIN account a ON a.id = o.account_id WHERE o.owner_id = '<owner id>' ORDER BY o.bound_at;
+   ```
+   ```bash
+   sqlite3 -safe -readonly /mnt/relay_data/relay.db "SELECT datetime(latest_issued_at/1000,'unixepoch') FROM owner_credential_issued WHERE owner_id='<owner id>'"
+   ```
+   Release it only if all of those accounts are closed, the latest for at least 30 days, and the credential is older
+   than that closure.
 3. Add only the confirmed owners to `ACCOUNT_CLOSURE_RELEASED_OWNERS` (comma-separated) and recreate the
-   relay. A realm that has had members stays held.
-4. After the next sweep, confirm `erased_realm`, then clear the variable and recreate the relay.
+   relay. A realm that has had members stays held, and so does one an open account is bound to.
+4. After the next sweep, confirm `erased_realm`, then clear the variable and recreate the relay. ⚠⚠ Do not leave it
+   set, and never add an owner early: an entry names the realm, not the closure you reviewed, so it would also erase
+   the realm of someone who comes back after your review. Note the release in the request log: after a database
+   restore it has to be made again.
 
 ⚠ **No record at all:** if another **open** account is bound to the same `ownerId`, commerce sends nothing, and
 this list will not show it. Check `account_owner` for the owner when a due erasure has not happened.
@@ -119,7 +147,8 @@ The reply must be honest about this. Each item is in the notice.
   (§ 147 AO, § 257 HGB; acceptance under Art. 6(1)(c)/(f)). They key on the account id, not the
   email.
 - **The pseudonymous commerce account row**: id, timestamps, rail, `stripe_customer_id` /
-  `iap_original_txn_id`, the owner binding and `entitlement_history`. It is needed for the closure
+  `iap_original_txn_id`, the id of a Stripe Checkout page that could not be ended yet
+  (`open_checkout_session`), the owner binding and `entitlement_history`. It is needed for the closure
   sweep, subscription-cancellation retries and late chargebacks. ⚠ No code purges it. "As long as the
   invoices" is an operator duty with no tool yet.
 - **At Stripe or Google**, the customer object under that reference. ⚖️ Whether to delete Stripe's
@@ -161,12 +190,12 @@ ssh root@<commerce-box> "docker exec commerce-service-db-1 psql -U commerce -d c
 
 ```bash
 DB=/mnt/relay_data/relay.db; O='<owner id>'
-sqlite3 -readonly "$DB" "SELECT owner_id, datetime(erased_at/1000,'unixepoch') FROM erased_realm WHERE owner_id='$O'"
+sqlite3 -safe -readonly "$DB" "SELECT owner_id, datetime(erased_at/1000,'unixepoch') FROM erased_realm WHERE owner_id='$O'"
 # every table with an owner/realm column must have 0 rows for this owner (erased_realm: 1)
-sqlite3 -readonly "$DB" "SELECT m.name || '|' || p.name FROM sqlite_master m JOIN pragma_table_info(m.name) p
+sqlite3 -safe -readonly "$DB" "SELECT m.name || '|' || p.name FROM sqlite_master m JOIN pragma_table_info(m.name) p
   WHERE m.type='table' AND p.name IN ('owner_id','realm_id')" |
 while IFS='|' read -r t c; do
-  printf '%-28s %s\n' "$t" "$(sqlite3 -readonly "$DB" "SELECT COUNT(*) FROM \"$t\" WHERE \"$c\"='$O'")"
+  printf '%-28s %s\n' "$t" "$(sqlite3 -safe -readonly "$DB" "SELECT COUNT(*) FROM \"$t\" WHERE \"$c\"='$O'")"
 done
 ```
 

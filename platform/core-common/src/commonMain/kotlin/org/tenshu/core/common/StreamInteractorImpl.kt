@@ -38,8 +38,11 @@ class StreamInteractorImpl<T : Data>(
      *
      * ⚠ It must be a faithful event log, which means **removals belong in it too**. Buffering only
      * the additions replayed a history in which nothing was ever deleted, so a second collector of
-     * the same relation — same callstack ⇒ same `streamId` ⇒ same interactor — rendered rows the
-     * first one had already seen deleted.
+     * the same relation — same `streamId` ⇒ same interactor, which every collector of one chain was
+     * while ids were callstack hashes — rendered rows the first one had already seen deleted.
+     *
+     * ⚠ The first subscriber reads it too: the stream is seeded before its consumer registers, and
+     * what arrived in between is replayed from here.
      *
      * Entries are keyed by row identity where one can be resolved, and a new event for a row
      * **replaces** that row's previous one: per-row last-wins is exactly the semantics `merge` and

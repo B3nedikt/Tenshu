@@ -1,5 +1,6 @@
 package org.tenshu.sync.relay.routing
 
+import org.tenshu.core.common.RelayRefusal
 import org.tenshu.core.common.security.Ed25519Backend
 import org.tenshu.core.common.util.HlcStamp
 import org.tenshu.sync.relay.PairingResponseInbox.PendingRegistration
@@ -49,9 +50,11 @@ internal fun queuedAdmissionStamp(
     stillDeliverable: (PendingRegistration) -> Boolean,
 ): HlcStamp? = queued
     .filter { !isStampFrozenFor(it, isRegistered) }
-    .filter(stillDeliverable)
-    .mapNotNull { it.admittedAt }
-    .maxOrNull()
+    .filter { it.admittedAt != null }
+    .sortedByDescending { it.admittedAt }
+    // ⚠ Newest first and no further: each question can cost a chain of signature checks, and a realm can queue hundreds.
+    .firstOrNull(stillDeliverable)
+    ?.admittedAt
 
 /**
  * Whether the fetch routes would still apply [registration]: its chain still admits
@@ -82,14 +85,25 @@ internal fun queuedRegistrationIsDeliverable(
  * device id is derived from its key (`RegistrationInputRules.isKeyDerivedDeviceId`), so the key on
  * record is already the queued one and only the stamp would have changed. Every other delivery
  * registers as before, which also refreshes the stamp; idempotent across re-fetches.
+ *
+ * ⚠⚠ Answers false when the device was removed while this ran: the route asked before, and a removal landing in between
+ * found nothing registered to take away. It is asked again after the write, so one of the two always sees the other.
  */
-internal fun applyQueuedRegistration(knownDevices: DeviceRegistry, registration: PendingRegistration) {
+internal fun applyQueuedRegistration(knownDevices: DeviceRegistry, registration: PendingRegistration): Boolean {
     val isRegistered = knownDevices.getPublicKey(registration.ownerId, registration.deviceId) != null
-    if (isStampFrozenFor(registration, isRegistered)) return
+    if (isStampFrozenFor(registration, isRegistered)) return true
     knownDevices.register(
         registration.ownerId,
         registration.deviceId,
         registration.publicKey,
         admittedAt = registration.admittedAt,
     )
+    if (!knownDevices.wasRemoved(registration.ownerId, registration.deviceId)) return true
+    knownDevices.revoke(registration.ownerId, registration.deviceId)
+    return false
 }
+
+internal val deviceRemovedBody = RelayRefusal.body(
+    RelayRefusal.DEVICE_REMOVED,
+    "This device was removed from the realm and cannot rejoin under the same identity",
+)

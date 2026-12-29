@@ -223,8 +223,10 @@ Release permissions: `INTERNET`, `ACCESS_NETWORK_STATE`, `CAMERA`, `FOREGROUND_S
     searchable; the scheduled pass catches up only when the device is idle and charging.
   - Notification: *"Indexing photos — 1,240 of 8,500"* with a progress bar and a **Stop** action.
   - Video: Settings → Models → *Index now*, leave the app, show the notification counting, tap Stop.
-- [ ] `SCHEDULE_EXACT_ALARM`: no form (the gated one is `USE_EXACT_ALARM`, not declared). Used for
-  Home's routines (`apps/control/control/src/main/AndroidManifest.xml` comment, RE-D5).
+- [ ] `SCHEDULE_EXACT_ALARM`: no form (the gated one is `USE_EXACT_ALARM`, which Control does not
+  declare). Used for Home's routines (`apps/control/control/src/main/AndroidManifest.xml` comment, RE-D5).
+- [x] `USE_EXACT_ALARM` (Calendar only): App content → *Exact alarm permissions* → core
+  functionality "Calendar", answered 2026-12-28.
 - [ ] `CAMERA`: no form; QR scanning for pairing only (ZXing, on-device).
 
 **Data safety** — §11.1 — email, user IDs, purchase history, device IDs; deletion URL `https://tenshu.app/account/delete` (D2, since 2026-10-23). CSV: `store/<app>/play/data-safety.csv` (§12).

@@ -112,6 +112,7 @@ export const calendarGateway: GatewayModule = {
     },
     'calendar.hidden.observe': (_params, emit, fail) => Calendar.observeHiddenCalendars((r) => emit(r), fail),
     'calendar.default.observe': (_params, emit, fail) => Calendar.observeDefaultCalendar((r) => emit(r), fail),
+    'calendar.held.observe': (_params, emit, fail) => Calendar.observeHeld((held) => emit(held), fail),
     'calendar.subscriptions.observe': (_params, emit, fail) =>
       Calendar.observeSubscriptions((r) => emit(r), fail),
   },

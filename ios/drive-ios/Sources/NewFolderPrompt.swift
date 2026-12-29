@@ -97,9 +97,9 @@ final class NewFolderPrompt: NSObject, NewFolderPromptBridge {
 
         switch response.actionIdentifier {
         case Self.acceptAction:
-            Task { try? await DriveBackupSurface.shared.answerNewFolderPrompt(bucketId: bucketId, accept: true) }
+            Task { try? await PhotoBackupSurface.shared.answerNewFolderPrompt(bucketId: bucketId, accept: true) }
         case Self.dismissAction:
-            Task { try? await DriveBackupSurface.shared.answerNewFolderPrompt(bucketId: bucketId, accept: false) }
+            Task { try? await PhotoBackupSurface.shared.answerNewFolderPrompt(bucketId: bucketId, accept: false) }
         default:
             // Body tap (UNNotificationDefaultActionIdentifier) or a dismiss: deliberately
             // NOT an answer. The album is already recorded as known Kotlin-side, so it is

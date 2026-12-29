@@ -11,6 +11,7 @@ import org.tenshu.commerce.routing.StripeSupport
 import org.tenshu.commerce.store.InMemoryCommerceStore
 import org.tenshu.commerce.stripe.BillingSubscription
 import org.tenshu.commerce.stripe.ChargeRefund
+import org.tenshu.commerce.stripe.CheckoutSession
 import org.tenshu.commerce.stripe.CheckoutSessionRequest
 import org.tenshu.commerce.stripe.InvoicePaymentEvidence
 import org.tenshu.commerce.stripe.StripeClient
@@ -31,11 +32,11 @@ class StripeLivePayloadWebhookTest {
 
     private class LookupStripe(private val evidence: InvoicePaymentEvidence?) : StripeClient {
         val lookedUp = mutableListOf<String>()
-        override suspend fun createCheckoutSession(request: CheckoutSessionRequest): String? = null
+        override suspend fun createCheckoutSession(request: CheckoutSessionRequest): CheckoutSession? = null
         override suspend fun createPortalSession(customerId: String, returnUrl: String): String? = null
         override suspend fun cancelActiveSubscriptions(customerId: String): Int = 0
         override suspend fun billingSubscriptions(customerId: String): List<BillingSubscription>? = emptyList()
-        override suspend fun refundsForCharge(chargeId: String): List<ChargeRefund>? = emptyList()
+        override suspend fun refundsForCharge(paymentRef: String): List<ChargeRefund>? = emptyList()
         override suspend fun invoicePaymentEvidence(invoiceId: String): InvoicePaymentEvidence? {
             lookedUp += invoiceId
             return evidence

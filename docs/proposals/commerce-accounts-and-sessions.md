@@ -15,7 +15,7 @@ refunds and chargebacks now credit *and apportion*, `invoice` has a read path, a
 *and* a per-country filing export, the console is two-factor, and ⚠⚠
 **renewals now grant at all**: `invoice.paid` was skipped for a tier it reads from the wrong place, so
 a paying customer got ~7 days and silently dropped to Free — §9.4d),
-Ph4b IAP, Ph5 US sales tax, the Layer-2 `tenshu://checkout-result` deep-link, and the on-device pass
+Ph4b IAP, Ph5 US sales tax, the Layer-2 `tenshu://checkout-result` deep-link on desktop (Android has it), and the on-device pass
 against a live `:commerce-service` with Stripe test-mode keys. Per-phase as-built notes live in the
 §9 pins. Specifies the missing **account
 lifecycle** layer of the commerce plane: real email registration + verification, a commerce
@@ -478,8 +478,9 @@ store-review path too), so the choice has to come before the bind. Add one optio
 - The 409 is reachable only with a correct code, so it is not an enumeration oracle.
 - ⚠ Commerce decodes `VerifyRequest` strictly (Ktor's default `json()`, so an unknown field is a
   `400 bad_request`). **Commerce must deploy before a client that sends the field.**
-- ⚠ The Stripe webhook also re-binds, from the checkout's `client_reference_id` (or the subscription's
-  `owner_id` metadata) whenever it differs from the live owner. `/commerce/checkout` carries the
+- ⚠ The Stripe webhook also re-binds, from a completed checkout's `client_reference_id`, whenever it differs from
+  the live owner. An invoice binds only an account with no live owner (since 2026-12-15: it names the original
+  realm for the life of the subscription, and every renewal undid a recovery). `/commerce/checkout` carries the
   client's `ownerId` to Stripe, so it needs the same refusal, and paying is never what moves a realm.
 - §5.3 requires an email when a purchase moves. `EmailSender` sends only the sign-in code, the
   deletion code and the sign-ups-paused notice, so that email is still missing. It belongs here,
@@ -563,7 +564,7 @@ POST /commerce/account/register   { email, tosVersion, privacyVersion } → 202,
 POST /commerce/account/verify     { email, code, ownerId } → 200 { sessionToken } + binds owner
 POST /commerce/account/claim      { email, ownerId }       → 202, sends OTP   (re-bind, §3.4)  ⚠ REMOVED 2026-10-13
 POST /commerce/entitlement/redeem { code, ownerId }        → 200 (mints) | 403
-POST /commerce/account/session    { sessionToken }         → 200 (refresh, capped at 180 d from sign-in) | 401
+POST /commerce/account/session    { sessionToken }         → 200 (refresh, capped at 180 d from sign-in; use renews too, below) | 401
 POST /commerce/account/signout    { sessionToken, everywhere? } → 200 always   (2026-12-09, T-CB-20)
 POST /commerce/account/delete/request { sessionToken | email } → 202, mails a deletion code   (§9.7)
 POST /commerce/account/delete/confirm { sessionToken | email, code } → 200 deleted | 401       (§9.7)
@@ -586,6 +587,22 @@ the other use: a Stripe buyer now has a session before the purchase, so nothing 
 session whose account holds a live entitlement." The whitelist survives only as the seed for
 **redemption codes** (§4.3), not as a request gate. Same content-free `StatusPages` posture as
 today; never echo which check failed.
+
+**A session is renewed by use, not by `/session`.** Installed apps ask for their plan every few days and
+never call the refresh, so the gate those routes share (`gateBySession`) slides the session's expiry: a
+full TTL (30 d) from each use, written at most once a day, never past 180 d from sign-in (T-CB-20). So a
+device in use signs in again twice a year, and one unused for a month is signed out. ⚠ Keep it on the
+server: a renewal that needs the app to ask reaches nobody who has not updated.
+
+When commerce answers one of them `401`, the sign-in is over. Control drops it, stops asking
+(`PublisherClient.onSessionRefused`), and shows *Sign in again* on its home until the user does or dismisses
+it; a dismissed notice leaves sign-in on offer under Services. ⚠ The refusal arrives in the background, and
+the plan then lapses to Free within about a week, so it may not stay silent.
+
+⚠ An account deleted on another device looks the same from here (its sessions are gone), and signing in
+again keeps that realm from being erased, so the notice says it can be dismissed in that case. ⚠⚠ A code
+redeemed without a session is spent and never reaches the account, so while the notice stands Control asks
+for the sign-in first; after it is dismissed the code goes to the realm alone, as for any signed-out user.
 
 ### 4.3 Mint authority swap
 
@@ -712,7 +729,8 @@ wrong:
    VAT rate; today exactly one (`billingCountry`) is captured. ⚠ Rows already written **cannot be
    backfilled** once the Stripe event retention window passes, so the export must mark
    single-evidence rows rather than quietly presenting them as defended.
-2. **The ledger records only money *in*.** The webhook handles `checkout.session.completed` and
+2. **The ledger records only money *in*** (closed by WC-1: `charge.refunded`, `refund.updated` and lost disputes write credit
+   notes). The webhook then handled `checkout.session.completed` and
    `invoice.paid` and nothing else — no refunds, no disputes. Refunds are issued by hand in the
    Stripe dashboard (policy §5.4), and chargebacks Stripe executes unilaterally whether we offer
    refunds or not. ⚠⚠ **VAT already remitted on a sale later refunded must be corrected in a
@@ -763,9 +781,9 @@ mutations, which shipped. WC-5 pays both debts in one edit; ⚠ note the dry-run
 this surface as **#11** (that is the contact-invitation handshake) — the admin console is **#15**.
 
 **Not in scope.** Invoice *documents* (PDF/UBL) and the 2028 EU structured-e-invoice mandate stay in
-**Q4**; the WORM/S3 statutory archive (§5.2) stays on the infra track; a refund *mechanism* in the
-product stays explicitly out (policy §5.3) — WC-1 records refunds that happen by other means, it
-does not offer them. Reconciling our ledger against Stripe's own reporting is a nice-to-have that
+**Q4**; the WORM/S3 statutory archive (§5.2) stays on the infra track; a refund a customer can
+ask for in the product stays explicitly out (policy §5.4, which names the two the service makes by itself) — WC-1 records
+refunds however they happen, it does not offer them. Reconciling our ledger against Stripe's own reporting is a nice-to-have that
 WC-4 makes possible, not a deliverable.
 
 ---
@@ -1271,8 +1289,13 @@ Turns the Ph4 server money path into a reachable on-device purchase. Control-sid
   the synced `StorageStatus` and reaches `Done` only when the quota reaches the purchased tier — this
   runs regardless of whether/how the user returns. **Layer 2 (deferred UX):** a `tenshu://checkout-result`
   deep-link would only *accelerate* Layer 1's refetch, never replace it (per Stripe's guidance that the
-  redirect is not a reliable completion signal). Deferred because a desktop/JVM custom-URI handler is
-  fiddly for a focus-return convenience.
+  redirect is not a reliable completion signal). Deferred **on desktop** because a JVM custom-URI
+  handler is fiddly for a focus-return convenience. **Android registers it**
+  (`CheckoutReturnActivity`): the link only brings Control's running task forward, and the checkout
+  screen's resume does the refetch. ⚠ `status` is never read, and it is its own activity because a
+  `VIEW` intent on `MainActivity` would start a second instance or recreate the first, dropping the
+  waiting checkout screen. `CheckoutReturnLinkTest` pins the manifest's scheme and host to
+  commerce's return URLs.
 - **UI** — `AccountPickerScreen` paid cards enable `Subscribe` → `Destination.Checkout(productId)` →
   `CheckoutScreen` (Launching → AwaitingConfirmation → Done/Error, with reopen + retry). URL opened via a
   new `OpenExternalUrlLauncher` expect/actual in `:control-shared` (Android `ACTION_VIEW`, desktop
@@ -1389,9 +1412,14 @@ the Stripe API reference (`api/invoices/object`, `api/checkout/sessions/object`,
 - ⚠⚠ **The paid window was the TTL, not the billing period.** `current_period_end` is a *Subscription*
   field, present on neither object, so `validUntil` always fell back to **7 days** on a monthly
   subscription. New `resolvePaidUntil` prefers the invoice **line item's** service period, then the
-  invoice-level `period_end`. ⚠ Every candidate must be **in the future**: an invoice's top-level
+  invoice-level `period_end`. ⚠ The invoice-level candidate must be **in the future**: an invoice's top-level
   period legitimately collapses to a point (Stripe's own reference example shows `period_start ==
   period_end == created`), and a zero-length grant is worse than the fallback it replaces.
+  ⚠⚠ **And one day more** (`RENEWAL_GRACE_MS`, decided 2026-12-16): Stripe charges a renewal about an
+  hour after the period ends, and without the day every renewal had a gap on Free, which a device then kept for the
+  three days its token lives. After that day a plan that was not paid falls back to Free. A cancelled one does so when
+  Stripe reports the subscription gone with its period (`customer.subscription.deleted`). A line item's period that is **over** grants
+  nothing: someone paid an old invoice.
 - ⚠⚠ **Net before the fix: a paying customer got ~7 days of the paid tier, then silently dropped to
   Free** — and the client renewal tick could not rescue them, since it re-mints from
   `currentEntitlement`, which by then resolves to the ~permanent Free row.
@@ -1431,10 +1459,13 @@ fixture could show:
 ⚠⚠ The lookup happens **when the invoice is booked**, because the row is append-only (§5.2) and a
 later event could not fill it in. One request: `GET /v1/invoice_payments?invoice=…` expanding
 `data.payment.payment_intent.latest_charge` — four levels, Stripe's limit. It is skipped when the
-payload already names both, so older endpoint versions cost no call. ⚠ A failed lookup still books
-the sale with the two fields empty and a warning: refusing the event would make Stripe retry, but
-would also hold up a renewal's grant on a Stripe outage. `StripeLivePayloadWebhookTest` pins the
-shape from the captured event.
+payload already names both, so older endpoint versions cost no call. ⚠ A failed lookup grants the
+plan at once and leaves the booking to the redelivery it asks for (amended 2026-12-17). An event older than
+two days is booked with the two fields empty: Stripe gives up after three, and a sale in no book at all is
+worse. `StripeLivePayloadWebhookTest` pins the shape from the captured event, `StripeRenewalTest` the rest.
+
+⚠ **Credit on the customer's balance** pays a part of an invoice whose `total_taxes[]` still names the tax of
+the whole. The row holds what was paid, with that part's share of the tax (`taxOn`).
 
 ⚠ Also found, **not fixed here**: a rail-first purchase never reaches the realm. The webhook writes
 commerce's ledger only; the signed record is client-pull through session-gated `/mint`, and after
@@ -1667,7 +1698,7 @@ addresses were in play — one per purchase and a third at sign-in — and the s
 while two paid accounts sat unreachable. So on the web:
 
 - `/commerce/checkout` takes the buyer's `sessionToken` and **requires it for `client: Web`**
-  (`401` otherwise). It hands Stripe the account's existing `customer`, else `customer_email`, so
+  (`401` otherwise). It hands Stripe the account's existing `customer`, else (none, or deleted at Stripe) `customer_email`, so
   the hosted page shows the session's address and the webhook finds the session's account.
 - The picker and the checkout page route a signed-out buyer through the email step with
   `?return=checkout&product=…`, which carries on to the purchase once the code is entered.
@@ -1685,6 +1716,11 @@ Basic, both charging.
   `409 plan_change_required`; lookup failed → `502`, because the wrong guess is a second charge.
   ⚠ Asked of Stripe, not the ledger: a subscription cancelled at period end still shows a live
   entitlement here.
+- **One payable page per account (2026-12-15).** Those checks see a subscription only once it exists, and a page can be
+  paid for a day. The account row keeps its last session id (`open_checkout_session`, migration 5); the next checkout
+  ends that session first, and a closure does too (threat model T-CB-22). One account may call `/commerce/checkout` and
+  `/commerce/portal` 30 times an hour each, then `429 rate_limited`, and `/commerce/iap/google/verify` 30 times, then
+  `503 rate_limited` (⚠⚠ the app gives a purchase up after any `4xx`).
 - **A plan change is made on the existing subscription, in the billing portal.** That needs the
   portal's *subscription update* enabled for the two prices, prorating with `always_invoice` (so an
   upgrade invoices at once and the grant follows) and scheduling a decrease at period end.
@@ -1848,6 +1884,12 @@ Decisions, each pinned by `AccountDeletionRoutingTest` (19):
   from the account branch — but only while our own transport is down, which a caller cannot cause.
   A retried deletion no longer *learns* it went through by mail; the page's copy ("If a Tenshu
   account uses…") never promised one.
+- **The iPhone has it too (2026-12-29).** Control's Storage page ends in *Delete account*
+  (`AccountDeletionView.swift`), over the same `AccountDeletionViewModel` through
+  `ControlSurface.accountDeletionViewModel()`: the mailed code, the acknowledgement, then the destructive
+  button. Apple's guideline 5.1.1(v) asks it of an app that creates accounts, which Control's onboarding now
+  does. ⚠ An Apple subscription outlives the account (only its buyer can cancel it), so the screen says so
+  before the deletion and again after it. Preview route: `-deleteAccount explain|code|deleted`.
 - ⚠ **A lost confirm response.** The retry gets `401` (no account, no session). The app does not read
   that as "wrong code": on a `401` it asks `/account/session`, and if commerce says the session is
   gone it disconnects and says *"This device is signed out. If you just deleted your account, the

@@ -44,6 +44,14 @@ data class MediaMetadata(
     val whiteBalance: Int? = null,
     /** What wrote the file — how an edited photograph admits it was edited. */
     val software: String? = null,
+    /**
+     * The caption the file carries: XMP `dc:description`, else IPTC Caption-Abstract, else an EXIF
+     * `ImageDescription` that is not camera boilerplate (`photos-embedded-captions.md` CAP-D2).
+     *
+     * ⚠⚠ Read but never stored, like the settings above (CAP-D3). And read only: nothing in this
+     * codebase writes a caption into a file (CAP-D1), because doing so changes its content id.
+     */
+    val description: String? = null,
 ) {
     /**
      * ⚠⚠ Compared against a default instance rather than listing the fields.
@@ -81,7 +89,7 @@ data class MediaMetadata(
  * |---|---|---|---|
  * | JPEG | `SOF` marker | `APP1` segment | — |
  * | HEIC / HEIF / AVIF | `ispe` box | `Exif` item, via `iinf` + `iloc` | — |
- * | MP4 / MOV | `tkhd` box | — | `mvhd` box |
+ * | MP4 / MOV | `tkhd` box | — (location: `©xyz` or the QuickTime key) | `mvhd` box |
  * | PNG | `IHDR` chunk | — | — |
  *
  * ⚠⚠ **HEIC is the case this exists for.** `ExifGps.kt` used to say JPEG-only cost nothing because
@@ -105,6 +113,62 @@ fun readMediaMetadata(bytes: ByteArray): MediaMetadata = try {
     MediaMetadata()
 }
 
+/**
+ * [readMediaMetadata] for a movie that is not in memory: the file is [size] bytes and [read]
+ * answers a range of it, or `null` when it cannot.
+ *
+ * Only the `moov` box is read, which holds everything a movie says about itself and is a few
+ * megabytes however long the film; the sample data is stepped over by its box header.
+ *
+ * ⚠ `null` is "not a movie this can read by range", never "a movie that says nothing": a still
+ * (HEIC keeps its metadata at offsets counted from the start of the file), a JPEG, a `moov`
+ * over [MAX_MOOV_BYTES], a range that could not be read. The caller decides what to do then.
+ *
+ * ⚠ Never throws, as [readMediaMetadata] does not.
+ */
+fun readMovieMetadataByRange(size: Long, read: (offset: Long, length: Int) -> ByteArray?): MediaMetadata? = try {
+    var at = 0L
+    var first: ByteArray? = null
+    var moov: ByteArray? = null
+    var boxes = 0
+    while (at + 8 <= size && boxes++ < MAX_BOXES) {
+        val header = read(at, minOf(16L, size - at).toInt()) ?: return null
+        if (header.size < 8) return null
+        val type = fourCc(header, 4) ?: return null
+        val boxSize = when (val declared = header.u32(0, littleEndian = false)) {
+            1L -> if (header.size < 16) return null else readSized(header, 8, 8)
+            0L -> size - at
+            else -> declared
+        }
+        if (boxSize < 8 || boxSize > size - at) return null
+        when {
+            at == 0L -> {
+                if (type != "ftyp" || boxSize > MAX_FTYP_BYTES) return null
+                first = read(0, boxSize.toInt())?.takeIf { it.size.toLong() == boxSize } ?: return null
+            }
+            // A still, or a movie that also carries a still's metadata, wherever the box sits:
+            // what it says is addressed from the start of the file, and the whole-file reader
+            // prefers it to the movie's own.
+            type == "meta" -> return null
+            type == "moov" && moov == null -> {
+                if (boxSize > MAX_MOOV_BYTES) return null
+                moov = read(at, boxSize.toInt())?.takeIf { it.size.toLong() == boxSize } ?: return null
+            }
+        }
+        at += boxSize
+    }
+    val head = first
+    val movie = moov
+    if (head == null || movie == null) null else readMediaMetadata(head + movie)
+} catch (e: Exception) {
+    null
+}
+
+/** The largest `moov` [readMovieMetadataByRange] holds: far above any real one, far below a film. */
+const val MAX_MOOV_BYTES: Long = 64L * 1024 * 1024
+
+private const val MAX_FTYP_BYTES = 4096L
+
 // ── format detection ─────────────────────────────────────────────────────────────────────────
 
 private fun isJpeg(bytes: ByteArray): Boolean =
@@ -124,6 +188,12 @@ private fun readJpeg(bytes: ByteArray): MediaMetadata {
     var tags: ExifTags? = null
     var sofWidth: Int? = null
     var sofHeight: Int? = null
+    // ⚠⚠ Only where the caption's bytes are, never the bytes themselves: they are decoded inside
+    // `caption`'s catch, so a hostile segment can cost the caption and nothing else.
+    var xmpRange: IntRange? = null
+    // ⚠ A Photoshop resource block larger than one segment continues in the next APP13, so every
+    // one is joined in file order before it is walked.
+    val irbRanges = mutableListOf<IntRange>()
 
     var offset = 2
     while (offset + 4 <= bytes.size) {
@@ -138,6 +208,17 @@ private fun readJpeg(bytes: ByteArray): MediaMetadata {
         if (marker == MARKER_APP1 && payload + 6 <= bytes.size && isExifPrefix(bytes, payload)) {
             // "Exif" + two NULs, then the TIFF header every offset in the block is relative to.
             tags = readExifTags(bytes, payload + 6)
+        }
+        // ⚠ The segment's own end, not the file's: a prefix that runs past a short segment is not
+        // that segment's.
+        val payloadEnd = minOf(offset + 2 + length, bytes.size)
+        // ⚠ The first XMP segment only: a second is Extended XMP, the overflow of a packet over
+        // 64 KiB, and the description is always in the main one.
+        if (marker == MARKER_APP1 && xmpRange == null && startsWith(bytes, payload, XMP_PREFIX, payloadEnd)) {
+            xmpRange = (payload + XMP_PREFIX.size) until payloadEnd
+        }
+        if (marker == MARKER_APP13 && startsWith(bytes, payload, PHOTOSHOP_PREFIX, payloadEnd)) {
+            irbRanges += (payload + PHOTOSHOP_PREFIX.size) until payloadEnd
         }
         // ⚠ Any SOF_n except the four that are not frame headers. The frame header is the only
         // place a JPEG states its true pixel size — the Exif sub-IFD's `PixelXDimension` is
@@ -159,8 +240,63 @@ private fun readJpeg(bytes: ByteArray): MediaMetadata {
         orientation = tags?.orientation,
         cameraMake = tags?.cameraMake,
         cameraModel = tags?.cameraModel,
+        description = caption(
+            xmp = { xmpRange?.let { readXmpDescription(bytes.decodeToString(it.first, it.last + 1)) } },
+            irb = { joinRanges(bytes, irbRanges, MAX_IRB_BYTES) },
+            tags = tags,
+        ),
     ).withPhotographic(tags)
 }
+
+/**
+ * The caption, in CAP-D2's order.
+ *
+ * ⚠⚠ Its own catch. A caption is the least important thing a file says, and a malformed XMP packet
+ * must not cost the photo its dimensions, orientation and coordinate, which `readMediaMetadata`'s
+ * outer catch would.
+ */
+private fun caption(xmp: () -> String?, irb: () -> ByteArray?, tags: ExifTags?): String? = try {
+    pickCaption(
+        xmp = xmp(),
+        iim = irb()?.let(::readIimCaption),
+        exif = exifDescriptionOrNull(tags?.imageDescription, tags?.cameraMake, tags?.cameraModel),
+    )
+} catch (e: Exception) {
+    null
+}
+
+/**
+ * The ranges' bytes, joined in order, or `null` when there are none. ⚠ Capped at [limit]: a file
+ * of hundreds of APP13 segments joins at most that much.
+ */
+private fun joinRanges(bytes: ByteArray, ranges: List<IntRange>, limit: Int): ByteArray? {
+    if (ranges.isEmpty()) return null
+    val total = minOf(ranges.sumOf { it.last - it.first + 1L }, limit.toLong()).toInt()
+    val out = ByteArray(total)
+    var at = 0
+    for (r in ranges) {
+        val n = minOf(r.last - r.first + 1, total - at)
+        if (n <= 0) break
+        bytes.copyInto(out, at, r.first, r.first + n)
+        at += n
+    }
+    return out
+}
+
+/** ⚠ A Photoshop resource block's IPTC is a few kilobytes; the rest of a big one is thumbnails. */
+private const val MAX_IRB_BYTES = 1024 * 1024
+
+private fun startsWith(bytes: ByteArray, at: Int, prefix: ByteArray, end: Int = bytes.size): Boolean {
+    if (at < 0 || at.toLong() + prefix.size > minOf(end, bytes.size)) return false
+    for (i in prefix.indices) if (bytes[at + i] != prefix[i]) return false
+    return true
+}
+
+/** A JPEG `APP1` that holds XMP starts with this namespace and a NUL. */
+private val XMP_PREFIX = "http://ns.adobe.com/xap/1.0/\u0000".encodeToByteArray()
+
+/** A JPEG `APP13` that holds Photoshop image resources (and in them, IPTC) starts with this. */
+private val PHOTOSHOP_PREFIX = "Photoshop 3.0\u0000".encodeToByteArray()
 
 /**
  * Fold the photographic settings on, from the one walk both containers share.
@@ -206,8 +342,54 @@ private fun readPng(bytes: ByteArray): MediaMetadata {
     return MediaMetadata(
         pixelWidth = width.takeIf { it > 0 },
         pixelHeight = height.takeIf { it > 0 },
+        description = caption(xmp = { pngXmp(bytes)?.let(::readXmpDescription) }, irb = { null }, tags = null),
     )
 }
+
+/**
+ * The XMP packet of a PNG: the `iTXt` chunk keyed `XML:com.adobe.xmp`, inflated if it is
+ * compressed.
+ *
+ * ⚠ Every chunk is walked, not only those before `IDAT`: the format lets `iTXt` sit after the image
+ * data, and some writers put it there.
+ */
+private fun pngXmp(bytes: ByteArray): String? {
+    var at = 8
+    var guard = 0
+    while (at + 12 <= bytes.size && guard++ < MAX_BOXES) {
+        val length = bytes.u32(at, littleEndian = false)
+        val type = fourCc(bytes, at + 4) ?: return null
+        val data = at + 8
+        if (length > bytes.size - data - 4L) return null
+        val end = data + length.toInt()
+        if (type == "IEND") return null
+        if (type == "iTXt" && startsWith(bytes, data, PNG_XMP_KEYWORD, end)) {
+            // keyword NUL, compression flag, compression method, language NUL, translated keyword
+            // NUL, then the text.
+            var p = data + PNG_XMP_KEYWORD.size
+            if (p + 2 > end) return null
+            val compressed = bytes[p] != 0.toByte()
+            p += 2
+            repeat(2) {
+                while (p < end && bytes[p] != 0.toByte()) p++
+                p++
+            }
+            if (p > end) return null
+            val text = bytes.copyOfRange(p, end)
+            if (!compressed) return text.decodeToString(0, minOf(text.size, MAX_XMP_BYTES))
+            // zlib: a two-byte header, then raw DEFLATE. ⚠ Bounded: the limit, not the file,
+            // decides how much is inflated.
+            if (text.size < 2) return null
+            val inflated = org.tenshu.zip.inflateRaw(text.copyOfRange(2, text.size), MAX_XMP_BYTES)
+            return inflated.bytes.decodeToString()
+        }
+        at = end + 4 // the CRC
+    }
+    return null
+}
+
+/** `XML:com.adobe.xmp` and its NUL. */
+private val PNG_XMP_KEYWORD = "XML:com.adobe.xmp\u0000".encodeToByteArray()
 
 // ── ISO base media (HEIC / HEIF / AVIF / MP4 / MOV) ───────────────────────────────────────────
 
@@ -224,15 +406,52 @@ private fun readIsoBmff(bytes: ByteArray): MediaMetadata {
     val tkhd = moov?.let { largestTrackSize(bytes, it) }
 
     return MediaMetadata(
-        location = exif?.location,
+        // ⚠ A still's EXIF first: a file carrying both (a Live Photo's video half) says the same
+        // place twice, and EXIF is the precise one.
+        // ⚠ Its own catch, as the caption has: the outer one would answer an empty MediaMetadata
+        // and a bad location tag would cost the video its duration and size too.
+        location = exif?.location ?: moov?.let { runCatching { readMovieLocation(bytes, it) }.getOrNull() },
         pixelWidth = (ispe?.first ?: tkhd?.first ?: exif?.pixelWidth)?.takeIf { it > 0 },
         pixelHeight = (ispe?.second ?: tkhd?.second ?: exif?.pixelHeight)?.takeIf { it > 0 },
         orientation = exif?.orientation,
         cameraMake = exif?.cameraMake,
         cameraModel = exif?.cameraModel,
         durationMs = duration,
+        // ⚠ Each XMP item in turn: an iPhone HEIC can carry XMP for its auxiliary images (the
+        // gain map, the depth matte) beside the primary's, and only one of them says anything.
+        description = caption(
+            xmp = { meta?.let { heifXmpPackets(bytes, it) }?.firstNotNullOfOrNull(::readXmpDescription) },
+            irb = { null },
+            tags = exif,
+        ),
     ).withPhotographic(exif)
 }
+
+/**
+ * The XMP packets of a HEIF, in item order: every item of type `mime` whose content type is
+ * `application/rdf+xml`, located through the same `iinf` + `iloc` walk as the Exif item.
+ */
+private fun heifXmpPackets(bytes: ByteArray, meta: Box): List<String> {
+    val ids = itemIdsOf(bytes, meta) { infe, p ->
+        if (fourCc(bytes, p) != "mime") return@itemIdsOf false
+        // item_name NUL, then content_type NUL.
+        var q = p + 4
+        while (q < infe.end && bytes[q] != 0.toByte()) q++
+        q++
+        startsWith(bytes, q, XMP_CONTENT_TYPE, infe.end)
+    }
+    return ids.take(MAX_XMP_ITEMS).mapNotNull { id ->
+        val (start, length) = itemExtent(bytes, meta, id) ?: return@mapNotNull null
+        // ⚠ In Long: an `iloc` offset near Int.MAX plus a length wraps negative as an Int.
+        if (start < 0 || length <= 0 || start.toLong() + length > bytes.size) return@mapNotNull null
+        bytes.decodeToString(start, start + minOf(length, MAX_XMP_BYTES))
+    }
+}
+
+/** ⚠ A loop bound: a real file has one XMP item per image it holds, a handful at most. */
+private const val MAX_XMP_ITEMS = 16
+
+private val XMP_CONTENT_TYPE = "application/rdf+xml\u0000".encodeToByteArray()
 
 /**
  * The Exif item's TIFF block inside a HEIF `meta` box.
@@ -255,8 +474,21 @@ private fun readHeifExif(bytes: ByteArray, meta: Box): ExifTags? {
 }
 
 /** The item id whose `infe` declares `item_type == "Exif"`. */
-private fun exifItemId(bytes: ByteArray, meta: Box): Long? {
-    val iinf = findBox(bytes, meta.childrenStart, meta.end, "iinf") ?: return null
+private fun exifItemId(bytes: ByteArray, meta: Box): Long? =
+    itemIdsOf(bytes, meta, firstOnly = true) { _, p -> fourCc(bytes, p) == "Exif" }.firstOrNull()
+
+/**
+ * The ids of the items whose `infe` [matches], in order: given the `infe` box and the offset of its
+ * `item_type`, so a matcher can read on into the name and content type.
+ */
+private inline fun itemIdsOf(
+    bytes: ByteArray,
+    meta: Box,
+    firstOnly: Boolean = false,
+    matches: (infe: Box, itemType: Int) -> Boolean,
+): List<Long> {
+    val found = mutableListOf<Long>()
+    val iinf = findBox(bytes, meta.childrenStart, meta.end, "iinf") ?: return found
     val version = bytes[iinf.start].toInt() and 0xFF
     // FullBox: version(1) + flags(3), then a count whose width depends on the version.
     var at = iinf.start + 4
@@ -267,7 +499,7 @@ private fun exifItemId(bytes: ByteArray, meta: Box): Long? {
     }
     var seen = 0L
     while (seen < count && at < iinf.end) {
-        val infe = boxAt(bytes, at, iinf.end) ?: return null
+        val infe = boxAt(bytes, at, iinf.end) ?: return found
         if (infe.type == "infe") {
             val infeVersion = bytes[infe.start].toInt() and 0xFF
             var p = infe.start + 4
@@ -277,12 +509,15 @@ private fun exifItemId(bytes: ByteArray, meta: Box): Long? {
                 bytes.u16(p, littleEndian = false).toLong().also { p += 2 }
             }
             p += 2 // item_protection_index
-            if (fourCc(bytes, p) == "Exif") return id
+            if (infeVersion >= 2 && matches(infe, p)) {
+                found += id
+                if (firstOnly) return found
+            }
         }
         at = infe.end
         seen++
     }
-    return null
+    return found
 }
 
 /**
@@ -369,6 +604,136 @@ private fun largestIspe(bytes: ByteArray, meta: Box): Pair<Int, Int>? {
         }
     }
     return best
+}
+
+// ── a video's location (`photos-places-map.md` PM-D8) ────────────────────────────────────────
+
+/**
+ * Where a video was recorded, from the movie's own metadata. Two places hold it, and real phones
+ * write one each:
+ *
+ * - **`moov/udta/©xyz`**: what Android's `MediaRecorder.setLocation` writes, and most cameras. A
+ *   u16 text length, a u16 language code, then the ISO 6709 text.
+ * - **QuickTime metadata**: what an iPhone writes, in `moov/meta`. The `keys` box names
+ *   `com.apple.quicktime.location.ISO6709`, and the `ilst` item numbered by that key's 1-based
+ *   index holds the text in a `data` box. ffmpeg and some editors put the same `meta` under
+ *   `moov/udta` instead, so both are looked in.
+ *
+ * ⚠ Neither is EXIF, so [readHeifExif] never sees it: until this existed every video landed with
+ * no coordinate and could not be on the places map at all.
+ */
+private fun readMovieLocation(bytes: ByteArray, moov: Box): ExifLocation? {
+    findBox(bytes, moov.start, moov.end, "udta")?.let { udta ->
+        findBox(bytes, udta.start, udta.end, XYZ_BOX)?.let { xyz ->
+            val length = bytes.u16(xyz.start, littleEndian = false)
+            val from = xyz.start + 4
+            val to = minOf(xyz.end, from + length, from + MAX_ISO6709_BYTES)
+            if (from < to) parseIso6709(bytes.decodeToString(from, to))?.let { return it }
+        }
+        findBox(bytes, udta.start, udta.end, "meta")
+            ?.let { quickTimeValue(bytes, it, ISO6709_KEY) }
+            ?.let(::parseIso6709)
+            ?.let { return it }
+    }
+    val meta = findBox(bytes, moov.start, moov.end, "meta") ?: return null
+    return quickTimeValue(bytes, meta, ISO6709_KEY)?.let(::parseIso6709)
+}
+
+/** `©xyz`, as [fourCc] spells it: the copyright sign is byte `0xA9`, read as one Latin-1 char. */
+private const val XYZ_BOX = "©xyz"
+
+private const val ISO6709_KEY = "com.apple.quicktime.location.ISO6709"
+
+/** ⚠ A size bound: a coordinate is under 40 characters, and nothing is decoded past this. */
+private const val MAX_ISO6709_BYTES = 64
+
+/** ⚠ A loop bound: a real file names a dozen keys at most. */
+private const val MAX_QUICKTIME_KEYS = 256L
+
+/**
+ * The UTF-8 value of QuickTime metadata key [key] in a `moov/meta` box, or `null`.
+ *
+ * ⚠ QuickTime's `meta` is a plain box and the ISO one a FullBox (four bytes of version and flags
+ * before the children). Both occur in the wild, and the first child is not always `hdlr`, so the
+ * plain reading is tried first and the FullBox one only when it finds no `keys`.
+ */
+private fun quickTimeValue(bytes: ByteArray, meta: Box, key: String): String? {
+    val children = if (findBox(bytes, meta.start, meta.end, "keys") != null) meta.start else meta.childrenStart
+    val keys = findBox(bytes, children, meta.end, "keys") ?: return null
+    val ilst = findBox(bytes, children, meta.end, "ilst") ?: return null
+
+    // keys: version + flags, an entry count, then (u32 size, u32 namespace, key bytes) per entry.
+    val wanted = key.encodeToByteArray()
+    val count = minOf(bytes.u32(keys.start + 4, littleEndian = false), MAX_QUICKTIME_KEYS)
+    var at = keys.start + 8
+    var index = 0L
+    var i = 1L
+    while (i <= count && at + 8 <= keys.end) {
+        val size = bytes.u32(at, littleEndian = false)
+        if (size < 8 || at + size > keys.end) return null
+        if (size.toInt() - 8 == wanted.size && startsWith(bytes, at + 8, wanted, at + size.toInt())) {
+            index = i
+            break
+        }
+        at += size.toInt()
+        i++
+    }
+    if (index == 0L) return null
+
+    // ilst: one box per value, its type the key's 1-based index as a big-endian u32.
+    val itemType = buildString(4) {
+        for (shift in intArrayOf(24, 16, 8, 0)) append(((index shr shift) and 0xFF).toInt().toChar())
+    }
+    val item = findBox(bytes, ilst.start, ilst.end, itemType) ?: return null
+    val data = findBox(bytes, item.start, item.end, "data") ?: return null
+    // data: a u32 type indicator (1 = UTF-8), a u32 locale, then the value.
+    if (bytes.u32(data.start, littleEndian = false) != 1L) return null
+    val from = data.start + 8
+    val to = minOf(data.end, from + MAX_ISO6709_BYTES)
+    return if (from < to) bytes.decodeToString(from, to) else null
+}
+
+/**
+ * An ISO 6709 point (`+52.5200+013.4050/`, an altitude optionally after the longitude) as a
+ * coordinate, or `null`.
+ *
+ * ⚠ The count of whole digits says the unit: latitude `DD`, `DDMM` or `DDMMSS`, longitude `DDD`,
+ * `DDDMM` or `DDDMMSS`, any with a decimal fraction on its last part. Fewer digits than that are
+ * unpadded degrees (`+52.52+13.405/`), which cameras never write but other apps do. Phones write decimal degrees;
+ * the other two are in the standard, and reading `+5231.2` as 5231° would be a wrong place rather
+ * than none.
+ *
+ * Same rejections as EXIF: out of range, and (0, 0), which is a fix of nothing.
+ */
+internal fun parseIso6709(text: String): ExifLocation? {
+    val m = ISO6709.find(text.trim())?.groupValues ?: return null
+    val lat = iso6709Degrees(m[1], m[2], m[3], degreeDigits = 2) ?: return null
+    val lng = iso6709Degrees(m[4], m[5], m[6], degreeDigits = 3) ?: return null
+    if (lat !in -90.0..90.0 || lng !in -180.0..180.0) return null
+    if (lat == 0.0 && lng == 0.0) return null
+    return ExifLocation(latE7 = (lat * 1e7).toLong(), lngE7 = (lng * 1e7).toLong())
+}
+
+private val ISO6709 = Regex("^([+-])(\\d+)(\\.\\d+)?([+-])(\\d+)(\\.\\d+)?")
+
+private fun iso6709Degrees(sign: String, whole: String, fraction: String, degreeDigits: Int): Double? {
+    val frac = if (fraction.isEmpty()) 0.0 else "0$fraction".toDouble()
+    val magnitude = when (whole.length) {
+        in 1..degreeDigits -> whole.toInt() + frac
+        degreeDigits + 2 -> {
+            val minutes = whole.takeLast(2).toInt() + frac
+            if (minutes >= 60) return null
+            whole.dropLast(2).toInt() + minutes / 60.0
+        }
+        degreeDigits + 4 -> {
+            val minutes = whole.substring(degreeDigits, degreeDigits + 2).toInt()
+            val seconds = whole.takeLast(2).toInt() + frac
+            if (minutes >= 60 || seconds >= 60) return null
+            whole.take(degreeDigits).toInt() + minutes / 60.0 + seconds / 3600.0
+        }
+        else -> return null
+    }
+    return if (sign == "-") -magnitude else magnitude
 }
 
 /** `mvhd`'s duration over its timescale, in milliseconds. */
@@ -490,6 +855,7 @@ private fun fourCc(bytes: ByteArray, at: Int): String? {
 private const val MAX_BOXES = 4096
 
 private const val MARKER_APP1 = 0xE1
+private const val MARKER_APP13 = 0xED
 private const val MARKER_SOS = 0xDA
 
 /**

@@ -29,6 +29,8 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.filled.Place
+import app.tenshu.photos.ui.screens.places.PlacesMapCopy
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -50,6 +52,7 @@ import app.tenshu.photos.ui.components.PersonCard
 import app.tenshu.photos.ui.components.PreviewLoader
 import app.tenshu.photos.ui.components.toAlbumSummary
 import app.tenshu.photos.ui.faceGroupingRunsHere
+import app.tenshu.photos.ui.indexingRemedyHere
 import app.tenshu.photos.ui.petGroupingRunsHere
 import app.tenshu.photos.ui.screens.feed.FeedError
 import app.tenshu.photos.ui.setup.rememberFaceModelOffered
@@ -97,9 +100,27 @@ fun CollectionsScreen(
      * Control beside this build has none to offer, and People must not ask for a download. A seam for tests.
      */
     faceModelOffered: Boolean? = rememberFaceModelOffered(),
+    /**
+     * Opens the places map (`photos-places-map.md` PM-2) from a tile beside Favourites and Duplicates;
+     * `null` draws no tile (Android until PM-4). ⚠ A tile, not *View map* on the Places row: that row
+     * exists only for a user with Timeline places, and the map needs only coordinates.
+     */
+    onOpenPlacesMap: (() -> Unit)? = null,
+    /** Pets PT-5a: the *"3 possible pets to review"* line — opens the first *"Are these the same pet?"* card. */
+    onReviewPets: () -> Unit = {},
+    /** What People's not-indexed line asks for here — see [indexingRemedyHere]. A seam for tests. */
+    indexingRemedy: IndexingRemedy = indexingRemedyHere,
 ) {
     // ⚠ What the tab shows is the shared `CollectionsLayout`; the iOS tab draws the same one.
-    when (val layout = CollectionsLayout.of(state, groupingRunsHere, petGroupingRunsHere = petsRunHere, faceModelOffered = faceModelOffered)) {
+    when (
+        val layout = CollectionsLayout.of(
+            state,
+            groupingRunsHere,
+            petGroupingRunsHere = petsRunHere,
+            faceModelOffered = faceModelOffered,
+            indexingRemedy = indexingRemedy,
+        )
+    ) {
         CollectionsLayout.Loading ->
             Centered(modifier) { CircularProgressIndicator() }
 
@@ -155,7 +176,11 @@ fun CollectionsScreen(
                                     tile.smartAlbum?.let(onOpenSmartAlbum)
                                 }
                         }
-                    },
+                    } + listOfNotNull(
+                        onOpenPlacesMap?.let { open ->
+                            QuickTile(PlacesMapCopy.TILE_TITLE, PlacesMapCopy.TILE_SUBTITLE, Icons.Default.Place, open)
+                        },
+                    ),
                 )
             }
 
@@ -179,6 +204,13 @@ fun CollectionsScreen(
                                 topic = people.setup,
                                 modifier = Modifier.padding(horizontal = 8.dp),
                             )
+                        }
+                        // PT-5a: one quiet line, no badge (`photos-pets.md` §11.5).
+                        people.petReviewLine?.let { line ->
+                            TextButton(
+                                onClick = onReviewPets,
+                                modifier = Modifier.padding(horizontal = 8.dp).testTag(PET_REVIEW_LINE_TAG),
+                            ) { Text(line, style = MaterialTheme.typography.bodyMedium) }
                         }
                         if (people.people.isNotEmpty()) {
                             CardRow(people.people, key = { it.id }) { person ->
@@ -441,6 +473,9 @@ const val REFRESH_FAILED_TAG = "collectionsRefreshFailed"
 
 /** The People section's one explanatory line. */
 const val PEOPLE_STATUS_TAG = "peopleStatus"
+
+/** PT-5a's *"N possible pets to review"* line. */
+const val PET_REVIEW_LINE_TAG = "petReviewLine"
 
 @Composable
 private fun Centered(modifier: Modifier, content: @Composable () -> Unit) {

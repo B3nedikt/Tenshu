@@ -43,7 +43,8 @@ import kotlin.test.assertTrue
 class StreamRegistryTest {
 
     /**
-     * ⚠ Stream ids are callstack hashes and get reused. Whatever the transport holds for an id
+     * ⚠ Stream ids get reused (a replay re-sends its id; an app built before `mintStreamId` hashes the
+     * callstack). Whatever the transport holds for an id
      * (an Android end that did not go out) must be dropped when the id is registered again or
      * unregistered, or it lands on the next subscription (`core-client-resubscription.md` §4.8).
      */

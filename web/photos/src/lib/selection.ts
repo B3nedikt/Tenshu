@@ -32,20 +32,37 @@ export interface SelectionState {
 /**
  * [within], when given, is the whole list the grid shows (an album, the favourites): a photograph
  * that left it (removed, unfavourited elsewhere) drops out of the count, the bar and every batch.
+ *
+ * [loaded], when given, is the rows the grid holds now. ⚠⚠ A picked photograph is handed out as
+ * its row there, not as the row it was picked from: one edited while selected must download as
+ * its rendition, never its original (`photos-editing.md` §12.4). One no longer loaded keeps the
+ * row it was picked with.
  */
-export function useSelection(within?: readonly Photo[]): SelectionState {
+export function useSelection(within?: readonly Photo[], loaded?: readonly Photo[]): SelectionState {
   const [picked, setPicked] = useState<ReadonlyMap<string, Photo>>(new Map())
   // Where a Shift-click range starts: the index and the path that was there, so an anchor whose
   // row has since moved (a refetch) is recognised as stale and the click is a plain one.
   const [anchor, setAnchor] = useState<{ index: number; path: string } | null>(null)
 
   const visible = useMemo(() => {
-    if (!within) return picked
-    const present = new Set(within.map((p) => p.path))
+    if (picked.size === 0 || (!within && !loaded)) return picked
+    const present = within && new Set(within.map((p) => p.path))
+    const current = new Map<string, Photo>()
+    for (const photo of loaded ?? []) if (photo && picked.has(photo.path)) current.set(photo.path, photo)
+    for (const photo of within ?? []) if (picked.has(photo.path) && !current.has(photo.path)) current.set(photo.path, photo)
     const next = new Map<string, Photo>()
-    for (const [path, photo] of picked) if (present.has(path)) next.set(path, photo)
-    return next.size === picked.size ? picked : next
-  }, [picked, within])
+    let same = true
+    for (const [path, photo] of picked) {
+      if (present && !present.has(path)) {
+        same = false
+        continue
+      }
+      const now = current.get(path) ?? photo
+      if (now !== photo) same = false
+      next.set(path, now)
+    }
+    return same ? picked : next
+  }, [picked, within, loaded])
 
   const toggle = useCallback((photo: Photo, index: number) => {
     setPicked((prev) => {

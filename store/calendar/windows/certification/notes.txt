@@ -1,0 +1,12 @@
+Tenshu Calendar needs Tenshu Control installed and set up on the same PC first: https://apps.microsoft.com/detail/9N7HTCGVX8PV. Control holds the encryption keys and delivers the reminders; Calendar cannot open without it, and shows "Set up Tenshu Control" until it is set up.
+
+To review:
+1. Install Tenshu Control and start it. Click "Start fresh on this device", then "Continue".
+2. Start Tenshu Calendar. It finds Control on its own and opens on the month. Switch between Month, Week, Day and Agenda at the top; "Today" returns to today.
+3. Click "+" (New event) in the toolbar. Enter a title, a start time a few minutes ahead and a reminder under "Reminders", then click "Save". Close Calendar: the reminder appears as a Windows notification from Tenshu Control.
+4. Open the calendars ("Manage calendars" in the sidebar, or the calendar icon in the toolbar of a narrower window). "+" adds a new calendar or subscribes to one by its web address (https:// or webcal://). The menu beside a calendar offers "Import or export..." for .ics files.
+5. In File Explorer, right-click an .ics file and choose Open with > Tenshu Calendar. Calendar asks which calendar the events go into.
+
+Without a storage plan in Control, events stay on the PC and are not synced; that is expected. To try sync, open Services in Control: it asks for an email address and then a 6-digit code. Enter <DEMO EMAIL> as the email address and <DEMO CODE> as the code (no email is sent to that address).
+
+All events are end-to-end encrypted on the device before they reach our servers; the servers cannot read them.

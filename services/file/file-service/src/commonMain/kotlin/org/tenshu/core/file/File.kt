@@ -309,6 +309,37 @@ private val fileCaptureLngE7: Property.Value<TInteger> =
 /** Longitude in E7 degrees; see [CaptureLatE7]. The two are written together or not at all. */
 val File.Companion.CaptureLngE7: Property.Value<TInteger> get() = fileCaptureLngE7
 
+/**
+ * Chain accessor that makes [File.CaptureLatE7] referenceable **inside a predicate** —
+ * `.filter<File> { captureLatE7.inRange(south, north) }` — the coordinate box Photos' search by
+ * place narrows its read with (`photos-places-map.md` PS-1). [createdAt]'s twin: a stored value, so
+ * the predicate is fusable (`Filter`'s KDoc) and costs a map lookup per row.
+ *
+ * ⚠ A row with no coordinate matches no range: absent is not 0° (`inRangeLogic`).
+ */
+val File.captureLatE7: TInteger
+    get() {
+        val ro = this as? RequestObject
+            ?: error("File.captureLatE7 requires a chain RO (RequestObject); was called on $this")
+        return ro.context.roProvider().createRequestObject(
+            type = TInteger.Schema.toType(),
+            requestChain = ro.requestChain.addReference(fileCaptureLatE7.id),
+            context = ro.context,
+        )
+    }
+
+/** [captureLatE7]'s longitude twin, over [File.CaptureLngE7]. */
+val File.captureLngE7: TInteger
+    get() {
+        val ro = this as? RequestObject
+            ?: error("File.captureLngE7 requires a chain RO (RequestObject); was called on $this")
+        return ro.context.roProvider().createRequestObject(
+            type = TInteger.Schema.toType(),
+            requestChain = ro.requestChain.addReference(fileCaptureLngE7.id),
+            context = ro.context,
+        )
+    }
+
 private val filePixelWidth: Property.Value<TInteger> =
     valueProperty(id = "${File.ID}/pixelWidth", schema = TInteger.Schema)
 
@@ -886,9 +917,12 @@ private val fileTextLayer: Property.Dynamic<TByteArray> = dynamicProperty<File, 
  * survives a move and a copy for the same reason the bytes do, and the relay frees it with them. ⚠ The
  * local copy under `/.text/` is not deleted with the file, as a local thumbnail is not.
  *
- * ⚠⚠ Search machinery, never a projection for app code: the document pass reads it so a device that
- * never downloaded a document can still find it by its words. `Syncable(OnDemand)`: it travels only to
- * a device that asks, and [SyncStrategy.OnDemand] explains which terminals fetch.
+ * ⚠⚠ Search machinery: the document pass reads it so a device that never downloaded a document can
+ * still find it by its words. `Syncable(OnDemand)`: it travels only to a device that asks, and
+ * [SyncStrategy.OnDemand] explains which terminals fetch.
+ * ⚠ **One app projection, and only for images:** Photos' About sheet reads a photo's caption from it
+ * where the original is elsewhere (`photos-embedded-captions.md` §11). An image's layer holds its
+ * caption alone; a document's holds its whole text, which no app shows from here.
  *
  * ⚠ Regenerable (the [DerivedContent] default): losing it costs a re-read on a device with the bytes,
  * never user data.

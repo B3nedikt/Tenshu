@@ -272,8 +272,8 @@ All M-series phases SHIPPED 2026-07-22 (as-built deltas in §8.1):
   reachable from a shipping build. As built: [`mia-query-layer.md`](mia-query-layer.md) §19.
   ⚠ The threat-model line below ("UI-only phases … no amendment owed") stopped covering Mia
   on iOS at that point; the amendment is at A39 / A4.
-- **Automation editor:** Android/desktop only for now; the iOS Automations tab is
-  a read-only list (below). A SwiftUI editor is its own future slice.
+- **Automation editor:** Compose on Android/desktop; a SwiftUI editor on iOS since 2026-12-21
+  (*Home on iOS — automations are authored*, below), narrower than the Compose one.
 - **Home on iOS — route 1, read-only (2026-10-02):** `home-ios` no longer renders mocks. It
   roots in `ControlSetUpGate` (ADR 0022 §Decision 6): unprovisioned → *Set Up Tenshu Control*;
   provisioned → `HomeLocalRuntime` runs the proxy graph in-process and `HomeSurface` binds
@@ -285,8 +285,8 @@ All M-series phases SHIPPED 2026-07-22 (as-built deltas in §8.1):
     `DevicesViewModel` with no control or pairing source, and the automations repository sits
     over `ReadOnlyRoutineControlSource`, which throws. The SwiftUI switch and swipe-to-delete
     were removed rather than disabled.
-  - **The later slice — "Home on iOS — control":** device power/level, permit-join pairing,
-    automation toggle/remove, then the editor. It swaps `HomeLocalRuntime`'s one composition
+  - **The later slice — "Home on iOS — control":** device power/level and permit-join pairing.
+    (Automation toggle/remove and the editor left it on 2026-12-21, next bullet.) It swaps `HomeLocalRuntime`'s one composition
     call; ⚠ run-now stays unavailable on iPhone regardless (`RoutineExecution.NEVER`, RE-D13).
   - ⚠ Control needed **no change** to provision Home: provisioning is the one shared
     `RealmKeyMaterial` blob in the shared Keychain group, not a per-app grant. What Home needed
@@ -300,6 +300,33 @@ All M-series phases SHIPPED 2026-07-22 (as-built deltas in §8.1):
     lands, the empty state is shown for a realm that may have a hub. Every route-1 app shares
     this; the fix is a sync-state signal on the surface, not copy.
   - Custody: threat model A4.
+- **Home on iOS — automations are authored (2026-12-21):** the read-only decision above is
+  lifted for automations only, as part of the guideline 5.6 work
+  ([`ios-5-6-audit.md`](../how-to/ios-5-6-audit.md), Home). `HomeLocalRuntime` binds
+  `automationAuthoringHomeRepositories` (`:home-shared-logic`): the same reads, plus
+  `SyncedAutomationsRepository` over `ClientRoutineControlSource`. `AutomationsView` has the
+  switch, swipe-to-delete and "+"; `AutomationEditorView` is create and edit over the shared
+  `AutomationEditorViewModel`.
+  - ⚠⚠ **The editor builds only what the engine runs** (`AutomationProgramMapper.unsupportedReason`):
+    a time of day, and actions that switch a device or run another automation. No location,
+    device-event or voice trigger and no notify action; no sun trigger either, because nothing
+    collects home coordinates. A trigger or condition made on another device is shown and kept
+    through an edit. The Compose editor still offers constructs that refuse at save.
+  - ⚠⚠ **With no device in the realm nothing can be saved**: every runnable action targets a device
+    or another automation. The editor opens, says so under *Do*, and keeps *Save* off. Do not fix
+    that with a sample device (the mock household this shell was cleared of).
+  - ⚠ A refused write is state, not a throw: `AutomationsUiState.writeFailed` /
+    `AutomationEditorUiState.saveFailed`. An exception leaving `viewModelScope` ends the process on
+    iOS. The Compose screens do not read either flag yet.
+  - ⚠ Devices are still read-only below the UI (no control or pairing source), and routines still
+    never run on an iPhone (RE-D13); the list, the editor and the empty states say where they run.
+  - The Activity tab lost its kind filter on iOS: *Devices* and *Voice* have no source, and a filter
+    entry that can only answer "not available yet" is the 5.6 pattern. Settings lost its
+    placeholder sentence.
+  - ⚠ **What was actually seen.** `HomeLocalRuntimeTest` creates, edits, switches off and deletes a
+    routine through the surface's repository on the simulator. On a fresh simulator with no Hub:
+    the empty states and the editor with *Save* off. **Not seen:** a device row, an automation
+    row, *Add action* or a save on any screen, because no device has ever been in an iPhone's realm.
 - **Home on web — read-only, the same reads (2026-10-28, `web-app-suite.md` §4.H):** run A
   mirrors this iOS slice's repositories in `tenshu-sdk-js` (`Home.kt` / `HomeBook.kt`, a second
   reader of the same relations, since `:home-shared-logic` has no `js` target). ⚠⚠ Read-only is

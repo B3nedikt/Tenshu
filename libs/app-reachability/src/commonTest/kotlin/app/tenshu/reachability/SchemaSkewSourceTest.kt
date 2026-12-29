@@ -87,6 +87,26 @@ class SchemaSkewSourceTest {
     }
 }
 
+/** The hold seam: empty until bound, then whatever the app's own read says, cleared with it. */
+class SchemaHoldSourceTest {
+
+    @Test
+    fun anUnboundSourceHoldsNothingAndABoundOneMirrors() = runTest {
+        val source = MutableSchemaSkewSource()
+        assertEquals(emptyList(), source.hold.value)
+
+        val held = kotlinx.coroutines.flow.MutableStateFlow(listOf("tenshu/photos"))
+        val bindScope = CoroutineScope(UnconfinedTestDispatcher(testScheduler))
+        source.bindHold(held, bindScope)
+        assertEquals(listOf("tenshu/photos"), source.hold.value)
+        assertEquals(emptyList(), source.fence.value, "a hold is not a fence")
+
+        held.value = emptyList()
+        assertEquals(emptyList(), source.hold.value)
+        bindScope.cancel()
+    }
+}
+
 /** A stand-in for `SchemaAnnouncer`, which needs a live client to construct. */
 private class FakeAnnouncer {
     val skew = kotlinx.coroutines.flow.MutableStateFlow<SchemaSkew?>(null)

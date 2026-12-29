@@ -10,7 +10,7 @@ import app.tenshu.drive.data.SHARED_FILE_READ_BYTES
 import app.tenshu.drive.data.SharedFileKind
 import app.tenshu.drive.data.SharedFileStore
 import app.tenshu.drive.data.SharedFileWriter
-import app.tenshu.drive.data.StreamingContentHandle
+import org.tenshu.sync.StreamingContentHandle
 import app.tenshu.drive.data.isInertSharedFile
 import app.tenshu.drive.data.safeSharedFileName
 import app.tenshu.drive.data.sharedFileKindFor
@@ -403,6 +403,40 @@ class FilePreviewViewModelTest {
         assertTrue(streams.reads.isEmpty())
     }
 
+    /** A desktop with no player (Linux; a Windows N without the Media Feature Pack): Save and Open, nothing read. */
+    @Test
+    fun aVideoWithNoPlayerHereFallsBackToSaveAndOpen() = vmTest { vms ->
+        val streams = Streams(bytes(10))
+        val store = MemoryStore()
+        val vm = viewModel(vms, "clip.mp4", streams, store, FilePreviewSupport(playVideo = { false }))
+        advanceUntilIdle()
+
+        assertEquals(SharedFileKind.OTHER, vm.uiState.value.kind)
+        assertTrue(streams.reads.isEmpty())
+        assertTrue(store.files.isEmpty(), "no plaintext copy for a viewer that does not exist")
+    }
+
+    /**
+     * Where the desktop has a player (macOS, and Windows with the media engine) and does not stream, a
+     * video stays a video and plays from a private file — the D2a path `photos-video-support.md` §18.6
+     * puts the Windows player on.
+     */
+    @Test
+    fun aVideoWithAPlayerButNoStreamPlaysFromAPrivateFile() = vmTest { vms ->
+        val streams = Streams(bytes(SHARED_FILE_READ_BYTES * 2))
+        val store = MemoryStore()
+        val vm = viewModel(vms, "clip.mp4", streams, store, FilePreviewSupport(streamVideo = false, playVideo = { true }))
+        advanceUntilIdle()
+
+        assertEquals(SharedFileKind.VIDEO, vm.uiState.value.kind)
+        assertNull(vm.uiState.value.videoStream)
+        val path = assertNotNull(vm.uiState.value.localPath)
+        assertTrue(path in store.files, "the whole file, in the store the ViewModel deletes from")
+
+        vm.release()
+        assertTrue(store.files.isEmpty(), "released with the screen")
+    }
+
     /** The image gate can block on desktop (a first WIC probe), so building the ViewModel never asks it. */
     @Test
     fun theImageGateIsNotAskedWhileTheViewModelIsBuilt() = vmTest { vms ->
@@ -594,13 +628,20 @@ class FilePreviewViewModelTest {
         assertNull(vm.uiState.value.localPath)
     }
 
+    /** Android and macOS: the player reads the open stream, so nothing is copied and the stream stays open for it. */
     @Test
     fun aPersonalVideo_streamsWhereThePlatformCan() = vmTest { vms ->
-        val repo = FakeFilesRepository(streamingResult = stream(bytes(100)))
-        val vm = personal(vms, "/movies/clip.mp4", repo, support = FilePreviewSupport(streamVideo = true))
+        val store = MemoryStore()
+        val streams = Streams(bytes(100))
+        val repo = FakeFilesRepository(streamingResult = RepositoryResult.Success(streams.open()))
+        val vm = personal(vms, "/movies/clip.mp4", repo, store, FilePreviewSupport(streamVideo = true))
         advanceUntilIdle()
 
         assertNotNull(vm.uiState.value.videoStream)
+        assertNull(vm.uiState.value.localPath, "no temp file where the player streams")
+        assertTrue(store.files.isEmpty(), "no plaintext copy")
+        assertTrue(streams.reads.isEmpty(), "the view model reads nothing; the player does")
+        assertEquals(0, streams.closed, "the player owns the open stream")
         assertEquals(listOf("/movies/clip.mp4"), repo.openStreamingCalls)
         assertTrue(repo.getRemoteFileCalls.isEmpty(), "the whole-file path is never touched")
     }
@@ -616,14 +657,88 @@ class FilePreviewViewModelTest {
         assertEquals(listOf("/movies/clip.mp4"), repo.getRemoteFileCalls)
     }
 
+    /**
+     * ⚠⚠ Desktop: the player needs a real file. It is written from the stream in bounded range reads, as a shared
+     * video's is, never read whole into one array (an OOM at a few hundred MB, impossible past 2 GiB).
+     */
     @Test
-    fun aPersonalVideoWhereNothingStreams_readsWholeDirectly() = vmTest { vms ->
-        val repo = FakeFilesRepository(remoteFileBytes = bytes(10))
-        val vm = personal(vms, "/movies/clip.mp4", repo, support = FilePreviewSupport(streamVideo = false))
+    fun aPersonalVideoForAFilePlayer_isCopiedFromTheStreamInRanges() = vmTest { vms ->
+        val store = MemoryStore()
+        val content = bytes(SHARED_FILE_READ_BYTES * 2 + 17)
+        val streams = Streams(content)
+        val repo = FakeFilesRepository(streamingResult = RepositoryResult.Success(streams.open()), remoteFileBytes = bytes(10))
+        val vm = personal(vms, "/movies/clip.mp4", repo, store, FilePreviewSupport(streamVideo = false))
         advanceUntilIdle()
 
-        assertTrue(repo.openStreamingCalls.isEmpty())
-        assertNotNull(vm.uiState.value.localPath)
+        val path = assertNotNull(vm.uiState.value.localPath)
+        assertContentEquals(content, store.files[path])
+        assertEquals(FilePreviewPhase.READY, vm.uiState.value.phase)
+        assertNull(vm.uiState.value.videoStream, "the player plays the file, not the stream")
+        assertTrue(repo.getRemoteFileCalls.isEmpty(), "never read whole")
+        assertTrue(streams.reads.all { (_, length) -> length <= SHARED_FILE_READ_BYTES }, "bounded reads: ${streams.reads}")
+        assertEquals(1, streams.closed, "the stream is released once the copy is made")
+        assertEquals(content.size.toLong(), vm.uiState.value.totalBytes)
+        assertEquals(content.size.toLong(), vm.uiState.value.bytesRead)
+        assertEquals(listOf(""), store.realmsCreatedFor, "filed under no shared folder")
+    }
+
+    @Test
+    fun aPersonalVideosCopy_goesWithTheScreen() = vmTest { vms ->
+        val store = MemoryStore()
+        val repo = FakeFilesRepository(streamingResult = stream(bytes(100)))
+        val vm = personal(vms, "/movies/clip.mp4", repo, store, FilePreviewSupport(streamVideo = false))
+        advanceUntilIdle()
+        val path = assertNotNull(vm.uiState.value.localPath)
+
+        vm.release()
+
+        assertEquals(listOf(path), store.deleted)
+        assertTrue(store.files.isEmpty(), "no plaintext left behind")
+    }
+
+    @Test
+    fun aPersonalVideosCopyThatBreaksOff_leavesNoFile_andSaysSo() = vmTest { vms ->
+        val store = MemoryStore()
+        val streams = Streams(bytes(SHARED_FILE_READ_BYTES * 3), failAtOffset = SHARED_FILE_READ_BYTES.toLong())
+        val repo = FakeFilesRepository(streamingResult = RepositoryResult.Success(streams.open()), remoteFileBytes = bytes(10))
+        val vm = personal(vms, "/movies/clip.mp4", repo, store, FilePreviewSupport(streamVideo = false))
+        advanceUntilIdle()
+
+        assertEquals(FilePreviewPhase.UNAVAILABLE, vm.uiState.value.phase)
+        assertNull(vm.uiState.value.localPath)
+        assertTrue(store.files.isEmpty(), "the partial plaintext is deleted")
+        assertTrue(repo.getRemoteFileCalls.isEmpty(), "a broken stream does not fall back to a whole read")
+        assertEquals(1, streams.closed)
+    }
+
+    /** Offline, or not on the relay yet: with no stream the whole read is the one that can serve Control's bytes. */
+    @Test
+    fun aPersonalVideoForAFilePlayerWithNoStream_fallsBackToAWholeFile() = vmTest { vms ->
+        val store = MemoryStore()
+        val repo = FakeFilesRepository(streamingResult = noStream, remoteFileBytes = bytes(10))
+        val vm = personal(vms, "/movies/clip.mp4", repo, store, FilePreviewSupport(streamVideo = false))
+        advanceUntilIdle()
+
+        val path = assertNotNull(vm.uiState.value.localPath)
+        assertContentEquals(bytes(10), store.files[path])
+        assertEquals(listOf("/movies/clip.mp4"), repo.getRemoteFileCalls)
+    }
+
+    /** ⚠ The desktop player probe loads DLLs on Windows: it is asked on the IO context, not while the VM is built. */
+    @Test
+    fun whetherAVideoPlays_isAskedOnceTheLoadStarts_notWhileTheViewModelIsBuilt() = vmTest { vms ->
+        var asked = 0
+        val repo = FakeFilesRepository(streamingResult = stream(bytes(10)))
+        val vm = personal(vms, "/movies/clip.mp4", repo, support = FilePreviewSupport(playVideo = { asked++; false }))
+
+        assertEquals(0, asked, "not asked during construction")
+        assertEquals(SharedFileKind.VIDEO, vm.uiState.value.kind)
+        assertEquals(FilePreviewPhase.LOADING, vm.uiState.value.phase)
+
+        advanceUntilIdle()
+        assertEquals(1, asked)
+        assertEquals(SharedFileKind.OTHER, vm.uiState.value.kind, "no player: the actions only")
+        assertTrue(repo.openStreamingCalls.isEmpty(), "nothing fetched for a kind with no viewer")
     }
 
     @Test

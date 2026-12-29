@@ -10,7 +10,7 @@ kotlin {
 
     android {
         namespace = "org.tenshu.calendar"
-        compileSdk = 37
+        compileSdk { version = release(37) { minorApiLevel = 2 } }
         minSdk = 24
     }
 
@@ -39,6 +39,8 @@ kotlin {
                 // is a code-side declaration over the existing RealmSetting /
                 // DeviceSetting rows, so this adds no composite of our own.
                 api(project(":preference-service"))
+                // `EventDays`: an event's local dates as epoch days, behind `EventDayOf`.
+                implementation(libs.kotlinx.datetime)
             }
         }
     }

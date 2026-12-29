@@ -4,7 +4,7 @@ import org.khronos.webgl.Uint8Array
 import org.khronos.webgl.get
 import org.tenshu.core.common.util.nextSecureRandomBytes
 
-// JS AEAD backend, backed by `@noble/ciphers/chacha`'s
+// JS AEAD backend, backed by `@noble/ciphers/chacha.js`'s
 // `xchacha20poly1305`. Sync API, same shape as the Ed25519/X25519
 // backends from slices A/B-X25519.
 //
@@ -13,7 +13,7 @@ import org.tenshu.core.common.util.nextSecureRandomBytes
 // The combined ciphertext+tag layout matches what BouncyCastle's
 // `ChaCha20Poly1305` produces (ciphertext || tag(16)), so the
 // nonce-prefixed self-contained format is byte-for-byte interoperable.
-@JsModule("@noble/ciphers/chacha")
+@JsModule("@noble/ciphers/chacha.js")
 private external object NobleChacha {
     fun xchacha20poly1305(key: Uint8Array, nonce: Uint8Array): NobleAeadCipher
 }

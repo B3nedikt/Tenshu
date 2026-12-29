@@ -6,14 +6,21 @@ To review, from a fresh install:
 1. Open Tenshu Contacts. It shows "Welcome to Contacts". Tap "Start Using Contacts".
 2. Contacts sets up the encryption keys on the device, which takes a few seconds.
 3. Contacts shows "Contacts" and "You". On a new device the contact list is empty and says "No contacts yet".
-4. On "You", tap "Edit" to set your name, then "Save".
+4. Tap "+" (top right) and "Add a contact", enter a name and tap "Add". The contact appears in the list.
+5. Tap the contact. Tap "Add contact info" to enter phone numbers, email addresses, an address, an organization and a note, then "Save". The "..." menu (top right) has "Rename", "Edit contact info" and "Delete contact".
+6. Back in the list, type in "Search your contacts" to search by name, phone number, email address or organization.
+7. Add a second contact with the same name as the first. The list shows "1 possible duplicate" at the top: tap it, tap the pair, and choose which one to keep to merge them.
+8. "+" and "Import a .vcf file" opens the system file picker and imports the contacts in a vCard file.
+9. On "You", tap "Edit" to set your name, then "Save".
 
-Contacts are people you have exchanged an invitation with on another device, or added in Tenshu Contacts there; they reach this device through sync. Adding contacts and invitations are not available on iPhone yet, and the app says so. So on a single device the list stays empty, and its search, contact details, verification and duplicate merging only appear once contacts have arrived through sync; on one device what can be tried is "You".
+Every screen in the screenshots is reached this way, on one device, without sync and without an account. The screenshots show a larger address book, imported from a .vcf file as in step 8.
+
+What needs a second device: a contact's "Keys" section says "This contact has no Tenshu key" for a contact added by hand. A key, and with it "Verify" (comparing a six-digit code), exists only for a person connected through an invitation, and invitations cannot be sent or accepted on iPhone yet; "You" says so under "Your identity". Such contacts reach this device through sync from the user's other devices.
 
 Permissions: none. Contacts does not read the system address book.
 
 Without sync, a strip says the data is saved on this iPhone only; that is expected.
 
-Sync is optional and lives in Tenshu Control, a separate free app. To try it, install Tenshu Control (app.tenshu.control.ios) and open it: it picks up what Contacts set up and opens on its Home screen. Tap "Turn on sync" (under "Finish setting up"). Control first shows the 24-word recovery phrase, which from then on restores the synced data on a new device: tap "Show my recovery phrase", confirm with Face ID or the passcode, then tap "I've saved it" and "Sign in or create": it asks for an email address and then a 6-digit code. To try it without a mailbox, use the sign-in details in App Review Information: enter the user name as the email address and the password as the code (no email is sent to that address). Any address you can receive mail at also works, and a new account is free.
+Sync is optional and lives in Tenshu Control, a separate free app. To try it, install Tenshu Control (app.tenshu.control.ios) and open it: it picks up what Contacts set up and opens on its Home screen. Tap "Turn on sync" (under "Finish setting up"), then "Sign in or create" on the "Storage" screen. Control first shows the 24-word recovery phrase, which from then on restores the synced data on a new device: tap "Show my recovery phrase", confirm with Face ID or the passcode, then tap "I've saved it". Control then asks for an email address and then a 6-digit code. To try it without a mailbox, use the sign-in details in App Review Information: enter the user name as the email address and the password as the code (no email is sent to that address). Any address you can receive mail at also works, and a new account is free.
 
 All contacts are end-to-end encrypted on the device before they reach our servers; the servers cannot read them.

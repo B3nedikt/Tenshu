@@ -155,11 +155,12 @@ class PayloadUpcaster(
      * already knew. It made catch-up ~5x slower than necessary: 500 blocks/tick took ~55 s, of
      * which ~40 s was re-parsing the same handful of version vectors.
      *
-     * A stamp is the emitting build's whole `VersionVector`, so a realm holds as many distinct
-     * stamps as it has emitting builds — a handful — and consecutive blocks of one emitter's
-     * backlog share one exactly. A short list scanned by content is therefore a near-100% hit
-     * rate, and cheaper than hashing: `contentEquals` over ~100 bytes is nanoseconds against the
-     * 80 ms it replaces.
+     * A stamp names the services its block holds, at the emitting build's versions, so a realm
+     * holds one per emitting build and service combination: tens at most, and a run of one
+     * emitter's backlog shares a few. A short list scanned by content is therefore a high hit
+     * rate, and cheaper than hashing: `contentEquals` over ~100 bytes is nanoseconds against a
+     * parse. ⚠ The 80 ms above was a stamp naming every service the emitter had; a scoped one
+     * costs in proportion to its two or three entries (`core-schema-fence-relaxation.md` §4.12).
      *
      * ⚠ Keyed by CONTENT, never by the array. `ByteArray` equality is reference-based, so a
      * `Map<ByteArray, _>` would miss on every call and silently cache nothing — the failure mode
@@ -230,6 +231,8 @@ class PayloadUpcaster(
         private set
 
     /** The stamp's `serviceId -> version` map, parsed at most once per distinct stamp. */
+    fun versionsOf(stampBytes: ByteArray): Map<String, Int> = stampOf(stampBytes)
+
     private fun stampOf(stampBytes: ByteArray): Map<String, Int> {
         stamps.load().firstOrNull { it.first.contentEquals(stampBytes) }?.let { return it.second }
         val parsed = liveParser.parse<VersionVector>(stampBytes).toMap()
@@ -472,8 +475,8 @@ class PayloadUpcaster(
         }
     }
     private companion object {
-        /** Distinct stamps kept parsed. A realm has one per emitting build; 16 is generous. */
-        const val MAX_CACHED_STAMPS = 16
+        /** Distinct stamps kept parsed. A realm has one per emitting build and service combination. */
+        const val MAX_CACHED_STAMPS = 64
     }
 }
 

@@ -1,1 +1,1 @@
-Die erste Version von Tenshu Control für Windows.
+Tenshu Control arbeitet jetzt mit Tenshu Calendar zusammen, neu im Microsoft Store: Es stellt die Erinnerungen von Calendar als Windows-Benachrichtigungen zu, auch wenn Calendar geschlossen ist. Dazu Fehlerbehebungen und Verbesserungen.

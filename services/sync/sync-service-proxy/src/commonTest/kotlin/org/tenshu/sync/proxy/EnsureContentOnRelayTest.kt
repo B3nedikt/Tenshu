@@ -29,6 +29,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -76,6 +77,9 @@ class EnsureContentOnRelayTest {
     private fun fixture(
         contentGate: SyncGate = SyncGate.AlwaysAllow,
         declareCancels: Boolean = false,
+        smallContentGate: SyncGate = SyncGate.AlwaysAllow,
+        nowMs: () -> Long = { 0L },
+        personalPushGate: SyncGate = SyncGate.AlwaysAllow,
     ): Fixture {
         val proxy = TestProxy(
             schemaRegistry = createSyntheticTestRegistry().apply { registerConfig(syncServiceCommonModule) },
@@ -97,6 +101,9 @@ class EnsureContentOnRelayTest {
             contentBlobStore = declares ?: sink,
             fileDatabase = InMemoryFileDatabase().apply { writeRawByteArray(path, bytes) },
             contentGate = contentGate,
+            smallContentGate = smallContentGate,
+            smallContentClockMs = nowMs,
+            personalPushGate = personalPushGate,
         )
         return Fixture(
             proxy,
@@ -171,6 +178,98 @@ class EnsureContentOnRelayTest {
         assertNotNull(f.sink.chunks[manifestContentRef(contentId)], "the manifest is back where every peer looks for it")
     }
 
+    /** ⚠⚠ Mail's: a message is held by the mail server until its pieces are here, and a phone may never see Wi-Fi. */
+    @Test
+    fun smallContent_goesWhileTheWifiOnlyRuleHoldsEveryOtherUploadBack_andSaysWhetherItIsThere() = runTest {
+        val f = fixture(contentGate = SyncGate { false })
+
+        assertFalse(f.observer.ensureContentOnRelay(f.entityId, dataPropertyId, path, contentId))
+        assertNull(f.sink.chunks[manifestContentRef(contentId)], "an ordinary upload waits for Wi-Fi")
+        assertEquals(bytes.size.toLong(), f.observer.queuedContentBytesFor(f.entityId, dataPropertyId))
+
+        assertTrue(f.observer.ensureSmallContentOnRelay(f.entityId, dataPropertyId, path, contentId), "sent, so it is there")
+
+        assertNotNull(f.sink.chunks[manifestContentRef(contentId)])
+        assertEquals(0L, f.observer.queuedContentBytesFor(f.entityId, dataPropertyId), "and nothing is left waiting for Wi-Fi")
+        assertTrue(f.observer.ensureSmallContentOnRelay(f.entityId, dataPropertyId, path, contentId), "there already: nothing is sent")
+    }
+
+    /** ⚠ The network rule is the one thing it passes: the user who paused everything paused this as well. */
+    @Test
+    fun smallContent_waitsWhileTheUserPausedSync() = runTest {
+        var paused = true
+        val f = fixture(contentGate = SyncGate { false }, smallContentGate = SyncGate { !paused })
+
+        assertFalse(f.observer.ensureSmallContentOnRelay(f.entityId, dataPropertyId, path, contentId))
+        assertNull(f.sink.chunks[manifestContentRef(contentId)])
+        assertEquals(0, f.sink.getCount, "and the relay is not asked anything either")
+
+        paused = false
+        assertTrue(f.observer.ensureSmallContentOnRelay(f.entityId, dataPropertyId, path, contentId))
+    }
+
+    /**
+     * ⚠⚠ An upload that landed and whose answer was lost leaves its intent queued. Only the drain retires that, behind the
+     * Wi-Fi rule, and mail reads "still queued" as "not there": it would never confirm the message.
+     */
+    @Test
+    fun smallContentThatIsThereAlready_leavesNothingQueued() = runTest {
+        var wifi = true
+        val f = fixture(contentGate = SyncGate { wifi })
+        f.observer.emitFileContent(f.entityId, dataPropertyId, path)
+        wifi = false
+        // The relay lost a chunk, the repair waits for Wi-Fi, and the chunk is back before it ran.
+        val refs = chunkRefsOf(f)
+        val lost = f.sink.chunks.remove(refs.first())!!
+        assertFalse(f.observer.ensureContentOnRelay(f.entityId, dataPropertyId, path, contentId))
+        assertTrue(f.observer.hasQueuedContentAt(path), "sanity: queued behind the Wi-Fi rule")
+        f.sink.chunks[refs.first()] = lost
+
+        assertTrue(f.observer.ensureSmallContentOnRelay(f.entityId, dataPropertyId, path, contentId))
+
+        assertFalse(f.observer.hasQueuedContentAt(path))
+    }
+
+    /**
+     * ⚠⚠ "The realm is full" falls only when a write is accepted, and on a phone that never sees Wi-Fi the small pieces
+     * are the only writes there are. Without a try now and then mail stayed unconfirmed after the user made room.
+     */
+    @Test
+    fun smallContent_triesAFullRealmNowAndThen_andGoesOnceThereIsRoom() = runTest {
+        var now = 0L
+        val f = fixture(contentGate = SyncGate { false }, nowMs = { now })
+        f.sink.failPutsOverQuota = true
+        assertFalse(f.observer.ensureSmallContentOnRelay(f.entityId, dataPropertyId, path, contentId))
+        assertTrue(f.observer.contentStorageRejected, "precondition: the relay refused it for space")
+        assertFalse(f.observer.ensureSmallContentOnRelay(f.entityId, dataPropertyId, path, contentId))
+        val tried = f.sink.putCount
+        f.sink.failPutsOverQuota = false
+
+        repeat(3) { assertFalse(f.observer.ensureSmallContentOnRelay(f.entityId, dataPropertyId, path, contentId)) }
+        assertEquals(tried, f.sink.putCount, "not with every run of mail: each try is a chunk sent to be refused")
+
+        f.observer.consumeStorageRefusal()
+        f.sink.failPutsOverQuota = true
+        now += SyncObserver.SMALL_CONTENT_STORAGE_PROBE_MS
+        assertFalse(f.observer.ensureSmallContentOnRelay(f.entityId, dataPropertyId, path, contentId))
+        assertFalse(f.observer.consumeStorageRefusal(), "a refused try is not news: read after the next one went, it backs off a realm with room")
+        f.sink.failPutsOverQuota = false
+
+        now += SyncObserver.SMALL_CONTENT_STORAGE_PROBE_MS
+        assertTrue(f.observer.ensureSmallContentOnRelay(f.entityId, dataPropertyId, path, contentId))
+        assertFalse(f.observer.contentStorageRejected)
+    }
+
+    @Test
+    fun smallContentWhoseUploadFails_isNotSaidToBeThere() = runTest {
+        val f = fixture(contentGate = SyncGate { false })
+        f.sink.failPuts = true
+
+        assertFalse(f.observer.ensureSmallContentOnRelay(f.entityId, dataPropertyId, path, contentId))
+
+        assertNull(f.sink.chunks[manifestContentRef(contentId)])
+    }
+
     @Test
     fun queuedBytesFor_areTheJournalledEntrysFileSize_andZeroWithoutOne() = runTest {
         val f = fixture(contentGate = SyncGate { false })
@@ -237,6 +336,73 @@ class EnsureContentOnRelayTest {
         f.syncManager.lock()
 
         assertEquals(ContentResolvability.UNKNOWN, f.observer.contentResolvability(f.entityId, contentId))
+    }
+
+    /**
+     * ADR 0019: a personal realm that may not push and was never registered has nothing at the relay,
+     * and no credential the relay would accept. Neither question is put to it.
+     *
+     * ⚠⚠ The ensure still hands the content to the journal. A thumbnail minted on view and a mail piece
+     * reach the relay through an ensure alone, so one that left nothing would lose them for good.
+     */
+    @Test
+    fun anUnfundedPersonalRealm_isNeitherAskedNorSentAnything_andAnEnsureIsJournalled() = runTest {
+        var planBound = false
+        val f = fixture(personalPushGate = SyncGate { planBound })
+
+        f.observer.ensureContentOnRelay(f.entityId, dataPropertyId, path, contentId)
+        assertEquals(1, f.observer.deferredContentFigures().count, "the ensure is the upload's only intent")
+        assertFalse(f.observer.ensureSmallContentOnRelay(f.entityId, dataPropertyId, path, contentId), "a small piece is not said to be there")
+        assertEquals(ContentResolvability.UNKNOWN, f.observer.contentResolvability(f.entityId, contentId), "never ABSENT: nobody asked")
+
+        assertEquals(0, f.sink.putCount, "no upload")
+        assertEquals(0, f.sink.getCount, "no manifest read")
+        assertTrue(f.sink.presenceChecks.isEmpty(), "no presence check")
+        assertTrue(f.sink.describedContents.isEmpty(), "no describe")
+
+        planBound = true
+        assertEquals(0, f.observer.drainDeferredContent(), "the drain sends it once a plan is bound")
+        assertEquals(ContentResolvability.RESOLVABLE, f.observer.contentResolvability(f.entityId, contentId))
+    }
+
+    /**
+     * ⚠ The scheduler's pull rule, for the same reason: a realm registered at the relay keeps reading
+     * while its pushes are held, so a deleting caller still learns what the relay lost. Writing stays held.
+     */
+    @Test
+    fun aRegisteredRealmWhosePushesAreHeld_stillAsksTheRelay_andStillSendsNothing() = runTest {
+        var planBound = true
+        val f = fixture(personalPushGate = SyncGate { planBound })
+        f.observer.emitFileContent(f.entityId, dataPropertyId, path)
+        val puts = f.sink.putCount
+        planBound = false
+        f.syncManager.realmRelayRegistered = true
+
+        assertEquals(ContentResolvability.RESOLVABLE, f.observer.contentResolvability(f.entityId, contentId))
+        f.sink.chunks.clear()
+        assertEquals(ContentResolvability.ABSENT, f.observer.contentResolvability(f.entityId, contentId))
+
+        f.observer.ensureContentOnRelay(f.entityId, dataPropertyId, path, contentId)
+        assertEquals(puts, f.sink.putCount, "the repair waits for the plan")
+        assertEquals(1, f.observer.deferredContentFigures().count, "in the journal")
+    }
+
+    /** Content the relay holds is not queued again by an ensure, and a describe is a write that waits too. */
+    @Test
+    fun aRegisteredRealmWhosePushesAreHeld_queuesNothingForContentTheRelayHolds_andDescribesNothing() = runTest {
+        var planBound = true
+        val f = fixture(personalPushGate = SyncGate { planBound })
+        f.observer.emitFileContent(f.entityId, dataPropertyId, path)
+        val puts = f.sink.putCount
+        val described = f.sink.describedContents.size
+        planBound = false
+        f.syncManager.realmRelayRegistered = true
+
+        assertTrue(f.observer.ensureContentOnRelay(f.entityId, dataPropertyId, path, contentId), "it is there")
+
+        assertEquals(puts, f.sink.putCount)
+        assertEquals(described, f.sink.describedContents.size, "no describe while pushes are held")
+        assertEquals(0, f.observer.deferredContentFigures().count, "and no second upload queued")
     }
 
     /** What a producer asks before making bytes at all — both halves of "no" are sticky. */

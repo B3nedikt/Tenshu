@@ -72,6 +72,15 @@ class SqliteObjectStoreMigrationTest {
         }
     )
 
+    /** A build whose only change is to the API: same data version, no chain. */
+    private fun configAtV1WithANewerApi() = migrationsFor(
+        createCoreTestRegistry().apply {
+            registerConfig(tModule {
+                service(serviceSchema(id = THING_SERVICE_ID, version = 1, apiVersion = 2, apiFloor = 2))
+            })
+        }
+    )
+
     /** The upgraded build: thing service at v2 + the v1→v2 chain registered. */
     private fun configAtV2() = migrationsFor(
         createMigrationTestRegistry().apply {
@@ -229,6 +238,31 @@ class SqliteObjectStoreMigrationTest {
             assertEquals(emptyList(), rawJournalSteps(path).orEmpty())
             assertContentEquals(untouchedBytesBefore, rawRowBytes(path, 200L))
         }
+
+    /**
+     * An API version never reaches the store: the build that bumped it records what was recorded
+     * before, and the older build reopens that store as its own
+     * (`core-schema-fence-relaxation.md` §3.3).
+     */
+    @Test
+    fun `an API-only bump leaves the store as it was and the older build still opens it`() = runTest {
+        val path = tempDbPath()
+        val before = SqliteObjectStore.open(path, scope(), migrations = configAtV1())
+        before.storeObject(untouchedRow(200L))
+        before.flush()
+        before.close()
+        val versionsBefore = rawServiceVersions(path)
+        val bytesBefore = rawRowBytes(path, 200L)!!
+
+        SqliteObjectStore.open(path, scope(), migrations = configAtV1WithANewerApi()).close()
+
+        assertEquals(versionsBefore, rawServiceVersions(path))
+        assertContentEquals(bytesBefore, rawRowBytes(path, 200L))
+
+        val older = SqliteObjectStore.open(path, scope(), migrations = configAtV1())
+        assertEquals(untouchedRow(200L), older.getObject(200L), "a wipe would have dropped the row")
+        older.close()
+    }
 
     @Test
     fun `a multi-step chain applies each step in order as its own store pass`() = runTest {

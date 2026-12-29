@@ -15,7 +15,7 @@ import org.tenshu.core.file.ThumbnailPreferences
  *
  * ```
  * for each File row this device holds bytes for:
- *     for each class in wanted(realm) − present(file) − declined(file):
+ *     for each class in defaults + wanted(realm) − present(file) − declined(file):
  *         if the file's category cannot carry the class   → skip     (MOTION is Video-only)
  *         if this platform cannot mint the class           → skip     (MOTION: Android only)
  *         if the realm has no quota room for it            → STOP the run
@@ -46,6 +46,15 @@ import org.tenshu.core.file.ThumbnailPreferences
  *
  * A render that *failed* — threw — is a transient: counted, not recorded, and the marker is not
  * written after a run that had one. Quota and budget stops withhold it too.
+ *
+ * ## The default classes are repaired, never re-made
+ *
+ * [defaultClasses] (`LIST`, `LARGE`) are no device's to declare: an upload mints them. Where it
+ * could not (no decoder on the uploading device, a render that failed, a file too large to read
+ * whole there: `file-streaming-upload.md` D4), the first device that holds the bytes and can render
+ * them mints them here. ⚠⚠ [presentClasses] must count such a class present when **any** device
+ * already minted it: a file whose original is here and whose thumbnail was never pulled looks the
+ * same to a local stat, and minting it again publishes a second copy of what the relay has.
  *
  * ## ⚠⚠ Never correctness-bearing
  *
@@ -88,6 +97,8 @@ class ThumbnailClassBackfill(
      * by waiting: the walk runs again next tick.
      */
     private val canPublish: suspend () -> Boolean = { true },
+    /** The classes every file is owed without a device asking. Empty (the default) repairs none. */
+    private val defaultClasses: Set<String> = emptySet(),
     private val mintFormat: String = MINT_FORMAT,
     private val maxFilesPerRun: Int = DEFAULT_MAX_FILES_PER_RUN,
     private val maxBytesPerRun: Long = DEFAULT_MAX_BYTES_PER_RUN,
@@ -100,6 +111,8 @@ class ThumbnailClassBackfill(
         val contentId: String,
         val category: FileCategory,
         val hasLocalBytes: Boolean,
+        /** The file's own size here; 0 when its bytes are not. */
+        val size: Long = 0,
     )
 
     sealed interface Mint {
@@ -138,8 +151,11 @@ class ThumbnailClassBackfill(
         val target = ThumbnailPreferences.declarable(wanted)
         val marker = markerFor(target, mintFormat)
         if (target.isEmpty()) {
+            // Nothing a device asked for is owed, whatever becomes of the defaults below.
             writeMarker(marker)
-            return Outcome(skipped = "no device wants a class beyond the defaults", complete = true).also(::log)
+            if (defaultClasses.isEmpty()) {
+                return Outcome(skipped = "no device wants a class beyond the defaults", complete = true).also(::log)
+            }
         }
 
         if (!canPublish()) {
@@ -159,10 +175,12 @@ class ThumbnailClassBackfill(
         files@ for (candidate in files) {
             currentCoroutineContext().ensureActive()
             if (!candidate.hasLocalBytes) continue
-            val absent = target - presentClasses(candidate)
+            // Defaults first: a file with no thumbnail at all gets its list tile before its hero.
+            val absent = (defaultClasses + target) - presentClasses(candidate)
             if (absent.isEmpty()) continue
-            // ⚠ Declines are consulted only for a class still absent, so a served library costs
-            // one stat per class per row and never looks for a sentinel.
+            // ⚠ Declines are consulted only for a class still absent. A file that can carry no
+            // default class (a document, a file over the budget) is always missing one, so it
+            // pays those stats every run.
             val missing = absent - declinedClasses(candidate)
             if (missing.isEmpty()) continue
             val mintable = missing.filter { canMint(it, candidate) }
@@ -195,7 +213,7 @@ class ThumbnailClassBackfill(
         }
 
         val complete = stoppedBy == null && failed == 0
-        if (complete) writeMarker(marker)
+        if (complete && target.isNotEmpty()) writeMarker(marker)
 
         return Outcome(
             filesTouched = filesTouched,

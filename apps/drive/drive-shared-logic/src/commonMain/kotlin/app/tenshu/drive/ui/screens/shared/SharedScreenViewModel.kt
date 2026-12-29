@@ -33,7 +33,7 @@ import org.tenshu.contact.ContactInvite
  * out). *Shared with me* lists inbound realm memberships.
  *
  * Revocation goes through [FilesRepository.revokeShareLink]; the local entity
- * flips `revoked = true` and the reactive `shares()` flow re-emits without
+ * flips `revoked = true` once the relay confirmed and the reactive `shares()` flow re-emits without
  * the row, so the UI reflects the change without a round-trip.
  *
  * Contact-handshake surfaces (`drive-manage-access-ux.md` §2.3/§3.2.4) also
@@ -470,15 +470,17 @@ class SharedScreenViewModel(
     }
 
     /**
-     * Trailing-action Revoke. The op flips the local `Share.revoked` flag
-     * (Eager-syncs to other realm devices) and — once the relay-side plumbing
-     * is wired — DELETEs the relay-side record so future `GET /share/{id}`
-     * returns 410. The reactive `shares()` flow drops the row without
-     * additional state nudges.
+     * Trailing-action Revoke. The op DELETEs the relay-side record, so future
+     * `GET /share/{id}` returns 410, then flips the local `Share.revoked` flag
+     * (Eager-syncs to other realm devices), and the reactive `shares()` flow
+     * drops the row. ⚠⚠ When the relay did not confirm, the link may still work:
+     * the row stays and [SharedScreenUiState.revokeFailed] says so.
      */
     fun onRevokeShareClicked(shareId: String) {
         viewModelScope.launch {
-            filesRepository.revokeShareLink(shareId)
+            _uiState.update { it.copy(revokeFailed = false) }
+            val result = filesRepository.revokeShareLink(shareId)
+            _uiState.update { it.copy(revokeFailed = result is RepositoryResult.Error) }
         }
     }
 

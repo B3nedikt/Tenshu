@@ -55,6 +55,8 @@ import org.tenshu.sync.approvePairingRequest
 import org.tenshu.sync.awaitPairing
 import org.tenshu.sync.cancelPairing
 import org.tenshu.sync.client.schemaFence
+import org.tenshu.sync.client.schemaHold
+import org.tenshu.sync.heldServices
 import org.tenshu.sync.client.syncHealth
 import org.tenshu.sync.client.syncService
 import org.tenshu.sync.createRealm
@@ -156,6 +158,10 @@ class TenshuSyncRepository(
         client.syncService.schemaFence().map { status ->
             status?.let { if (it.fenced.get()) it.fencedServices() else emptyList() }
         }
+
+    /** The proxy's hold row, every held service: Control owns the runtime, so it shows them all. */
+    override fun schemaHold(): Flow<List<String>?> =
+        client.syncService.schemaHold().map { it?.heldServices() }
 
     override suspend fun startPairing(): TResult<SyncStatus> =
         client.syncService.startPairing()

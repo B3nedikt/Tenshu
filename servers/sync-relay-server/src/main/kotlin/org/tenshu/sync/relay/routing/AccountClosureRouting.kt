@@ -1,6 +1,7 @@
 package org.tenshu.sync.relay.routing
 
 import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import io.ktor.server.request.receiveText
 import io.ktor.server.response.respond
@@ -12,6 +13,7 @@ import org.tenshu.sync.relay.RelayConfig
 import org.tenshu.sync.relay.SharedRealmClosureNotices
 import org.tenshu.sync.relay.auth.RelayAccountClosureVerifier
 import org.tenshu.sync.relay.logId
+import org.tenshu.sync.relay.storage.BlobIo
 
 private val closureLog = LoggerFactory.getLogger("org.tenshu.sync.relay.AccountClosure")
 
@@ -60,7 +62,9 @@ fun Route.configureAccountClosureRouting(
 
         // SL-7 (§7.2): the members' notice a shared-realm record carries, verified like the record itself.
         val notice = claims.notice?.let { inner -> verifier.verify(inner)?.let { SharedRealmClosureNotices.Notice(inner, it) } }
-        when (val outcome = reclaimer.reclaimIfDue(claims, System.currentTimeMillis(), notice)) {
+        // An erasure deletes every blob of the owner.
+        val outcome = withContext(BlobIo.trusted) { reclaimer.reclaimIfDue(claims, System.currentTimeMillis(), notice) }
+        when (outcome) {
             // Unreachable while registration is gated on the flag, but answered rather than
             // crashed: the reclaimer owns the decision, and this route must not assume its verdicts.
             AccountClosureReclaimer.Outcome.Disabled ->
@@ -83,9 +87,18 @@ fun Route.configureAccountClosureRouting(
                 call.respond(HttpStatusCode.Accepted, NoMasterProofResponse())
             }
 
-            // §7.4: an open account shares the owner, and the realm's own devices use it, or the cap is not reached.
-            is AccountClosureReclaimer.Outcome.ContestedHold ->
+            // §7.4: the realm's own devices used a credential newer than the closure, or the contested cap is not reached.
+            is AccountClosureReclaimer.Outcome.ContestedHold -> {
+                // ⚠ Logged only without an end: that hold lifts by itself never, so an operator has to be able to find it.
+                if (outcome.untilMs == null) {
+                    closureLog.warn(
+                        "Closure for owner {} held: its devices used a credential issued after it ({})",
+                        logId(claims.ownerId),
+                        if (claims.heldUntilSec != null) "an open account is bound to the realm" else "no open account is bound to the realm",
+                    )
+                }
                 call.respond(HttpStatusCode.Accepted, ContestedHoldResponse(heldUntil = outcome.untilMs))
+            }
 
             is AccountClosureReclaimer.Outcome.Reclaimed ->
                 call.respond(

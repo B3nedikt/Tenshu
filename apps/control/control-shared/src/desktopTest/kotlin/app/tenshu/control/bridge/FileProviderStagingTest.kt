@@ -55,6 +55,56 @@ class FileProviderStagingTest {
         real - (ages[path.fileName.toString()] ?: 0L)
     }
 
+    /**
+     * A file this device holds and has not synced is copied out by range: one just uploaded here
+     * is in exactly that state, and it can be larger than an array.
+     */
+    @Test
+    fun aLocalFile_isStagedByRange_neverReadWhole(): Unit = runBlocking {
+        posixOnly()
+        val bytes = ByteArray(3 * FileProviderStaging.CHUNK_BYTES + 17) { (it * 31).toByte() }
+        val real = org.tenshu.core.common.proxy.InMemoryFileDatabase().apply { writeRawByteArray("/a.bin", bytes) }
+        var ranges = 0
+        val files = object : org.tenshu.core.common.proxy.FileDatabase by real {
+            override fun readBytes(filePath: String) = error("read whole")
+            override fun fileSize(filePath: String) = real.fileSize(filePath)
+            override fun readBytesRange(filePath: String, offset: Long, length: Int) =
+                real.readBytesRange(filePath, offset, length).also { ranges++ }
+        }
+        val staging = FileProviderStaging(dir)
+
+        val hash = org.tenshu.core.common.util.wholeFileHashOf(bytes)
+        assertEquals(bytes.size.toLong(), staging.stageLocal(files, "/a.bin", "abcdefgh", hash))
+
+        assertTrue(bytes.contentEquals(File(dir, "abcdefgh").readBytes()))
+        assertEquals(4, ranges)
+        assertEquals(null, staging.stageLocal(files, "/absent.bin", "abcdefgi", hash), "a file not held here is not this copy's")
+    }
+
+    /**
+     * ⚠⚠ The copy is many reads of a path. A file replaced between two of them, by one as long,
+     * would be one file's head and another's tail, reported whole: the row's hash refuses it.
+     */
+    @Test
+    fun aFileReplacedWhileItIsCopied_isRefused_notHandedOverMixed(): Unit = runBlocking {
+        posixOnly()
+        val old = ByteArray(3 * FileProviderStaging.CHUNK_BYTES) { 1 }
+        val new = ByteArray(old.size) { 2 }
+        val real = org.tenshu.core.common.proxy.InMemoryFileDatabase().apply { writeRawByteArray("/a.bin", old) }
+        var ranges = 0
+        val files = object : org.tenshu.core.common.proxy.FileDatabase by real {
+            override fun fileSize(filePath: String) = real.fileSize(filePath)
+            override fun readBytesRange(filePath: String, offset: Long, length: Int) =
+                real.readBytesRange(filePath, offset, length).also { if (++ranges == 1) real.writeRawByteArray("/a.bin", new) }
+        }
+
+        val refusal = assertFailsWith<BridgeException> {
+            FileProviderStaging(dir).stageLocal(files, "/a.bin", "abcdefgh", org.tenshu.core.common.util.wholeFileHashOf(old))
+        }
+
+        assertEquals("unavailable", refusal.code)
+    }
+
     @Test
     fun aNameIsATokenAndNeverAPath() {
         posixOnly()

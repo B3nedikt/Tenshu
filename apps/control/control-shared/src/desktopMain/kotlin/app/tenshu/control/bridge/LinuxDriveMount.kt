@@ -11,6 +11,7 @@ import app.tenshu.linux.FuseRead
 import app.tenshu.linux.FuseReply
 import app.tenshu.linux.FuseStatfs
 import app.tenshu.linux.LinuxFuseMount
+import app.tenshu.control.bridge.LinuxDriveWaits.Wait
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
@@ -21,11 +22,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
@@ -45,6 +48,7 @@ import org.tenshu.core.file.File
 import org.tenshu.core.file.files
 import org.tenshu.core.file.system.createFolder
 import org.tenshu.core.file.system.deleteFile
+import org.tenshu.storage.proxy.StorageCapacityHolder
 import org.tenshu.core.file.system.moveFile
 import org.tenshu.core.file.system.replaceFile
 import org.tenshu.core.file.system.uploadFile
@@ -106,6 +110,9 @@ internal class LinuxDriveMount(
     private val log: (String) -> Unit,
     private val onEnded: (closedByUs: Boolean) -> Unit,
     private val staging: LinuxDriveStaging? = null,
+    private val kernel: LinuxDriveKernel = LinuxDriveKernel.Fuse,
+    private val waits: LinuxDriveWaits = LinuxDriveWaits.Timed,
+    private val uploadWatch: LinuxDriveUploadWatch? = null,
 ) : FuseFileSystem {
 
     /** A row of the realm listing, or one a [Patch] or a write in progress stands in for. */
@@ -191,6 +198,8 @@ internal class LinuxDriveMount(
         @Volatile var dirty = false
         @Volatile var truncateRequested = false
         @Volatile var commitJob: Job? = null
+        /** The code the realm refused its upload with, while it is held for that ([hold]); null otherwise. */
+        @Volatile var refused: String? = null
         @Volatile var result = CompletableDeferred<String?>()
         val writers = AtomicInteger()
         /** Handles that read or write it, and a successor still to copy from it: its bytes stay while any remains. */
@@ -223,7 +232,7 @@ internal class LinuxDriveMount(
     /** The root's time: the mount's own start, rather than 1970 (§9.4). */
     private val startedAt = System.currentTimeMillis()
     @Volatile private var tree = Tree(mapOf(ROOT to rootNode()), mapOf(ROOT to emptyMap()))
-    @Volatile private var mount: LinuxFuseMount? = null
+    @Volatile private var mount: LinuxDriveKernel.Mounted? = null
 
     // --- write state ---------------------------------------------------------------------------------------
 
@@ -246,7 +255,7 @@ internal class LinuxDriveMount(
     /**
      * Deletes under a member's placement, answered and hidden but not carried out, by realm (§5): a file manager
      * removes a folder by emptying it first, so they wait for the placement's own `rmdir`, which un-files it. When it
-     * does not come within [DELETE_QUIET_MILLIS] of the last one, they are undone and the files come back. ⚠ Guarded
+     * does not come within [Wait.DELETE_QUIET] of the last one, they are undone and the files come back. ⚠ Guarded
      * by itself.
      */
     private val unfiling = HashMap<String, MutableList<Patch.Remove>>()
@@ -266,14 +275,22 @@ internal class LinuxDriveMount(
     /** One realm write at a time, in the order the program made them; ⚠ no kernel notification is sent under it. */
     private val ops = Mutex()
 
+    /**
+     * One upload's bytes in the heap at a time. ⚠⚠ The file-service takes a whole `ByteArray`, and each file may be
+     * up to [writeLimit] (a third of the heap): read before waiting for [ops], every file closed in one `cp` of
+     * several, or sealed by an earlier run and uploaded at the start, was held at once, and Control ran out of
+     * memory (at the start, again on every start). Taken before [Pending.lock] and [ops], never under either.
+     */
+    private val uploads = Mutex()
+
     /** The realm version last served at each path (§3.6 *"Last served at"*), kept in [staging] across restarts. */
     private val served = object : LinkedHashMap<String, String>(256, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?) = size > SERVED_LIMIT
     }
     @Volatile private var servedSave: Job? = null
 
-    /** Deletes held until the mount has been quiet for [DELETE_QUIET_MILLIS]: path to whether it is a folder. */
-    private val doomed = LinkedHashMap<String, Boolean>()
+    /** Deletes held until the mount has been quiet for [Wait.DELETE_QUIET]; ⚠ taken and carried out under [ops]. */
+    private val doomed = LinuxDriveHeldDeletes()
     private var doomedSince = 0L
     private var doomedFlush: Job? = null
 
@@ -302,22 +319,15 @@ internal class LinuxDriveMount(
      * realm cannot be listed yet: a mount that cannot answer its first `readdir` from memory is not made (§3.4).
      */
     fun start(): FuseMountPointState? {
-        // A mount of ours left by a Control that died is cleared; anything else at the mount point is refused, never
-        // mounted over: a stand-in's mount, or files a program wrote there while nothing was mounted (§3.8, §7 (b)).
-        val before = LinuxFuseMount.inspect(mountPoint)
-        if (before == FuseMountPointState.NOT_A_DIRECTORY) {
-            if (Files.exists(mountPoint) || runCatching { Files.createDirectories(mountPoint) }.isFailure) return before
-        } else if (!LinuxFuseMount.clearStale(mountPoint)) {
-            return LinuxFuseMount.inspect(mountPoint)
-        }
-        val listed = runBlocking { listOnce() } ?: throw IllegalStateException("the realm could not be listed yet")
+        kernel.prepare(mountPoint)?.let { return it }
+        val listed = runBlocking { firstListing() } ?: throw IllegalStateException("the realm could not be listed yet")
         rows = listed
         // A share that cannot be read yet is drawn at the next poll; the mount does not wait for it.
         runBlocking { runCatching { readPlacements() }.onFailure { log("drive-mount: placements not read yet: $it") } }
         staging?.let { recover(it) }
         // With notifications: the first listing is the one later refreshes build from (nothing is mounted to tell yet).
         refresh(notify = true)
-        mount = LinuxFuseMount.mount(mountPoint, this, FuseMountOptions(readOnly = staging == null), log, onEnded)
+        mount = kernel.mount(mountPoint, this, FuseMountOptions(readOnly = staging == null), log, onEnded)
         log("drive-mount: mounted at $mountPoint, ${listed.size} rows${if (staging == null) ", read-only" else ""}")
         thumbnails?.let { scope.launch { pruneThumbnails(it) } }
         scope.launch { watch() }
@@ -325,7 +335,7 @@ internal class LinuxDriveMount(
         scope.launch { for (nudge in keeping) runCatching { downloadKept() }.onFailure { if (it is CancellationException) throw it } }
         updateKept()
         // What an earlier run sealed and could not upload goes now (§3.8).
-        for (p in pending.values) scheduleCommit(p, 0)
+        for (p in pending.values) scheduleCommit(p, null)
         return null
     }
 
@@ -341,12 +351,17 @@ internal class LinuxDriveMount(
             val finished = withTimeoutOrNull(STOP_WAIT_MILLIS) {
                 flushDoomed()
                 for (p in pending.values.toList()) {
-                    p.commitJob?.cancel()
+                    p.commitJob?.cancelAndJoin()
                     commit(p)
                 }
                 true
             }
             if (finished == null) log("drive-mount: stopped with writes still to upload; they go at the next start")
+            // ⚠ A close seals from a coroutine of its own, which the cancel below can come before: whatever is still to
+            // upload is sealed here, or the next start would not have it.
+            withTimeoutOrNull(STOP_WAIT_MILLIS) {
+                for (p in pending.values.toList()) if (p.dirty && p.state == State.OPEN && p.writers.get() == 0) seal(p)
+            }
             for (p in pending.values) if (p.writers.get() > 0) log("drive-mount: '${p.path}' was still open for writing; its edit is not kept")
             for (file in open.values) file.lock.withLock { file.stream?.let { closeStream(it) }; file.stream = null }
         }
@@ -355,6 +370,13 @@ internal class LinuxDriveMount(
         open.clear()
         scope.cancel()
     }
+
+    /**
+     * Returns once nothing of a stopped mount runs any more. [stop] cancels and does not wait: a read held up in the
+     * relay must not hold up Control's own stop. For whoever tears down what the mount ran over, and must not have a
+     * late step of it reach into what comes next.
+     */
+    internal suspend fun join() = scope.coroutineContext.job.join()
 
     // --- the file system --------------------------------------------------------------------------------
 
@@ -429,10 +451,14 @@ internal class LinuxDriveMount(
         }
     }
 
-    /** The realm's size; free is what staging has room for, since every write passes through it first. */
+    /**
+     * The realm's size; free is what staging has room for, since every write passes through it first, and no more
+     * than the plan has room for where that is known ([planFree]): a file manager checks it before a copy.
+     */
     override fun statfs(): FuseStatfs {
         val t = tree
-        val free = staging?.let { runCatching { Files.getFileStore(mountPoint.parent ?: mountPoint).usableSpace }.getOrDefault(0L) } ?: 0L
+        val disk = staging?.let { runCatching { Files.getFileStore(mountPoint.parent ?: mountPoint).usableSpace }.getOrDefault(0L) } ?: 0L
+        val free = minOf(disk, planFree() ?: disk)
         return FuseStatfs(totalBytes = t.totalBytes + free, freeBytes = free, files = t.byInode.size.toLong())
     }
 
@@ -472,7 +498,11 @@ internal class LinuxDriveMount(
                     }
                 } else {
                     null
-                } ?: readRealm(file, request.offset, request.size)
+                } ?: readRealm(file, request.offset, request.size).also {
+                    // ⚠ The realm's bytes through a handle open for writing: this program has seen this version, as
+                    // one that opened to read has. A handle opened emptied never gets here (§12.2).
+                    if (file.writer) served(file.node.path, file.node.row.version)
+                }
                 request.reply(bytes)
             } catch (t: Throwable) {
                 log("drive-mount: read '${file.node.path}' @${request.offset} failed: $t")
@@ -497,12 +527,32 @@ internal class LinuxDriveMount(
         file.pending?.let { p ->
             if (file.writer && p.writers.decrementAndGet() == 0 && p.dirty && p.state == State.OPEN) {
                 if (scope.isActive) scope.launch { seal(p) }
-                scheduleCommit(p, COMMIT_SETTLE_MILLIS)
+                scheduleCommit(p, Wait.COMMIT_SETTLE)
             }
             letGo(p)
+            if (scope.isActive) scope.launch { dropUnused(p) }
         }
         if (!scope.isActive) return
         scope.launch { file.lock.withLock { file.stream?.let { closeStream(it) }; file.stream = null } }
+    }
+
+    /**
+     * Forgets a write that was opened and never made (`touch`, an editor that opened read-write and saved elsewhere),
+     * once nothing holds it. ⚠ Left in [pending] it would be the next edit's start: checked against the version of
+     * this open, and drawn at its path after another device deleted the file. Behind [Pending.lock], so a write
+     * still being answered has set [Pending.dirty] first.
+     */
+    private suspend fun dropUnused(p: Pending) {
+        val dropped = p.lock.withLock {
+            synchronized(treeLock) {
+                if (p.state != State.OPEN || p.dirty || p.writers.get() > 0 || p.holders.get() > 0) return@withLock false
+                pending.remove(p.path, p)
+                supersede(p)
+                true
+            }
+        }
+        // Drawn only because of it, when the realm has nothing there any more.
+        if (dropped && tree.byPath[p.path]?.inRealm == false) refresh(notify = true)
     }
 
     // --- writes (§3.6) -----------------------------------------------------------------------------------
@@ -639,9 +689,10 @@ internal class LinuxDriveMount(
                 if (held == null) {
                     if (p.writers.get() == 0 && p.dirty) {
                         seal(p)
-                        scheduleCommit(p, COMMIT_SETTLE_MILLIS)
+                        scheduleCommit(p, Wait.COMMIT_SETTLE)
                     }
                     letGo(p)
+                    scope.launch { dropUnused(p) }
                 }
             }
             reply.attributes(attributesOf(tree.byInode[inode] ?: node))
@@ -716,7 +767,7 @@ internal class LinuxDriveMount(
     /**
      * A delete under a member's placement: answered, and hidden, but nothing in the realm changes (P-D4). It waits for
      * the placement's own `rmdir`, which un-files the share (a file manager deletes a folder by emptying it first,
-     * §5); with none within [DELETE_QUIET_MILLIS] of the last such delete, every one is undone and the files return.
+     * §5); with none within [Wait.DELETE_QUIET] of the last such delete, every one is undone and the files return.
      */
     private fun holdUnfiling(node: Node, who: String, reply: FuseReply) {
         val realm = node.row.shared!!.realmId
@@ -725,7 +776,7 @@ internal class LinuxDriveMount(
             unfiling.getOrPut(realm) { mutableListOf() } += patch
             unfilingRestore?.cancel()
             if (scope.isActive) unfilingRestore = scope.launch {
-                delay(DELETE_QUIET_MILLIS)
+                waits.pass(Wait.DELETE_QUIET)
                 restoreUnfiling()
             }
         }
@@ -843,7 +894,7 @@ internal class LinuxDriveMount(
 
     /**
      * A delete: inside `/Trash` for good, at once; elsewhere a move to `/Trash`, held until the mount has been quiet
-     * for [DELETE_QUIET_MILLIS] so that a folder emptied and removed moves whole (§3.6). A file only this mount has
+     * for [Wait.DELETE_QUIET] so that a folder emptied and removed moves whole (§3.6). A file only this mount has
      * is just dropped.
      */
     private fun remove(node: Node, who: String, reply: FuseReply) {
@@ -927,7 +978,7 @@ internal class LinuxDriveMount(
             log("drive-mount: '$from' -> '$to' by $who${if (target != null) ", over the old one" else ""}")
             if (moving.writers.get() == 0 && moving.dirty) {
                 scope.launch { seal(moving) }
-                scheduleCommit(moving, COMMIT_SETTLE_MILLIS)
+                scheduleCommit(moving, Wait.COMMIT_SETTLE)
             }
             return reply.ok()
         }
@@ -937,10 +988,10 @@ internal class LinuxDriveMount(
             ops.withLock {
                 val fs = koin.fileSystem()
                 flushDoomedAt(to)
-                if (target != null && target.inRealm) {
-                    if (target.isFolder) fs.deleteFile(to).orThrowWrite("deleteFile", to)
-                    else trash(to, isFolder = false)
-                }
+                // ⚠⚠ A folder too, though the check above found it empty: that check reads the tree as drawn, where
+                // a file whose delete is still held is hidden, and the listing lags. `deleteFile` on a folder is
+                // recursive and for good; in the Trash, whatever was in it after all can be put back.
+                if (target != null && target.inRealm) trash(to, target.isFolder)
                 // ⚠⚠ Laid down BEFORE the move: the listing can show it first, and a refresh then would give the new
                 // path a new inode while the kernel holds the old one for it (measured: a renamed folder read as
                 // missing, then as not a folder). Undone if the realm refuses.
@@ -980,12 +1031,21 @@ internal class LinuxDriveMount(
 
     // --- commits --------------------------------------------------------------------------------------------
 
-    private fun scheduleCommit(p: Pending, delayMillis: Long) {
+    /**
+     * [after]: null for at once. ⚠ Behind the commit it replaces: cancelled while uploading, that one is still
+     * `COMMITTING` until it has put the write back, and a commit that found it so would return and leave the write
+     * with nothing to upload it.
+     */
+    private fun scheduleCommit(p: Pending, after: Wait?) {
         if (!scope.isActive) return
-        p.commitJob?.cancel()
-        p.commitJob = scope.launch {
-            delay(delayMillis)
-            runCatching { commit(p) }.onFailure { if (it is CancellationException) throw it }
+        synchronized(p) {
+            val replaced = p.commitJob
+            replaced?.cancel()
+            p.commitJob = scope.launch {
+                replaced?.join()
+                after?.let { waits.pass(it) }
+                runCatching { commit(p) }.onFailure { if (it is CancellationException) throw it }
+            }
         }
     }
 
@@ -1005,69 +1065,127 @@ internal class LinuxDriveMount(
         }
         var invalidate: Long? = null
         try {
-            val bytes = p.lock.withLock {
-                settle(p)
-                materialize(p)
-                p.staged.flush()
-                p.staged.readAll()
-            }
-            check(bytes.size.toLong() == p.size) { "'${p.path}' staged ${bytes.size} bytes, wrote ${p.size}" }
-            val outcome = ops.withLock {
-                val fs = koin.fileSystem()
-                val path = p.path
-                val parent = path.substringBeforeLast('/').ifEmpty { "/" }
-                val name = path.substringAfterLast('/')
-                flushDoomedAt(path)
-                val row = readRow(path)
-                val written = when {
-                    row == null -> {
-                        ensureFolder(parent)
-                        fs.uploadFile(parent, name, bytes, sourceModifiedAt = p.modifiedAtMillis).orThrowWrite("uploadFile", path)
-                        path
-                    }
-                    !row.isFolder && base != null && row.version == base -> {
-                        fs.replaceFile(parent, name, bytes).orThrowWrite("replaceFile", path)
-                        path
-                    }
-                    else -> {
-                        // ⚠⚠ The realm moved on since this edit's version: never over it, beside it (D-X3-2).
-                        val taken = rows.filter { it.path.substringBeforeLast('/').ifEmpty { "/" } == parent }
-                            .mapTo(HashSet()) { it.path.substringAfterLast('/') } + tree.byPath.keys.filter {
-                            it.substringBeforeLast('/').ifEmpty { "/" } == parent
-                        }.map { it.substringAfterLast('/') }
-                        val copy = ExplorerWrites.conflictName(name, computer, taken)
-                        fs.uploadFile(parent, copy, bytes, sourceModifiedAt = p.modifiedAtMillis).orThrowWrite("uploadFile", "$parent/$copy")
-                        log("drive-mount: '$path' changed in the realm since it was opened; this edit is '$copy'")
-                        LinuxDriveWrites.childPath(parent.trimEnd('/'), copy)
-                    }
+            var uploaded = 0
+            val outcome = uploads.withLock {
+                val bytes = p.lock.withLock {
+                    settle(p)
+                    materialize(p)
+                    p.staged.flush()
+                    p.staged.readAll()
                 }
-                val now = readRow(written)
-                synchronized(treeLock) {
-                    if (now != null) patches += Patch.Put(now, patchDeadline())
-                    // The path itself keeps the realm's version: what the kernel cached of this edit there goes.
-                    if (written != path && row != null && !row.isFolder) patches += Patch.Put(row, patchDeadline())
+                uploaded = bytes.size
+                check(bytes.size.toLong() == p.size) { "'${p.path}' staged ${bytes.size} bytes, wrote ${p.size}" }
+                try {
+                    uploadWatch?.read(p.path, bytes.size)
+                    ops.withLock {
+                        val fs = koin.fileSystem()
+                        val path = p.path
+                        val parent = path.substringBeforeLast('/').ifEmpty { "/" }
+                        val name = path.substringAfterLast('/')
+                        flushDoomedAt(path)
+                        val row = readRow(path)
+                        val written = when {
+                            row == null -> {
+                                ensureFolder(parent)
+                                fs.uploadFile(parent, name, bytes, sourceModifiedAt = p.modifiedAtMillis).orThrowWrite("uploadFile", path)
+                                path
+                            }
+                            !row.isFolder && base != null && row.version == base -> {
+                                fs.replaceFile(parent, name, bytes).orThrowWrite("replaceFile", path)
+                                path
+                            }
+                            else -> {
+                                // ⚠⚠ The realm moved on since this edit's version: never over it, beside it (D-X3-2).
+                                val taken = rows.filter { it.path.substringBeforeLast('/').ifEmpty { "/" } == parent }
+                                    .mapTo(HashSet()) { it.path.substringAfterLast('/') } + tree.byPath.keys.filter {
+                                    it.substringBeforeLast('/').ifEmpty { "/" } == parent
+                                }.map { it.substringAfterLast('/') }
+                                val copy = ExplorerWrites.conflictName(name, computer, taken)
+                                fs.uploadFile(parent, copy, bytes, sourceModifiedAt = p.modifiedAtMillis).orThrowWrite("uploadFile", "$parent/$copy")
+                                log("drive-mount: '$path' changed in the realm since it was opened; this edit is '$copy'")
+                                LinuxDriveWrites.childPath(parent.trimEnd('/'), copy)
+                            }
+                        }
+                        val now = readRow(written)
+                        synchronized(treeLock) {
+                            if (now != null) patches += Patch.Put(now, patchDeadline())
+                            // The path itself keeps the realm's version: what the kernel cached of this edit there goes.
+                            if (written != path && row != null && !row.isFolder) patches += Patch.Put(row, patchDeadline())
+                        }
+                        if (written == path && now != null) served(path, now.version)
+                        if (written != path) invalidate = inodes["F:${path.trimStart('/')}"]
+                        Triple(written, now, row)
+                    }
+                } finally {
+                    uploadWatch?.released(p.path)
                 }
-                if (written == path && now != null) served(path, now.version)
-                if (written != path) invalidate = inodes["F:${path.trimStart('/')}"]
-                Triple(written, now, row)
             }
             p.state = State.DONE
             // ⚠⚠ After a conflict copy, an edit that started from these bytes has no realm version of its own: none,
             // so its upload is a conflict copy too rather than a replace of the other device's version.
             result.complete(if (outcome.first == p.path) outcome.second?.version else null)
             synchronized(treeLock) { pending.remove(p.path, p) }
-            log("drive-mount: uploaded '${outcome.first}' (${bytes.size} bytes)")
+            log("drive-mount: uploaded '${outcome.first}' ($uploaded bytes)")
             letGo(p, released = false)
         } catch (e: CancellationException) {
             if (p.state == State.COMMITTING) reopen(p, base)
             throw e
         } catch (t: Throwable) {
-            log("drive-mount: '${p.path}' could not be uploaded, trying again later: $t")
+            val lasting = (t as? BridgeException)?.code?.takeIf { LinuxDriveWrites.isLastingRefusal(it) }
             if (p.state == State.COMMITTING) reopen(p, base)
-            if (p.state == State.OPEN) scheduleCommit(p, COMMIT_RETRY_MILLIS)
+            if (lasting != null) {
+                hold(p, lasting, t)
+            } else {
+                p.refused = null
+                log("drive-mount: '${p.path}' could not be uploaded, trying again later: $t")
+                if (p.state == State.OPEN) scheduleCommit(p, Wait.COMMIT_RETRY)
+            }
         }
         refresh(notify = true)
         invalidate?.let { inode -> mount?.invalidateInode(inode) }
+    }
+
+    /**
+     * An upload the realm refused for a reason that waiting does not change (§3.6): its bytes stay sealed in staging,
+     * the file stays drawn, and no clock tries it again. It goes at the next start, when it is written again, and
+     * from [retryHeld]. Said once for as long as the reason is the same.
+     */
+    private fun hold(p: Pending, code: String, t: Throwable) {
+        if (p.state != State.OPEN) return
+        if (p.refused != code) {
+            val why = if (code == "over_quota") "no room in the plan for its ${p.size} bytes" else "nowhere to put it ($t)"
+            log("drive-mount: '${p.path}' is not uploaded: $why. It stays on this device and goes when that changes")
+        }
+        p.refused = code
+    }
+
+    /**
+     * Uploads held by [hold] whose reason may be gone: for room, when the plan's figures now have it ([planFree]);
+     * for a missing folder, when [listed] (a new listing) no longer shows a file where the folder would be. ⚠ Never
+     * unconditionally: each try reads the whole file into the heap.
+     */
+    private fun retryHeld(listed: Boolean) {
+        for (p in pending.values) {
+            val code = p.refused ?: continue
+            if (p.state != State.OPEN || p.writers.get() > 0 || p.commitJob?.isActive == true) continue
+            val may = when (code) {
+                "over_quota" -> planFree()?.let { it >= p.size } ?: listed
+                else -> listed && tree.byPath[p.path.substringBeforeLast('/').ifEmpty { "/" }]?.isFolder != false
+            }
+            if (may) scheduleCommit(p, null)
+        }
+    }
+
+    /**
+     * What the plan still has room for, as the file-service measures an upload: the limit less what the relay holds
+     * and what is queued to reach it; nothing while the relay refuses writes. Null where that is not known or there
+     * is no plan, which refuses no upload (local-first).
+     */
+    private fun planFree(): Long? {
+        val holder = koin.getOrNull<StorageCapacityHolder>() ?: return null
+        val figures = holder.figures?.takeIf { it.hasStorage } ?: return null
+        if (holder.relayRejected) return 0L
+        return (figures.limitBytes - figures.usedBytes - holder.queuedContentBytes).coerceAtLeast(0L)
     }
 
     /** After a failed upload: open again, or handed on whole to the edit that began meanwhile. */
@@ -1086,9 +1204,11 @@ internal class LinuxDriveMount(
         }
     }
 
-    /** Sealed: complete, so a later start uploads it if this run does not (§3.8). A temporary name never is. */
+    /**
+     * Sealed: complete, so a later start has it and uploads it if this run does not (§3.8). A temporary name too: it
+     * is never uploaded under that name ([commit]), and stays on this device until it is renamed or deleted.
+     */
     private suspend fun seal(p: Pending) {
-        if (LinuxDriveWrites.isTemporary(p.path.substringAfterLast('/'))) return
         runCatching {
             p.lock.withLock {
                 // Written again since the close that asked for this: the next close seals it.
@@ -1178,14 +1298,14 @@ internal class LinuxDriveMount(
     private fun doom(path: String, isFolder: Boolean) {
         synchronized(doomed) {
             val now = System.currentTimeMillis()
-            if (doomed.isEmpty()) doomedSince = now
-            doomed[path] = isFolder
+            if (doomed.isEmpty) doomedSince = now
+            doomed.hold(path, isFolder)
             // Quiet for the window, or at most a minute after the first: a long `rm -r` still moves in steps.
             // Cancels only a flush still waiting; one under way has taken its set (NonCancellable below).
             if (now - doomedSince < DELETE_LONGEST_HOLD_MILLIS) doomedFlush?.cancel()
             if (doomedFlush?.isActive != true && scope.isActive) {
                 doomedFlush = scope.launch {
-                    delay(DELETE_QUIET_MILLIS)
+                    waits.pass(Wait.DELETE_QUIET)
                     // ⚠ Past the wait it is not cancelled by the next delete: the set it took is no longer held.
                     withContext(NonCancellable) { runCatching { flushDoomed() } }
                 }
@@ -1195,11 +1315,11 @@ internal class LinuxDriveMount(
 
     /** Moves every held delete to `/Trash`: a folder whole, with everything held under it. */
     private suspend fun flushDoomed() {
-        val held = synchronized(doomed) { LinkedHashMap(doomed).also { doomed.clear() } }
-        if (held.isEmpty()) return
+        if (doomed.isEmpty) return
         ops.withLock {
-            for ((path, isFolder) in held) {
-                if (held.keys.any { it != path && path.startsWith("$it/") }) continue
+            // ⚠ Taken under [ops]: taken before it, a rename that put a new folder at a held path meanwhile would
+            // have these carried out against the new folder's files.
+            for ((path, isFolder) in doomed.takeAll()) {
                 runCatching { trash(path, isFolder) }.onFailure { log("drive-mount: '$path' could not be moved to the Trash: $it") }
             }
         }
@@ -1208,9 +1328,12 @@ internal class LinuxDriveMount(
         placementsNudge.trySend(Unit)
     }
 
-    /** Under [ops]: a held delete of [path] goes first, so a new file or folder there does not meet the old one. */
+    /**
+     * Under [ops]: a held delete of [path] goes first, so a new file or folder there does not meet the old one. A
+     * folder takes the deletes held under it along ([LinuxDriveHeldDeletes]).
+     */
     private suspend fun flushDoomedAt(path: String) {
-        val isFolder = synchronized(doomed) { doomed.remove(path) } ?: return
+        val isFolder = doomed.takeAt(path) ?: return
         trash(path, isFolder)
     }
 
@@ -1227,6 +1350,13 @@ internal class LinuxDriveMount(
             rows.filter { ExplorerLocalOps.isTrashed(it.path) }.mapTo(HashSet()) { it.path },
         )
         fs.moveFile(path, to).orThrowWrite("moveFile", "$path -> $to")
+        if (isFolder) {
+            // ⚠⚠ It went whole, so nothing held or hidden under it is left to do: kept, a delete held there would be
+            // carried out against, and a hidden path would hide, the same-named file of whatever takes the path next
+            // (`rm -rf d && mv d.new d`).
+            doomed.forgetUnder(path)
+            patches.removeAll { it is Patch.Remove && it.path.startsWith("$path/") }
+        }
         log("drive-mount: moved '$path' to '$to'")
     }
 
@@ -1277,7 +1407,8 @@ internal class LinuxDriveMount(
             val p = Pending(record.path, staged, record.base, null, null, true, record.size, record.modifiedAtMillis)
             p.dirty = true
             pending.put(record.path, p)?.let { supersede(it) }
-            log("drive-mount: '${record.path}' was written before Control stopped; uploading it")
+            val kept = LinuxDriveWrites.isTemporary(record.path.substringAfterLast('/'))
+            log("drive-mount: '${record.path}' was written before Control stopped; ${if (kept) "kept on this device" else "uploading it"}")
         }
     }
 
@@ -1310,6 +1441,10 @@ internal class LinuxDriveMount(
             return if (missing) Residency.KEEPING else Residency.KEPT
         }
         val p = pending[node.path]
+        // Only on this device and not on its way: a temporary name, or an upload the realm refused ([hold]).
+        if (p != null && p.state == State.OPEN && (p.refused != null || (!node.inRealm && LinuxDriveWrites.isTemporary(node.path.substringAfterLast('/'))))) {
+            return Residency.UNSYNCED
+        }
         if (!node.inRealm || (p != null && p.dirty && (p.state == State.OPEN || p.state == State.COMMITTING))) return Residency.SYNCING
         val whole = cache.holds(node.identity, node.size) == LinuxDriveCache.Holding.WHOLE
         return when {
@@ -1500,13 +1635,7 @@ internal class LinuxDriveMount(
                 reply.fail(e.errno)
             } catch (e: BridgeException) {
                 log("drive-mount: $what failed: ${e.message}")
-                reply.fail(
-                    when (e.code) {
-                        "already_exists" -> FuseErrno.EEXIST
-                        "not_found" -> FuseErrno.ENOENT
-                        else -> FuseErrno.EIO
-                    },
-                )
+                reply.fail(LinuxDriveWrites.errnoOf(e.code))
             } catch (t: Throwable) {
                 log("drive-mount: $what failed: $t")
                 reply.fail(FuseErrno.EIO)
@@ -1540,9 +1669,7 @@ internal class LinuxDriveMount(
         synchronized(pins) { pins.move(from, to) }
         schedulePinsSave()
         // A delete held under a folder that moves is carried out where the folder went.
-        synchronized(doomed) {
-            for (path in doomed.keys.toList()) LinuxDriveWrites.moved(path, from, to)?.let { doomed[it] = doomed.remove(path)!! }
-        }
+        doomed.move(from, to)
     }
 
     /** The kernel keeps the inode across a rename, so the new path gets it, and everything under a folder follows. */
@@ -1693,6 +1820,19 @@ internal class LinuxDriveMount(
             onFailure = { log("drive-mount: listing failed: $it"); null },
         )
 
+    /**
+     * The listing a start builds from, asked again when it stays unanswered: a listing asked a second time has been
+     * seen to answer where the first never did (§15.2), and a start must not wait for one without end.
+     */
+    private suspend fun firstListing(): List<Row>? {
+        for (millis in FIRST_LISTING_MILLIS) {
+            val answer = withTimeoutOrNull(millis) { Result.success(listOnce()) }
+            if (answer != null) return answer.getOrNull()
+            log("drive-mount: no first listing within $millis ms")
+        }
+        return null
+    }
+
     private suspend fun watch() {
         while (scope.isActive) {
             runCatching {
@@ -1701,6 +1841,7 @@ internal class LinuxDriveMount(
                         onSuccess = { list ->
                             rows = sortedRows(list.toList().map { rowOf(ProjectedFile(it)) })
                             refresh(notify = true)
+                            retryHeld(listed = true)
                         },
                         onFailure = { log("drive-mount: listing failed: $it") },
                     )
@@ -1721,6 +1862,8 @@ internal class LinuxDriveMount(
     private suspend fun watchPlacements() {
         while (scope.isActive) {
             withTimeoutOrNull(PLACEMENT_POLL_MILLIS) { placementsNudge.receive() }
+            // Nothing pushes a change of the plan either: asked on the same beat, and it uploads only if there is room.
+            retryHeld(listed = false)
             runCatching { readPlacements() }.onFailure {
                 if (it is CancellationException) throw it
                 log("drive-mount: placements could not be read: $it")
@@ -1825,10 +1968,10 @@ internal class LinuxDriveMount(
      * Swaps in [next], forgets cached content no row names any more, and answers the kernel notifications that say
      * what changed: run with [notify], after [treeLock] is let go.
      */
-    private fun apply(next: Tree, notify: Boolean): List<(LinuxFuseMount) -> Unit> {
+    private fun apply(next: Tree, notify: Boolean): List<(LinuxDriveKernel.Mounted) -> Unit> {
         val before = tree
         tree = next
-        val notes = ArrayList<(LinuxFuseMount) -> Unit>()
+        val notes = ArrayList<(LinuxDriveKernel.Mounted) -> Unit>()
         var gone = 0
         var came = 0
         var changed = 0
@@ -1921,6 +2064,7 @@ internal class LinuxDriveMount(
         KEEPING("keeping"),
         KEPT("kept"),
         SYNCING("syncing"),
+        UNSYNCED("unsynced"),
     }
 
     companion object {
@@ -1929,16 +2073,7 @@ internal class LinuxDriveMount(
         /** Stored stills fetched at once while a folder opens: each is one small read, from the relay if not local. */
         private const val THUMBNAIL_CONCURRENCY = 8
 
-        /** After the last close, before the upload: a program that opens the file again at once writes into the same one. */
-        private const val COMMIT_SETTLE_MILLIS = 1_000L
-
-        /** A failed upload is tried again after this; its bytes stay sealed meanwhile. */
-        private const val COMMIT_RETRY_MILLIS = 30_000L
-
-        /** Windows' window (§7.10): deletes wait for the mount to be quiet this long. */
-        private const val DELETE_QUIET_MILLIS = 3_000L
-
-        /** ...and never longer than this after the first. */
+        /** Deletes wait for [Wait.DELETE_QUIET] with nothing new, and never longer than this after the first. */
         private const val DELETE_LONGEST_HOLD_MILLIS = 60_000L
 
         /** How long a change made here is laid over listings that do not show it yet. */
@@ -1946,6 +2081,9 @@ internal class LinuxDriveMount(
 
         /** How often the member's placements and their trees are read again with nothing nudging (PL2; Drive's 30 s). */
         private const val PLACEMENT_POLL_MILLIS = 30_000L
+
+        /** How long a start waits for its first listing, try by try: a large realm's listing takes its time. */
+        private val FIRST_LISTING_MILLIS = listOf(5_000L, 30_000L, 120_000L)
 
         /** How long a stop waits for the held deletes and the finished writes. */
         private const val STOP_WAIT_MILLIS = 10_000L

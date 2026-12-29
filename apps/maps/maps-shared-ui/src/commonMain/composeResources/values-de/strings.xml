@@ -28,6 +28,7 @@
     <string name="maps_regions_title">Offline-Regionen</string>
     <string name="maps_regions_blurb">Lade eine Region herunter, um ihre Karte komplett offline zu nutzen. Eine heruntergeladene Region greift nie auf das Netzwerk zu.</string>
     <string name="maps_region_get">Laden</string>
+    <string name="maps_region_get_named">%1$s laden</string>
     <string name="maps_region_downloaded">Heruntergeladen</string>
     <string name="maps_region_delete_cd">Region löschen</string>
     <string name="maps_region_size_mb">%1$d MB</string>
@@ -96,4 +97,8 @@
     <string name="maps_fenced_update_this_app">Maps auf diesem Gerät ist älter als auf deinen anderen Geräten, deshalb werden deine Orte nicht mehr aktualisiert. Alles, was bereits hier ist, bleibt erhalten.</string>
     <string name="maps_fenced_update_both">Dieses Gerät ist älter als deine anderen Geräte, deshalb werden deine Orte nicht mehr aktualisiert. Alles, was bereits hier ist, bleibt erhalten.</string>
     <string name="maps_fenced_update_unknown">Dieses Gerät ist älter als deine anderen Geräte, deshalb werden deine Orte nicht mehr aktualisiert. Ein Update von Tenshu auf diesem Gerät behebt das. Alles, was bereits hier ist, bleibt erhalten.</string>
+    <string name="maps_held_update_both">Aktualisiere Maps und Tenshu Control, um neue Orte zu erhalten. Neue Orte von deinen anderen Geräten erscheinen nach dem Update, und bis dahin lassen sich Orte auf diesem Gerät nicht ändern. Alles, was bereits hier ist, bleibt erhalten.</string>
+    <string name="maps_held_update_control">Aktualisiere Tenshu Control, um neue Orte zu erhalten. Neue Orte von deinen anderen Geräten erscheinen nach dem Update, und bis dahin lassen sich Orte auf diesem Gerät nicht ändern. Alles, was bereits hier ist, bleibt erhalten.</string>
+    <string name="maps_held_update_this_app">Aktualisiere Maps, um neue Orte zu erhalten. Neue Orte von deinen anderen Geräten erscheinen nach dem Update, und bis dahin lassen sich Orte auf diesem Gerät nicht ändern. Alles, was bereits hier ist, bleibt erhalten.</string>
+    <string name="maps_held_update_unknown">Aktualisiere Tenshu auf diesem Gerät, um neue Orte zu erhalten. Neue Orte von deinen anderen Geräten erscheinen nach dem Update, und bis dahin lassen sich Orte auf diesem Gerät nicht ändern. Alles, was bereits hier ist, bleibt erhalten.</string>
 </resources>

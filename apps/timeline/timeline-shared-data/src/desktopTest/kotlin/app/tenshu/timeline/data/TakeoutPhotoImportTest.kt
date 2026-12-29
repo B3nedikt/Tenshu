@@ -15,6 +15,31 @@ import org.tenshu.core.file.FileService
 import org.tenshu.core.file.system.photosNear
 import org.tenshu.core.get
 import org.tenshu.core.getOrNull
+import org.tenshu.core.file.ContentId
+import org.tenshu.core.file.Folder
+import org.tenshu.core.file.File
+import org.tenshu.core.entity.get
+import org.tenshu.core.resolve
+import org.tenshu.core.ifEmptyError
+import org.tenshu.core.file.path
+import org.tenshu.core.file.files
+import org.tenshu.core.equalTo
+import org.tenshu.core.collection.list.relations
+import org.tenshu.core.collection.list.search
+import org.tenshu.core.file.system.uploadFile
+import org.tenshu.core.file.system.createFolder
+import org.tenshu.core.collection.list.getAll
+import org.tenshu.core.collection.list.fields
+import org.tenshu.core.collection.list.select
+import org.tenshu.photo.proxy.photoServiceProxyImplementationFactory
+import org.tenshu.photo.proxy.initPhotoService
+import org.tenshu.photo.common.photoServiceCommonModule
+import org.tenshu.photo.client.photoServiceClientModule
+import org.tenshu.photo.setPhotoCaption
+import org.tenshu.photo.text
+import org.tenshu.photo.contentId
+import org.tenshu.photo.PhotoService
+import org.tenshu.photo.PhotoCaption
 import org.tenshu.file.client.fileServiceClientModule
 import org.tenshu.file.common.fileServiceCommonModule
 import org.tenshu.file.proxy.fileServiceProxyImplementationFactory
@@ -218,5 +243,141 @@ class TakeoutPhotoImportTest {
         val photos = client.getService<FileService>(FileService.ID).defaultFileSystem
             .photosNear(latE7 = 0, lngE7 = 0, radiusM = 1, limit = 10)
         assertTrue(photos.getOrNull() != null)
+    }
+
+    // ── the caption Google Photos kept in the sidecar (`photos-embedded-captions.md` CAP-5b) ────
+
+    /** File and photo services in one proxy, as Control hosts them. */
+    private fun fileAndPhotoProxy(scope: CoroutineScope): TestProxy {
+        val registry = createCoreTestRegistry().apply {
+            registerConfig(fileServiceCommonModule); registerConfig(fileServiceClientModule)
+            registerConfig(photoServiceCommonModule); registerConfig(photoServiceClientModule)
+        }
+        return TestProxy(
+            schemaRegistry = registry,
+            coroutineScope = scope,
+            implementationFactoryOverride = { id, proxy ->
+                fileServiceProxyImplementationFactory(id = id, fileDatabase = proxy.fileDatabase)
+                    ?: photoServiceProxyImplementationFactory(id = id)
+            },
+        ).apply { sessionContext.initFileService(); sessionContext.initPhotoService() }
+    }
+
+    private fun captionedArchive(description: String) = StreamingTakeoutArchive {
+        ByteArrayInputStream(
+            zip(
+                mapOf(
+                    "Takeout/Google Photos/2021/IMG_1.jpg" to photoBytes("captioned"),
+                    "Takeout/Google Photos/2021/IMG_1.jpg.json" to
+                        """{ "title": "IMG_1.jpg", "description": "$description", "photoTakenTime": { "timestamp": "1612345678" } }"""
+                            .encodeToByteArray(),
+                ),
+            ),
+        )
+    }
+
+    private suspend fun captions(client: TenshuClient): Map<String, String> =
+        client.getService<PhotoService>(PhotoService.ID).photoCaptions
+            .select { fields(PhotoCaption.Field.CONTENT_ID, PhotoCaption.Field.TEXT) }
+            .getAll().get()!!.toList().associate { it.contentId.get() to it.text.get() }
+
+    @Test
+    fun aGooglePhotosCaption_arrivesAsTheUsersCaption() = runTest {
+        val client = clientOf(fileAndPhotoProxy(backgroundScope))
+
+        val result = TakeoutPhotoImporter(client).import(captionedArchive("Oma\\u0027s 80th, Linz"))
+
+        assertEquals(1, result.captioned)
+        assertEquals(listOf("Oma's 80th, Linz"), captions(client).values.toList())
+    }
+
+    /**
+     * ⚠⚠ The same picture backed up from the phone is a **different file with its own content id**
+     * (ids are per upload, not per picture). Google's caption goes on the imported copy only, and the
+     * caption the user wrote on the phone's copy is left as it is.
+     */
+    @Test
+    fun theCaptionLandsOnTheImportedCopy_andTheBackedUpCopysIsUntouched() = runTest {
+        val client = clientOf(fileAndPhotoProxy(backgroundScope))
+        val files = client.getService<FileService>(FileService.ID).defaultFileSystem
+        files.createFolder("/Camera")
+        files.uploadFile("/Camera", "IMG_1.jpg", photoBytes("captioned"))
+        val phoneCopy = files.root.files
+            .search<Folder> { path equalTo "/Camera" }.ifEmptyError().files
+            .search<File> { path equalTo "/Camera/IMG_1.jpg" }
+            .select { fields(File.Field.PATH); relations(File.ContentId) }
+            .resolve().getOrNull()!!.get(File.ContentId)!!.get()
+        client.getService<PhotoService>(PhotoService.ID).setPhotoCaption(phoneCopy, "Written in Tenshu")
+
+        val result = TakeoutPhotoImporter(client).import(captionedArchive("From Google"))
+
+        assertEquals(1, result.captioned)
+        val all = captions(client)
+        assertEquals("Written in Tenshu", all[phoneCopy])
+        assertEquals(listOf("From Google"), (all - phoneCopy).values.toList())
+    }
+
+    /** A second import of the same archive adds no file, so it writes no caption either. */
+    @Test
+    fun aReimport_writesNothing() = runTest {
+        val client = clientOf(fileAndPhotoProxy(backgroundScope))
+        TakeoutPhotoImporter(client).import(captionedArchive("From Google"))
+
+        val again = TakeoutPhotoImporter(client).import(captionedArchive("From Google"))
+
+        assertEquals(0, again.captioned)
+        assertEquals(1, captions(client).size)
+    }
+
+    @Test
+    fun noDescription_noCaption() = runTest {
+        val client = clientOf(fileAndPhotoProxy(backgroundScope))
+
+        val result = TakeoutPhotoImporter(client).import(captionedArchive(""))
+
+        assertEquals(1, result.imported)
+        assertEquals(0, result.captioned)
+        assertTrue(captions(client).isEmpty())
+    }
+
+    @Test
+    fun theSummarySaysHowManyBroughtACaption_onlyWhenAnyDid() {
+        fun summaryOf(captioned: Int) = TakeoutImportResult(
+            imported = 0, total = 2, understood = 2, timelineFiles = 0, unmatched = emptyList(),
+            photos = TakeoutPhotoResult(imported = 2, located = 1, found = 2, unreadable = 0, captioned = captioned),
+        ).summary("takeout.zip")
+
+        assertTrue(summaryOf(1).endsWith("(1 with a location, 1 with a caption)."), summaryOf(1))
+        assertTrue(summaryOf(0).endsWith("(1 with a location)."), summaryOf(0))
+    }
+
+    /**
+     * ⚠⚠ Two different pictures with one name, in two years' folders (a wrapped camera counter):
+     * each keeps its own sidecar. Keyed by name alone, the later sidecar would win for both, and the
+     * caption would land on the wrong picture as the user's own.
+     */
+    @Test
+    fun twoPhotosWithOneName_eachGetTheirOwnSidecar() = runTest {
+        val archive = StreamingTakeoutArchive {
+            ByteArrayInputStream(
+                zip(
+                    linkedMapOf(
+                        "Takeout/Google Photos/Photos from 2015/IMG_0001.jpg" to photoBytes("2015"),
+                        "Takeout/Google Photos/Photos from 2015/IMG_0001.jpg.json" to
+                            """{ "description": "Vienna", "photoTakenTime": { "timestamp": "1420070400" } }""".encodeToByteArray(),
+                        "Takeout/Google Photos/Photos from 2019/IMG_0001.jpg" to photoBytes("2019"),
+                        "Takeout/Google Photos/Photos from 2019/IMG_0001.jpg.json" to
+                            """{ "description": "Lisbon", "photoTakenTime": { "timestamp": "1546300800" } }""".encodeToByteArray(),
+                    ),
+                ),
+            )
+        }
+        val client = clientOf(fileAndPhotoProxy(backgroundScope))
+
+        val result = TakeoutPhotoImporter(client).import(archive)
+
+        // The flat import folder takes the first; the second is a name clash, not a mix-up.
+        assertEquals(1, result.imported)
+        assertEquals(listOf("Vienna"), captions(client).values.toList())
     }
 }

@@ -115,6 +115,19 @@ import androidx.compose.ui.tooling.preview.Preview
  *                                      a clear button while active or
  *                                      a settings icon while collapsed.
  * @param inputFocusRequester           exposes focus to callers.
+ * @param leadingContent                replaces the [leadingIcon] with a control of the caller's,
+ *                                      such as a menu button while collapsed and a back arrow
+ *                                      while expanded (Mail's top bar).
+ * @param docked                        the docked bar, Material's large-screen search, or the
+ *                                      phone's full-screen one. By width unless the caller's
+ *                                      layout decides otherwise (Mail's large text keeps the
+ *                                      phone layout on a tablet).
+ * @param panelVisible                  docked only: whether the open bar shows its panel. A
+ *                                      caller whose results are not in the panel hides it while
+ *                                      it has nothing to offer, and keeps the bar open (focused).
+ * @param collapseOnSearch              whether the phone bar collapses when the query is
+ *                                      submitted. Mail passes `false`: its results are shown in the
+ *                                      expanded view, so submitting only puts the keyboard away.
  * @param content                       dropdown body (suggestions, recents,
  *                                      results) rendered while expanded.
  */
@@ -133,9 +146,15 @@ fun AppSearchBar(
     leadingIconContentDescription: String? = stringResource(Res.string.search_icon_description),
     trailingIcon: (@Composable () -> Unit)? = null,
     inputFocusRequester: FocusRequester? = null,
+    leadingContent: (@Composable () -> Unit)? = null,
+    docked: Boolean = LocalWindowWidthSizeClass.current >= WindowWidthSizeClass.Medium,
+    panelVisible: Boolean = true,
+    collapseOnSearch: Boolean = true,
     content: @Composable ColumnScope.() -> Unit = {},
 ) {
-    val docked = LocalWindowWidthSizeClass.current >= WindowWidthSizeClass.Medium
+    val leading: @Composable () -> Unit = leadingContent ?: {
+        Icon(imageVector = leadingIcon, contentDescription = leadingIconContentDescription)
+    }
     if (docked) {
         DockedAppSearchBar(
             query = query,
@@ -146,10 +165,10 @@ fun AppSearchBar(
             modifier = modifier,
             enabled = enabled,
             placeholder = placeholder,
-            leadingIcon = leadingIcon,
-            leadingIconContentDescription = leadingIconContentDescription,
+            leading = leading,
             trailingIcon = trailingIcon,
             inputFocusRequester = inputFocusRequester,
+            panelVisible = panelVisible,
             content = content,
         )
         return
@@ -170,19 +189,14 @@ fun AppSearchBar(
                 query = query,
                 onQueryChange = onQueryChange,
                 onSearch = {
-                    onActiveChange(false)
+                    if (collapseOnSearch) onActiveChange(false)
                     onSearch(query)
                 },
                 expanded = active,
                 onExpandedChange = onActiveChange,
                 enabled = enabled,
                 placeholder = { Text(text = placeholder) },
-                leadingIcon = {
-                    Icon(
-                        imageVector = leadingIcon,
-                        contentDescription = leadingIconContentDescription
-                    )
-                },
+                leadingIcon = leading,
                 trailingIcon = trailingIcon
             )
         },
@@ -220,10 +234,10 @@ private fun DockedAppSearchBar(
     modifier: Modifier,
     enabled: Boolean,
     placeholder: String,
-    leadingIcon: ImageVector,
-    leadingIconContentDescription: String?,
+    leading: @Composable () -> Unit,
     trailingIcon: (@Composable () -> Unit)?,
     inputFocusRequester: FocusRequester?,
+    panelVisible: Boolean,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val density = LocalDensity.current
@@ -289,12 +303,7 @@ private fun DockedAppSearchBar(
             onExpandedChange = onActiveChange,
             enabled = enabled,
             placeholder = { Text(text = placeholder) },
-            leadingIcon = {
-                Icon(
-                    imageVector = leadingIcon,
-                    contentDescription = leadingIconContentDescription
-                )
-            },
+            leadingIcon = leading,
             trailingIcon = trailingIcon,
         )
 
@@ -306,7 +315,7 @@ private fun DockedAppSearchBar(
             onBackCompleted = { onActiveChange(false) },
         )
 
-        if (active && fieldSize != IntSize.Zero) {
+        if (active && panelVisible && fieldSize != IntSize.Zero) {
             val windowHeight = with(density) { LocalWindowInfo.current.containerSize.height.toDp() }
             Popup(
                 offset = IntOffset(0, fieldSize.height + with(density) { gap.roundToPx() }),

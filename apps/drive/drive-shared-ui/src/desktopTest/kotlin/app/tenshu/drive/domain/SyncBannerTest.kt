@@ -643,6 +643,50 @@ class SyncBannerTest {
         )
     }
 
+    // --- a held service (core-schema-fence-relaxation.md §4.6) ---
+
+    @Test
+    fun aHeldService_isUpdatePending_evenWithNoStorageFiguresYet() {
+        assertEquals(
+            SyncBannerState.UpdatePending(listOf("tenshu/file/service")),
+            SyncBanner.evaluate(storage = null, health = null, held = listOf("tenshu/file/service")),
+        )
+    }
+
+    @Test
+    fun updatePending_outranksTheTransferStates_becauseAHeldServiceRefusesWrites() {
+        assertEquals(
+            SyncBannerState.UpdatePending(listOf("tenshu/file/service")),
+            SyncBanner.evaluate(
+                storage(hasStorage = true),
+                health(online = false, syncing = true, pending = 5, deferred = true),
+                held = listOf("tenshu/file/service"),
+            ),
+        )
+    }
+
+    @Test
+    fun theFence_locked_andARefusedSession_outrankUpdatePending() {
+        val held = listOf("tenshu/file/service")
+        assertEquals(
+            SyncBannerState.NeedsUpdate(listOf("tenshu/sync/service")),
+            SyncBanner.evaluate(storage(hasStorage = true), health(), fence(fenced = true, "tenshu/sync/service"), held = held),
+        )
+        assertEquals(
+            SyncBannerState.Locked,
+            SyncBanner.evaluate(storage(hasStorage = true), health(locked = true), held = held),
+        )
+        assertEquals(
+            SyncBannerState.Disconnected,
+            SyncBanner.evaluate(storage(hasStorage = true), health(), proxyConnected = false, held = held),
+        )
+    }
+
+    @Test
+    fun nothingHeld_changesNothing() {
+        assertEquals(null, SyncBanner.evaluate(storage(hasStorage = true), health(), held = emptyList()))
+    }
+
     @Test
     fun locked_outranksNeedsUpdate() {
         // An unlock is a prerequisite for anything at all — including noticing that the

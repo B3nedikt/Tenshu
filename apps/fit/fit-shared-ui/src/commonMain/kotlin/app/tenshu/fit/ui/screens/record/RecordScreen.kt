@@ -1,5 +1,20 @@
 package app.tenshu.fit.ui.screens.record
 
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import app.tenshu.fit.ui.components.largeTextOnAPhone
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.TextUnit
+import app.tenshu.ui.layout.WindowHeightSizeClass
+import app.tenshu.ui.layout.LocalWindowHeightSizeClass
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -13,7 +28,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -196,17 +210,7 @@ fun RecordPreScreen(
                     .padding(horizontal = 16.dp),
             ) {
                 Eyebrow(stringResource(Res.string.fit_record_activity_eyebrow), Modifier.padding(bottom = 8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    RECORD_ACTIVITIES.forEach { (type, labelRes) ->
-                        ActivityChip(
-                            type = type,
-                            labelRes = labelRes,
-                            selected = state.selectedActivity == type,
-                            onClick = { viewModel.selectActivity(type) },
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                }
+                ActivityChips(selected = state.selectedActivity, onSelect = viewModel::selectActivity)
                 Spacer(Modifier.height(24.dp))
                 Eyebrow(stringResource(Res.string.fit_record_sensors_eyebrow), Modifier.padding(bottom = 8.dp))
                 FitCard(Modifier.fillMaxWidth(), padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp)) {
@@ -323,6 +327,34 @@ fun RecordPreScreen(
     }
 }
 
+/**
+ * The activities side by side, sharing the width. At large text on a phone a fifth of it is
+ * narrower than "Strength", so there each chip is as wide as its name and the row scrolls.
+ */
+@Composable
+internal fun ActivityChips(selected: ActivityType, onSelect: (ActivityType) -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val scrolls = largeTextOnAPhone(maxWidth, LocalDensity.current.fontScale)
+        val chosen = remember { BringIntoViewRequester() }
+        LaunchedEffect(scrolls, selected) { if (scrolls) chosen.bringIntoView() }
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth().then(if (scrolls) Modifier.horizontalScroll(rememberScrollState()) else Modifier),
+        ) {
+            RECORD_ACTIVITIES.forEach { (type, labelRes) ->
+                ActivityChip(
+                    type = type,
+                    labelRes = labelRes,
+                    selected = selected == type,
+                    onClick = { onSelect(type) },
+                    modifier = (if (scrolls) Modifier.widthIn(min = 72.dp) else Modifier.weight(1f))
+                        .then(if (selected == type) Modifier.bringIntoViewRequester(chosen) else Modifier),
+                )
+            }
+        }
+    }
+}
+
 @Composable
 internal fun ActivityChip(
     type: ActivityType,
@@ -424,24 +456,39 @@ fun RecordLiveScreen(viewModel: RecordViewModel) {
     TenshuTheme(useDarkTheme = true) {
         Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
             val active = state.recording as? RecordingState.Active
-            // ⚠⚠ The one Fit screen with no `FitTopBar`, so the one that has to spell its inset
+            // ⚠⚠ The one Fit screen with no `FitTopBar`, so the one that has to spell its insets
             // out. `LiveTopBar` is not a top app bar — it is the activity readout on a deliberately
-            // full-bleed dark surface — and after the §18.15 flip the shell no longer pads the top
-            // for anyone. Without this the activity name draws under the status bar.
-            Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars)) {
+            // full-bleed dark surface. The surface runs under every bar and the cutout (the shell
+            // gives this screen no inset); only the content is kept clear of them.
+            Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                 LiveTopBar(active?.activityType ?: state.selectedActivity)
-                Box(
-                    Modifier.weight(1f).fillMaxWidth().clickable { viewModel.toggleLiveLayout() },
-                ) {
-                    if (active != null) {
-                        if (state.liveLayout == LiveLayout.Hero) HeroLayout(active) else GridLayout(active)
+                // A phone on its side has no height for the metrics above the controls: the
+                // controls stand beside them instead, so the timer keeps the height there is.
+                val sideways = LocalWindowHeightSizeClass.current == WindowHeightSizeClass.Compact
+                val metrics: @Composable (Modifier) -> Unit = { modifier ->
+                    Box(modifier.clickable { viewModel.toggleLiveLayout() }) {
+                        if (active != null) {
+                            if (state.liveLayout == LiveLayout.Hero) HeroLayout(active, compact = sideways) else GridLayout(active)
+                        }
                     }
                 }
-                LiveControls(
-                    paused = active?.paused == true,
-                    onPauseResume = { if (active?.paused == true) viewModel.resume() else viewModel.pause() },
-                    onFinish = viewModel::stop,
-                )
+                val controls: @Composable () -> Unit = {
+                    LiveControls(
+                        paused = active?.paused == true,
+                        onPauseResume = { if (active?.paused == true) viewModel.resume() else viewModel.pause() },
+                        onFinish = viewModel::stop,
+                        vertical = sideways,
+                    )
+                }
+                if (sideways) {
+                    Row(Modifier.weight(1f).fillMaxWidth()) {
+                        metrics(Modifier.weight(1f).fillMaxHeight())
+                        controls()
+                    }
+                } else {
+                    metrics(Modifier.weight(1f).fillMaxWidth())
+                    controls()
+                }
             }
         }
     }
@@ -474,13 +521,14 @@ private fun LiveChip(icon: androidx.compose.ui.graphics.vector.ImageVector, labe
     }
 }
 
+/** [compact], on a phone on its side: the heart rate joins the smaller readings, so the timer keeps the height. */
 @Composable
-private fun HeroLayout(active: RecordingState.Active) {
+private fun HeroLayout(active: RecordingState.Active, compact: Boolean) {
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-            BigMetric(value = durationClock(active.elapsedSec), unit = null, label = stringResource(Res.string.fit_record_elapsed), huge = true)
+            BigMetric(value = durationClock(active.elapsedSec), unit = null, label = stringResource(Res.string.fit_record_elapsed), size = HERO_SIZE)
         }
-        Row(
+        if (!compact) Row(
             Modifier.fillMaxWidth().padding(bottom = 16.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
@@ -494,15 +542,20 @@ private fun HeroLayout(active: RecordingState.Active) {
             )
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        // Equal shares, so at large text every reading shrinks a little and none is squeezed out.
         Row(
-            Modifier.fillMaxWidth().padding(16.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = if (compact) 8.dp else 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             val distance = distanceValueUnit(active.distanceM)
             val pace = paceValueUnit(active.paceSecPerKm)
-            BigMetric(distance.value, distance.unit, stringResource(Res.string.fit_record_distance))
-            BigMetric(pace.value, pace.unit, stringResource(Res.string.fit_record_pace))
-            BigMetric(groupThousands(active.steps), null, stringResource(Res.string.fit_record_steps))
+            val size = if (compact) 26.sp else 40.sp
+            BigMetric(distance.value, distance.unit, stringResource(Res.string.fit_record_distance), Modifier.weight(1f), size)
+            BigMetric(pace.value, pace.unit, stringResource(Res.string.fit_record_pace), Modifier.weight(1f), size)
+            BigMetric(groupThousands(active.steps), null, stringResource(Res.string.fit_record_steps), Modifier.weight(1f), size)
+            if (compact) {
+                BigMetric(intOrDash(active.heartRateBpm), stringResource(Res.string.fit_bpm), stringResource(Res.string.fit_record_hr), Modifier.weight(1f), size)
+            }
         }
     }
 }
@@ -544,17 +597,39 @@ private fun GridCellBox(
     }
 }
 
+/**
+ * A reading and its label. The number shrinks to the room it has, one line, never cut: on a phone on
+ * its side or at large text a 76 sp timer would not fit, and a clipped timer is no timer.
+ */
 @Composable
-private fun BigMetric(value: String, unit: String?, label: String, huge: Boolean = false, accent: Boolean = false) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
+private fun BigMetric(
+    value: String,
+    unit: String?,
+    label: String,
+    modifier: Modifier = Modifier,
+    size: TextUnit = 40.sp,
+    accent: Boolean = false,
+) {
+    val huge = size == HERO_SIZE
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(
+            Modifier.weight(1f, fill = false),
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            val color = if (accent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+            BasicText(
                 text = value,
+                modifier = Modifier.weight(1f, fill = false),
                 style = MaterialTheme.typography.displayLarge.tabular().copy(
-                    fontSize = if (huge) 76.sp else 40.sp,
+                    fontSize = size,
+                    // Relative, so the line shrinks with the number.
+                    lineHeight = 1.15.em,
                     fontWeight = FontWeight.Medium,
+                    color = color,
                 ),
-                color = if (accent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                autoSize = TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = size),
             )
             if (unit != null) {
                 Text(
@@ -565,20 +640,22 @@ private fun BigMetric(value: String, unit: String?, label: String, huge: Boolean
                 )
             }
         }
-        Text(
+        val labelStyle = MaterialTheme.typography.labelMedium
+        BasicText(
             text = label.uppercase(),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = labelStyle.copy(color = MaterialTheme.colorScheme.onSurfaceVariant),
+            maxLines = 1,
+            autoSize = TextAutoSize.StepBased(minFontSize = 7.sp, maxFontSize = labelStyle.fontSize),
         )
     }
 }
 
+/** The live timer's size where there is room for it. */
+private val HERO_SIZE = 76.sp
+
 @Composable
-private fun LiveControls(paused: Boolean, onPauseResume: () -> Unit, onFinish: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 24.dp),
-        horizontalArrangement = Arrangement.spacedBy(32.dp, Alignment.CenterHorizontally),
-    ) {
+private fun LiveControls(paused: Boolean, onPauseResume: () -> Unit, onFinish: () -> Unit, vertical: Boolean = false) {
+    val buttons: @Composable () -> Unit = {
         RoundControl(
             icon = if (paused) FitIcons.Play else FitIcons.Pause,
             label = if (paused) stringResource(Res.string.fit_record_resume) else stringResource(Res.string.fit_record_pause),
@@ -593,6 +670,17 @@ private fun LiveControls(paused: Boolean, onPauseResume: () -> Unit, onFinish: (
             content = MaterialTheme.colorScheme.error,
             onClick = onFinish,
         )
+    }
+    if (vertical) {
+        Column(
+            Modifier.fillMaxHeight().padding(horizontal = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+        ) { buttons() }
+    } else {
+        Row(
+            Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 24.dp),
+            horizontalArrangement = Arrangement.spacedBy(32.dp, Alignment.CenterHorizontally),
+        ) { buttons() }
     }
 }
 

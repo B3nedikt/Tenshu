@@ -2,10 +2,11 @@ package org.tenshu.sdk.ios
 
 import app.tenshu.home.data.ClientDeviceSource
 import app.tenshu.home.data.ClientHubStatusSource
+import app.tenshu.home.data.ClientRoutineControlSource
 import app.tenshu.home.data.ClientRoutineSource
 import app.tenshu.home.data.HomeRepositories
 import app.tenshu.home.data.homeControlReachability
-import app.tenshu.home.data.readOnlySyncedHomeRepositories
+import app.tenshu.home.data.automationAuthoringHomeRepositories
 import app.tenshu.reachability.ControlReachability
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -30,10 +31,11 @@ import org.tenshu.sync.common.SyncManager
  * ⚠ **No new service wiring.** `:home-device-service`, `:hub-management-service` and
  * `:routine-service` are all registered by the iOS `PlatformProxyModule`.
  *
- * ⚠⚠ **Read-only.** The surface gets [readOnlySyncedHomeRepositories]: no device control, no
- * pairing, and every automation write refused. Adding them means swapping that one call for the
- * full composition `homeClientModule` uses. ⚠ Even then routines never *execute* on an iPhone
- * (`RoutineExecution.NEVER`, `routines-engine.md` RE-D13): "run now" stays unavailable here.
+ * ⚠⚠ **Automations are authored here; devices are not controlled.** The surface gets
+ * [automationAuthoringHomeRepositories]: routines are saved, switched and deleted through the
+ * in-process proxy, and there is still no device control and no pairing. ⚠ Routines never *execute*
+ * on an iPhone (`RoutineExecution.NEVER`, `routines-engine.md` RE-D13): what is saved here runs on
+ * the Hub, a computer or an Android phone, and "run now" stays unavailable.
  *
  * Whole-blob key custody (migration proposal §4 → **C**): first-party apps are realm co-owners
  * on iOS route 1 — `docs/sync/threat-model.md` A4 names Home.
@@ -110,10 +112,11 @@ object HomeLocalRuntime {
         return Assembly(
             koin = base.koin,
             tenshuClient = client,
-            repositories = readOnlySyncedHomeRepositories(
+            repositories = automationAuthoringHomeRepositories(
                 hubStatus = ClientHubStatusSource(client),
                 devices = ClientDeviceSource(client),
                 routines = ClientRoutineSource(client),
+                routineControl = ClientRoutineControlSource(client),
             ),
             reachability = homeControlReachability(client, probeScope = scope, controlHasRealm = app.tenshu.reachability.RealmProbe.None("iOS route-1: provisioning is ControlProvisioning's, not this engine's")),
             reachScope = scope,

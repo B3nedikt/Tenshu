@@ -8,6 +8,15 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeoutOrNull
 import org.tenshu.core.Composite
 import org.tenshu.core.Data
+import org.tenshu.core.GenericError
+import org.tenshu.core.TError
+import org.tenshu.core.common.createCoreTestRegistry
+import org.tenshu.core.common.impl.CompositeDto
+import org.tenshu.core.common.module.composite
+import org.tenshu.core.common.module.tModule
+import org.tenshu.core.core.create
+import org.tenshu.core.schema.CompositeSchema
+import org.tenshu.core.schema.composite as compositeSchema
 import org.tenshu.core.TResult
 import org.tenshu.core.collection.list.TList
 import org.tenshu.core.collection.list.toTList
@@ -183,6 +192,73 @@ class RemoteBinaryTaskExecutorConnectionTest {
         assertEquals(0, transport.callCount, "nothing was sent")
         assertTrue(outcomes.isEmpty(), "no round trip happened, so there is nothing to classify")
     }
+
+    /**
+     * A failure whose error type this build does not know: what an app from before a new error
+     * existed gets when a newer proxy raises it (`core-schema-fence-relaxation.md` §8.3, Q13).
+     *
+     * The call is a clean failure, never a throw, and it reports [CallOutcome.Unintelligible],
+     * which the reachability engine words as an update being needed. So a new error type owes
+     * older apps no second carrier: they cannot name the reason, and they still fail the write
+     * and point at the remedy.
+     */
+    @Test
+    fun executeAsync_returnsFailureAndReportsSkew_whenTheErrorTypeIsUnknownToThisBuild() = runTest {
+        val newerProxy = TestProxy(
+            schemaRegistry = createCoreTestRegistry().apply {
+                registerConfig(tModule {
+                    composite(
+                        interfaceClass = LaterError::class,
+                        dataSchema = LaterError.Schema,
+                        dtoFactory = { fields -> LaterErrorDto(fields) },
+                    )
+                })
+            },
+        )
+        val refusal = TResult.Failure.create<Data?>(
+            context = newerProxy.tContext,
+            error = newerProxy.tContext.create<LaterError>(type = LaterError.ID, fields = emptyList()),
+        )
+        val transport = LatchTransport().apply {
+            response = BinarySerializer().serialize(
+                refusal,
+                isTopLevel = true,
+                expectedType = Type.create(baseSchema = TResult.Schema),
+            )
+            connect()
+        }
+        val outcomes = mutableListOf<CallOutcome>()
+        val executor = RemoteBinaryTaskExecutor(
+            BinarySerializer(), parser, transport, proxy.tContext, this,
+        ).apply { setOnCallOutcome { outcomes += it } }
+
+        val result = executor.executeAsync(task())
+
+        assertIs<TResult.Failure<*>>(result, "an error this build cannot name is still a failed call")
+        assertEquals(listOf(CallOutcome.Unintelligible), outcomes, "and it reads as the builds disagreeing")
+
+        // The control: an error this build does know is an ordinary answered failure.
+        outcomes.clear()
+        transport.response = BinarySerializer().serialize(
+            TResult.Failure.create<Data?>(proxy.tContext, GenericError.create(proxy.tContext, "known")),
+            isTopLevel = true,
+            expectedType = Type.create(baseSchema = TResult.Schema),
+        )
+        assertIs<TResult.Failure<*>>(executor.executeAsync(task()))
+        assertEquals(listOf(CallOutcome.AnsweredWithError), outcomes)
+    }
+
+    /** An error only the newer of two builds registers. */
+    private interface LaterError : TError {
+        override val schema: CompositeSchema get() = Schema
+
+        companion object {
+            const val ID = "tenshu/test/error/later"
+            val Schema: CompositeSchema = compositeSchema(id = ID, parent = TError.Schema, fields = {})
+        }
+    }
+
+    private class LaterErrorDto(fieldValues: List<Data?>) : LaterError, CompositeDto(fieldValues)
 
     /**
      * A request the serializer genuinely cannot encode: a `TResult.Failure` whose non-optional

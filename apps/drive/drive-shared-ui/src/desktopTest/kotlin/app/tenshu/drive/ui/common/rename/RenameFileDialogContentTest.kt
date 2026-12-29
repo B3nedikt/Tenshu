@@ -1,12 +1,17 @@
 package app.tenshu.drive.ui.common.rename
 
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.text.TextRange
 import app.tenshu.ui.theme.TenshuTheme
 import kotlin.test.Test
 import org.tenshu.ui.test.NoMotion
@@ -121,5 +126,40 @@ class RenameFileDialogContentTest {
         }
 
         onNodeWithTag("rename_confirm").assertIsNotEnabled()
+    }
+
+    @Test
+    fun theNameFieldHasFocusWhenTheDialogOpens() = runComposeUiTest(effectContext = NoMotion) {
+        setContent {
+            TenshuTheme {
+                RenameFileDialogContent(
+                    uiState = RenameFileDialogUiState(newName = "budget.pdf", canRename = false),
+                    onNewNameChanged = {},
+                    onConfirm = {},
+                    onDismiss = {},
+                )
+            }
+        }
+
+        onNodeWithTag("rename_field").assertIsFocused()
+    }
+
+    @Test
+    fun theNameOpensSelectedUpToItsExtension() = runComposeUiTest(effectContext = NoMotion) {
+        setContent {
+            TenshuTheme {
+                RenameFileDialogContent(
+                    uiState = RenameFileDialogUiState(newName = "budget.pdf", canRename = false),
+                    onNewNameChanged = {},
+                    onConfirm = {},
+                    onDismiss = {},
+                )
+            }
+        }
+
+        // Typing replaces "budget" and leaves ".pdf"; a cursor parked at the start would prepend.
+        onNodeWithTag("rename_field").assert(
+            SemanticsMatcher.expectValue(SemanticsProperties.TextSelectionRange, TextRange(0, 6))
+        )
     }
 }

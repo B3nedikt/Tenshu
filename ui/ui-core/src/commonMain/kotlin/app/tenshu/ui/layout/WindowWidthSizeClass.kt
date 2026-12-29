@@ -3,6 +3,7 @@ package app.tenshu.ui.layout
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
@@ -74,6 +75,52 @@ enum class WindowWidthSizeClass {
 }
 
 /**
+ * Tenshu window-height size class, on the Material 3 height breakpoints (`480dp`, `900dp`).
+ *
+ * - [Compact]  — `< 480dp`. A phone held sideways.
+ * - [Medium]   — `480dp – 899dp`. A phone in portrait, a tablet in landscape.
+ * - [Expanded] — `≥ 900dp`. A tablet in portrait, a tall desktop window.
+ *
+ * Read it only for what height decides: where the navigation goes ([usesBottomNavigation]). Layout
+ * that is about room across the window keeps reading [LocalWindowWidthSizeClass].
+ */
+enum class WindowHeightSizeClass {
+    Compact,
+    Medium,
+    Expanded;
+
+    companion object {
+        /** Classifies a raw height into a [WindowHeightSizeClass]. */
+        fun fromHeight(height: Dp): WindowHeightSizeClass = when {
+            height < 480.dp -> Compact
+            height < 900.dp -> Medium
+            else -> Expanded
+        }
+    }
+}
+
+/**
+ * Whether the navigation chrome sits at the bottom of the window (a bar or the floating pill)
+ * rather than in a rail beside the content: a narrow window, **or a short one**.
+ *
+ * ⚠⚠ Height counts as much as width. A phone held sideways is ~840dp wide, a width class that
+ * would otherwise get a tablet's rail, but it is under 480dp tall: a 96dp rail and a 24dp margin
+ * there take a fifth of the screen from the content and leave the bar's own job undone. Material's
+ * navigation suite makes the same call (compact height takes a short navigation bar;
+ * `ui-adaptive-navigation.md` D4), and so do Google Photos and Amazon Photos on a phone.
+ *
+ * The one rule [AdaptiveNavScaffold] places its chrome by. A screen that needs to know where the
+ * chrome is (to give a pushed screen the whole window, or to hide a header on scroll) asks this,
+ * never `LocalWindowWidthSizeClass.current == Compact`, or it disagrees with the scaffold on a
+ * phone in landscape.
+ */
+@Composable
+@ReadOnlyComposable
+fun usesBottomNavigation(): Boolean =
+    LocalWindowWidthSizeClass.current == WindowWidthSizeClass.Compact ||
+        LocalWindowHeightSizeClass.current == WindowHeightSizeClass.Compact
+
+/**
  * Composition local exposing the current [WindowWidthSizeClass].
  *
  * Provided by [ProvideWindowWidthSizeClass] (wrapped inside
@@ -82,6 +129,15 @@ enum class WindowWidthSizeClass {
  */
 val LocalWindowWidthSizeClass = staticCompositionLocalOf {
     WindowWidthSizeClass.Compact
+}
+
+/**
+ * Composition local exposing the current [WindowHeightSizeClass]. Provided beside
+ * [LocalWindowWidthSizeClass]; defaults to [WindowHeightSizeClass.Medium], a phone in portrait, so an
+ * unprovided preview renders as one.
+ */
+val LocalWindowHeightSizeClass = staticCompositionLocalOf {
+    WindowHeightSizeClass.Medium
 }
 
 /**
@@ -100,6 +156,7 @@ fun ProvideWindowWidthSizeClass(
         val sizeClass = WindowWidthSizeClass.fromWidth(maxWidth)
         CompositionLocalProvider(
             LocalWindowWidthSizeClass provides sizeClass,
+            LocalWindowHeightSizeClass provides WindowHeightSizeClass.fromHeight(maxHeight),
         ) {
             content()
         }

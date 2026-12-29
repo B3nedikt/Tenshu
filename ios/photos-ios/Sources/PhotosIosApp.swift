@@ -22,6 +22,11 @@ struct PhotosIosApp: App {
         // handler must be registered before launch finishes, so here, first, and in every build.
         // Only its submitting half is behind the build flag (`ProcessingWakeDriver.register`).
         ProcessingWakeDriver.register()
+        // The backup Photos runs while Drive is not on this iPhone (`PhotoBackup.swift`): who
+        // runs it, its background session and its refresh task. ⚠ Reads no photo.
+        PhotoBackupLaunch.install()
+        // Save to Device (`photos-app.md` §45). ⚠ Asks for nothing until the user saves a photo.
+        DeviceLibrary.install()
         // On-device AI's model download (ios-on-device-inference.md §14.11). ⚠ Behind the build
         // flag and the static gates: with either against it there is no bridge and no transfer.
         // Re-attaching lets a transfer that ended while Photos was dead deliver its file.
@@ -52,6 +57,18 @@ struct PhotosIosApp: App {
         if SyncCapsuleProbe.enabled { SyncActivitySurface.shared.installHarness() }
         // `-photosModels <state>`: the Models screens' fixture, before the Library decides its button.
         _ = ModelsProbe.probe
+        // `-photosTextProbe`: Photos' text search end to end with the real Vision, over a throwaway
+        // realm (photos-ios-text-search.md §5.1). Its one line goes to the console.
+        if ProcessInfo.processInfo.arguments.contains("-photosTextProbe") {
+            Task.detached(priority: .utility) {
+                do {
+                    print(try await PhotosTextProbe.shared.run(word: "Marmalade"))
+                } catch {
+                    print("PhotosTextProbe -> threw: \(error)")
+                }
+                fflush(stdout)
+            }
+        }
         #endif
     }
 
@@ -60,7 +77,7 @@ struct PhotosIosApp: App {
             Group {
                 #if DEV_HARNESS
                 if PhotosScreenProbe.fixture {
-                    PhotosScreenProbe.root
+                    PhotosScreenProbe.root.preferredColorScheme(PhotosScreenProbe.dark ? .dark : nil)
                 } else {
                     StorageStateRoot { PhotosRootView() }
                 }
@@ -93,6 +110,9 @@ enum ViewerProbe {
 
 enum PhotosScreenProbe {
     static var fixture: Bool { ProcessInfo.processInfo.arguments.contains("-photosFixture") }
+    /// `-photosDark` (with `-photosFixture`): drawn dark whatever the simulator says. ⚠ A UI test's
+    /// `XCUIDevice.appearance` is ignored by the iOS 27 simulator, so a dark audit would check light colours.
+    static var dark: Bool { ProcessInfo.processInfo.arguments.contains("-photosDark") }
     static var compactWidth: Bool { ProcessInfo.processInfo.arguments.contains("-photosCompactWidth") }
     /// `-photosMotion` (with `-photosFixture`): every seventh photograph is a video holding a 3 s test
     /// clip, so the grid's motion rotation has something to play (photos-ios.md §8.10).
@@ -397,6 +417,7 @@ struct PhotosRootView: View {
                 inForeground: UIApplication.shared.applicationState != .background
             )
             adopt()
+            PhotoBackupLaunch.foreground()
         }
         .onChange(of: scenePhase) { newPhase in
             // ⚠ A model transfer's end is acted on in the foreground only; `adopt` below is what
@@ -405,6 +426,8 @@ struct PhotosRootView: View {
             guard newPhase == .active else { return }
             let wasInstalled = PhotosLocalRuntime.shared.isInstalled()
             adopt()
+            // Drive may have been installed or removed while Photos was away: the backup follows.
+            PhotoBackupLaunch.foreground()
             if wasInstalled {
                 // The inference stamp's foreground check point: a reset can land while Photos is
                 // resident and suspended.
@@ -425,6 +448,7 @@ struct PhotosRootView: View {
                 // persisted joiner payload silently resurrecting the adoption (as in drive-ios).
                 PhotosLocalRuntime.shared.deprovision()
             }
+            TileImageLoader.forgetAll()
             phase = .absent
         }
     }

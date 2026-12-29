@@ -594,8 +594,8 @@ class UnixSocketTaskTransport(
             }
             return deferred.await()
         } finally {
-            // Covers both completion and the caller's coroutine being
-            // cancelled by TaskHandle.cancel() — no stale waiter is left.
+            // Covers both completion and this call being cancelled (a task handle's
+            // cancel, or a task's caller): no stale waiter is left.
             pendingById.remove(taskId)
         }
     }

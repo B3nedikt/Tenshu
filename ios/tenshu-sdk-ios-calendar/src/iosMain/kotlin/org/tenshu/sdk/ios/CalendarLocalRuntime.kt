@@ -1,5 +1,6 @@
 package org.tenshu.sdk.ios
 
+import org.tenshu.calendar.CalendarService
 import app.tenshu.ingest.DeviceIdentity
 import app.tenshu.calendar.data.CalendarDeviceIdentity
 import app.tenshu.calendar.data.CalendarRepository
@@ -14,11 +15,14 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import org.koin.core.Koin
+import org.koin.core.qualifier.named
 import org.koin.dsl.module
+import org.tenshu.calendar.Calendar
 import org.tenshu.core.common.TenshuClient
 import org.tenshu.core.common.delegate.SecureStorageDelegate
 import org.tenshu.core.common.epc.RealmKeyMaterial
 import org.tenshu.core.common.epc.RealmKeyMaterialBridge
+import org.tenshu.core.common.proxy.ClientRegistry
 import org.tenshu.core.common.util.bestEffort
 import org.tenshu.core.getOrNull
 import org.tenshu.sync.client.syncService
@@ -66,6 +70,7 @@ object CalendarLocalRuntime {
         FirstPartyLocalRuntime.Config(
             clientId = CALENDAR_CLIENT_ID,
             secureStorageService = SECURE_STORAGE_SERVICE,
+            heldServicesShown = listOf(CalendarService.ID),
         ),
     )
 
@@ -137,6 +142,14 @@ object CalendarLocalRuntime {
                     client.syncService.getSyncStatus().getOrNull()?.deviceId?.get()
                 },
                 reachability = null /* iOS route-1 wires no reachability engine into the repository (ADR 0025 §8.6) */,
+                // This runtime is its own proxy, so the write gate itself is asked: it stands from
+                // the proxy's start, where the hold the banner reads has no value before a tick.
+                // ⚠ Through this app's session, which is what brings the proxy and its gate up.
+                held = {
+                    base.koin.get<ClientRegistry>()
+                        .getSessionContext(base.koin.get<String>(named("platformPackageName")))
+                        .proxy.refusesLocalWrite(Calendar.ID)
+                },
             ),
             reachability = calendarControlReachability(client, probeScope = scope, controlHasRealm = app.tenshu.reachability.RealmProbe.None("iOS route-1: provisioning is ControlProvisioning's, not this engine's")),
             reachScope = scope,

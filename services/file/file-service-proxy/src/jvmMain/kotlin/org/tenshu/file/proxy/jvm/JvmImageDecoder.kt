@@ -2,6 +2,7 @@ package org.tenshu.file.proxy.jvm
 
 import app.tenshu.macos.MacImageDecoder
 import app.tenshu.windows.WicImageDecoder
+import org.tenshu.core.file.isCameraRawName
 import org.tenshu.core.file.readMediaMetadata
 import org.tenshu.file.proxy.ExifUpright
 import java.awt.RenderingHints
@@ -25,10 +26,23 @@ import javax.imageio.ImageIO
  */
 internal interface JvmImageDecoder {
 
-    /** The whole image at full size, or `null` when nothing here can read it. */
-    fun decode(bytes: ByteArray): BufferedImage?
+    /**
+     * The whole image at full size, or `null` when nothing here can read it. [fileName] is the file's
+     * name, by which a camera raw ([isCameraRawName]) skips `javax.imageio`; `""` when unknown.
+     */
+    fun decode(bytes: ByteArray, fileName: String = ""): BufferedImage?
+
+    /**
+     * Whether this machine has a codec for camera raw at all, so a raw is worth reading in full to decode.
+     * ⚠ May block on its first call (WIC's probe), then answers from cache.
+     */
+    fun decodesCameraRaw(): Boolean = true
 
     object Default : JvmImageDecoder {
+
+        /** macOS's ImageIO bridge, or WIC with the *Raw Image Extension*; Linux has neither. */
+        override fun decodesCameraRaw(): Boolean =
+            MacImageDecoder.isAvailable() || WicImageDecoder.rawSupport() == WicImageDecoder.RawSupport.OK
 
         /**
          * Decode [bytes] to a `BufferedImage`, falling back to macOS's ImageIO for
@@ -51,38 +65,40 @@ internal interface JvmImageDecoder {
          * On Windows the same position is held by [WicImageDecoder] — the Windows Imaging Component,
          * which reads HEIC through the Store's HEIF/HEVC extensions, plus camera raw and WebP
          * (`drive-content-preview.md` §3.1). Without the extensions a HEIC still answers `null`.
+         *
+         * ⚠⚠ **A camera raw never reaches `javax.imageio`.** Most raws are TIFFs whose IFD 0 is the
+         * camera's small thumbnail (160 × 120 in a NEF, 256 px in a DNG), and `ImageIO`'s TIFF reader
+         * reads that as the photograph — every rung minted from it would be a blurred stamp, synced to
+         * every peer. So a raw goes to the platform codec alone: macOS's, or WIC's raw decoder (the *Raw
+         * Image Extension*; never WIC's sniff, whose TIFF and DNG decoders read the same stamp), bounded at
+         * [RAW_DECODE_CEILING]. Where neither reads it, it answers `null`.
          */
-        override fun decode(bytes: ByteArray): BufferedImage? {
+        override fun decode(bytes: ByteArray, fileName: String): BufferedImage? {
+            if (isCameraRawName(fileName)) {
+                MacImageDecoder.decode(bytes)?.let { transcoded -> return readImageIo(transcoded) }
+                return wicImage(WicImageDecoder.decodeCameraRaw(bytes, maxLongEdge = RAW_DECODE_CEILING))
+            }
             // ⚠⚠ Upright (`ExifUpright`): `ImageIO` ignores EXIF, so a portrait JPEG decoded here
             // lay on its side in every rung minted from it. The ImageIO-bridge answer is NOT turned:
             // macOS applies the orientation itself, and turning it again is the double rotation.
             readImageIo(bytes)?.let { return it.upright(readMediaMetadata(bytes).orientation) }
             MacImageDecoder.decode(bytes)?.let { transcoded -> return readImageIo(transcoded) }
-            return readWic(bytes)
+            return wicImage(WicImageDecoder.decode(bytes, maxLongEdge = WIC_DECODE_CEILING))
         }
 
         /**
          * ⚠⚠ Turned by the orientation WIC reports, never by [readMediaMetadata]'s: for a HEIC, WIC has
          * already applied the container's `irot` and answers 1, while the EXIF inside an iPhone HEIC
          * still says 6 — turning by that is the double rotation ([WicImageDecoder.Image.orientation]).
+         * For a raw WIC reports the EXIF turn and applies none, so this turns it.
          */
-        private fun readWic(bytes: ByteArray): BufferedImage? {
-            val decoded = WicImageDecoder.decode(bytes, maxLongEdge = WIC_DECODE_CEILING)
+        private fun wicImage(decoded: WicImageDecoder.Outcome): BufferedImage? {
             val image = (decoded as? WicImageDecoder.Outcome.Decoded)?.image ?: return null
             return try {
-                rgbImage(image.width, image.height, image.argb).upright(image.orientation)
+                opaqueRgbImage(image.width, image.height, image.argb).upright(image.orientation)
             } catch (e: OutOfMemoryError) {
                 null
             }
-        }
-
-        /** Opaque packed pixels as a `TYPE_INT_RGB` image over the same array — no second copy. */
-        private fun rgbImage(width: Int, height: Int, argb: IntArray): BufferedImage {
-            val model = DirectColorModel(24, 0xFF0000, 0x00FF00, 0x0000FF)
-            val raster = Raster.createPackedRaster(
-                DataBufferInt(argb, argb.size), width, height, width, model.masks, null,
-            )
-            return BufferedImage(model, raster, false, null)
         }
 
         /**
@@ -90,6 +106,15 @@ internal interface JvmImageDecoder {
          * every rung and viewer render is well under it, and a 100 MP raw read whole would be 400 MB.
          */
         private const val WIC_DECODE_CEILING = 8192
+
+        /**
+         * The longest edge a camera raw is decoded at: the largest anything asks of one — the viewer's
+         * hero, `HeroPreviewSize.MAX_HERO_PX`, and the top rung at twice its 2048 px. ⚠ Tighter than
+         * [WIC_DECODE_CEILING] because a raw is routinely 45–60 MP: at 8192 px a 50 MP raw would be read
+         * whole, 200 MB of pixels on this heap. Most raws carry a full-size JPEG preview, which WIC reads
+         * instead of developing the sensor data whenever it covers this bound (`WicImageDecoder`).
+         */
+        internal const val RAW_DECODE_CEILING = 4096
 
         /**
          * Turned by one `drawImage` through an [AffineTransform] — native loops, one allocation,
@@ -136,4 +161,16 @@ internal interface JvmImageDecoder {
             null
         }
     }
+}
+
+/**
+ * Opaque packed pixels as a `TYPE_INT_RGB` image over the same array — no second copy. Shared by the
+ * WIC fallback and the Media Foundation poster ([JvmVideoPosterExtractor]).
+ */
+internal fun opaqueRgbImage(width: Int, height: Int, argb: IntArray): BufferedImage {
+    val model = DirectColorModel(24, 0xFF0000, 0x00FF00, 0x0000FF)
+    val raster = Raster.createPackedRaster(
+        DataBufferInt(argb, argb.size), width, height, width, model.masks, null,
+    )
+    return BufferedImage(model, raster, false, null)
 }

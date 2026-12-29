@@ -88,6 +88,27 @@ class MutableSchemaSkewSource {
         }
     }
 
+    // MARK: - the hold half
+
+    private val _hold = MutableStateFlow<List<String>>(emptyList())
+
+    /**
+     * The services of **this app** that the device holds: their new rows wait for an update and
+     * they are read-only meanwhile (`core-schema-fence-relaxation.md` §4.6). Empty when none.
+     * Fed to `ControlReachability.schemaHold`.
+     */
+    val hold: StateFlow<List<String>> = _hold
+
+    /**
+     * Mirror the held services into [hold] for as long as [scope] lives. ⚠ Already narrowed to
+     * the services this app uses: a hold of anything else must show nothing here.
+     */
+    fun bindHold(heldServices: Flow<List<String>>, scope: CoroutineScope) {
+        scope.launch {
+            heldServices.collect { _hold.value = it }
+        }
+    }
+
     // MARK: - the host half (SK-2)
 
     private val _host = MutableStateFlow<ProxyHost?>(null)

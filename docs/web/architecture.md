@@ -690,8 +690,11 @@ Things to design for, none of which are blockers:
     `KdfBackend.argon2id` cannot take.
   - **SHA-256:** `@noble/hashes`, sync. WebCrypto's would force every caller async.
 
-  RFC vectors pin sign/verify/derive on both Ed25519 backends, and a fixed-input shared-secret
-  vector pins cross-backend X25519 agreement.
+  `CryptoBackendVectorsTest` (`platform/core-common/src/cryptoVectorTest`) holds all of them, plus
+  HMAC, HKDF and PBKDF2, to one set of known answers from the RFCs and OpenSSL. The same file runs
+  on the JVM, Android and iOS in `:core-common` and on JS in `:tenshu-sdk-js`: a byte that differs
+  on one platform locks that platform out of existing data. The `@noble` packages are ESM-only and
+  move together, because each `@noble/curves` pins one exact `@noble/hashes`.
 - **Storage backend.** IndexedDB on web vs. file/keychain on mobile/desktop. The shared `commonMain`
   interface is generic; platform-specific impls live in the platform source sets.
 

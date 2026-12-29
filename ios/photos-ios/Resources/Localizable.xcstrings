@@ -1,6 +1,66 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    " · %lld already backed up" : {
+      "comment" : "Photos iOS: Settings, Backup",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : " · %lld bereits gesichert"
+          }
+        }
+      }
+    },
+    " · %lld files waiting" : {
+      "comment" : "Photos iOS: Settings, Backup",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : " · %lld Dateien warten"
+          }
+        }
+      }
+    },
+    " · %lld videos too large to back up" : {
+      "comment" : "Photos iOS: Settings, Backup",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : " · %lld Videos zu groß für die Sicherung"
+          }
+        }
+      }
+    },
+    " · 1 file waiting" : {
+      "comment" : "Photos iOS: Settings, Backup",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : " · 1 Datei wartet"
+          }
+        }
+      }
+    },
+    " · 1 video too large to back up" : {
+      "comment" : "Photos iOS: Settings, Backup",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : " · 1 Video zu groß für die Sicherung"
+          }
+        }
+      }
+    },
     "\"%@\" is off for this %@." : {
       "comment" : "Photos iOS: shared Kotlin copy, worded by PhotosWords",
       "extractionState" : "manual",
@@ -91,6 +151,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$@ nutzt Tenshu Control, um %2$@. Richte es auf diesem iPhone ein, um fortzufahren."
+          }
+        }
+      }
+    },
+    "%lld albums" : {
+      "comment" : "Photos iOS: Settings, Backup",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld Alben"
           }
         }
       }
@@ -522,6 +594,18 @@
         }
       }
     },
+    "%lld saved to this device. %lld could not be, and are still selected so you can try again." : {
+      "comment" : "Photos iOS: shared Kotlin copy, worded by PhotosWords",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auf diesem Gerät gesichert: %1$lld. Fehlgeschlagen: %2$lld. Diese bleiben ausgewählt, damit du es noch einmal versuchen kannst."
+          }
+        }
+      }
+    },
     "%lld moved to the trash. %lld could not be, and is still selected so you can try again." : {
       "comment" : "Photos iOS: shared Kotlin copy, worded by PhotosWords",
       "extractionState" : "manual",
@@ -534,6 +618,18 @@
         }
       }
     },
+    "%lld saved to this device. %lld could not be, and is still selected so you can try again." : {
+      "comment" : "Photos iOS: shared Kotlin copy, worded by PhotosWords",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auf diesem Gerät gesichert: %1$lld. Fehlgeschlagen: %2$lld. Es bleibt ausgewählt, damit du es noch einmal versuchen kannst."
+          }
+        }
+      }
+    },
     "%lld moved to the trash. %lld could not be." : {
       "comment" : "Photos iOS: shared Kotlin copy, worded by PhotosWords",
       "extractionState" : "manual",
@@ -542,6 +638,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "In den Papierkorb verschoben: %1$lld. Fehlgeschlagen: %2$lld."
+          }
+        }
+      }
+    },
+    "%lld saved to this device. %lld could not be." : {
+      "comment" : "Photos iOS: shared Kotlin copy, worded by PhotosWords",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auf diesem Gerät gesichert: %1$lld. Fehlgeschlagen: %2$lld."
           }
         }
       }
@@ -770,6 +878,30 @@
         }
       }
     },
+    "%lld photos saved to this device." : {
+      "comment" : "Photos iOS: shared Kotlin copy, worded by PhotosWords",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld Foto auf diesem Gerät gesichert."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld Fotos auf diesem Gerät gesichert."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld photos of %lld couldn't be deleted." : {
       "comment" : "Photos iOS: shared Kotlin copy, worded by PhotosWords",
       "extractionState" : "manual",
@@ -973,6 +1105,18 @@
         }
       }
     },
+    "1 album" : {
+      "comment" : "Photos iOS: Settings, Backup",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 Album"
+          }
+        }
+      }
+    },
     "1 photo matched by face on this device — not yet named %@." : {
       "comment" : "Photos iOS: shared Kotlin copy, worded by PhotosWords",
       "extractionState" : "manual",
@@ -985,6 +1129,30 @@
         }
       }
     },
+    ": couldn't check whether they're already backed up, will retry" : {
+      "comment" : "Photos iOS: Settings, Backup",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : ": Ob sie bereits gesichert sind, ließ sich nicht prüfen. Neuer Versuch folgt."
+          }
+        }
+      }
+    },
+    ": not enough free space on this device" : {
+      "comment" : "Photos iOS: Settings, Backup",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : ": Auf diesem Gerät ist nicht genug Speicherplatz frei."
+          }
+        }
+      }
+    },
     "About" : {
       "comment" : "Photo info action / About section",
       "localizations" : {
@@ -992,6 +1160,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Info"
+          }
+        }
+      }
+    },
+    "Add Photos" : {
+      "comment" : "Photos iOS: Add Photos, worded by PhotosWords",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fotos hinzufügen"
           }
         }
       }
@@ -1066,6 +1246,30 @@
         }
       }
     },
+    "Added: %lld" : {
+      "comment" : "Photos iOS: Add Photos",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hinzugefügt: %lld"
+          }
+        }
+      }
+    },
+    "Adding %lld of %lld…" : {
+      "comment" : "Photos iOS: Add Photos",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld von %2$lld wird hinzugefügt …"
+          }
+        }
+      }
+    },
     "Adjust" : {
       "comment" : "Photos editor / Duplicates (photos_editor_tab_adjust)",
       "localizations" : {
@@ -1100,6 +1304,42 @@
         }
       }
     },
+    "All Photos" : {
+      "comment" : "Photos iOS: Settings, Backup",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alle Fotos"
+          }
+        }
+      }
+    },
+    "Already in Your Library" : {
+      "comment" : "Photos iOS: Add Photos",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schon in deiner Mediathek"
+          }
+        }
+      }
+    },
+    "Already in your library: %lld" : {
+      "comment" : "Photos iOS: Add Photos",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schon in deiner Mediathek: %lld"
+          }
+        }
+      }
+    },
     "Aperture" : {
       "comment" : "Photos iOS: shared Kotlin copy, worded by PhotosWords",
       "extractionState" : "manual",
@@ -1108,6 +1348,114 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Blende"
+          }
+        }
+      }
+    },
+    "Back up my photos" : {
+      "comment" : "Photos iOS: Settings, Backup",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Meine Fotos sichern"
+          }
+        }
+      }
+    },
+    "Back up now" : {
+      "comment" : "Photos iOS: Settings, Backup",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jetzt sichern"
+          }
+        }
+      }
+    },
+    "Backed up %lld photos" : {
+      "comment" : "Photos iOS: Settings, Backup",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld Fotos gesichert"
+          }
+        }
+      }
+    },
+    "Backed up %lld, %lld failed" : {
+      "comment" : "Photos iOS: Settings, Backup",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld gesichert, %2$lld fehlgeschlagen"
+          }
+        }
+      }
+    },
+    "Backed up 1 photo" : {
+      "comment" : "Photos iOS: Settings, Backup",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 Foto gesichert"
+          }
+        }
+      }
+    },
+    "Backing up %lld of %lld…" : {
+      "comment" : "Photos iOS: Settings, Backup",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wird gesichert: %1$lld von %2$lld…"
+          }
+        }
+      }
+    },
+    "Backing up your photo library." : {
+      "comment" : "Photos iOS: Settings, Backup",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine Fotomediathek wird gesichert."
+          }
+        }
+      }
+    },
+    "Backup" : {
+      "comment" : "Photos iOS: Settings, Backup",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sicherung"
+          }
+        }
+      }
+    },
+    "Backup runs in Tenshu Drive." : {
+      "comment" : "Photos iOS: Settings, Backup",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Sicherung läuft in Tenshu Drive."
           }
         }
       }
@@ -1900,6 +2248,30 @@
         }
       }
     },
+    "Couldn’t Add Photos" : {
+      "comment" : "Photos iOS: Add Photos",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fotos konnten nicht hinzugefügt werden"
+          }
+        }
+      }
+    },
+    "Couldn’t be added: %lld" : {
+      "comment" : "Photos iOS: Add Photos",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nicht hinzugefügt: %lld"
+          }
+        }
+      }
+    },
     "Couldn’t Create the Album" : {
       "comment" : "Alert title",
       "localizations" : {
@@ -2324,6 +2696,18 @@
         }
       }
     },
+    "Everything in your library, including new photos as you take them." : {
+      "comment" : "Photos iOS: Settings, Backup",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alles in deiner Fotomediathek, auch neue Fotos, sobald du sie aufnimmst."
+          }
+        }
+      }
+    },
     "Exposure" : {
       "comment" : "Photos iOS: shared Kotlin copy, worded by PhotosWords",
       "extractionState" : "manual",
@@ -2437,6 +2821,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Finde Fotos nach ihrem Inhalt. Photos sieht deine Mediathek auf diesem Gerät mit einem geladenen Modell durch, wenn du „Jetzt indexieren“ wählst. Nichts verlässt das Gerät."
+          }
+        }
+      }
+    },
+    "Find places by name online" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Orte online nach Namen finden"
           }
         }
       }
@@ -2599,6 +2993,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Horizontal"
+          }
+        }
+      }
+    },
+    "Include videos" : {
+      "comment" : "Photos iOS: Settings, Backup",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Videos einschließen"
           }
         }
       }
@@ -2971,6 +3377,18 @@
         }
       }
     },
+    "Keeps an end-to-end encrypted copy of your photos in your Tenshu storage. Videos are backed up only if you turn them on. Photos reads your photo library only after you turn this on. iOS backs up in the background when it can. Open Photos to catch up." : {
+      "comment" : "Photos iOS: Settings, Backup",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Legt eine Ende-zu-Ende-verschlüsselte Kopie deiner Fotos in deinem Tenshu-Speicher ab. Videos werden nur gesichert, wenn du sie einschaltest. Photos liest deine Fotomediathek erst, nachdem du dies eingeschaltet hast. iOS sichert im Hintergrund, wenn es kann. Öffne Photos, um aufzuholen."
+          }
+        }
+      }
+    },
     "Length" : {
       "comment" : "Photos iOS: shared Kotlin copy, worded by PhotosWords",
       "extractionState" : "manual",
@@ -3025,6 +3443,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Wird geladen …"
+          }
+        }
+      }
+    },
+    "Look it up online" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Online nachschlagen"
           }
         }
       }
@@ -3188,6 +3616,17 @@
         }
       }
     },
+    "Save to Device" : {
+      "comment" : "Action",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auf Gerät sichern"
+          }
+        }
+      }
+    },
     "Name" : {
       "comment" : "Sort key / name text field",
       "localizations" : {
@@ -3242,6 +3681,30 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nein"
+          }
+        }
+      }
+    },
+    "No albums selected, so nothing is being backed up." : {
+      "comment" : "Photos iOS: Settings, Backup",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine Alben ausgewählt, daher wird nichts gesichert."
+          }
+        }
+      }
+    },
+    "No albums to choose from." : {
+      "comment" : "Photos iOS: Settings, Backup",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine Alben zur Auswahl."
           }
         }
       }
@@ -3353,6 +3816,30 @@
         }
       }
     },
+    "No room left: %lld" : {
+      "comment" : "Photos iOS: Add Photos",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kein Speicherplatz mehr: %lld"
+          }
+        }
+      }
+    },
+    "None" : {
+      "comment" : "Photos iOS: Settings, Backup",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine"
+          }
+        }
+      }
+    },
     "None of the %lld photos could be added to the album." : {
       "comment" : "Photos iOS: shared Kotlin copy, worded by PhotosWords",
       "extractionState" : "manual",
@@ -3373,6 +3860,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Keines der %lld Fotos konnte in den Papierkorb verschoben werden."
+          }
+        }
+      }
+    },
+    "None of the %lld photos could be saved to this device." : {
+      "comment" : "Photos iOS: shared Kotlin copy, worded by PhotosWords",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keines der %lld Fotos konnte auf diesem Gerät gesichert werden."
           }
         }
       }
@@ -3420,6 +3919,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Hier ist noch nichts.\nSammlungen ordnen deine Mediathek nach Ort, Datum und Bildinhalt. Ein Album ist eine Liste, die du selbst zusammenstellst."
+          }
+        }
+      }
+    },
+    "Nothing new to back up · %lld already backed up" : {
+      "comment" : "Photos iOS: Settings, Backup",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nichts Neues zu sichern · %lld bereits gesichert"
           }
         }
       }
@@ -3586,6 +4097,18 @@
         }
       }
     },
+    "Only the albums you choose." : {
+      "comment" : "Photos iOS: Settings, Backup",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nur die Alben, die du auswählst."
+          }
+        }
+      }
+    },
     "Open Control" : {
       "comment" : "Sync strip (ios-storage RealmStorageBanner)",
       "localizations" : {
@@ -3593,6 +4116,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Control öffnen"
+          }
+        }
+      }
+    },
+    "Open Settings" : {
+      "comment" : "Photos iOS: Settings, Backup",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einstellungen öffnen"
           }
         }
       }
@@ -3627,6 +4162,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Online öffnen"
+          }
+        }
+      }
+    },
+    "Open Tenshu Drive" : {
+      "comment" : "Photos iOS: Add Photos, worded by PhotosWords",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tenshu Drive öffnen"
           }
         }
       }
@@ -3756,6 +4303,54 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pausiert. Photos konnte nicht feststellen, was noch geladen wird."
+          }
+        }
+      }
+    },
+    "Paused: no connection" : {
+      "comment" : "Photos iOS: Settings, Backup",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pausiert: keine Verbindung"
+          }
+        }
+      }
+    },
+    "Paused: no storage plan" : {
+      "comment" : "Photos iOS: Settings, Backup",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pausiert: kein Speicherplan"
+          }
+        }
+      }
+    },
+    "Paused: storage full" : {
+      "comment" : "Photos iOS: Settings, Backup",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pausiert: Speicher voll"
+          }
+        }
+      }
+    },
+    "Paused: you stopped backup" : {
+      "comment" : "Photos iOS: Settings, Backup",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pausiert: Du hast die Sicherung gestoppt"
           }
         }
       }
@@ -3914,6 +4509,54 @@
         }
       }
     },
+    "Photo backup" : {
+      "comment" : "Photos iOS: Settings, Backup",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fotosicherung"
+          }
+        }
+      }
+    },
+    "Photo backup needs access to your photo library. Without it, nothing is backed up." : {
+      "comment" : "Photos iOS: Settings, Backup",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Fotosicherung braucht Zugriff auf deine Fotomediathek. Ohne ihn wird nichts gesichert."
+          }
+        }
+      }
+    },
+    "Photo backup needs sync, because it keeps an end-to-end encrypted copy of your photos on Tenshu's server. Open Tenshu Control and set up storage, then turn it on here." : {
+      "comment" : "Photos iOS: Settings, Backup",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Fotosicherung braucht die Synchronisierung, weil sie eine Ende-zu-Ende-verschlüsselte Kopie deiner Fotos auf dem Server von Tenshu ablegt. Öffne Tenshu Control und richte Speicher ein, dann schalte sie hier ein."
+          }
+        }
+      }
+    },
+    "Photo backup needs sync, because it keeps an end-to-end encrypted copy of your photos on Tenshu's server. Sync is optional and comes with Tenshu Control, a free app." : {
+      "comment" : "Photos iOS: Settings, Backup",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Fotosicherung braucht die Synchronisierung, weil sie eine Ende-zu-Ende-verschlüsselte Kopie deiner Fotos auf dem Server von Tenshu ablegt. Die Synchronisierung ist optional und kommt mit Tenshu Control, einer kostenlosen App."
+          }
+        }
+      }
+    },
     "Photo being edited" : {
       "comment" : "Accessibility label of the editor canvas",
       "localizations" : {
@@ -3936,14 +4579,50 @@
         }
       }
     },
-    "Photos backed up from any of your devices appear here. Turn on backup in Drive." : {
-      "comment" : "Photos iOS: shared Kotlin copy, worded by PhotosWords",
+    "Photos Added" : {
+      "comment" : "Photos iOS: Add Photos",
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Fotos, die von einem deiner Geräte gesichert wurden, erscheinen hier. Aktiviere die Sicherung in Drive."
+            "value" : "Fotos hinzugefügt"
+          }
+        }
+      }
+    },
+    "Photos are added and backed up in Tenshu Drive." : {
+      "comment" : "Photos iOS: Add Photos, worded by PhotosWords",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fotos werden in Tenshu Drive hinzugefügt und gesichert."
+          }
+        }
+      }
+    },
+    "Photos backed up from any of your devices appear here. Add photos or turn on backup in Tenshu Drive." : {
+      "comment" : "Photos iOS: Add Photos, worded by PhotosWords",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hier erscheinen Fotos, die von deinen Geräten gesichert wurden. Füge Fotos in Tenshu Drive hinzu oder schalte dort die Sicherung ein."
+          }
+        }
+      }
+    },
+    "Photos can only see selected photos" : {
+      "comment" : "Photos iOS: Settings, Backup",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Photos sieht nur ausgewählte Fotos"
           }
         }
       }
@@ -3968,6 +4647,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Photos kann seine Mediathek gerade nicht erreichen."
+          }
+        }
+      }
+    },
+    "Photos cannot see your photo library" : {
+      "comment" : "Photos iOS: Settings, Backup",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Photos sieht deine Fotomediathek nicht"
           }
         }
       }
@@ -4044,6 +4735,18 @@
         }
       }
     },
+    "Photos to back up" : {
+      "comment" : "Photos iOS: Settings, Backup",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zu sichernde Fotos"
+          }
+        }
+      }
+    },
     "Photos with…" : {
       "comment" : "Photos iOS: shared Kotlin copy, worded by PhotosWords",
       "extractionState" : "manual",
@@ -4052,6 +4755,30 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Fotos mit …"
+          }
+        }
+      }
+    },
+    "Photos you add appear here, and so do photos backed up from your other devices." : {
+      "comment" : "Photos iOS: Add Photos, worded by PhotosWords",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fotos, die du hinzufügst, erscheinen hier, ebenso Fotos, die von deinen anderen Geräten gesichert wurden."
+          }
+        }
+      }
+    },
+    "Photos you add are kept in your library, in Backup under “Added in Photos”." : {
+      "comment" : "Photos iOS: Add Photos, worded by PhotosWords",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fotos, die du hinzufügst, liegen in deiner Mediathek, im Ordner „Backup“ unter „Added in Photos“."
           }
         }
       }
@@ -4568,18 +5295,6 @@
         }
       }
     },
-    "Search photos by description, on this device" : {
-      "comment" : "Photos iOS: shared Kotlin copy, worded by PhotosWords",
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Fotos nach Beschreibung suchen, auf diesem Gerät"
-          }
-        }
-      }
-    },
     "Searching photos by appearance didn't work this time." : {
       "comment" : "Photos iOS: shared Kotlin copy, worded by PhotosWords",
       "extractionState" : "manual",
@@ -4648,6 +5363,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Auswählen"
+          }
+        }
+      }
+    },
+    "Selected albums" : {
+      "comment" : "Photos iOS: Settings, Backup",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ausgewählte Alben"
+          }
+        }
+      }
+    },
+    "Sends what you type, never where your photos were taken." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sendet, was du eingibst, nie, wo deine Fotos aufgenommen wurden."
           }
         }
       }
@@ -4779,6 +5516,54 @@
         }
       }
     },
+    "Some people may be missing, because this device can't group photos by people yet." : {
+      "comment" : "Photos iOS: shared Kotlin copy, worded by PhotosWords",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einige Personen fehlen vielleicht, weil dieses Gerät Fotos noch nicht nach Personen gruppieren kann."
+          }
+        }
+      }
+    },
+    "Some people may be missing until Photos looks through your photos on this device. Tap Index now, under Settings → Models." : {
+      "comment" : "Photos iOS: shared Kotlin copy, worded by PhotosWords",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einige Personen fehlen vielleicht, bis Photos deine Fotos auf diesem Gerät durchgesehen hat. Wähle „Jetzt indexieren“ unter Einstellungen → Modelle."
+          }
+        }
+      }
+    },
+    "Some people may be missing until the face model is ready on this device." : {
+      "comment" : "Photos iOS: shared Kotlin copy, worded by PhotosWords",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einige Personen fehlen vielleicht, bis das Gesichtsmodell auf diesem Gerät bereit ist."
+          }
+        }
+      }
+    },
+    "Some people may be missing until this device indexes your photos, while it's idle and charging." : {
+      "comment" : "Photos iOS: shared Kotlin copy, worded by PhotosWords",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einige Personen fehlen vielleicht, bis dieses Gerät deine Fotos indexiert hat, während es inaktiv ist und lädt."
+          }
+        }
+      }
+    },
     "Some photos could not be added to the album" : {
       "comment" : "Photos iOS: shared Kotlin copy, worded by PhotosWords",
       "extractionState" : "manual",
@@ -4799,6 +5584,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Einige Fotos konnten nicht in den Papierkorb verschoben werden"
+          }
+        }
+      }
+    },
+    "Some photos could not be saved to this device" : {
+      "comment" : "Photos iOS: shared Kotlin copy, worded by PhotosWords",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einige Fotos konnten nicht auf diesem Gerät gesichert werden"
           }
         }
       }
@@ -5533,6 +6330,30 @@
         }
       }
     },
+    "Saved to this device." : {
+      "comment" : "Photos iOS: shared Kotlin copy, worded by PhotosWords",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auf diesem Gerät gesichert."
+          }
+        }
+      }
+    },
+    "The photo could not be saved to this device." : {
+      "comment" : "Photos iOS: shared Kotlin copy, worded by PhotosWords",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Foto konnte nicht auf diesem Gerät gesichert werden."
+          }
+        }
+      }
+    },
     "The photo is still in this album. Make sure Tenshu Control is running, then try again." : {
       "comment" : "Photos iOS: shared Kotlin copy, worded by PhotosWords",
       "extractionState" : "manual",
@@ -5885,6 +6706,18 @@
         }
       }
     },
+    "This photo couldn’t be saved to this device." : {
+      "comment" : "Photos iOS: shared Kotlin copy, worded by PhotosWords",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses Foto konnte nicht auf diesem Gerät gesichert werden."
+          }
+        }
+      }
+    },
     "This photo couldn’t be moved to the trash." : {
       "comment" : "Photos iOS: shared Kotlin copy, worded by PhotosWords",
       "extractionState" : "manual",
@@ -5972,6 +6805,54 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Farbton"
+          }
+        }
+      }
+    },
+    "To see everyone here, download the face model in Photos, under Settings → Models." : {
+      "comment" : "Photos iOS: shared Kotlin copy, worded by PhotosWords",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Um hier alle Personen zu sehen, lade das Gesichtsmodell in Photos unter Einstellungen → Modelle."
+          }
+        }
+      }
+    },
+    "To see everyone here, download the face models in Control, under Settings → Models." : {
+      "comment" : "Photos iOS: shared Kotlin copy, worded by PhotosWords",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Um hier alle Personen zu sehen, lade die Gesichtsmodelle in Control unter Einstellungen → Modelle."
+          }
+        }
+      }
+    },
+    "To see everyone here, turn on \"Group photos by people\" for this device in Control, under Settings → Models." : {
+      "comment" : "Photos iOS: shared Kotlin copy, worded by PhotosWords",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Um hier alle Personen zu sehen, aktiviere „Fotos nach Personen gruppieren“ für dieses Gerät in Control unter Einstellungen → Modelle."
+          }
+        }
+      }
+    },
+    "To see everyone here, turn on \"Group photos by people\" for this device in Photos, under Settings → Models." : {
+      "comment" : "Photos iOS: shared Kotlin copy, worded by PhotosWords",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Um hier alle Personen zu sehen, aktiviere „Fotos nach Personen gruppieren“ für dieses Gerät in Photos unter Einstellungen → Modelle."
           }
         }
       }
@@ -6473,6 +7354,18 @@
         }
       }
     },
+    "Videos over %lld GB are left out." : {
+      "comment" : "Photos iOS: Settings, Backup",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Videos über %lld GB werden ausgelassen."
+          }
+        }
+      }
+    },
     "View all" : {
       "comment" : "Link",
       "localizations" : {
@@ -6495,6 +7388,18 @@
         }
       }
     },
+    "Waiting for Wi-Fi" : {
+      "comment" : "Photos iOS: Settings, Backup",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wartet auf WLAN"
+          }
+        }
+      }
+    },
     "Waiting for Wi-Fi." : {
       "comment" : "Photos iOS: shared Kotlin copy, worded by PhotosWords",
       "extractionState" : "manual",
@@ -6503,6 +7408,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Warten auf WLAN."
+          }
+        }
+      }
+    },
+    "Waiting to charge" : {
+      "comment" : "Photos iOS: Settings, Backup",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wartet auf Ladegerät"
           }
         }
       }
@@ -6695,6 +7612,18 @@
         }
       }
     },
+    "You chose to share specific photos, so only the photos you picked are backed up." : {
+      "comment" : "Photos iOS: Settings, Backup",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du hast bestimmte Fotos freigegeben, deshalb werden nur die ausgewählten Fotos gesichert."
+          }
+        }
+      }
+    },
     "You haven’t made an album yet." : {
       "comment" : "Photos iOS: shared Kotlin copy, worded by PhotosWords",
       "extractionState" : "manual",
@@ -6737,6 +7666,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Deine Bearbeitungen an diesem Foto werden entfernt. Das lässt sich nicht rückgängig machen."
+          }
+        }
+      }
+    },
+    "Your photos are backed up" : {
+      "comment" : "Photos iOS: Settings, Backup",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine Fotos sind gesichert"
           }
         }
       }
@@ -6958,6 +7899,513 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nur auf diesem iPhone gespeichert. Wenn du die Tenshu-Apps löschst, sind die Daten weg. Mit Tenshu Control kannst du sie synchronisieren und sichern."
+          }
+        }
+      }
+    },
+    "Show Captions" : {
+      "comment" : "Photo viewer menu: the caption over the photo (CAP-D5)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bildunterschriften anzeigen"
+          }
+        }
+      }
+    },
+    "Hide Captions" : {
+      "comment" : "Photo viewer menu: the caption over the photo (CAP-D5)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bildunterschriften ausblenden"
+          }
+        }
+      }
+    },
+    "Add a Caption" : {
+      "comment" : "About sheet: the caption the user writes (CAP-5a)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bildunterschrift hinzufügen"
+          }
+        }
+      }
+    },
+    "Edit Caption" : {
+      "comment" : "About sheet: the caption the user writes (CAP-5a)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bildunterschrift bearbeiten"
+          }
+        }
+      }
+    },
+    "Caption" : {
+      "comment" : "About sheet: the caption the user writes (CAP-5a)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bildunterschrift"
+          }
+        }
+      }
+    },
+    "In the file: %@" : {
+      "comment" : "About sheet: the caption the user writes (CAP-5a)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In der Datei: %@"
+          }
+        }
+      }
+    },
+    "The caption couldn’t be saved." : {
+      "comment" : "About sheet: the caption the user writes (CAP-5a)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Bildunterschrift konnte nicht gespeichert werden."
+          }
+        }
+      }
+    },
+    "AI models on this %@ can look through your photos. Your photos aren’t sent anywhere for this." : {
+      "comment" : "Photos iOS: Settings",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KI-Modelle auf diesem %@ können deine Fotos durchsehen. Deine Fotos werden dafür nirgendwohin gesendet."
+          }
+        }
+      }
+    },
+    "Download, check or remove the AI models" : {
+      "comment" : "Photos iOS: shared Kotlin copy, worded by PhotosWords",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KI-Modelle laden, prüfen oder entfernen"
+          }
+        }
+      }
+    },
+    "Objects and scenes" : {
+      "comment" : "Photos iOS: Settings",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Objekte und Szenen"
+          }
+        }
+      }
+    },
+    "On-device recognition" : {
+      "comment" : "Photos iOS: Settings",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erkennung auf diesem Gerät"
+          }
+        }
+      }
+    },
+    "Text in photos" : {
+      "comment" : "Photos iOS: Settings",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Text in Fotos"
+          }
+        }
+      }
+    },
+    "By what’s in them" : {
+      "comment" : "Photos iOS: the first-run setup sheet (OB-3b)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nach dem, was darauf ist"
+          }
+        }
+      }
+    },
+    "By the words in them" : {
+      "comment" : "Photos iOS: the first-run setup sheet (OB-3b)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nach den Wörtern darin"
+          }
+        }
+      }
+    },
+    "Pets" : {
+      "comment" : "Photos iOS: the first-run setup sheet (OB-3b)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Haustiere"
+          }
+        }
+      }
+    },
+    "Search for things like “beach” or “red car”." : {
+      "comment" : "Photos iOS: the first-run setup sheet (OB-3b)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suche zum Beispiel nach „Strand“ oder „rotes Auto“."
+          }
+        }
+      }
+    },
+    "Signs, receipts and screenshots." : {
+      "comment" : "Photos iOS: the first-run setup sheet (OB-3b)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schilder, Belege und Screenshots."
+          }
+        }
+      }
+    },
+    "Groups photos of the same person. Face data stays on this %@; only names sync. Off deletes it." : {
+      "comment" : "Photos iOS: the first-run setup sheet (OB-3b)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gruppiert Fotos derselben Person. Gesichtsdaten bleiben auf diesem %@, nur Namen werden synchronisiert. Ausschalten löscht sie."
+          }
+        }
+      }
+    },
+    "Groups your cats and dogs so you can name them." : {
+      "comment" : "Photos iOS: the first-run setup sheet (OB-3b)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gruppiert deine Katzen und Hunde, damit du sie benennen kannst."
+          }
+        }
+      }
+    },
+    "No download" : {
+      "comment" : "Photos iOS: the first-run setup sheet (OB-3b)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kein Download"
+          }
+        }
+      }
+    },
+    "%lld MB" : {
+      "comment" : "Photos iOS: the first-run setup sheet (OB-3b)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld MB"
+          }
+        }
+      }
+    },
+    "Already downloaded" : {
+      "comment" : "Photos iOS: the first-run setup sheet (OB-3b)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bereits heruntergeladen"
+          }
+        }
+      }
+    },
+    "On for your other devices. Turn on here too?" : {
+      "comment" : "Photos iOS: the first-run setup sheet (OB-3b)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auf deinen anderen Geräten an. Auch hier einschalten?"
+          }
+        }
+      }
+    },
+    "Getting search ready" : {
+      "comment" : "Photos iOS: the first-run setup sheet (OB-3b)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suche wird vorbereitet"
+          }
+        }
+      }
+    },
+    "Reading the text in your photos" : {
+      "comment" : "Photos iOS: the first-run setup sheet (OB-3b)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Text in deinen Fotos wird gelesen"
+          }
+        }
+      }
+    },
+    "Finding people" : {
+      "comment" : "Photos iOS: the first-run setup sheet (OB-3b)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Personen werden gefunden"
+          }
+        }
+      }
+    },
+    "Finding pets" : {
+      "comment" : "Photos iOS: the first-run setup sheet (OB-3b)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Haustiere werden gefunden"
+          }
+        }
+      }
+    },
+    "Waiting" : {
+      "comment" : "Photos iOS: the first-run setup sheet (OB-3b)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wartet"
+          }
+        }
+      }
+    },
+    "%lld of %lld MB" : {
+      "comment" : "Photos iOS: the first-run setup sheet (OB-3b)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld von %2$lld MB"
+          }
+        }
+      }
+    },
+    "Preparing the model" : {
+      "comment" : "Photos iOS: the first-run setup sheet (OB-3b)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modell wird vorbereitet"
+          }
+        }
+      }
+    },
+    "Waiting: too warm or low on power" : {
+      "comment" : "Photos iOS: the first-run setup sheet (OB-3b)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wartet: zu warm oder zu wenig Akku"
+          }
+        }
+      }
+    },
+    "Paused" : {
+      "comment" : "Photos iOS: the first-run setup sheet (OB-3b)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pausiert"
+          }
+        }
+      }
+    },
+    "Couldn’t finish" : {
+      "comment" : "Photos iOS: the first-run setup sheet (OB-3b)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nicht abgeschlossen"
+          }
+        }
+      }
+    },
+    "Everything runs on this %@. You can change it later in Settings." : {
+      "comment" : "Photos iOS: the first-run setup sheet (OB-3b)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alles läuft auf diesem %@. Du kannst es später in den Einstellungen ändern."
+          }
+        }
+      }
+    },
+    "Find your photos" : {
+      "comment" : "Photos iOS: the first-run setup sheet (OB-3b)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fotos finden"
+          }
+        }
+      }
+    },
+    "Also use mobile data" : {
+      "comment" : "Photos iOS: the first-run setup sheet (OB-3b)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auch mobile Daten nutzen"
+          }
+        }
+      }
+    },
+    "Set up Photos" : {
+      "comment" : "Photos iOS: the first-run setup sheet (OB-3b)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fotos einrichten"
+          }
+        }
+      }
+    },
+    "Continue" : {
+      "comment" : "Photos iOS: the first-run setup sheet (OB-3b)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Weiter"
+          }
+        }
+      }
+    },
+    "Nothing to download" : {
+      "comment" : "Photos iOS: the first-run setup sheet (OB-3b)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nichts herunterzuladen"
+          }
+        }
+      }
+    },
+    "%lld MB to download" : {
+      "comment" : "Photos iOS: the first-run setup sheet (OB-3b)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld MB zum Herunterladen"
+          }
+        }
+      }
+    },
+    "%lld MB to download, waits for Wi-Fi" : {
+      "comment" : "Photos iOS: the first-run setup sheet (OB-3b)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld MB zum Herunterladen, wartet auf WLAN"
+          }
+        }
+      }
+    },
+    "Finish setting this up in Settings" : {
+      "comment" : "Photos iOS: the first-run setup sheet (OB-3b)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Richte das in den Einstellungen fertig ein"
+          }
+        }
+      }
+    },
+    "Open" : {
+      "comment" : "Photos iOS: the first-run setup sheet (OB-3b)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Öffnen"
+          }
+        }
+      }
+    },
+    "Dismiss" : {
+      "comment" : "Photos iOS: the first-run setup sheet (OB-3b)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schließen"
+          }
+        }
+      }
+    },
+    "Update this app to get everything. Some new changes from your other devices will appear after the update, and that data can't be changed on this device until then. Everything already here is safe." : {
+      "comment" : "Sync strip (ios-storage RealmStorageBanner)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktualisiere diese App, um alles zu erhalten. Einige neue Änderungen von deinen anderen Geräten erscheinen nach dem Update, und bis dahin lassen sich diese Daten auf diesem Gerät nicht ändern. Alles, was bereits hier ist, ist sicher."
+          }
+        }
+      }
+    },
+    "Update this app to keep syncing. Your other devices use a newer version of Tenshu, so their latest changes aren't arriving on this device. Everything already here is safe." : {
+      "comment" : "Sync strip (ios-storage RealmStorageBanner)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktualisiere diese App, um weiter zu synchronisieren. Deine anderen Geräte nutzen eine neuere Version von Tenshu, daher kommen ihre neuesten Änderungen auf diesem Gerät nicht an. Alles, was bereits hier ist, ist sicher."
           }
         }
       }

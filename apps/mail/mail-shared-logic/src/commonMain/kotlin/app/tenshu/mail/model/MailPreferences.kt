@@ -20,6 +20,19 @@ object MailPreferences {
     )
 
     /**
+     * The addresses the user registered to receive internet mail at, lower-cased
+     * (`docs/proposals/mail-private-email-service.md` §3.10 *The inbox*). For listing only: which
+     * address reaches which inbox is the registry's, on the mail server. ⚠ An address stays listed
+     * once registered; nothing takes it off the registry yet. `REALM`-scoped and one row.
+     */
+    val ReceivingAddresses = Preference(
+        id = "mail.addresses.receiving",
+        scope = PreferenceScope.REALM,
+        default = emptyList<String>(),
+        adapter = StringListAdapter,
+    )
+
+    /**
      * The contacts whose messages load their remote images without asking, by contact key
      * fingerprint (§3.9 *Showing an HTML body*).
      *

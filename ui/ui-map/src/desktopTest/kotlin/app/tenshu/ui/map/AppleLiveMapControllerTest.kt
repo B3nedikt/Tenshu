@@ -126,16 +126,56 @@ class AppleLiveMapControllerTest {
         assertTrue(port.created.isEmpty())
     }
 
+    /** A map that did not load is removed and made again after a wait, as the places map's is. */
     @Test
-    fun aNativeFailureRemovesTheViewAndStaysFailed() {
+    fun aMapThatDidNotLoadIsMadeAgainAfterAWait() {
         val port = FakePort()
-        val controller = AppleLiveMapController(port)
+        var now = 0L
+        val controller = AppleLiveMapController(port, nowMs = { now })
         controller.sync(inputs())
         port.failedIds += 1L
         controller.sync(inputs())
         controller.sync(inputs())
-        assertTrue(controller.failed)
+        assertFalse(controller.failed)
+        assertTrue(controller.retrying)
         assertEquals(listOf(1L), port.destroyed)
+        assertEquals(listOf(1L), port.created, "no new view before the wait is over")
+
+        now = AppleMapRetry.DELAYS_MS.first()
+        controller.sync(inputs())
+        assertEquals(listOf(1L, 2L), port.created)
+        assertFalse(controller.retrying)
+    }
+
+    /** ⚠⚠ Bounded: never a loop against Apple. */
+    @Test
+    fun afterTheLastTryANativeFailureStaysFailed() {
+        val port = FakePort()
+        var now = 0L
+        val controller = AppleLiveMapController(port, nowMs = { now })
+        controller.sync(inputs())
+        repeat(AppleMapRetry.DELAYS_MS.size + 3) {
+            port.failedIds += port.created
+            controller.sync(inputs())
+            now += AppleMapRetry.DELAYS_MS.last()
+            controller.sync(inputs())
+        }
+        assertTrue(controller.failed)
+        assertEquals(1 + AppleMapRetry.DELAYS_MS.size, port.created.size)
+        assertEquals(port.created, port.destroyed)
+    }
+
+    /** Revoking while a failed map waits for its next try leaves nothing to come back. */
+    @Test
+    fun revokingWhileWaitingMakesNoView() {
+        val port = FakePort()
+        var now = 0L
+        val controller = AppleLiveMapController(port, nowMs = { now })
+        controller.sync(inputs())
+        port.failedIds += 1L
+        controller.sync(inputs())
+        now = AppleMapRetry.DELAYS_MS.last()
+        controller.sync(inputs(elected = false))
         assertEquals(listOf(1L), port.created)
     }
 

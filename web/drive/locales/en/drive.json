@@ -211,9 +211,11 @@
   "download": {
     "failedKind": "Couldn't download this file ({kind}).",
     "notHere": "This file's contents aren't on this device yet.",
-    "saveDialog": "Could not open the save dialog.",
     "failed": "Couldn't download this file.",
-    "fileFailed": "Couldn't download “{name}” ({kind})."
+    "fileFailed": "Couldn't download “{name}” ({kind}).",
+    "archiveFailed": "Couldn't make the download. Nothing was saved.",
+    "archiveTooLarge": "That is too much for one download (4 GB at most). Choose fewer files.",
+    "archivePartial": "Downloaded {saved}. Not included: {failed}."
   },
   "preview": {
     "openFailed": "Couldn't open “{name}”.",
@@ -233,7 +235,7 @@
   },
   "shares": {
     "empty": "You haven’t shared anything yet.",
-    "revokeFailed": "Couldn't revoke this link.",
+    "revokeFailed": "Couldn't revoke this link, so it may still work. Check your connection and try again.",
     "revokeTitle": "Revoke link",
     "revoke": "Revoke",
     "revokeMessage": "Revoke the share link for “{name}”? Anyone holding the link will lose access.",

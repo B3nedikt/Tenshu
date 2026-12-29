@@ -41,6 +41,8 @@ include(":basemap-core")
 include(":vector-tile")
 include(":takeout-import")
 include(":zip-archive")
+// Which country a coordinate is in, offline (photos-places-map.md PS-2).
+include(":country-lookup")
 include(":inference-service")
 include(":inference-service-client")
 include(":inference-service-common")
@@ -275,16 +277,28 @@ include(":commerce-service")
 // database so mail load and mail deploys never touch sync (mail-private-email-service.md §3.5).
 // ⚠ `:mail-server`, not `:mail-service`: that name is kept for the client-side feature service.
 include(":mail-server")
-// The Mail app. ⚠ Desktop only for now: no Android or iOS shell, and it is in no release build.
+// The M1a test edge: seals `.eml` files and appends them to a mail server's inbox, as the mail
+// edge will, with no SMTP (mail-private-email-service.md §3.10 *Build order*). A dev tool.
+include(":mail-test-edge")
+// The mail edge: the SMTP server behind Postfix's before-queue proxy filter, which checks recipients,
+// asks rspamd, seals each message per recipient and batch-commits it (mail-private-email-service.md
+// §3.10 *M1b-2 as built*). Runs on the edge box (M1b-4).
+include(":mail-edge")
+// The Mail app: desktop and Android (internal), plus the iOS shell `ios/mail-ios` over
+// `:tenshu-sdk-ios-mail`. ⚠ In no release build (mail-private-email-service.md §9 *No release work
+// until parity*).
 include(":mail-shared-logic")
 include(":mail-shared-ui")
 include(":mail-desktop")
+include(":mail-android")
 include(":tenshu-sdk-js")
 // Per-app iOS frameworks (`docs/proposals/ios-per-app-frameworks.md`): the app-agnostic core every
 // app framework exports, and the region stager the map-drawing apps share. Each iOS app links its
 // own `:tenshu-sdk-ios-<app>`; the old shared umbrella `:tenshu-sdk-ios` was removed in P5.
 include(":tenshu-sdk-ios-core")
 include(":tenshu-sdk-ios-region")
+// The photo-library backup's iPhone half, linked by the Drive and Photos frameworks.
+include(":tenshu-sdk-ios-backup")
 // Control's own framework — the P2 pilot.
 include(":tenshu-sdk-ios-control")
 // Drive's own framework — P3.
@@ -298,6 +312,8 @@ include(":tenshu-sdk-ios-maps")
 include(":tenshu-sdk-ios-photos")
 include(":tenshu-sdk-ios-timeline")
 include(":tenshu-sdk-ios-fit")
+// Mail's own framework (mail-private-email-service.md §3.9 *The iOS app*); dev builds only.
+include(":tenshu-sdk-ios-mail")
 // IN-3m-iOS: the Core ML measurement harness. Never shipped, in no gate; its own XCFramework.
 include(":inference-harness-ios")
 include(":system-test-utils")

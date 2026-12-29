@@ -2,6 +2,7 @@ package app.tenshu.control.ui.screens.recovery
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,6 +24,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import app.tenshu.control.shared.resources.Res
@@ -34,7 +37,8 @@ import org.tenshu.core.common.util.BIP39_ENGLISH_WORDLIST
 /**
  * 24-field mnemonic input for §7.1 / §4b.4 per
  * `docs/proposals/control-onboarding-ux.md`. Renders the user's recovery
- * phrase as a [columns]-column grid of numbered text fields, each
+ * phrase as a grid of numbered text fields ([columns] wide, or two/four by
+ * [mnemonicGridColumns] when it is `null`), each
  * validated against the BIP-39 English wordlist on edit. Invalid words
  * surface as the field's error state without blocking entry — the
  * caller decides when to gate Recover.
@@ -54,47 +58,59 @@ fun MnemonicGrid(
     words: List<String>,
     onWordChange: (Int, String) -> Unit,
     modifier: Modifier = Modifier,
-    columns: Int = DEFAULT_COLUMNS,
+    columns: Int? = null,
     wordCount: Int = MNEMONIC_WORD_COUNT,
 ) {
     @Suppress("DEPRECATION")
     val clipboardManager = LocalClipboardManager.current
-    val rows = (wordCount + columns - 1) / columns
-    Column(modifier = modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End,
-        ) {
-            TextButton(onClick = {
-                val text = clipboardManager.getText()?.text ?: return@TextButton
-                pasteAcross(text, wordCount).forEachIndexed { i, w -> onWordChange(i, w) }
-            }) {
-                Text(stringResource(Res.string.mnemonic_grid_paste))
-            }
-        }
-        Spacer(modifier = Modifier.height(4.dp))
-        for (row in 0 until rows) {
+    val fontScale = LocalDensity.current.fontScale
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val columnCount = columns ?: mnemonicGridColumns(maxWidth, fontScale)
+        val rows = (wordCount + columnCount - 1) / columnCount
+        Column(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.End,
             ) {
-                for (col in 0 until columns) {
-                    val index = row * columns + col
-                    Box(modifier = Modifier.widthIn(min = 0.dp).weight(1f)) {
-                        if (index < wordCount) {
-                            WordInput(
-                                index = index,
-                                value = words.getOrNull(index).orEmpty(),
-                                onChange = { onWordChange(index, it) },
-                            )
+                TextButton(onClick = {
+                    val text = clipboardManager.getText()?.text ?: return@TextButton
+                    pasteAcross(text, wordCount).forEachIndexed { i, w -> onWordChange(i, w) }
+                }) {
+                    Text(stringResource(Res.string.mnemonic_grid_paste))
+                }
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            for (row in 0 until rows) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    for (col in 0 until columnCount) {
+                        val index = row * columnCount + col
+                        Box(modifier = Modifier.widthIn(min = 0.dp).weight(1f)) {
+                            if (index < wordCount) {
+                                WordInput(
+                                    index = index,
+                                    value = words.getOrNull(index).orEmpty(),
+                                    onChange = { onWordChange(index, it) },
+                                )
+                            }
                         }
                     }
                 }
+                Spacer(modifier = Modifier.height(8.dp))
             }
-            Spacer(modifier = Modifier.height(8.dp))
         }
     }
 }
+
+/**
+ * Four entry columns where each field has room for a word at normal text, two in a narrow window
+ * (under 480 dp) or from font scale 1.5. Four fields across a phone leave each one too narrow to
+ * show its number and the word typed into it.
+ */
+internal fun mnemonicGridColumns(width: Dp, fontScale: Float): Int =
+    if (width < NARROW_GRID_WIDTH || fontScale >= LARGE_TEXT_FONT_SCALE) 2 else DEFAULT_COLUMNS
 
 /**
  * Single labelled mnemonic-word input. Lowercases on commit, marks
@@ -148,4 +164,6 @@ internal fun pasteAcross(text: String, size: Int): List<String> {
 }
 
 private const val DEFAULT_COLUMNS = 4
+private val NARROW_GRID_WIDTH = 480.dp
+private const val LARGE_TEXT_FONT_SCALE = 1.5f
 private const val MNEMONIC_WORD_COUNT = 24

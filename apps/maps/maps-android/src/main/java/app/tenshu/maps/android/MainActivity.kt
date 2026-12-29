@@ -14,7 +14,7 @@ import app.tenshu.ui.theme.TenshuTheme
 
 // Maps Android entry point (docs/proposals/maps-app.md §6 Ph0). ComponentActivity provides
 // ViewModelStore / SavedState / Lifecycle owners for free, so the shell is just
-// TenshuTheme { App(openTargets = this@MainActivity.openTargets.targets) }.
+// TenshuTheme { App(openTargets = this@MainActivity.openTargets.unhandledTargets) }.
 class MainActivity : ComponentActivity() {
 
     /**
@@ -47,7 +47,10 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) intent?.let(::readOpenTarget)
         setContent {
             TenshuTheme {
-                App()
+                // ⚠⚠ The whole receiving half: without it a cross-app open is delivered, the app comes
+                // forward, and nothing navigates (`control-cross-app-open.md` §5l.3, §5n). ⚠ Not
+                // `targets`: a rotation re-collects, and a replayed target would replace the stack again.
+                App(openTargets = this@MainActivity.openTargets.unhandledTargets)
             }
         }
     }

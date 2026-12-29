@@ -1272,6 +1272,12 @@ val coreCommonModule = tModule {
     // both sides of every transport parse them — the wire-registration gap
     // (in-process tests pass live objects and never hit the BinaryParser) is
     // covered by SchemaVersioningWireTest's serialize→parse round-trips.
+    // Serialized into a byte field of every block stamp and of the synced `DeviceSchemaVersion`
+    // and `RealmSchemaEpoch` rows, where the walk cannot follow them, and parsed by every other
+    // device: the fence itself reads them.
+    registerPeerPayload(VersionVector.ID)
+    registerPeerPayload(ServiceVersion.ID)
+
     composite(
         interfaceClass = ServiceVersion::class,
         dataSchema = ServiceVersion.Schema,

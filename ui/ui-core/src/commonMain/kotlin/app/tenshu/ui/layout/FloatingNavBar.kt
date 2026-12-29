@@ -20,8 +20,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * How [AdaptiveNavScaffold] draws its chrome in [WindowWidthSizeClass.Compact]. Wider classes
- * always get the rail; this only chooses what a phone sees.
+ * How [AdaptiveNavScaffold] draws its chrome where it is at the bottom ([usesBottomNavigation]: a
+ * phone, either way up). Every other window gets the rail; this only chooses what a phone sees.
  */
 enum class CompactNavStyle {
     /** The full-width M3 `NavigationBar`, docked to the bottom edge. The default. */

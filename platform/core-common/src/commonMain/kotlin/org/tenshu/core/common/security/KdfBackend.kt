@@ -10,9 +10,8 @@ package org.tenshu.core.common.security
 //   - JVM (desktop + Android): BouncyCastle's `Argon2BytesGenerator` +
 //     `Argon2Parameters` (no extra dependency — `bcprov` is already on
 //     the JVM classpath for Ed25519/X25519/AEAD).
-//   - JS: `@noble/hashes/argon2`'s sync `argon2id`. Same package family
-//     as the other JS backends; no extra npm dependency (the `argon2`
-//     export ships in `@noble/hashes` 1.4+).
+//   - JS: `@noble/hashes/argon2.js`'s sync `argon2id`. Same package family
+//     as the other JS backends; no extra npm dependency.
 //   - iOS: libsodium via cinterop (`CryptoBackendsModule.ios.kt`), which
 //     produces bytes identical to the JVM and JS backends so an iOS client
 //     and a desktop/Android proxy interoperate over one wire format.

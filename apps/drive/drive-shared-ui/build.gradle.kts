@@ -23,7 +23,7 @@ kotlin {
 
     android {
         namespace = "app.tenshu.drive.shared"
-        compileSdk = 37
+        compileSdk { version = release(37) { minorApiLevel = 2 } }
         minSdk = 24
         androidResources {
             enable = true
@@ -167,6 +167,8 @@ kotlin {
                 implementation(project(":ui-test-utils"))
                 implementation(project(":core-test-utils"))
                 implementation(project(":viewmodel-test-utils"))
+                // `VideoWatermarkRowsTest` reads the backup rows through the real preference store.
+                implementation(project(":preference-service-test-utils"))
                 implementation(project(":control-shared"))
                 // The integration harness composes its proxy's operation factories by hand, and
                 // file search now reaches `photosLike` (`PictureSearchIntegrationTest`).
@@ -193,8 +195,11 @@ compose.resources {
     generateResClass = always
 }
 
-// The HEIC-through-WIC tests reach `:windows-helpers`' FFM, so they run on JDK 25 in `desktopFfmTest`,
+// The HEIC- and raw-through-WIC tests reach `:windows-helpers`' FFM, so they run on JDK 25 in `desktopFfmTest`,
 // which every `desktopTest` run finalises (gradle/ffm-tests.gradle.kts).
 extra["tenshu.ffmTest.base"] = "desktopTest"
-extra["tenshu.ffmTest.classes"] = listOf("app.tenshu.drive.ui.common.WicHeicDecodeDesktopTest")
+extra["tenshu.ffmTest.classes"] = listOf(
+    "app.tenshu.drive.ui.common.WicHeicDecodeDesktopTest",
+    "app.tenshu.drive.ui.common.WicRawDecodeDesktopTest",
+)
 apply(from = rootProject.file("gradle/ffm-tests.gradle.kts"))

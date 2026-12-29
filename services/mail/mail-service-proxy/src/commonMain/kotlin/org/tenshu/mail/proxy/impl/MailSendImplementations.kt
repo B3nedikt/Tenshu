@@ -9,11 +9,13 @@ import org.tenshu.core.common.proxy.executor.AsyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.OperationImplementationFactory
 import org.tenshu.core.common.proxy.executor.SyncOperationImplementation
 import org.tenshu.core.common.proxy.executor.read
+import org.tenshu.mail.MailAccount
 import org.tenshu.mail.MailAttachment
 import org.tenshu.mail.MailFolder
 import org.tenshu.mail.MailMessage
 import org.tenshu.mail.MailOutboxEntry
 import org.tenshu.mail.MailParty
+import org.tenshu.mail.MailSecurity
 import org.tenshu.mail.MailSyncResult
 import org.tenshu.mail.SendMailMessage
 import org.tenshu.mail.common.fitsInOneMessage
@@ -21,6 +23,7 @@ import org.tenshu.mail.isOwn
 import org.tenshu.mail.isUnsentDraft
 import org.tenshu.mail.parties
 import org.tenshu.mail.proxy.MailProxyComponents
+import org.tenshu.mail.proxy.smtp.SmtpClient
 import org.tenshu.mail.values
 
 /**
@@ -55,17 +58,32 @@ internal class SendMailMessageImplementation(
             throw sessionContext.invalid(param, InvalidParameter.Reasons.BAD_FORMAT)
         }
 
-        // ⚠ M0 delivers only to contacts named as TO. Cc, Bcc, Reply-To and internet addresses are
-        // refused, not dropped: a send that silently left someone off would be worse than none.
-        val parties = message.parties()
+        // From one of the user's accounts at another provider (§3.11 *Sending from an account*), or
+        // to Tenshu contacts.
+        val account = sessionContext.sendingAccountOf(message, param)
+        val parties = message.parties().filter { it.role != MailParty.Role.FROM }
         if (parties.isEmpty()) throw sessionContext.invalid(param, InvalidParameter.Reasons.EMPTY)
-        if (parties.any { it.role != MailParty.Role.TO || it.fingerprint.isEmpty() }) {
-            throw sessionContext.invalid(param, InvalidParameter.Reasons.OUT_OF_RANGE)
-        }
-        val recipients = parties.map { it.fingerprint }.distinct()
-        val contacts = MailContactDirectory(sessionContext)
-        if (recipients.any { contacts.byFingerprint(it) == null }) {
-            throw sessionContext.invalid(param, InvalidParameter.Reasons.NOT_READY)
+        val recipients = if (account != null) {
+            // ⚠ Internet addresses only, every one sendable as it is: To, Cc and Bcc go out, Reply-To
+            // is written in the header. A contact named by key has no address the account could use.
+            if (parties.none { it.role in SMTP_RECIPIENT_ROLES } ||
+                parties.any { it.fingerprint.isNotEmpty() || !SmtpClient.isSendable(it.address) || !it.isKnownRole }
+            ) {
+                throw sessionContext.invalid(param, InvalidParameter.Reasons.OUT_OF_RANGE)
+            }
+            listOf(MailOutboxEntry.forAccount(account.accountId.get()))
+        } else {
+            // ⚠ M0 delivers only to contacts named as TO. Cc, Bcc, Reply-To and internet addresses are
+            // refused, not dropped: a send that silently left someone off would be worse than none.
+            if (parties.any { it.role != MailParty.Role.TO || it.fingerprint.isEmpty() }) {
+                throw sessionContext.invalid(param, InvalidParameter.Reasons.OUT_OF_RANGE)
+            }
+            val fingerprints = parties.map { it.fingerprint }.distinct()
+            val contacts = MailContactDirectory(sessionContext)
+            if (fingerprints.any { contacts.byFingerprint(it) == null }) {
+                throw sessionContext.invalid(param, InvalidParameter.Reasons.NOT_READY)
+            }
+            fingerprints
         }
 
         // ⚠⚠ Every piece the draft names, or none: a set that has not finished syncing to this
@@ -82,17 +100,29 @@ internal class SendMailMessageImplementation(
         val sentAt = maxOf(now, 1L)
         fun sentOf(draft: MailMessage): MailMessage {
             val values = draft.values()
+            val sent = values.copy(
+                sentAtEpochMs = sentAt,
+                folder = MailFolder.SENT,
+                folderChangedAtEpochMs = advancedStamp(now, values.latestStateStamp()),
+            )
             return MailMessage.create(
                 sessionContext.context,
-                values.copy(
-                    sentAtEpochMs = sentAt,
-                    folder = MailFolder.SENT,
-                    folderChangedAtEpochMs = advancedStamp(now, values.latestStateStamp()),
-                ),
+                if (account == null) {
+                    sent
+                } else {
+                    // ⚠ Not end to end: the account's provider stores and reads it (§4). Its
+                    // `Message-ID` is fixed now, so a second try sends the same message, and the
+                    // server's copy of it is known when it is mirrored.
+                    sent.copy(
+                        security = MailSecurity.ofAccount(account.accountId.get()),
+                        internetMessageId = internetMessageIdFor(messageId, account.address.get()),
+                    )
+                },
             )
         }
         // Checked on the version as it is: a copy below carries the same body and attachments.
-        if (!sentOf(message).toEnvelope(pieces.attachments, pieces.body).fitsInOneMessage()) {
+        // ⚠ Only Tenshu mail is one sealed envelope; an account's server takes its own sizes.
+        if (account == null && !sentOf(message).toEnvelope(pieces.attachments, pieces.body).fitsInOneMessage()) {
             throw sessionContext.invalid(param, InvalidParameter.Reasons.OUT_OF_RANGE)
         }
 
@@ -131,6 +161,31 @@ internal class SendMailMessageImplementation(
     }
 }
 
+/** The roles an account's SMTP server sends to; Reply-To is only written in the header. */
+private val SMTP_RECIPIENT_ROLES = setOf(MailParty.Role.TO, MailParty.Role.CC, MailParty.Role.BCC)
+
+/**
+ * The account [message] is sent from, by its identity, or `null` for Tenshu mail. Throws
+ * `not-ready` for an identity that names no account that can send, rather than sending it as
+ * Tenshu mail.
+ */
+private fun SessionContext.sendingAccountOf(message: MailMessage, param: String): MailAccount? {
+    val identity = message.identity.get()
+    if (identity.isEmpty()) return null
+    return mailAccounts().firstOrNull { it.address.get().lowercase() == identity && it.canSend }
+        ?: throw invalid(param, InvalidParameter.Reasons.NOT_READY)
+}
+
+/**
+ * The `Message-ID` of [messageId] sent from [address], without angle brackets: the row's own id at
+ * the address's domain (RFC 5322 §3.6.4). ⚠ Only what the row id already is, so it names nothing new.
+ */
+internal fun internetMessageIdFor(messageId: String, address: String): String {
+    val local = messageId.filter { it.isLetterOrDigit() && it.code < 0x80 || it in "-._" }.ifEmpty { "tenshu" }
+    val domain = address.substringAfterLast('@').lowercase().filter { it.isLetterOrDigit() && it.code < 0x80 || it in "-." }
+    return "$local@${domain.ifEmpty { "localhost" }}"
+}
+
 /** Delivers what the outbox owes, then collects what has arrived. See [MailOutboxFlush], [MailCollector]. */
 internal class SyncMailImplementation(
     private val components: MailProxyComponents,
@@ -144,18 +199,25 @@ internal class SyncMailImplementation(
         caller: Any?,
         params: Map<String, Data>?,
     ): T {
-        fun result(send: MailOutboxFlush.Tally, collect: MailCollector.Tally, attachmentsFetched: Int = 0): T = MailSyncResult.create(
+        fun result(
+            send: MailOutboxFlush.Tally,
+            collect: MailCollector.Tally,
+            drain: MailInboxDrain.Tally = MailInboxDrain.Tally(),
+            attachmentsFetched: Int = 0,
+        ): T = MailSyncResult.create(
             context = sessionContext.context,
             delivered = send.delivered,
             // Counted from the store, after the run: what is owed now, whatever happened above.
             pending = sessionContext.outboxEntries().count { it.state.get() == MailOutboxEntry.State.PENDING },
             failed = send.failed,
-            received = collect.received,
+            received = collect.received + drain.received,
             rejected = collect.rejected,
-            deferred = collect.deferred,
+            deferred = collect.deferred + drain.deferred,
+            held = drain.held,
             attachmentsFetched = attachmentsFetched,
             sendOutcome = send.outcome,
-            collectOutcome = collect.outcome,
+            // The contacts' mailboxes first: both halves read the same server.
+            collectOutcome = if (collect.outcome != MailSyncResult.Outcome.COMPLETE) collect.outcome else drain.outcome,
         ) as T
 
         fun neither(outcome: String): T =
@@ -187,12 +249,19 @@ internal class SyncMailImplementation(
             // post) still collects.
             val send = MailOutboxFlush(sessionContext, components, transport, keyPair).run()
             val collect = MailCollector(sessionContext, components, transport, keyPair).run()
+            // The user's internet inbox (§3.10 *Draining*): after the contacts' mail, inside the
+            // exchange lock, so two runs on this device never drain the same header at once.
+            val inbox = MailInboxDrain(sessionContext, components, transport)
+            val drain = inbox.run()
             // After collecting, so the attachments of mail that arrived in this run are fetched in it.
             val fetch = components.attachmentTransfer(sessionContext, transport)?.fetchPending()
             sessionContext.removeSupersededAttachmentRows(components)
-            // What this run fetched from transit shares is the user's now: onto the content plane.
-            sessionContext.publishMailContent(components)
-            return result(send, collect, fetch?.fetched ?: 0)
+            // What this run fetched from transit shares, and drained from the inbox, is the user's
+            // now: onto the content plane.
+            sessionContext.publishMailContent(components, ackOwedFor = drain.owed.mapTo(HashSet()) { it.messageId })
+            // ⚠⚠ After the publish: the inbox deletes on ack and holds the only other copy.
+            inbox.ackOwed(drain)
+            return result(send, collect, drain, fetch?.fetched ?: 0)
         } finally {
             exchange?.unlock()
         }

@@ -43,6 +43,13 @@ interface TextExtractor {
      */
     val maxBytes: Int
 
+    /**
+     * Whether a file cut at [maxBytes] still gives its whole text: a reader of metadata that sits at
+     * the front of the file, such as a photo's caption. ⚠ `false` for every reader of a document's
+     * body, where a cut file's text is its start and is marked truncated.
+     */
+    val prefixIsWhole: Boolean get() = false
+
     /** Whether this extractor reads files called [fileName]. The **name**'s answer, as for images. */
     fun handles(fileName: String): Boolean
 
@@ -72,6 +79,10 @@ sealed interface TextExtraction {
      * @property mentionsNeedATotal its amounts count only when the rules find a total among them: an
      *   image's text is anything a camera saw, and only a receipt's amounts are money spent (CS5-D13).
      *   ⚠⚠ What withdrawing `TEXT_IN_IMAGES` deletes is found by this (`drive-content-search.md` CS5-D6).
+     * @property layerGiven the extractor says itself what goes in the file's text-layer slot, as
+     *   [layer], instead of the pass deriving it from [kind]: an image's caption
+     *   (`photos-embedded-captions.md` CAP-D4). ⚠ [layer] `null` with this set means *no layer*, so
+     *   nothing is published for a photo with no caption.
      */
     data class Text(
         val text: String,
@@ -79,6 +90,14 @@ sealed interface TextExtraction {
         val kind: TextKind? = null,
         val mentionText: String? = null,
         val mentionsNeedATotal: Boolean = false,
+        val layerGiven: Boolean = false,
+        val layer: String? = null,
+        /**
+         * [mentionText] was read from pixels, though it is given: the OCR text of a photo whose
+         * document text also holds its caption. ⚠⚠ Without it a given [mentionText] reads as a text
+         * layer's, and the pixel mark a `TEXT_IN_IMAGES` off deletes by (CS5-D6) is lost.
+         */
+        val mentionTextFromPixels: Boolean = false,
     ) : TextExtraction
 
     /** The bytes are not something this extractor can read. [reason] is for a log line. */
@@ -108,7 +127,8 @@ class TextExtractors(private val extractors: List<TextExtractor>) {
 
     companion object {
         /** What every platform reads, in common code: plain text and Office documents. */
-        val Default: TextExtractors = TextExtractors(listOf(PlainTextExtractor(), OfficeTextExtractor()))
+        val Default: TextExtractors =
+            TextExtractors(listOf(PlainTextExtractor(), OfficeTextExtractor(), EmbeddedCaptionTextExtractor()))
     }
 }
 
@@ -121,6 +141,11 @@ sealed interface IndexText {
         val truncated: Boolean,
         val mentionText: String? = null,
         val mentionsNeedATotal: Boolean = false,
+        /** [TextExtraction.Text.layerGiven]. */
+        val layerGiven: Boolean = false,
+        val layer: String? = null,
+        /** [TextExtraction.Text.mentionTextFromPixels]. */
+        val mentionTextFromPixels: Boolean = false,
     ) : IndexText
 
     /** The file's bytes are not on this device. ⚠ Never fetched: see [readAndExtract]. */
@@ -169,9 +194,14 @@ fun TextExtractor.readAndExtract(files: FileDatabase, filePath: String): IndexTe
             is TextExtraction.Text -> IndexText.Extracted(
                 extraction.text,
                 extraction.kind ?: kind,
-                extraction.truncated || cutShort,
+                // ⚠ A reader of front-of-file metadata has its whole answer in the prefix: a photo
+                // larger than its cap is not a truncated caption.
+                extraction.truncated || (cutShort && !prefixIsWhole),
                 extraction.mentionText,
                 extraction.mentionsNeedATotal,
+                extraction.layerGiven,
+                extraction.layer,
+                extraction.mentionTextFromPixels,
             )
             is TextExtraction.Failed -> IndexText.Failed(extraction.reason)
             // ⚠ `ReadFailed` is the pass's unstamped outcome: looked at again next time.

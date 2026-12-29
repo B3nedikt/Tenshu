@@ -148,7 +148,7 @@ class SyncLaneTest {
     // ---- tests -------------------------------------------------------------
 
     @Test
-    fun emittedBlocksCarryTheFullVersionVectorStamp() = runTest {
+    fun emittedBlocksCarryAVersionVectorStamp() = runTest {
         observer.openSyncLane("lane-stamp")
         save("stamp-a", 1L, laneId = "lane-stamp")
         observer.awaitEmitIdle()

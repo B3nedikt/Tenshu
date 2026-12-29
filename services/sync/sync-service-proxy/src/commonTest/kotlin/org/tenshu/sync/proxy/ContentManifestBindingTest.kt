@@ -1,5 +1,15 @@
 package org.tenshu.sync.proxy
 
+import org.tenshu.core.TResult
+import org.tenshu.sync.proxy.impl.OnDemandResolutionImpl
+import kotlin.test.assertIs
+import kotlin.test.assertFailsWith
+import org.tenshu.core.common.TENSHU_STORAGE_FORMAT_VERSION
+import org.tenshu.sync.common.BlockPayloadEnvelope
+import org.tenshu.sync.SchemaFenceStatus
+import org.tenshu.sync.aheadServices
+import org.tenshu.sync.ReadNeedsUpdateError
+import org.tenshu.core.TenshuException
 import kotlinx.coroutines.test.runTest
 import org.tenshu.core.Data
 import org.tenshu.core.common.SyntheticTestData
@@ -80,6 +90,7 @@ class ContentManifestBindingTest {
             sessionContext = proxy.sessionContext,
             syncManager = syncManager,
             cryptoManager = crypto,
+            schemaHold = SchemaHold(proxy.sessionContext),
             tombstoneRegistry = TombstoneRegistry(proxy.sessionContext, wireIdFor = WireIdResolver(syncManager)::ofOrNull),
             manifestApplier = FileContentManifestApplier(
                 syncManager = syncManager,
@@ -110,6 +121,17 @@ class ContentManifestBindingTest {
             observer.emitFileContent(entityA, propertyId, pathA)
             observer.emitFileContent(entityB, propertyId, pathB)
             processor.rememberEntity(entityA)
+        }
+
+        /** A's manifest as a newer build would have sealed it: the same bytes under a later format. */
+        fun putManifestOfAAhead() {
+            val ref = manifestContentRef(idA)
+            val key = syncManager.getDerivedKeys()!!.sharedIdentityKey
+            val opened = BlockPayloadEnvelope.open(crypto.decrypt(store.chunks.getValue(ref), key))!!
+            store.chunks[ref] = crypto.encrypt(
+                BlockPayloadEnvelope.seal(opened.payloadBytes, opened.stampBytes, TENSHU_STORAGE_FORMAT_VERSION + 1),
+                key,
+            )
         }
 
         fun swapManifests() {
@@ -204,5 +226,58 @@ class ContentManifestBindingTest {
         f.swapManifests()
 
         assertNull(f.processor.openContentStreamByContentId(idA, propertyId))
+    }
+
+    // ---- A manifest ahead of this build (`core-schema-fence-relaxation.md` §4.15) ----
+
+    @Test
+    fun aManifestAheadOfThisBuildSaysTheReadNeedsAnUpdate() = runTest {
+        val f = Fixture()
+        f.emitBoth()
+        f.putManifestOfAAhead()
+
+        val refused = assertFailsWith<TenshuException> { f.processor.resolveContentManifest(f.entityA, idA, propertyId) }
+
+        val error = assertIs<ReadNeedsUpdateError>(refused.error)
+        assertEquals(listOf(SchemaFenceStatus.CORE_SERVICE_ID), error.aheadServices())
+        assertNull(f.readerFiles.readBytes(pathA), "nothing of it is written")
+        assertEquals(emptyList(), f.repairs, "it is there, and waits: never repaired as if it were missing")
+    }
+
+    /** The resolver hands the reason to its caller as a failure. */
+    @Test
+    fun resolvingAPropertyWhoseManifestIsAheadFailsWithNeedsUpdate() = runTest {
+        val f = Fixture()
+        f.emitBoth()
+        f.putManifestOfAAhead()
+        val resolver = OnDemandResolutionImpl(
+            relay = MockSyncRelay(f.proxy.tContext),
+            syncProcessorHolder = SyncProcessorHolder().apply { processor = f.processor },
+        )
+
+        val result = resolver.resolve(f.proxy.sessionContext, f.entityA, propertyId, null)
+
+        assertIs<ReadNeedsUpdateError>(assertIs<TResult.Failure<*>>(result).error)
+    }
+
+    @Test
+    fun aStreamOverAManifestAheadOfThisBuildSaysSoToo() = runTest {
+        val f = Fixture()
+        f.emitBoth()
+        f.putManifestOfAAhead()
+
+        val refused = assertFailsWith<TenshuException> { f.processor.openContentStreamByContentId(idA, propertyId) }
+
+        assertIs<ReadNeedsUpdateError>(refused.error)
+    }
+
+    /** The sweep asks which chunks a content owns, and "cannot name them" stays its answer. */
+    @Test
+    fun chunkRefsOfAManifestAheadOfThisBuildCannotBeNamed() = runTest {
+        val f = Fixture()
+        f.emitBoth()
+        f.putManifestOfAAhead()
+
+        assertNull(f.processor.contentChunkRefs(idA))
     }
 }

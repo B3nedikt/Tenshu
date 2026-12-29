@@ -11,13 +11,15 @@ package org.tenshu.file.proxy
  * touches video — `drive-synced-thumbnails.md` §12.4), it adds nothing to the wire or the
  * `SchemaShapeBaseline`, and a test can hand the upload path a fake.
  *
- * `null` from a platform means *this device does not mint*, which is the normal case everywhere
- * but Android today (§4.4: the JVM has no frame decoder, iOS is M6, macOS is M7). ⚠ It is also the
- * normal case on Android for a clip the encoder cannot handle, an over-cap result after the one
- * retry, or a window too short to be a loop (§12.6) — the tile keeps its static poster, which is
- * today's behaviour for every video everywhere. Best-effort by contract: an implementation must
- * never throw out of [render]; the caller treats a throw as `null` anyway so that a thumbnail can
- * never fail an upload.
+ * A `null` renderer means *this device does not mint*: everywhere but Android and Windows today
+ * (§4.4, §17: iOS is M6, macOS M7, Linux has no frame decoder). A `null` *result* is a decline for
+ * this file — a clip the platform cannot decode, an over-cap result after the one retry, a window too
+ * short to be a loop (§12.6) — and the backfill keeps it; the tile keeps its static poster.
+ *
+ * ⚠⚠ A throw is **not** a decline: the minter records it as `Render.Failed`, which the backfill retries.
+ * That is the one way to say *not now* (out of time or memory, a codec stack still starting — the
+ * Windows renderer's `MotionNotNowException`), and an implementation must not use it for anything else.
+ * Nothing here can fail an upload either way: the minter catches both.
  *
  * Wired as an optional constructor argument defaulting to `null` — and with a silent failure
  * mode: omitting it on a production site compiles,
@@ -34,4 +36,14 @@ fun interface MotionThumbnailRenderer {
      * @return the muxed MP4, or `null` for "no motion class for this file".
      */
     fun render(videoBytes: ByteArray, maxBytes: Int): ByteArray?
+
+    /**
+     * The same clip made from the video stored at [storedPath], none of it held in memory: what a
+     * streamed upload asks, whatever the file's size. `null`, the default, for a renderer that
+     * takes an array only; the upload then reads the file whole where it is small enough to.
+     */
+    fun renderStored(storedPath: String, maxBytes: Int): ByteArray? = null
+
+    /** Whether [renderStored] is this renderer's to answer. */
+    val rendersStoredFiles: Boolean get() = false
 }

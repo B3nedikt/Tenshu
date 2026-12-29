@@ -99,9 +99,9 @@ import kotlinx.datetime.toInstant
 import kotlinx.datetime.todayIn
 import org.tenshu.core.TResult
 import org.tenshu.core.TString
+import org.tenshu.core.collection.list.filter
 import org.tenshu.core.collection.list.fields
 import org.tenshu.core.collection.list.search
-import org.tenshu.core.collection.list.searchAll
 import org.tenshu.core.inRange
 import org.tenshu.core.collection.list.flow
 import org.tenshu.core.collection.list.getAll
@@ -245,6 +245,7 @@ class FitProjectionRepository(
      * while silently receiving nothing.
      */
     schemaFence: StateFlow<List<String>>? = null,
+    schemaHold: StateFlow<List<String>>? = null,
     /**
      * Which binary owns this app's proxy — read from the proxy's own `RuntimeIdentity`
      * row, not assumed. ⚠ `null` means no host declared itself; the banner then reports the fence
@@ -352,6 +353,7 @@ class FitProjectionRepository(
         transportConnected = client.proxyConnected,
         schemaSkew = schemaSkew,
         schemaFence = schemaFence,
+        schemaHold = schemaHold,
         proxyHost = proxyHost,
         // ADR 0025: lets the shell say "Control isn't installed" instead of "open Control and unlock
         // it" — an instruction naming an app that is not on the device. `null` (desktop, every
@@ -1661,12 +1663,13 @@ class FitProjectionRepository(
      * chain. ⚠ Merging them truncates one consumer — tests whose fixtures are dated 2023 pin the
      * History half, which is what a real user with an old import would otherwise see.
      *
-     * ⚠ Does not fuse (a filter ahead of the sort disarms the peephole —
-     * `core-ordered-window-fusion.md` gate 2), the same trade [sampleInputsFor] takes.
+     * ⚠ A flat [filter], never `searchAll`: `filter · sortBy · take` fuses into one walk over thin
+     * rows (`core-ordered-window-fusion.md` §9, F4), while `searchAll` is a tree search that no
+     * fusion recognises, so Control would materialise and sort every workout in the window.
      */
     private fun buildAggregateWorkoutInputs(): Flow<ListLoadState<WorkoutInput>> =
         client.healthService.workouts
-            .searchAll<SvcWorkout> { start.inRange(coverageFromMs, COVERAGE_END_MS) }
+            .filter<SvcWorkout> { start.inRange(coverageFromMs, COVERAGE_END_MS) }
             .sortByDescending { start }
             // A ceiling against pathological data, NOT the coverage bound — ~3 workouts every day
             // for a year. Deliberately far above any real training load rather than tuned close to
@@ -1718,14 +1721,9 @@ class FitProjectionRepository(
      * would vanish behind daily heart rate. The predicate is what makes the window per-metric
      * and therefore correct.
      *
-     * ⚠ **This chain deliberately does NOT fuse**, unlike the workout and sleep windows.
-     * `core-ordered-window-fusion.md` §gate 2 is explicit: a filter ahead of the sort disarms
-     * the peephole ("no filter pushdown … same for any filtered sort"), so the proxy
-     * materialises this metric's rows and sorts them rather than streaming a bounded top-N.
-     * That is accepted knowingly — the cost that mattered was the **ship and the projection**
-     * (tens of thousands of rows over IPC, then mapped and re-sorted on the client), and both
-     * are bounded by the window. A filter-aware fused path is that document's own "separate,
-     * later peephole if ever needed".
+     * Fuses: `filter · sortBy · take` is the filter-aware window (`core-ordered-window-fusion.md`
+     * §9, F4), so the proxy streams a bounded top-N of this metric instead of materialising and
+     * sorting all of its rows. ⚠ Only as a flat [filter]; `searchAll` here fused nothing.
      *
      * ⚠ Not shared through [shared], unlike the other reads: sharing is keyed by nothing here —
      * there would be one stream per metric — and a mutable per-metric cache would need locking
@@ -1737,7 +1735,8 @@ class FitProjectionRepository(
         // of the same name would shadow one of the two things being compared.
         val wantedName = FitProjection.metricName(wanted)
         return client.healthService.healthSamples
-            .searchAll<SvcHealthSample> { metric equalTo wantedName }
+            // A flat filter, which fuses with the sort and window below (see [buildAggregateWorkoutInputs]).
+            .filter<SvcHealthSample> { metric equalTo wantedName }
             // Lambda field-selector, not the property overload — see [buildRecentWorkoutInputs]
             // for why the latter cannot round-trip.
             .sortByDescending { time }

@@ -3,7 +3,7 @@
 # Android PR smoke gate.
 #
 # Boots the emulator if no device is attached, builds + installs Control (the
-# proxy) and its clients (Drive, Maps, Home, Calendar, Timeline), launches them,
+# proxy) and its clients (Drive, Maps, Home, Calendar, Timeline, Mia, Photos, Mail), launches them,
 # and FAILS on any crash / ANR in our apps.
 #
 # It also launches and checks — but does NOT build — every *other* first-party
@@ -121,6 +121,15 @@ MIA_PKG="app.tenshu.mia.android"
 # be caught out of lockstep. The un-built canary set stays **Fit and Contacts** — non-empty, which
 # is the rule.
 PHOTOS_PKG="app.tenshu.photos.android"
+
+# ⚠ Mail joins the built set on the day its Android shell exists, following the Photos / Mia / HD-3
+# precedent: a Binder client, a manifest `<queries>` entry and a `ClientCallbackService`, all of
+# which fail SILENTLY (the app says Control cannot be reached). ⚠⚠ It is the one app here with no
+# Play key (`FirstPartySigning.UNLISTED_PACKAGES`): Control admits it only because both debug
+# builds share this machine's debug key, so an "unreachable Control" on launch here is a refused
+# caller first: Control's `ProxyService: Refused Binder caller` logcat line says so. Mail is internal and in no
+# release (`mail-private-email-service.md` §9). The un-built canary set stays **Fit and Contacts**.
+MAIL_PKG="app.tenshu.mail.android"
 
 # Let Gradle find the SDK without a local.properties (worktree-safe).
 export ANDROID_HOME="$SDK"
@@ -253,7 +262,7 @@ set +e
 ./gradlew --stacktrace \
   :control:installDebug :drive-android:installDebug :maps-android:installDebug \
   :home-android:installDebug :calendar-android:installDebug :timeline-android:installDebug \
-  :mia-android:installDebug :photos-android:installDebug 2>&1 | tee "$BUILD_LOG"
+  :mia-android:installDebug :photos-android:installDebug :mail-android:installDebug 2>&1 | tee "$BUILD_LOG"
 build_status=$?
 set -e
 if [ "$build_status" -ne 0 ]; then
@@ -325,13 +334,13 @@ launch_and_wait() {
 # are installed already, so they cost one launch each and no build.
 #
 # Discovered, not listed, so a new first-party app is covered the day it exists.
-BUILT_PKGS="$CONTROL_PKG $DRIVE_PKG $MAPS_PKG $HOME_PKG $CALENDAR_PKG $TIMELINE_PKG $MIA_PKG $PHOTOS_PKG"
+BUILT_PKGS="$CONTROL_PKG $DRIVE_PKG $MAPS_PKG $HOME_PKG $CALENDAR_PKG $TIMELINE_PKG $MIA_PKG $PHOTOS_PKG $MAIL_PKG"
 # `|| true` throughout: an empty result is the normal case on a clean emulator,
 # and a non-zero grep must not kill the run under `set -euo pipefail`.
 EXTRA_PKGS="$("$ADB" shell pm list packages 2>/dev/null | tr -d '\r' \
   | sed -n 's/^package://p' | grep '^app\.tenshu\.' \
   | grep -vxF -e "$CONTROL_PKG" -e "$DRIVE_PKG" -e "$MAPS_PKG" -e "$HOME_PKG" \
-             -e "$CALENDAR_PKG" -e "$TIMELINE_PKG" -e "$MIA_PKG" -e "$PHOTOS_PKG" \
+             -e "$CALENDAR_PKG" -e "$TIMELINE_PKG" -e "$MIA_PKG" -e "$PHOTOS_PKG" -e "$MAIL_PKG" \
   | sort || true)"
 ALL_PKGS="$BUILT_PKGS $EXTRA_PKGS"
 if [ -n "$EXTRA_PKGS" ]; then
@@ -411,7 +420,7 @@ else
 fi
 
 # 4.6 Schema announce (core-schema-evolution.md §6.5). Every client session must
-# announce its version vector and be admitted — the SchemaAnnouncer prints a
+# announce its API version vector and be admitted — the SchemaAnnouncer prints a
 # `TenshuSchemaAnnounce: <appId> admitted=<bool>` beacon (via println → the
 # `System.out` logcat tag) on every announce. A refused admission is a hard FAIL
 # (the reject-if-silent gate would refuse every subsequent op). A *missing*

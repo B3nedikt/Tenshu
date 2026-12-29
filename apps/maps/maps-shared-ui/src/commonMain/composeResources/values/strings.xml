@@ -46,6 +46,7 @@
     <string name="maps_regions_title">Offline regions</string>
     <string name="maps_regions_blurb">Download a region to use its map fully offline. Once downloaded, a region never talks to the network.</string>
     <string name="maps_region_get">Get</string>
+    <string name="maps_region_get_named">Get %1$s</string>
     <string name="maps_region_downloaded">Downloaded</string>
     <string name="maps_region_delete_cd">Delete region</string>
     <string name="maps_region_size_mb">%1$d MB</string>
@@ -144,4 +145,8 @@
     <string name="maps_fenced_update_both">This device is older than your other devices, so your places has stopped updating. Everything already here is safe.</string>
     <!-- No host published a RuntimeIdentity row: say what is true, name nothing. -->
     <string name="maps_fenced_update_unknown">This device is older than your other devices, so your places has stopped updating. Updating Tenshu on this device fixes it. Everything already here is safe.</string>
+    <string name="maps_held_update_both">Update Maps and Tenshu Control to get new places. New places from your other devices will appear after the update, and places can't be changed on this device until then. Everything already here is safe.</string>
+    <string name="maps_held_update_control">Update Tenshu Control to get new places. New places from your other devices will appear after the update, and places can't be changed on this device until then. Everything already here is safe.</string>
+    <string name="maps_held_update_this_app">Update Maps to get new places. New places from your other devices will appear after the update, and places can't be changed on this device until then. Everything already here is safe.</string>
+    <string name="maps_held_update_unknown">Update Tenshu on this device to get new places. New places from your other devices will appear after the update, and places can't be changed on this device until then. Everything already here is safe.</string>
 </resources>

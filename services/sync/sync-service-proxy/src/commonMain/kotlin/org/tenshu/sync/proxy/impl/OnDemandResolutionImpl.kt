@@ -1,5 +1,7 @@
 package org.tenshu.sync.proxy.impl
 
+import org.tenshu.core.TenshuException
+import org.tenshu.sync.ReadNeedsUpdateError
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
@@ -16,6 +18,7 @@ import org.tenshu.core.common.proxy.externalPropertyWriter
 import org.tenshu.core.entity.DataId
 import org.tenshu.sync.SyncBlock
 import org.tenshu.sync.common.SyncRelay
+import org.tenshu.sync.proxy.StreamingContentSession
 import org.tenshu.sync.proxy.ContentFetchProgressElement
 import org.tenshu.sync.proxy.ContentFetchProgressHolder
 import org.tenshu.sync.proxy.RealmRegistry
@@ -204,7 +207,13 @@ class OnDemandResolutionImpl(
             // ⚠ `propertyId` is threaded so content repair can re-emit the *same* property if the manifest
             // turns out to be missing. This is the only place that holds it alongside the entity,
             // which is why the repair hangs off this call rather than off the ingest path.
-            processor.resolveContentManifest(entityId, contentId, propertyId)
+            try {
+                processor.resolveContentManifest(entityId, contentId, propertyId)
+            } catch (e: TenshuException) {
+                // The manifest waits for an update: the caller is told why nothing arrived.
+                if (e.error !is ReadNeedsUpdateError) throw e
+                return TResult.Failure.create<Data?>(sessionContext.context, e.error)
+            }
             return TResult.Success.create<Data?>(
                 context = sessionContext.context,
                 value = null
@@ -225,8 +234,27 @@ class OnDemandResolutionImpl(
             // so only the opened file's chunks are pulled
             // (`docs/adr/0017-file-content-two-plane-channel.md` selective fetch).
             val blocks: TList<SyncBlock>? = result.value
+            var content = false
+            val ahead = HashSet<String>()
             blocks?.toList()?.forEach { block ->
-                processor.processSyncBlockAsync(block)
+                when (val outcome = processor.processSyncBlockAsync(block)) {
+                    is SyncProcessor.OnDemandOutcome.Content -> if (propertyId in outcome.propertyIds) content = true
+                    // ⚠ Only a block bound to this entity counts: its envelope says so, and a
+                    // block of another entity says nothing about why this one has no content.
+                    is SyncProcessor.OnDemandOutcome.Ahead ->
+                        if (block.targetEntityIdHash?.get() == wireId) ahead += outcome.services
+                    SyncProcessor.OnDemandOutcome.Other -> Unit
+                }
+            }
+            // Nothing readable arrived for this property, and a block of this entity is ahead:
+            // the caller is told the read needs an update. ⚠ An ahead block is not parsed, so
+            // it cannot be told whether it held the property; when the property's content
+            // arrived beside it, the read succeeded.
+            if (!content && ahead.isNotEmpty()) {
+                return TResult.Failure.create<Data?>(
+                    sessionContext.context,
+                    ReadNeedsUpdateError.create(sessionContext.context, ahead),
+                )
             }
         }
 
@@ -282,7 +310,7 @@ class OnDemandResolutionImpl(
             processor.openContentStream(blocks, propertyId, wireId)
         } ?: return null
         // An empty file is never read, so its one empty chunk is taken now, while the relay is here, to keep its copy.
-        session.takeEmptyFile()
+        (session as? StreamingContentSession)?.takeEmptyFile()
         val handle = contentStreams.open(session)
         return ContentStreamOpening(handle = handle, totalSize = session.totalSize)
     }

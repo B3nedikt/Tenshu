@@ -101,6 +101,8 @@
     "error_invalid_caller": "Diese App darf das nicht.",
     "error_unannounced_session": "Tenshu muss sich neu verbinden. Bitte versuche es erneut.",
     "error_unsupported_operation": "Diese Version unterstützt das noch nicht.",
+    "error_service_held": "Das lässt sich hier erst ändern, wenn Tenshu aktualisiert wurde. Ein anderes deiner Geräte hat es mit einer neueren Version gespeichert. Lade die Seite neu, das kann helfen.",
+    "error_read_needs_update": "Das wurde mit einer neueren Version von Tenshu gespeichert. Lade die Seite neu, das kann helfen.",
     "error_timeline_place_not_found": "Dieser Ort ist nicht mehr verfügbar.",
     "error_timeline_blank_name": "Gib einen Namen ein.",
     "error_timeline_source_silent": "Deine Orte haben noch nicht geantwortet. Sie können noch kommen – versuche es gleich erneut.",

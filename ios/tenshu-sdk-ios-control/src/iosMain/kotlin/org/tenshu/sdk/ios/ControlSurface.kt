@@ -28,12 +28,15 @@ import app.tenshu.control.di.buildProxyModule
 import app.tenshu.control.di.closeProxyGraph
 import app.tenshu.control.di.proxyGraphJob
 import org.koin.core.module.Module
+import app.tenshu.control.data.JoinedFolderLeaver
 import app.tenshu.control.data.PublisherClient
+import app.tenshu.control.data.TenshuJoinedFolderLeaver
 import app.tenshu.control.epc.EpcPairingHost
 import app.tenshu.control.sync.HostPairingMonitor
 import app.tenshu.control.ui.screens.apps.AppsViewModel
 import app.tenshu.control.ui.screens.data.DataViewModel
 import app.tenshu.control.ui.screens.home.HomeScreenViewModel
+import app.tenshu.control.ui.screens.home.SignInEndedViewModel
 import app.tenshu.control.ui.screens.locked.LockedError
 import app.tenshu.control.ui.screens.locked.LockedUiState
 import app.tenshu.control.ui.screens.locked.LockedViewModel
@@ -48,7 +51,12 @@ import app.tenshu.control.ui.screens.recovery.RecoveryViewModel
 import app.tenshu.control.ui.screens.settings.SettingsViewModel
 import app.tenshu.control.ui.screens.services.FreeAccountSignupStep
 import app.tenshu.control.ui.screens.services.FreeAccountSignupUiState
+import app.tenshu.control.ui.screens.services.AccountDeletionError
+import app.tenshu.control.ui.screens.services.AccountDeletionStep
+import app.tenshu.control.ui.screens.services.AccountDeletionUiState
+import app.tenshu.control.ui.screens.services.AccountDeletionViewModel
 import app.tenshu.control.ui.screens.services.FreeAccountSignupViewModel
+import app.tenshu.control.ui.screens.services.SharedFolderExit
 import app.tenshu.control.data.MockShareManager
 import app.tenshu.control.data.ShareManager
 import app.tenshu.control.notifications.MockPendingRequestsRepository
@@ -94,6 +102,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import org.koin.core.Koin
+import org.tenshu.sync.proxy.SyncHealthHolder
 import org.tenshu.core.common.proxy.ClientRegistry
 import org.tenshu.core.common.proxy.SessionContext
 import org.koin.dsl.koinApplication
@@ -148,6 +157,9 @@ object ControlSurface {
     private var installedShareManager: ShareManager = NotConnectedShareManager()
     private var installedPendingRequests: PendingRequestsRepository = NotConnectedPendingRequestsRepository()
     private var installedPublisherClient: PublisherClient = NotConnectedPublisherClient()
+
+    /** ⚠ Not connected says "could not check", never "left": an empty success would hide folders still joined. */
+    private var installedJoinedFolders: JoinedFolderLeaver = NOT_CONNECTED_JOINED_FOLDERS
 
     // Retains the real proxy runtime's Koin. Its lazily-resolved singletons capture the
     // owning scope — the AsyncTaskExecutor's session-context delegate resolves more `get()`s on
@@ -258,6 +270,7 @@ object ControlSurface {
         // `ControlIosApp.init`, where a Koin container plus a Keychain read is real work — and real
         // failure surface — on a path whose whole job is to draw a screen.
         installedPublisherClient = MockPublisherClient(InMemorySecureStorageDelegate())
+        installedJoinedFolders = NOT_CONNECTED_JOINED_FOLDERS
         installedHostPairingMonitor = null
         installedEpcPairingHost = null
         realRuntimeKoin = null
@@ -306,6 +319,8 @@ object ControlSurface {
             koin.get(),
             foreignIdentity = { hasResidentIdentity() && !koin.get<SyncManager>().isEnabled() },
             claim = ::takeStandaloneClaim,
+            ownSchemaFence = koin.getOrNull<SyncHealthHolder>()?.observeSchemaFence(),
+            ownSchemaHold = koin.getOrNull<SyncHealthHolder>()?.observeSchemaHold(),
         )
         installedBiometricDelegate = koin.get()
         installedHostPairingMonitor = koin.get<HostPairingMonitor>()
@@ -331,6 +346,7 @@ object ControlSurface {
         // persisted session rehydrates once and feeds the entitlement clients' synchronous token
         // provider) — resolve it, never construct a second one.
         installedPublisherClient = koin.get()
+        installedJoinedFolders = TenshuJoinedFolderLeaver(client)
         // At a rebuild, the OS alerts over the new graph's feed, if the scene had started them
         // (B.16 (228)); never at the first install, where `startRequestAlerts` has not run.
         if (requestAlertsStarted) requestAlerts.start(installedPendingRequests.requests)
@@ -479,6 +495,12 @@ object ControlSurface {
     fun signInViewModel(): FreeAccountSignupViewModel =
         FreeAccountSignupViewModel(installedPublisherClient)
 
+    /** What may be bought from the App Store, and the hand-over of a purchase to commerce. */
+    fun storePlans(): StorePlans = StorePlans(installedPublisherClient)
+
+    /** Home's "sign in again" notice: the view model the Compose banner binds. */
+    fun signInEndedViewModel(): SignInEndedViewModel = SignInEndedViewModel(installedPublisherClient)
+
     /**
      * The step, flattened to a Swift-friendly key — the [genesisStepKey] treatment, so no
      * SKIE-bridged sealed class reaches SwiftUI (the `SyncDashboardView` discipline).
@@ -496,6 +518,43 @@ object ControlSurface {
      */
     fun signInCanVerify(state: FreeAccountSignupUiState): Boolean =
         !state.busy && state.code.length == FreeAccountSignupViewModel.OTP_LENGTH
+
+    // ---- Delete account --------------------------------------------------------------------
+
+    /**
+     * The Storage page's **Delete account** flow: the shared [AccountDeletionViewModel], so the iPhone asks for the
+     * same mailed code and the same acknowledgement as Android and desktop (`commerce-accounts-and-sessions.md` §9.7).
+     * A fresh instance per call, like [signInViewModel]: a typed code must not survive a cancelled screen.
+     */
+    fun accountDeletionViewModel(): AccountDeletionViewModel =
+        AccountDeletionViewModel(installedPublisherClient, installedJoinedFolders)
+
+    /** ⚠ Load-bearing strings: the Swift `switch` over them has a `default:` arm, so a renamed key draws nothing. */
+    fun accountDeletionStepKey(state: AccountDeletionUiState): String = when (state.step) {
+        AccountDeletionStep.Explain -> "explain"
+        AccountDeletionStep.EnterCode -> "code"
+        AccountDeletionStep.Deleted -> "deleted"
+    }
+
+    /** The kind of [AccountDeletionUiState.error], or null; `"message"` carries its text in [accountDeletionErrorText]. */
+    fun accountDeletionErrorKey(state: AccountDeletionUiState): String? = when (state.error) {
+        null -> null
+        AccountDeletionError.InvalidCode -> "code"
+        AccountDeletionError.SignInRequired -> "signIn"
+        AccountDeletionError.SignedOut -> "signedOut"
+        AccountDeletionError.Unavailable -> "unavailable"
+        is AccountDeletionError.Message -> "message"
+    }
+
+    fun accountDeletionErrorText(state: AccountDeletionUiState): String? =
+        (state.error as? AccountDeletionError.Message)?.text
+
+    /** What became of the folders shared with the account: `"left"`, `"someNotLeft"` or `"notChecked"`. */
+    fun accountDeletionSharedFoldersKey(state: AccountDeletionUiState): String = when (state.sharedFolders) {
+        SharedFolderExit.Left -> "left"
+        SharedFolderExit.SomeNotLeft -> "someNotLeft"
+        SharedFolderExit.NotChecked -> "notChecked"
+    }
 
     // ---- Shares ----------------------------------------------------------------------------
 
@@ -716,7 +775,9 @@ object ControlSurface {
 
     /** The new-user genesis view model (observe `uiState: StateFlow<NewUserUiState>`). */
     fun genesisViewModel(): NewUserViewModel =
-        NewUserViewModel(installedSyncRepository, installedBiometricDelegate)
+        // ⚠ No `syncFunded` here: the storage status is readable only once the realm exists, so the
+        // plan step itself watches it (`OnboardingPlanStep`) and passes the step when storage arrives.
+        NewUserViewModel(installedSyncRepository, installedBiometricDelegate, offerPlans = true)
 
     /** The recovery-from-phrase view model (observe `uiState: StateFlow<RecoveryUiState>`). */
     fun recoveryViewModel(): RecoveryViewModel = RecoveryViewModel(installedSyncRepository)
@@ -724,6 +785,7 @@ object ControlSurface {
     /** Stable key for the new-user step, so SwiftUI can `switch` without touching the sealed type. */
     fun genesisStepKey(state: NewUserUiState): String = when (state.step) {
         NewUserStep.SetupUnlock -> "setup"
+        NewUserStep.ChoosePlan -> "plan"
         NewUserStep.Bootstrapping -> "bootstrapping"
         NewUserStep.YoureSetUp -> "set_up"
         NewUserStep.Done -> "done"
@@ -1672,3 +1734,5 @@ internal class RequestAlerts(make: () -> PendingRequestAlerts) {
     /** Test seam: whether a collector runs. */
     internal val isRunning: Boolean get() = scope?.isActive == true
 }
+
+private val NOT_CONNECTED_JOINED_FOLDERS = JoinedFolderLeaver { JoinedFolderLeaver.Outcome(left = 0, notLeft = 0, couldNotList = true) }

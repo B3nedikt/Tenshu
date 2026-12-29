@@ -2,17 +2,22 @@
 # Tenshu Calendar support — store-presence-and-support-pages.md §4 (S6). First-draft copy.
 # Body format: support-pages/generate.ts (platform blocks, shot: slots, {source: …}).
 # Every feature claim follows store/calendar/claims.md (iOS) and the code it names: calendar-ios
-# for iPhone and iPad, calendar-shared-ui for Android. Calendar is not distributed on macOS or the
-# web yet, so it has no page there. Both platforms' slots resolve to the
-# published iPhone and Android phone captures (light, en).
+# for iPhone and iPad, calendar-shared-ui for Android and Windows (calendar-desktop, and
+# store/calendar/windows/ for the Microsoft Store listing it matches). Calendar is not distributed
+# on macOS or the web yet, so it has no page there. The iOS and Android slots resolve to the
+# published iPhone and Android phone captures (light, en); Windows slots are placeholders (no
+# Windows capture pipeline).
 # ⚠ Android does not read or copy the phone's own calendar (no READ_CALENDAR on master): do not
-# claim it until that work merges.
+# claim it until that work merges. Windows reads no other calendar either: *Copy from this Mac* is
+# macOS only (DesktopDeviceCalendars.kt). On Windows, Control's tray agent delivers the reminders as
+# scheduled toasts (desktop-windows-port.md §3.9 T2), and the MSIX associates .ics files with
+# Calendar (tenshu.msix.fileTypes).
 app: calendar
 name: Tenshu Calendar
 lang: en
 title: Tenshu Calendar support
 description: Help for Tenshu Calendar on {platform}: how to get started, how your events stay private, answers to common problems, and how to reach support.
-platforms: ios, android
+platforms: ios, android, windows
 defaultPlatform: ios
 ---
 
@@ -76,6 +81,36 @@ up Control first.
    your phone asks whether Tenshu Control may send notifications, allow it.
 :::
 
+::: windows
+1. **Install Tenshu Control** from the Microsoft Store, and open it. Control lives in the
+   notification area, next to the clock.
+   ![Tenshu Control's welcome window on Windows, with the buttons "Start fresh on this device", "I have Tenshu on another device" and "Recover from a recovery phrase"](shot:control/01-welcome)
+2. **Set up Control.** Click **Start fresh on this device**. Then open **Services** and pick a
+   storage plan, so your events can reach your other devices. Without one, your events stay on
+   this PC. Write down your recovery phrase when Control shows it, and keep it somewhere safe. If
+   you already use Tenshu on another device, choose **I have Tenshu on another device** instead,
+   so your events can reach this PC.
+   ![Tenshu Control's Services screen with the Free, Basic and Premium plans](shot:control/10-services)
+3. **Install Tenshu Calendar** from the Microsoft Store, and open it. Calendar connects to Control
+   on its own. If it says **Set up Tenshu Control**, finish step 2 first. Switch between
+   **Month**, **Week**, **Day** and **Agenda** at the top, and click **Today** to come back to
+   today.
+   ![Tenshu Calendar's month on Windows, with the selected day's events beside it](shot:01-month)
+4. **Add an event.** Click **+** (**New event**) at the top. Give it a title, a date and a time or
+   **All day**, and if you like a repeat, reminders, a calendar, a location and notes. Then click
+   **Save**. To change an event, click it. For a repeating event, you choose whether to change
+   only this one or all of them.
+   ![Creating an event in Tenshu Calendar: title, location, calendar, time, repeat and reminders](shot:04-new-event)
+5. **Organise your calendars.** Click **Manage calendars** in the sidebar; in a narrower window,
+   click the calendar icon at the top (**Calendars**) instead. Click **+** and choose **New
+   calendar** to add one with its own name and colour, or click a calendar to change it. The
+   checkbox beside a calendar shows or hides it on this PC. Click **⋮** beside a calendar for
+   **Make default** (the calendar new events go into), **Import or export…** and **Delete**.
+   ![Tenshu Calendar's list of calendars: Personal, Work, Family, Fitness and Travel in their colours](shot:05-calendars)
+6. **Get reminders.** Tenshu Control shows your event reminders as Windows notifications, even
+   when Calendar is closed. Calendar itself shows none.
+:::
+
 ### Subscribe to a calendar
 
 You can follow a calendar someone publishes on the web, such as public holidays or a team
@@ -96,6 +131,13 @@ address, then tap **Subscribe**. It updates about every 6 hours on Wi-Fi, and **
 events. **Unsubscribe** removes it.
 :::
 
+::: windows
+Open your calendars, click **+** and choose **Subscribe to a calendar**. Paste its address, then
+click **Subscribe**. Tenshu Control updates it about every 6 hours while it is running, but not
+over a metered connection, and **Refresh now** in its **⋮** menu updates it straight away.
+**Pause updates** stops it from updating and keeps its events. **Unsubscribe** removes it.
+:::
+
 Only addresses that start with https:// or webcal:// work. A subscribed calendar is a copy of
 its publisher's: each update replaces the events in it.
 
@@ -109,6 +151,11 @@ file again updates its events instead of adding them twice.
 ::: android
 You can also open an .ics file with Tenshu Calendar, or share one to it, and choose the calendar
 its events go into.
+:::
+
+::: windows
+You can also open an .ics file straight from File Explorer: right-click it, choose **Open with**,
+then **Tenshu Calendar**, and choose the calendar its events go into.
 :::
 
 ## How Tenshu Calendar keeps your events private {#privacy}
@@ -145,6 +192,14 @@ its events go into.
   {source: docs/sync/threat-model.md | Threat model, asset A5, calendar subscriptions: the fetch is Control's, never the app's}
 :::
 
+::: windows
+- **On Windows, Calendar does not read the other calendars on your PC.** It cannot copy from
+  Outlook or another calendar app; to bring events in, export them there as an .ics file and import
+  it.
+  {source: apps/calendar/calendar-shared-ui/src/desktopMain/kotlin/app/tenshu/calendar/ui/external/DesktopDeviceCalendars.kt | The desktop calendar reader is bound on macOS only, so Windows has nothing that reads another calendar}
+  {source: store/calendar/windows/en-US/description.txt | Calendar's Microsoft Store listing: Calendar does not read the other calendars on your PC}
+:::
+
 ## Common problems {#problems}
 
 ### Calendar asks you to set up Tenshu Control
@@ -167,6 +222,11 @@ steps in Tenshu Control, then return to Calendar.
 ::: android
 Calendar cannot load your events. Tap **Open Control** and check that Tenshu Control is installed
 and set up, then return to Calendar.
+:::
+
+::: windows
+Your events appear once Control is running again. Open Tenshu Control from the Start menu and
+check that it is set up, then return to Calendar.
 :::
 
 ::: ios
@@ -207,6 +267,24 @@ Calendar and Control on the same device have to be from matching versions to kee
 Update both from Google Play. Everything already on the device is safe.
 :::
 
+::: windows
+### Calendar says "Not syncing. This device has no storage plan"
+
+Your events are safe on this PC, but they cannot reach your other devices yet. Open Tenshu
+Control and pick a storage plan under **Services**. The free plan needs a verified email address.
+A redemption code works without one.
+
+### Calendar says "Storage full"
+
+Your events stay on this PC and nothing is deleted, but new changes can't sync. Free up space,
+or choose a larger plan in Tenshu Control under **Services**.
+
+### Calendar says it is newer or older than Tenshu Control
+
+Calendar and Control on the same PC have to be from matching versions to keep syncing. Update
+both from the Microsoft Store. Everything already on the PC is safe.
+:::
+
 ### I don't get reminders
 
 ::: ios
@@ -222,6 +300,16 @@ Tenshu Control shows your event reminders, not Calendar. Open your phone's **Set
 **Tenshu Control** under your apps, and check that its notifications are allowed.
 :::
 
+::: windows
+Tenshu Control shows your event reminders as Windows notifications, not Calendar. In Windows
+**Settings**, under **System**, open the notification settings and check that notifications are
+on, both overall and for **Tenshu Control**. Do not disturb also holds them back.
+
+Control sets up a reminder while it is running; Windows then shows it even if Control has quit
+since. A reminder for an event added on another device is set up once Control on this PC has
+received the event.
+:::
+
 Also check that the event has a reminder: edit it, and look under **Reminders**.
 
 ### A reminder says only "Reminder"
@@ -235,6 +323,11 @@ and turn the switch off.
 Check that it isn't paused: if its menu offers **Resume updates**, tap it. Then tap **Refresh
 now**. On Android, Calendar only updates on its own on Wi-Fi. If it still doesn't update, check that its
 address still opens in a web browser: the publisher may have moved or removed it.
+
+::: windows
+On Windows, Tenshu Control updates it on its own only while Control is running, and not over a
+metered connection.
+:::
 
 ### My other device doesn't show my events
 
@@ -262,6 +355,11 @@ how many it left out.
 ::: android
 - Android 7.0 or later.
 - Tenshu Control, installed and set up on the same device.
+:::
+
+::: windows
+- Windows 10 version 1809 or later, or Windows 11, on a 64-bit (x64) PC.
+- Tenshu Control, installed and set up on the same PC.
 :::
 
 - To sync between devices: a storage plan. The free plan has 5 GB.

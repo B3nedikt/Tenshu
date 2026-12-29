@@ -12,6 +12,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { useTranslation } from 'react-i18next'
+import { AFTER_PLAN_PATH } from '../../addDevice/addDevicePath'
 import { PRODUCT_BASIC, PRODUCT_FREE, PRODUCT_PREMIUM } from './commerceApi'
 import { usePublisherAccount, usePublisherClient } from './publisherContext'
 
@@ -92,12 +93,22 @@ export function CheckoutResultPage({
 
   if (activation.kind === 'active') {
     return (
-      <Shell title={t('services.checkoutResult.active.title')}>
+      <Shell title={t('services.checkoutResult.active.title')} services={false}>
         <p className="mt-3 text-sm text-text-2">
           {t('services.checkoutResult.active.body', {
             plan: PLAN_NAMES[activation.productId] ?? activation.productId,
           })}
         </p>
+        <div className="mt-6">
+          {/* To the devices; a realm that already has them goes on to Services from there. */}
+          <Link
+            to={AFTER_PLAN_PATH}
+            replace
+            className="inline-flex rounded-md bg-primary px-4 py-2 text-sm font-medium text-on-primary"
+          >
+            {t('services.checkoutResult.active.cta')}
+          </Link>
+        </div>
       </Shell>
     )
   }
@@ -116,11 +127,14 @@ export function CheckoutResultPage({
 function Shell({
   title,
   primary = true,
+  services = true,
   children,
 }: {
   readonly title: string
   /** False when the page has its own primary action and Services is the way out. */
   readonly primary?: boolean
+  /** False when the page's own action already leads onward. */
+  readonly services?: boolean
   readonly children: React.ReactNode
 }) {
   const { t } = useTranslation('control')
@@ -128,18 +142,20 @@ function Shell({
     <div className="mx-auto max-w-md">
       <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
       {children}
-      <div className="mt-6">
-        <Link
-          to="/control/services"
-          className={
-            primary
-              ? 'inline-flex rounded-md bg-primary px-4 py-2 text-sm font-medium text-on-primary'
-              : 'text-sm text-text-2 underline-offset-4 hover:underline'
-          }
-        >
-          {t('services.checkoutResult.backToServices')}
-        </Link>
-      </div>
+      {services && (
+        <div className="mt-6">
+          <Link
+            to="/control/services"
+            className={
+              primary
+                ? 'inline-flex rounded-md bg-primary px-4 py-2 text-sm font-medium text-on-primary'
+                : 'text-sm text-text-2 underline-offset-4 hover:underline'
+            }
+          >
+            {t('services.checkoutResult.backToServices')}
+          </Link>
+        </div>
+      )}
     </div>
   )
 }
