@@ -69,7 +69,7 @@ class ContentEdgeStore(
     private fun hasLiveEdge(ownerId: String, contentId: String): Boolean =
         registers.entries.any { it.key.ownerId == ownerId && it.value.contentId == contentId }
 
-    override fun removeHolders(ownerId: String, holderHashes: Collection<String>, at: HlcStamp): Int =
+    override fun removeHolders(ownerId: String, holderHashes: Collection<String>, at: HlcStamp, latestMs: Long): Int =
         synchronized(lock) {
             if (ownerId.isBlank()) return 0
             var cleared = 0
@@ -77,14 +77,16 @@ class ContentEdgeStore(
             for (holderHash in holderHashes.toSet()) {
                 if (holderHash.isBlank()) continue
                 val holder = HolderKey(ownerId, holderHash)
-                watermarks[holder] = maxOf(watermarks[holder] ?: at, at)
-                for ((key, register) in registers.entries.filter { it.key.ownerId == ownerId && it.key.holderHash == holderHash }) {
-                    if (register.stamp > at) continue
+                val held = registers.entries.filter { it.key.ownerId == ownerId && it.key.holderHash == holderHash }
+                val from = boundedRemoval(at, latestMs, held.map { it.value.stamp })
+                watermarks[holder] = maxOf(watermarks[holder] ?: from, from)
+                for ((key, register) in held) {
+                    if (register.stamp > from) continue
                     if (register.contentId != null) {
                         cleared++
                         lost += register.contentId
                     }
-                    registers[key] = ContentEdgeRegistry.Register(contentId = null, stamp = at)
+                    registers[key] = ContentEdgeRegistry.Register(contentId = null, stamp = from)
                 }
             }
             stampOneToZero(ownerId, lost)
@@ -120,9 +122,12 @@ class ContentEdgeStore(
         synchronized(lock) {
             unreferenced.entries
                 .filter { it.value <= cutoffMs }
-                .sortedWith(compareBy({ it.value }, { it.key.ownerId }, { it.key.contentId }))
+                .sortedWith(compareBy({ it.value }, { it.key.contentId }))
+                .groupBy { it.key.ownerId }.values
+                .flatMap { ofOwner -> ofOwner.mapIndexed { turn, row -> turn to row } }
+                .sortedWith(compareBy({ it.first }, { it.second.value }, { it.second.key.ownerId }))
                 .take(limit)
-                .map { ContentEdgeRegistry.Unreferenced(it.key.ownerId, it.key.contentId, it.value) }
+                .map { (_, row) -> ContentEdgeRegistry.Unreferenced(row.key.ownerId, row.key.contentId, row.value) }
         }
 
     override fun unreferencedCount(): Int = synchronized(lock) { unreferenced.size }
@@ -155,3 +160,17 @@ class ContentEdgeStore(
  */
 internal fun edgeWriteApplies(existing: HlcStamp?, watermark: HlcStamp?, stamp: HlcStamp): Boolean =
     (watermark == null || watermark < stamp) && (existing == null || stamp > existing)
+
+/**
+ * The stamp a removal at [at] acts at when it may not reach past [latestMs], shared by both stores like
+ * [edgeWriteApplies]: [at] itself up to there, else [latestMs] or the newest of the holder's own [registers] the
+ * removal covers, whichever is later.
+ *
+ * ⚠ The registers count because a realm whose clock one device once dragged ahead stamps everything ahead for good: cut at
+ * the relay's clock alone, its reaps would clear nothing and its deleted content would be kept, and charged, for years.
+ */
+internal fun boundedRemoval(at: HlcStamp, latestMs: Long, registers: List<HlcStamp>): HlcStamp {
+    if (at.physicalTime <= latestMs) return at
+    val latest = HlcStamp(physicalTime = latestMs, logicalCounter = 0L, deviceId = at.deviceId)
+    return registers.filter { it <= at }.maxOrNull()?.let { maxOf(it, latest) } ?: latest
+}

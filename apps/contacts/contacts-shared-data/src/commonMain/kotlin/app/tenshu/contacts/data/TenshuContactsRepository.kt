@@ -1,5 +1,6 @@
 package app.tenshu.contacts.data
 
+import kotlinx.coroutines.flow.onStart
 import app.tenshu.error.ErrorCopyKey
 import app.tenshu.error.errorCopyKey
 
@@ -113,14 +114,7 @@ class TenshuContactsRepository(
 ) : ContactsRepository {
 
     override fun contacts(): Flow<ListLoadState<Contact>> = resubscribing {
-        combine(
-            personRows(),
-            identityRows(),
-            sourceRows(),
-            avatarRows(),
-        ) { persons, identities, sources, avatars ->
-            joinedContacts(persons, identities, sources, avatars)
-        }
+        joinedContactsFlow(personRows(), identityRows(), sourceRows(), avatarRows())
     }.flowOn(Dispatchers.Default)
 
     /**
@@ -557,9 +551,23 @@ internal fun TError.completeHandshakeCopyKey(): ErrorCopyKey = when {
 /**
  * The address book from its four reads: [ListLoadState.Failed] if a person, key or record read
  * failed, because a join over a missing relation is not a smaller address book (a contact with its
- * keys missing reads as unverified). A failed **photo** read only leaves the photos out: a contact
- * without one already renders its monogram.
+ * keys missing reads as unverified). A failed or still-loading **photo** read only leaves the photos
+ * out: a contact without one already renders its monogram.
  */
+internal fun joinedContactsFlow(
+    persons: Flow<ListLoadState<Contact>>,
+    identities: Flow<ListLoadState<Pair<String, ContactIdentity>>>,
+    sources: Flow<ListLoadState<Pair<String, ContactDetails>>>,
+    avatars: Flow<ListLoadState<Pair<String, ByteArray>>>,
+): Flow<ListLoadState<Contact>> = combine(
+    persons,
+    identities,
+    sources,
+    // ⚠ Loading first: `combine` waits for every source's first value, and the photo read is the
+    // slowest, carrying every avatar's bytes. Without this the list waits for it anyway.
+    avatars.onStart { emit(ListLoadState.Loading) },
+) { p, i, s, a -> joinedContacts(p, i, s, a) }
+
 internal fun joinedContacts(
     persons: ListLoadState<Contact>,
     identities: ListLoadState<Pair<String, ContactIdentity>>,
@@ -567,10 +575,11 @@ internal fun joinedContacts(
     avatars: ListLoadState<Pair<String, ByteArray>>,
 ): ListLoadState<Contact> {
     val required = listOf(persons, identities, sources)
+    // ⚠ Photos still loading never hold the list back: their bytes are the slowest read here, and
+    // a contact without one renders its monogram until they arrive (`timeline-home-load-performance.md` §12).
     val photos = when (avatars) {
         is ListLoadState.Loaded -> avatars.items.toMap()
-        ListLoadState.Failed -> emptyMap()
-        ListLoadState.Loading -> return if (required.any { it is ListLoadState.Failed }) ListLoadState.Failed else ListLoadState.Loading
+        ListLoadState.Failed, ListLoadState.Loading -> emptyMap()
     }
     return when {
         required.any { it is ListLoadState.Failed } -> ListLoadState.Failed

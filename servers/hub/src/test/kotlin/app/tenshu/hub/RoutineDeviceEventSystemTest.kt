@@ -18,9 +18,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.jsonObject
 import org.koin.core.qualifier.named
 import org.koin.dsl.module
 import org.tenshu.core.TResult
@@ -35,7 +32,6 @@ import org.tenshu.routine.common.program.RoutineProgram
 import org.tenshu.routine.common.program.StateMatch
 import org.tenshu.routine.common.program.Trigger
 import org.tenshu.routine.proxy.MutableLocalDeviceEventSource
-import org.tenshu.routine.proxy.ObservedStateChange
 import org.tenshu.routine.proxy.RoutineEventHost
 import org.tenshu.sync.approvePairingOffer
 import org.tenshu.sync.client.syncService
@@ -108,7 +104,7 @@ class RoutineDeviceEventSystemTest {
                 runtime = runtime,
                 bridge = bridge,
                 publishGate = DeviceStatePublishGate(minIntervalMs = 400),
-                onDeviceEvent = { state, causedBy -> events.emit(state.toChange(causedBy)) },
+                onDeviceEvent = { state, causedBy -> events.emit(state.toRoutineEvent(causedBy, System.currentTimeMillis())) },
             )
             host.start()
 
@@ -154,29 +150,6 @@ class RoutineDeviceEventSystemTest {
             if (relayAlive) runCatching { system.shutdown() }
             dataRoot.deleteRecursively()
         }
-    }
-
-    /** Mirrors `Main.kt`'s emitter so the test covers the production mapping. */
-    private fun BridgeDeviceState.toChange(causedByCommandId: String) = ObservedStateChange(
-        deviceId = deviceId,
-        fields = buildMap {
-            put("online", online.toString())
-            powerOn?.let { put("power", if (it) "on" else "off") }
-            levelPercent?.let { put("levelPercent", it.toString()) }
-            temperatureDeciC?.let { put("temperatureDeciC", it.toString()) }
-            putAll(flattenExtras(extras))
-        },
-        freshAsOfEpochMs = System.currentTimeMillis(),
-        lastCommandId = causedByCommandId,
-    )
-
-    private fun flattenExtras(extras: String): Map<String, String> {
-        if (extras.isBlank()) return emptyMap()
-        return runCatching {
-            Json.parseToJsonElement(extras).jsonObject.mapValues { (_, value) ->
-                (value as? JsonPrimitive)?.content ?: value.toString()
-            }
-        }.getOrElse { emptyMap() }
     }
 
     private fun hubHasRoutine(runtime: HubRuntime): Boolean = runCatching {

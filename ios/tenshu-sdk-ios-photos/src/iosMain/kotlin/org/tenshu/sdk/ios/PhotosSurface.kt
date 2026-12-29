@@ -2,6 +2,10 @@
 
 package org.tenshu.sdk.ios
 
+import platform.Foundation.NSLocale
+import platform.Foundation.currentLocale
+import platform.Foundation.languageCode
+import platform.Foundation.countryCode
 import app.tenshu.control.ui.screens.models.ModelsRepository
 import app.tenshu.control.ui.screens.models.ModelsViewModel
 import app.tenshu.photos.data.AlbumsResult
@@ -12,6 +16,10 @@ import app.tenshu.photos.data.NotConnectedPhotosRepository
 import app.tenshu.photos.data.OffCallerPhotosRepository
 import app.tenshu.photos.data.PhotosRepository
 import app.tenshu.photos.data.heroPreviewRequestPx
+import app.tenshu.photos.export.DeviceGallery
+import app.tenshu.photos.export.GalleryItem
+import app.tenshu.photos.export.NoDeviceGallery
+import app.tenshu.photos.export.SaveToDevice
 import app.tenshu.photos.data.tilePreviewRequestPx
 import app.tenshu.photos.model.FaceCover
 import app.tenshu.photos.model.MotionTurn
@@ -32,11 +40,14 @@ import app.tenshu.photos.ui.screens.collections.CurrentRealm
 import app.tenshu.photos.ui.screens.collections.iosCollectionsSnapshotStore
 import app.tenshu.photos.ui.screens.collections.purge
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
 import org.tenshu.core.common.epc.RealmKeyMaterialBridge
 import app.tenshu.photos.ui.screens.duplicates.DuplicatesViewModel
 import app.tenshu.photos.ui.screens.search.DescriptionSearch
 import app.tenshu.photos.ui.screens.search.ModelsSwitchHome
 import app.tenshu.photos.ui.screens.search.PhotoSearchViewModel
+import app.tenshu.photos.ui.screens.search.TextSwitchHome
 import app.tenshu.photos.ui.screens.trash.TrashViewModel
 import app.tenshu.photos.ui.screens.feed.PhotosFeedBinding
 import app.tenshu.photos.ui.screens.feed.PhotosFeedViewModel
@@ -65,6 +76,15 @@ import platform.Foundation.NSData
 import platform.Foundation.create
 import platform.UIKit.UIDevice
 import platform.UIKit.UIUserInterfaceIdiomPad
+
+/**
+ * A preview's bytes as Swift draws them. ⚠⚠ [standIn] (`PhotoPreview.standIn`): a smaller thumbnail in
+ * place of the size asked for, which could not be fetched now. Draw it, and ask again next time: kept as
+ * the answer, it leaves the photograph blurred after the sharp one is reachable.
+ */
+class PhotosPreviewData(val data: NSData, val standIn: Boolean)
+
+private fun app.tenshu.photos.data.PhotoPreview.toPreviewData() = PhotosPreviewData(bytes.toNSData(), standIn)
 
 /**
  * Wires the **real** Photos view-model layer (`:photos-shared-logic`) to the SwiftUI `photos-ios`
@@ -222,10 +242,10 @@ object PhotosSurface {
      * shared [faceCropRequestPx] for an avatar [edgePx] wide, so the FACE covers it — the size
      * Compose's `FaceAvatar` asks for. Swift cuts the shared `faceCropSquare` from it.
      */
-    suspend fun facePreview(cover: FaceCover, edgePx: Int): NSData? =
+    suspend fun facePreview(cover: FaceCover, edgePx: Int): PhotosPreviewData? =
         withContext(Dispatchers.Default) {
             val px = faceCropRequestPx(edgePx, cover.region)
-            runCatching { repository.preview(cover.path, px, px) }.getOrNull()?.bytes?.toNSData()
+            runCatching { repository.preview(cover.path, px, px) }.getOrNull()?.toPreviewData()
         }
 
     /** The preview size [facePreview] asks for — what Swift decodes it down to. */
@@ -259,6 +279,7 @@ object PhotosSurface {
         onDeviceAiUnsuitable = null
         installFaceGrouping(null)
         installModels { PhotosLocalRuntime.modelsWithNoRuntime() }
+        PhotosSetup.install(null)
     }
 
     /**
@@ -366,7 +387,10 @@ object PhotosSurface {
      */
     fun feed(): PhotosFeedBinding = PhotosFeedBinding(
         // ⚠ [WORK]: the scrubber's year index is a pass over every capture time in the library.
-        viewModel = PhotosFeedViewModel(repository, PhotoDates::sectionStart, PhotoDates::yearOf, workDispatcher = WORK),
+        viewModel = PhotosFeedViewModel(
+            repository, PhotoDates::sectionStart, PhotoDates::yearOf, workDispatcher = WORK,
+            saveToDevice = SaveToDevice(repository, deviceGallery),
+        ),
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
     )
 
@@ -378,6 +402,22 @@ object PhotosSurface {
      * (`PhotosRepository`'s read contract, and the reason this is not a bare list).
      */
     suspend fun albums(): AlbumsResult = repository.albums()
+
+    /**
+     * A photo the user picked, staged at [path] (`photos-ios-standalone-library.md` §5).
+     * [capturedAtMs] is when it was taken as the file says, or `null` when it does not.
+     */
+    fun pickedPhoto(path: String, fileName: String, capturedAtMs: Long?): app.tenshu.photos.data.PickedPhoto =
+        app.tenshu.photos.data.PickedPhoto(uri = path, fileName = fileName, capturedAtMs = capturedAtMs)
+
+    /**
+     * Add [picked] to the library, one outcome per photo. ⚠⚠ Every photo failed, never an empty
+     * success, when the library cannot be reached.
+     */
+    suspend fun addPhotos(
+        picked: List<app.tenshu.photos.data.PickedPhoto>,
+        onProgress: (Int) -> Unit,
+    ): app.tenshu.photos.data.AddPhotosResult = repository.addPhotos(picked) { done -> onProgress(done) }
 
     /**
      * What the viewer's About sheet says about the photograph in [state] (PIO-3) — the shared
@@ -442,6 +482,25 @@ object PhotosSurface {
     fun duplicates(onChanged: () -> Unit): DuplicatesViewModel = DuplicatesViewModel(repository, onChanged = onChanged)
 
     /**
+     * The places map (`photos-feature-onboarding.md` §21, AP-1): the shared view model Compose's screen
+     * draws, one library read per screen (PM-D8). Swift draws it over Apple Maps, or no map while that
+     * switch is off ([PhotosPlacesMap]).
+     */
+    fun placesMap(): app.tenshu.photos.ui.screens.places.PlacesMapViewModel =
+        app.tenshu.photos.ui.screens.places.PlacesMapViewModel(
+            repository = repository,
+            dayStartOf = app.tenshu.photos.time.PhotoDates::dayStart,
+            revision = repository.mediaRevision(),
+            // The capsule's own smoothed answer. Photos installs no uploads there, so a line is a pull.
+            syncing = SyncActivitySurface.observeLine().map { it != null },
+            workDispatcher = WORK,
+        )
+
+    /** The visible map area, in degrees, as the shared filter takes it ([PlacesMapViewModel.onVisibleArea]). */
+    fun placesMapArea(south: Double, west: Double, north: Double, east: Double): app.tenshu.photos.ui.screens.places.PlacesMapArea =
+        app.tenshu.photos.ui.screens.places.PlacesMapArea.ofDegrees(south, west, north, east)
+
+    /**
      * The Search tab (PIO-4, `photos-ios.md` §8.19). [device] is the shell's noun for itself
      * ("iPhone", "iPad") — the one word of the screen Kotlin cannot know.
      *
@@ -462,9 +521,24 @@ object PhotosSurface {
      */
     fun search(device: String): PhotoSearchViewModel {
         val unsuitable: (() -> Boolean) = onDeviceAiUnsuitable
-            ?: return PhotoSearchViewModel(repository, descriptionSearch = DescriptionSearch.NotBuilt(device))
+            ?: return PhotoSearchViewModel(
+                repository,
+                descriptionSearch = DescriptionSearch.NotBuilt(device),
+                // ⚠ Not the model: Photos' own text index is bound on every iPhone (`photos-ios-text-search.md` PTS-D4).
+                textSwitch = TextSwitchHome.DRIVE,
+                onlinePlaces = PhotosPlaceSearch.lookup,
+                searchOnline = PhotosPlaceSearch.switch,
+                language = ::deviceLanguage,
+                deviceCountry = ::deviceCountry,
+            )
         return PhotoSearchViewModel(
             repository,
+            // OB-6b: *Find places by name online* (`photos-feature-onboarding.md` §19.9); `null`
+            // while not connected, and then search never asks online.
+            onlinePlaces = PhotosPlaceSearch.lookup,
+            searchOnline = PhotosPlaceSearch.switch,
+            language = ::deviceLanguage,
+            deviceCountry = ::deviceCountry,
             descriptionSearch = DescriptionSearch.AskThisDevice,
             onNoBackend = { if (unsuitable()) SemanticSearchStatus.NotBuiltHere(device) else null },
             // ⚠ The proxy that answers is this app's own, and so is the switch its refusal names.
@@ -472,8 +546,17 @@ object PhotosSurface {
             // ⚠ So the idle line can say search by description works before anything is typed
             // (`ios-on-device-inference.md` §1.8): the in-process proxy's own answer.
             askOnOpen = true,
+            // Photos' own text index answers (`photos-ios-text-search.md`); its switch is not on this
+            // app's Models screen, so a refusal names Drive's (§6).
+            textSwitch = TextSwitchHome.DRIVE,
         )
     }
+
+    /** The language Photon is asked to name places in: the device's, as on Android. */
+    private fun deviceLanguage(): String = NSLocale.currentLocale.languageCode
+
+    /** The device's region, which breaks ties between candidates (§19.4); `null` when unset. */
+    private fun deviceCountry(): String? = NSLocale.currentLocale.countryCode?.takeIf { it.isNotBlank() }
 
     /**
      * An album's view model — one album's grid; [albumId] `AlbumDetailViewModel.FAVOURITES` is the
@@ -484,7 +567,31 @@ object PhotosSurface {
         AlbumDetailViewModel(repository, albumId, title, onEditLanded = onEditLanded)
 
     /** The viewer's view model, seeded with the photograph tapped. The pager reports the rest. */
-    fun viewerViewModel(photo: Photo): PhotoViewerViewModel = PhotoViewerViewModel(repository, photo)
+    fun viewerViewModel(photo: Photo): PhotoViewerViewModel =
+        PhotoViewerViewModel(repository, photo, saveToDevice = SaveToDevice(repository, deviceGallery))
+
+    private var deviceGallery: DeviceGallery = NoDeviceGallery
+
+    /**
+     * *Save to device* (`photos-app.md` §45): the shell's writer into the photo library, installed
+     * once at launch. Without it the feed and the viewer offer no Save.
+     *
+     * ⚠⚠ [save] must give the asset [capturedAtMs] as its creation date itself: the library dates
+     * an asset with no embedded capture date from the moment it was added.
+     * ⚠ [save] calls `done` exactly once, from any thread.
+     */
+    fun installDeviceGallery(
+        save: (name: String, bytes: NSData, capturedAtMs: Long, isVideo: Boolean, done: (Boolean) -> Unit) -> Unit,
+    ) {
+        deviceGallery = object : DeviceGallery {
+            override val available: Boolean get() = true
+            override suspend fun save(item: GalleryItem): Boolean = suspendCancellableCoroutine { continuation ->
+                save(item.name, item.bytes.toNSData(), item.capturedAtMs, item.isVideo) { saved ->
+                    if (continuation.isActive) continuation.resume(saved)
+                }
+            }
+        }
+    }
 
     /**
      * The editor's view model (`photos-editing.md` ED-1, ED-2) — the same one Compose drives — with a
@@ -516,10 +623,10 @@ object PhotosSurface {
      * Android's tile gets for the same tile. `nil` = draw the placeholder (loading, or no rung yet).
      * Crosses as `NSData` so Swift gets `Foundation.Data` (the `DrivePreviewSurface` precedent).
      */
-    suspend fun tilePreview(path: String, tileEdgePx: Int, pixelWidth: Int, pixelHeight: Int): NSData? =
+    suspend fun tilePreview(path: String, tileEdgePx: Int, pixelWidth: Int, pixelHeight: Int): PhotosPreviewData? =
         withContext(Dispatchers.Default) {
             val px = tilePreviewRequestPx(tileEdgePx, pixelWidth.takeIf { it > 0 }, pixelHeight.takeIf { it > 0 })
-            runCatching { repository.preview(path, px, px) }.getOrNull()?.bytes?.toNSData()
+            runCatching { repository.preview(path, px, px) }.getOrNull()?.toPreviewData()
         }
 
     /**

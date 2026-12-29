@@ -18,8 +18,7 @@ import kotlin.test.assertTrue
 /**
  * CS-5c (`drive-content-search.md` §26): the manifest's text engine IS one of the versions this
  * build reads with ([TextRecognitionModel.PpOcrV5MobileLatinVersions]), and only a device with no OS
- * engine sees it. ⚠ Version 1 until the maintainer re-signs the catalog with version 2 (§26.11);
- * this test holds either to its descriptor.
+ * engine sees it. Version 2 since 2026-12-15 (§26.11); this test holds either to its descriptor.
  *
  * ⚠⚠ The failure this exists for is silent: an id, version, role or size that drifts from the
  * descriptor downloads fine, and `textRecognitionLocator`, keyed by the descriptor, never finds it,

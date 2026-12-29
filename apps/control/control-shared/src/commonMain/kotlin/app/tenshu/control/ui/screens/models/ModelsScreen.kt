@@ -1,5 +1,6 @@
 package app.tenshu.control.ui.screens.models
 
+import app.tenshu.ui.chrome.AppDialog
 import app.tenshu.control.inference.HeldModel
 import app.tenshu.control.inference.IndexCoverage
 import app.tenshu.control.inference.ModelRow
@@ -10,7 +11,6 @@ import app.tenshu.control.inference.download
 import app.tenshu.control.inference.offersDownload
 import app.tenshu.control.inference.offersRemoval
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.SignalCellularAlt
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -38,7 +38,6 @@ import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.ImageSearch
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Sync
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -55,8 +54,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -108,6 +110,35 @@ fun ModelsScreen(
     )
 }
 
+/**
+ * What a download's refusal or failure says, or `null` for any other message. Shared by the Models
+ * screen and a feature's page, which can start the same downloads (`photos-feature-onboarding.md` OB-0).
+ */
+internal fun downloadMessageText(state: ModelsUiState): String? = when (state.message) {
+    ModelsMessage.DownloadFailed ->
+        "Couldn't download that model. Check your connection and try again."
+    // ⚠⚠ Deliberately does NOT say "try again": the bytes did not match the signed catalog,
+    // and retrying fetches the same wrong bytes from the same place.
+    ModelsMessage.IntegrityFailed ->
+        "That download didn't match its signature and was discarded. Nothing was installed."
+    ModelsMessage.UnknownModel ->
+        "That model is no longer published."
+    ModelsMessage.CatalogUnavailable ->
+        "This device can't reach the model list right now."
+    // ⚠⚠ No "try again": it cannot work while this Control runs.
+    ModelsMessage.StoreReadOnly -> state.storeReadOnly?.let(::storeReadOnlyNotice) ?: STORE_REFUSED
+    ModelsMessage.NotConnected -> NOT_CONNECTED
+    ModelsMessage.NotEnoughSpace ->
+        "There isn't enough free space on this device for that model."
+    ModelsMessage.DownloadCouldNotStart ->
+        "Couldn't start that download just now. Try again."
+    ModelsMessage.OtherCellularChoice ->
+        "That download is already running with the other mobile data choice. Stop it to choose again."
+    ModelsMessage.ModelBusy ->
+        "Not now: a model is being downloaded or removed. Try again when it has finished."
+    else -> null
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ModelsScreenContent(
@@ -136,36 +167,15 @@ fun ModelsScreenContent(
     // ⚠ Keyed on the store's state too: the sentence for a store's refusal is that state's, and
     // it can arrive a moment after the message.
     LaunchedEffect(state.message, state.storeReadOnly) {
-        val text = when (state.message) {
-            ModelsMessage.DownloadFailed ->
-                "Couldn't download that model. Check your connection and try again."
-            // ⚠⚠ Deliberately does NOT say "try again": the bytes did not match the signed catalog,
-            // and retrying fetches the same wrong bytes from the same place.
-            ModelsMessage.IntegrityFailed ->
-                "That download didn't match its signature and was discarded. Nothing was installed."
-            ModelsMessage.UnknownModel ->
-                "That model is no longer published."
-            ModelsMessage.CatalogUnavailable ->
-                "This device can't reach the model list right now."
-            // ⚠⚠ No "try again": it cannot work while this Control runs.
-            ModelsMessage.StoreReadOnly -> state.storeReadOnly?.let(::storeReadOnlyNotice) ?: STORE_REFUSED
+        val text = downloadMessageText(state) ?: when (state.message) {
             ModelsMessage.RemovedSpacePending -> removedText(state.capabilities.spaceReturns)
             ModelsMessage.UpdatedSpacePending -> updatedText(state.capabilities.spaceReturns)
             ModelsMessage.DeleteFailed ->
                 "Couldn't remove that model. Try again."
-            ModelsMessage.NotConnected -> NOT_CONNECTED
-            ModelsMessage.NotEnoughSpace ->
-                "There isn't enough free space on this device for that model."
-            ModelsMessage.DownloadCouldNotStart ->
-                "Couldn't start that download just now. Try again."
-            ModelsMessage.OtherCellularChoice ->
-                "That download is already running with the other mobile data choice. Stop it to choose again."
             ModelsMessage.CancelFailed ->
                 "Couldn't stop that download. Try again."
             ModelsMessage.StillRemoving ->
                 "Still removing that model. It's taking longer than usual."
-            ModelsMessage.ModelBusy ->
-                "Not now: a model is being downloaded or removed. Try again when it has finished."
             ModelsMessage.ConsentNotSaved ->
                 "Couldn't save that on this device yet. Try again once it has finished setting up."
             // §34 — each refusal says the one thing that would change it.
@@ -191,7 +201,7 @@ fun ModelsScreenContent(
                 "Not now — this device's battery is too low to index documents."
             ModelsMessage.DocumentIndexFailed ->
                 "Couldn't start indexing documents. Try again."
-            null -> null
+            else -> null
         }
         if (text != null) {
             snackbarHostState.showSnackbar(text)
@@ -202,10 +212,10 @@ fun ModelsScreenContent(
     // ⚠ A dialog rather than an instant delete: removing is instant and the undo is a ~383 MB
     // re-download — and IN-D10's "say which one the action does" needs somewhere to be said.
     state.pendingDeletion?.let { model ->
-        AlertDialog(
+        AppDialog(
             onDismissRequest = onDismissDelete,
-            title = { Text("Remove ${model.name}?") },
-            text = {
+            title = "Remove ${model.name}?",
+            content = {
                 Text(removeConfirmationText(model, state.capabilities.spaceReturns))
             },
             confirmButton = { TextButton(onClick = onDelete) { Text("Remove") } },
@@ -217,13 +227,40 @@ fun ModelsScreenContent(
     // this build shows no row for: the answer would have nowhere to be changed.
     val consents = visibleConsents(state.consents, runsFaces, runsPets)
     state.featureOffer?.takeIf { offer -> consents.any { it.capability == offer } }?.let { offer ->
-        AlertDialog(
+        AppDialog(
             onDismissRequest = onDismissFeatureOffer,
-            title = { Text("Turn on \"${consentHeadline(offer)}\" on this device?") },
-            text = { Text(featureOfferText(offer, state.featureOfferAlsoTurnsOn, state.capabilities.readsTextInImagesHere)) },
+            title = "Turn on \"${consentHeadline(offer)}\" on this device?",
+            content = { Text(featureOfferText(offer, state.featureOfferAlsoTurnsOn, state.capabilities.readsTextInImagesHere)) },
             confirmButton = { TextButton(onClick = onAcceptFeatureOffer) { Text("Turn on") } },
             dismissButton = { TextButton(onClick = onDismissFeatureOffer) { Text("Not now") } },
         )
+    }
+
+    // The model whose download waits for an answer about mobile data. ⚠ Nothing is started until then.
+    var askingAbout by rememberSaveable { mutableStateOf<String?>(null) }
+    askingAbout?.let { modelId ->
+        val row = state.models.takeIf { asksAboutMobileData(state) }
+            ?.firstOrNull { it.modelId == modelId && offersDownloadNow(state, it) }
+        if (row == null) {
+            // ⚠ Forgotten, not only hidden: the question must not come back by itself with the button.
+            LaunchedEffect(modelId) { askingAbout = null }
+        } else {
+            MobileDataQuestion(
+                row = row,
+                onUseMobileData = {
+                    askingAbout = null
+                    onDownloadOverCellular(modelId)
+                },
+                onWaitForWifi = {
+                    askingAbout = null
+                    onDownload(modelId)
+                },
+                onCancel = { askingAbout = null },
+            )
+        }
+    }
+    val onDownloadPressed: (String) -> Unit = { modelId ->
+        if (asksAboutMobileData(state)) askingAbout = modelId else onDownload(modelId)
     }
 
     val listState = rememberLazyListState()
@@ -298,7 +335,7 @@ fun ModelsScreenContent(
                             ModelsAvailability.Downloads.UNREADABLE ->
                                 item(key = ModelsScreenItem.Downloads) { NoticeWithRetry(DOWNLOADS_UNREADABLE, retry) }
                         }
-                        modelRows(state, availability.models, onDownload, onDownloadOverCellular, onCancel, onConfirmDelete)
+                        modelRows(state, availability.models, onDownloadPressed, onCancel, onConfirmDelete)
                     }
                 }
 
@@ -907,7 +944,6 @@ private fun LazyListScope.modelRows(
     state: ModelsUiState,
     rows: List<ModelRow>,
     onDownload: (String) -> Unit,
-    onDownloadOverCellular: (String) -> Unit,
     onCancel: (String) -> Unit,
     onConfirmDelete: (String) -> Unit,
 ) {
@@ -921,7 +957,7 @@ private fun LazyListScope.modelRows(
         val download = row.setup.download
         AppListItem(
             headline = row.name,
-            supportingText = supportingTextFor(row.setup, removing = removing, starting = starting) +
+            supportingText = supportingTextFor(row.setup, removing = removing, starting = starting, onUnmeteredNetwork = state.onUnmeteredNetwork) +
                 if (queued) " · $QUEUED_FOR_A_DOWNLOAD" else "",
             leadingContent = { Icon(Icons.Default.Memory, contentDescription = null) },
             trailingContent = {
@@ -954,14 +990,6 @@ private fun LazyListScope.modelRows(
                         IconButton(onClick = { onDownload(row.modelId) }, enabled = enabled) {
                             Icon(Icons.Default.CloudDownload, contentDescription = "Download ${row.name}")
                         }
-                        if (state.capabilities.cellularChoice) {
-                            IconButton(onClick = { onDownloadOverCellular(row.modelId) }, enabled = enabled) {
-                                Icon(
-                                    Icons.Default.SignalCellularAlt,
-                                    contentDescription = "Download ${row.name} using mobile data",
-                                )
-                            }
-                        }
                     }
                     // ⚠ Beside the download where a row has both: sharing one button would leave an
                     // installed model with an update impossible to remove.
@@ -982,6 +1010,57 @@ private fun LazyListScope.modelRows(
  */
 internal fun rowActionsEnabled(state: ModelsUiState, modelId: String): Boolean =
     state.storeReadOnly == null && modelId !in state.starting && modelId !in state.removing
+
+/** Whether [row] has a download button that can be pressed now. */
+private fun offersDownloadNow(state: ModelsUiState, row: ModelRow): Boolean =
+    row.setup.offersDownload && row.modelId !in state.queued && rowActionsEnabled(state, row.modelId)
+
+/**
+ * Whether a press on *Download* asks about mobile data first, rather than starting a Wi-Fi-only
+ * download.
+ *
+ * ⚠⚠ Only where the network is known not to be unmetered. Unknown (`null`) does not ask: the
+ * question opens with "You're not on Wi-Fi", which nobody knows then, and Wi-Fi only is the answer
+ * that can never spend mobile data. ⚠ No connection at all is `false` too, and asks: the two cannot
+ * be told apart here. Either answer is then refused with [ModelsMessage.CatalogUnavailable], because a
+ * download starts by reading the model list — or queued, behind another one under way. ⚠ So is metered Wi-Fi, such as another phone's hotspot.
+ */
+internal fun asksAboutMobileData(state: ModelsUiState): Boolean =
+    state.capabilities.cellularChoice && state.onUnmeteredNetwork == false
+
+/** Asked before a download may use mobile data; title and text are Offline maps'. */
+@Composable
+private fun MobileDataQuestion(
+    row: ModelRow,
+    onUseMobileData: () -> Unit,
+    onWaitForWifi: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    AppDialog(
+        onDismissRequest = onCancel,
+        title = "Use mobile data?",
+        content = { Text(mobileDataQuestionText(row)) },
+        confirmButton = {
+            // ⚠ One under another: three labels do not fit side by side in a phone's dialog.
+            Column(horizontalAlignment = Alignment.End) {
+                TextButton(onClick = onUseMobileData) { Text("Use mobile data") }
+                TextButton(onClick = onWaitForWifi) { Text("Wait for Wi-Fi") }
+                TextButton(onClick = onCancel) { Text("Cancel") }
+            }
+        },
+    )
+}
+
+/** Names the model and what it costs. ⚠ No figure where the row offers none: a missing file's size is not known. */
+internal fun mobileDataQuestionText(row: ModelRow): String {
+    val bytes = when (val setup = row.setup) {
+        is ModelSetup.Absent -> setup.model.downloadBytes
+        is ModelSetup.Held -> (setup.update as? ModelSetup.Update.Available)?.model?.downloadBytes
+        is ModelSetup.Fetching -> null
+    }
+    val amount = bytes?.let { "about ${LocaleNumbers.bytes(it)} of mobile data" } ?: "mobile data"
+    return "You're not on Wi-Fi. Downloading ${row.name} will use $amount."
+}
 
 /** What a row says while its download waits for another one to end ([ModelsUiState.queued]). */
 internal const val QUEUED_FOR_A_DOWNLOAD = "Starts when the other download has finished."
@@ -1061,8 +1140,16 @@ internal fun updatedText(spaceReturns: ModelsCapabilities.SpaceReturns): String 
  * @param removing a removal of this row is in flight: the one state with no size, which is about
  *   to stop being true.
  * @param starting a download of this row was pressed and not answered yet.
+ * @param onUnmeteredNetwork [ModelsUiState.onUnmeteredNetwork]: a Wi-Fi-only download says it waits
+ *   while this is `false` (`photos-feature-onboarding.md` §12.4).
  */
-internal fun supportingTextFor(setup: ModelSetup, removing: Boolean = false, starting: Boolean = false): String {
+internal fun supportingTextFor(
+    setup: ModelSetup,
+    removing: Boolean = false,
+    starting: Boolean = false,
+    onUnmeteredNetwork: Boolean? = null,
+): String {
+    fun downloadingText(download: ModelSetup.Download) = downloadingText(download, onUnmeteredNetwork)
     if (removing) return "Removing…"
     return when (setup) {
         is ModelSetup.Absent -> {
@@ -1102,11 +1189,18 @@ internal fun supportingTextFor(setup: ModelSetup, removing: Boolean = false, sta
 
 private fun String.with(more: String?): String = if (more == null) this else "$this · $more"
 
-private fun downloadingText(download: ModelSetup.Download): String {
+private fun downloadingText(download: ModelSetup.Download, onUnmeteredNetwork: Boolean?): String {
     val total = LocaleNumbers.bytes(download.totalBytes)
-    val progress = download.writtenBytes?.let { "${LocaleNumbers.bytes(it)} of $total" } ?: "Downloading… · $total"
+    val written = download.writtenBytes
+    // ⚠ Only for a download nothing else holds back: a pause the downloader said has its own words.
+    if (download.held == null && !download.allowsCellular && onUnmeteredNetwork == false) {
+        return WAITING_FOR_WIFI.with(written?.let { "${LocaleNumbers.bytes(it)} of $total" } ?: total)
+    }
+    val progress = written?.let { "${LocaleNumbers.bytes(it)} of $total" } ?: "Downloading… · $total"
     return progress.with(download.held?.let(::downloadSaidText))
 }
+
+internal const val WAITING_FOR_WIFI = "Waiting for Wi-Fi"
 
 /**
  * What was last said of a download, as a row says it. `null` where there is nothing to add.

@@ -76,7 +76,6 @@ data class PlaceGroup(
  * exactly the kind this codebase should not ship.
  */
 fun distanceMetresE7(latE7A: Long, lngE7A: Long, latE7B: Long, lngE7B: Long): Double {
-    val earthRadiusM = 6_371_000.0
     val toRad = PI / 180.0
     val latA = latE7A / 1e7 * toRad
     val latB = latE7B / 1e7 * toRad
@@ -84,8 +83,11 @@ fun distanceMetresE7(latE7A: Long, lngE7A: Long, latE7B: Long, lngE7B: Long): Do
     val dLng = (lngE7B - lngE7A) / 1e7 * toRad
     val h = sin(dLat / 2).let { it * it } +
         cos(latA) * cos(latB) * sin(dLng / 2).let { it * it }
-    return 2 * earthRadiusM * asin(min(1.0, sqrt(h)))
+    return 2 * EARTH_RADIUS_M * asin(min(1.0, sqrt(h)))
 }
+
+/** The mean earth radius every distance here is measured with. ⚠ One value: a box sized with another is short of the circle. */
+internal const val EARTH_RADIUS_M = 6_371_000.0
 
 /**
  * Group photos by the **nearest named place within [radiusM]**, in one pass.

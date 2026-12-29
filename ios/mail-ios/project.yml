@@ -1,0 +1,132 @@
+# XcodeGen spec for the Mail iOS app (docs/proposals/mail-private-email-service.md §3.9,
+# *The iOS app*). Mirrors ios/calendar-ios/project.yml. The generated `MailIos.xcodeproj` +
+# `Info.plist` are gitignored (build from source, like the Kotlin framework + libsodium).
+#
+# Regenerate after editing:   ./gradlew generateMailIosProject   (or: cd ios/mail-ios && xcodegen generate)
+# Build (simulator):          scripts/ios-smoke.sh --build-only mail
+#
+# ⚠ Mail is **born on route 1**: `MailLocalRuntime` runs the production proxy graph in this
+# process over the shared App-Group replica, as every first-party app does.
+#
+# ⚠⚠ A DEVELOPMENT build only. No released client may write mail rows until every released
+# client carries the mail schema (§3.9), so Mail is not in `scripts/ios-archive.sh`, has no store
+# listing, and `ReleaseApp` below supplies only its version numbers and orientations.
+#
+# ⚠ No `MapBearingApp` template: Mail draws no map.
+name: MailIos
+options:
+  bundleIdPrefix: app.tenshu
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+
+configs:
+  Debug: debug
+  Release: release
+
+# The shared forward-to-Control surface (ADR 0022), applied below as
+# `templates: [ControlOnboardingApp]`. Mail takes the full-screen gate when Control never
+# provisioned it and the banner when a provisioned app loses Control: an unprovisioned mailbox has
+# nothing to show, so the gate replaces nothing specific.
+include:
+  # The shared adaptive navigation shell (N6), applied as `templates: [AdaptiveAppShell]`.
+  - path: ../ios-shell/shell.yml
+  - path: ../ios-onboarding/onboarding.yml
+  # The shared realm-storage banner (§8b.5c), applied below as `templates: [RealmStorageBanner]`.
+  - path: ../ios-storage/storage.yml
+  # Version numbers and orientations (`ReleaseApp`), and how Mail links its OWN Kotlin framework
+  # (`AppFramework`, `ios-per-app-frameworks.md` P4).
+  - path: ../ios-release/release.yml
+  # The open-source notices (`docs/oss-licences.md`), applied below as `templates: [OssLicences]`.
+  - path: ../ios-about/about.yml
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    # Ad-hoc-signed on the SIMULATOR (CODE_SIGN_IDENTITY = "-"), matching the sibling iOS apps.
+    CODE_SIGNING_REQUIRED: "NO"
+    CODE_SIGNING_ALLOWED: "YES"
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_IDENTITY: "-"
+    # Real-device (iphoneos) builds sign for the personal team (ios-signing.md §2/§3).
+    CODE_SIGNING_REQUIRED[sdk=iphoneos*]: "YES"
+    CODE_SIGN_STYLE[sdk=iphoneos*]: Automatic
+    CODE_SIGN_IDENTITY[sdk=iphoneos*]: "Apple Development"
+    DEVELOPMENT_TEAM[sdk=iphoneos*]: ${TENSHU_TEAM_ID}
+    # Apple-silicon simulator only — matches `:tenshu-sdk-ios-mail`'s arch set.
+    EXCLUDED_ARCHS[sdk=iphonesimulator*]: x86_64
+
+targets:
+  MailIos:
+    type: application
+    platform: iOS
+    templates:
+      - AdaptiveAppShell
+      - ControlOnboardingApp
+      - RealmStorageBanner
+      - ReleaseApp
+      - OssLicences
+      # ⚠ Mail links `:tenshu-sdk-ios-mail` (`ios-per-app-frameworks.md` P4): a `TenshuSdk` built
+      # from Mail's code and the shared core only.
+      - AppFramework
+    sources:
+      - path: Sources
+      - path: Resources
+    info:
+      path: Info.plist
+      properties:
+        # Lets canOpenURL("tenshu-control://services") answer truthfully so the storage banner
+        # can offer "Manage storage". ⚠⚠ Without it iOS reports Control absent even when
+        # installed and the action silently disappears.
+        LSApplicationQueriesSchemes:
+          - tenshu-control
+        CFBundleDisplayName: Tenshu Mail
+        # Export compliance (`docs/how-to/ios-testflight.md`): libsodium ships standard (IETF)
+        # algorithms beside Apple's own.
+        ITSAppUsesNonExemptEncryption: true
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        # D15 (§3.10): iOS checks for mail only when the system allows. `fetch` is the
+        # BGAppRefreshTask window `MailBackgroundCheck` runs in; nothing keeps Mail awake.
+        UIBackgroundModes:
+          - fetch
+        # The identifier `MailBackgroundCheck` registers (`app.tenshu.<app>.refresh`, the scheme
+        # `ios-scheduler-lease.md` reserves).
+        BGTaskSchedulerPermittedIdentifiers:
+          - app.tenshu.mail.refresh
+        # Route-1: the effective shared Keychain group RealmKeyMaterialBridge reads Control's
+        # route-1 key material from (bare on the sim, Team-prefixed on device).
+        TenshuSharedKeychainGroup: $(TENSHU_SHARED_KEYCHAIN_GROUP)
+        # Tenshu Control's App Store product id, for the forward-to-Control surface (ADR 0022).
+        TenshuControlAppStoreId: $(TENSHU_CONTROL_APP_STORE_ID)
+        # This app's own App Store product id, for the skew fence's Update button
+        # (core-schema-skew-surface.md §8.5). Empty: Mail has no listing, so there is no button.
+        TenshuAppStoreId: $(TENSHU_APP_STORE_ID)
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.tenshu.mail.ios
+        # ⚠ The catalogue's slots name icon files that do not exist yet: Mail has no icon on any
+        # platform (`scripts/check-icons.py` says so for mail-desktop too).
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        CODE_SIGN_ENTITLEMENTS: Mail.entitlements
+        TENSHU_SHARED_KEYCHAIN_GROUP: app.tenshu.shared
+        CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]: Mail.device.entitlements
+        TENSHU_SHARED_KEYCHAIN_GROUP[sdk=iphoneos*]: $(DEVELOPMENT_TEAM).app.tenshu.shared
+        GENERATE_INFOPLIST_FILE: "NO"
+        TENSHU_SDK_MODULE: tenshu-sdk-ios-mail
+    preBuildScripts:
+      - name: Build TenshuSdk.framework
+        # Keep the linked framework fresh before compile/link: one slice of Mail's framework
+        # (scripts/ios-build-sdk.sh).
+        script: |
+          "$SRCROOT/../../scripts/ios-build-sdk.sh" mail
+        basedOnDependencyAnalysis: false
+
+schemes:
+  MailIos:
+    build:
+      targets:
+        MailIos: all
+    run:
+      config: Debug

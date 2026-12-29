@@ -53,6 +53,23 @@ interface BlobStore {
     }
 
     /**
+     * Which of [keys] are still stored, asked right after a [deleteAll] of them that returned normally.
+     *
+     * ⚠⚠ Called with the database lock held (`ContentReclaimJob.drain`), so it must not cost a round
+     * trip per key. The default asks [exists], for a backend whose delete can fail silently
+     * ([FileBlobStore]: `File.delete` answers `false`); a remote backend whose [deleteAll] already
+     * raises every key it could not delete overrides it to ask nothing.
+     */
+    fun survivorsOf(keys: Collection<String>): Set<String> = keys.filterTo(LinkedHashSet(), ::exists)
+
+    /**
+     * Stored bytes of [keys], every one of which starts with [prefix]. The default asks [sizeOf] per
+     * key; a remote backend lists [prefix] instead, since [keys] can be a share's 131,072 declared
+     * chunks, stored or not.
+     */
+    fun totalSizeOf(prefix: String, keys: Collection<String>): Long = keys.sumOf { sizeOf(it) ?: 0L }
+
+    /**
      * Prove the backing store still **accepts a write**, throwing if it does not. Leaves nothing
      * behind.
      *
@@ -65,6 +82,23 @@ interface BlobStore {
 
     /** Remove every object whose key starts with [prefix]. */
     fun deleteByPrefix(prefix: String) {}
+}
+
+/**
+ * A delete in which the backend answered, and kept [keys] (SPI keys, no backend prefix). ⚠ The message must name no key:
+ * it is logged, and a share's key holds its id (`LogStatementPiiGuardTest`).
+ */
+class BlobsNotDeletedException(val keys: Set<String>, message: String) : IllegalStateException(message)
+
+/**
+ * [BlobStore.deleteAll], and the keys it left: named by the backend, or still there when asked ([FileBlobStore]'s
+ * delete fails silently). Anything else, such as a store that does not answer, is thrown.
+ */
+internal fun BlobStore.deleteAllReturningKept(keys: Collection<String>): Set<String> = try {
+    deleteAll(keys)
+    survivorsOf(keys)
+} catch (e: BlobsNotDeletedException) {
+    e.keys
 }
 
 /**

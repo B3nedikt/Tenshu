@@ -51,7 +51,11 @@
     "partial": "{done} sur {total} effectués.",
     "clear": "Effacer la sélection",
     "trash": "Mettre à la corbeille",
-    "actions": "Sélection"
+    "actions": "Sélection",
+    "download": "Télécharger",
+    "downloadFailed": "Impossible de préparer le téléchargement. Rien n'a été enregistré.",
+    "downloadTooLarge": "C'est trop pour un seul téléchargement (4 Go au maximum). Sélectionnez moins de photos.",
+    "downloadPartial": "{saved} téléchargées. Non incluses : {failed}."
   },
   "albums": {
     "addTo": "Ajouter à un album",
@@ -126,6 +130,8 @@
     "error_invalid_caller": "Cette application n’est pas autorisée à faire cela.",
     "error_unannounced_session": "Tenshu doit se reconnecter. Veuillez réessayer.",
     "error_unsupported_operation": "Cette version ne le permet pas encore.",
+    "error_service_held": "Impossible de modifier ceci ici tant que Tenshu n’est pas à jour. Un autre de vos appareils l’a enregistré avec une version plus récente. Recharger la page peut aider.",
+    "error_read_needs_update": "Ceci a été enregistré avec une version plus récente de Tenshu. Recharger la page peut aider.",
     "bridge": "Impossible de joindre Tenshu. Vérifiez qu’il est ouvert et déverrouillé, puis réessayez.",
     "bridge_timeout": "Tenshu a mis trop de temps à répondre. Réessayez.",
     "error_photos_bad_cursor": "La bibliothèque a changé pendant le chargement. Actualisez pour recommencer.",

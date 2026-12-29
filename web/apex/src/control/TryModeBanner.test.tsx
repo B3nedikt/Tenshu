@@ -56,6 +56,14 @@ function renderWith(client: PublisherClient, read: StorageStatusReader = noStora
 const banner = () => screen.queryByText("You're trying Tenshu locally")
 
 describe('TryModeBanner', () => {
+  // A new realm signs itself a stand-in plan that reads as storage; the relay refuses its writes.
+  it('shows in a new realm whose only plan is its own stand-in', async () => {
+    renderWith(new MockPublisherClient(null), () =>
+      Promise.resolve({ hasStorage: true, usedBytes: 0, limitBytes: 100, provisional: true }),
+    )
+    expect(await screen.findByText("You're trying Tenshu locally")).toBeInTheDocument()
+  })
+
   it('renders the §8.2 framing when there is no account and no storage', async () => {
     renderWith(new MockPublisherClient(null))
     expect(await screen.findByText("You're trying Tenshu locally")).toBeInTheDocument()

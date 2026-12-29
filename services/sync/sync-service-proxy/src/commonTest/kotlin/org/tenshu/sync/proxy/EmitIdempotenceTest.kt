@@ -11,6 +11,7 @@ import org.tenshu.core.common.createSyntheticTestRegistry
 import org.tenshu.core.common.delegate.InMemorySecureStorageDelegate
 import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.ExternalPropertyWriter
+import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.common.proxy.InMemoryFileDatabase
 import org.tenshu.core.common.util.wholeFileHashOf
 import org.tenshu.core.entity.DataId
@@ -18,6 +19,7 @@ import org.tenshu.core.security.syncCryptoManager
 import org.tenshu.sync.common.syncServiceCommonModule
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
@@ -29,9 +31,11 @@ import kotlin.test.assertTrue
  */
 class EmitIdempotenceTest {
 
-    private class Port(var contentId: String, private val contentHash: String) : ExternalPropertyWriter {
+    private class Port(var contentId: String, var contentHash: String) : ExternalPropertyWriter {
         /** The production writer turns a failed read into null. */
         var unreadable = false
+        var path: String? = null
+        override fun resolveExternalPath(sessionContext: SessionContext, targetEntityId: DataId, propertyId: String): String? = path
         override fun supports(propertyId: String): Boolean = true
         override fun write(sessionContext: SessionContext, targetEntityId: DataId, propertyId: String, value: Data) = Unit
         override fun resolveContentId(sessionContext: SessionContext, targetEntityId: DataId, propertyId: String): String? =
@@ -44,6 +48,7 @@ class EmitIdempotenceTest {
         val sink: InMemoryContentBlobStore,
         val observer: SyncObserver,
         val port: Port,
+        val files: InMemoryFileDatabase,
         /** Another runtime over the same store and relay — its own, empty, published table. */
         val anotherRuntime: () -> SyncObserver,
     )
@@ -52,6 +57,8 @@ class EmitIdempotenceTest {
     private val property = "tenshu/file/file/data"
 
     private var gateOpen = true
+
+    private var reads = 0
 
     private fun harness(vararg paths: String): Harness {
         val port = Port("cid-1", wholeFileHashOf(bytes))
@@ -63,6 +70,11 @@ class EmitIdempotenceTest {
         val sm = SyncManagerImpl(context = proxy.tContext, cryptoManager = crypto, storageDelegate = InMemorySecureStorageDelegate())
             .apply { initialize("mock phrase") }
         val fdb = InMemoryFileDatabase().apply { paths.forEach { writeRawByteArray(it, bytes) } }
+        val counted = object : FileDatabase by fdb {
+            override fun readBytesRange(filePath: String, offset: Long, length: Int): ByteArray? =
+                fdb.readBytesRange(filePath, offset, length).also { reads++ }
+            override fun isSameFile(filePath: String, otherPath: String) = filePath.equals(otherPath, ignoreCase = true)
+        }
         val sink = InMemoryContentBlobStore(proxy.tContext)
         fun observer() = SyncObserver(
             sessionContext = proxy.sessionContext,
@@ -70,10 +82,10 @@ class EmitIdempotenceTest {
             cryptoManager = crypto,
             tombstoneRegistry = TombstoneRegistry(proxy.sessionContext, wireIdFor = localTestNaming),
             contentBlobStore = sink,
-            fileDatabase = fdb,
+            fileDatabase = counted,
             contentGate = org.tenshu.sync.common.SyncGate { gateOpen },
         )
-        return Harness(proxy, sink, observer(), port, ::observer)
+        return Harness(proxy, sink, observer(), port, fdb, ::observer)
     }
 
     /**
@@ -167,6 +179,22 @@ class EmitIdempotenceTest {
         assertTrue(h.sink.putCount > afterFirst, "a repair uploads again")
     }
 
+    /** ⚠⚠ Or every reader of the new content gets the version before it, under the new content's address. */
+    @Test
+    fun aRepair_neverUploadsAnOlderCopyAsTheContentTheRowNames() = runTest {
+        val h = harness("/a.jpg")
+        h.port.contentHash = wholeFileHashOf(byteArrayOf(9, 9, 9))
+        h.port.path = "/a.jpg"
+
+        assertFalse(h.observer.repairFileContent(id(h, "/a.jpg"), property, "/a.jpg"))
+        h.observer.ensureContentOnRelay(id(h, "/a.jpg"), property, "/a.jpg", h.port.contentId)
+        val revived = h.observer.reuploadForRevive(id(h, "/a.jpg"), property, h.port.contentId)
+
+        assertEquals(0, h.sink.putCount)
+        assertFalse(h.observer.hasQueuedContentAt("/a.jpg"), "and nothing is left that would try again")
+        assertEquals(ReviveUpload.NotNow, revived)
+    }
+
     @Test
     fun alreadyPublishedByAnotherHolder_stillDescribesForThisHolder() = runTest {
         // ⚠⚠ A copy (or a shared thumbnail rung) finds its content already on the
@@ -214,6 +242,30 @@ class EmitIdempotenceTest {
         h.observer.emitFileContent(id(h, "/a.jpg"), property, "/a.jpg")
 
         assertEquals(afterDrain, h.sink.putCount, "the drain's publish counts — no second chunk set")
+    }
+
+    /** ⚠⚠ An overwrite that was cut off left the next version's bytes: sent as this content, no reader could ever open it. */
+    @Test
+    fun theDrain_neverSendsOtherBytesAsTheContentItOwes() = runTest {
+        val h = harness("/a.jpg")
+        gateOpen = false
+        h.observer.emitFileContent(id(h, "/a.jpg"), property, "/a.jpg")
+        h.port.path = "/a.jpg"
+        h.files.writeRawByteArray("/a.jpg", byteArrayOf(9, 9, 9))
+        gateOpen = true
+        h.observer.drainDeferredContent(force = true)
+
+        assertEquals(0, h.sink.putCount)
+        assertTrue(h.observer.hasQueuedContentAt("/a.jpg"), "and the bytes are still known to be needed")
+        assertTrue(h.observer.hasQueuedContentAt("/A.JPG"), "⚠⚠ also by the other name a Mac has for the file")
+        assertFalse(h.observer.hasQueuedContentAt("/b.jpg"))
+        val readOnce = reads
+        repeat(5) { h.observer.drainDeferredContent(force = true) }
+        assertEquals(readOnce, reads, "a large video is not read whole every few seconds")
+
+        h.files.writeRawByteArray("/a.jpg", bytes)
+        h.observer.drainDeferredContent(force = true)
+        assertTrue(h.sink.putCount > 0)
     }
 
     @Test

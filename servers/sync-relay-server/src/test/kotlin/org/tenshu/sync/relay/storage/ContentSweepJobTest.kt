@@ -294,6 +294,180 @@ class ContentSweepJobTest {
         }
     }
 
+    // ---- many owners -------------------------------------------------------------------------------
+
+    /** A run takes a bounded number of contents; one owner's backlog must not use all of it up. */
+    @Test
+    fun everyOwnerGetsATurn_beforeAnyoneGetsASecond() = env {
+        val memory = ContentEdgeStore { now }
+        for (store in listOf(edges, memory)) {
+            now = 1_000
+            fun drop(owner: String, contentId: String, at: Long) {
+                now = at
+                store.writeEdges(owner, "h-$contentId", HlcStamp(1, 0, "d"), listOf(EdgeWrite("p", contentId)))
+                store.writeEdges(owner, "h-$contentId", HlcStamp(2, 0, "d"), listOf(EdgeWrite("p", null)))
+            }
+            repeat(5) { drop("big", "b$it", at = 1_000L + it) }
+            drop("small", "s0", at = 2_000)
+
+            assertEquals(
+                listOf("big" to "b0", "small" to "s0", "big" to "b1"),
+                store.expiredUnreferenced(cutoffMs = 3_000, limit = 3).map { it.ownerId to it.contentId },
+                store::class.simpleName,
+            )
+        }
+    }
+
+    @Test
+    fun oneOwnersFailingDrain_doesNotStopTheOthers_andIsRetried() {
+        var refuse = true
+        val flaky: (File) -> BlobStore = { dir ->
+            val real = FileBlobStore(dir)
+            object : BlobStore by real {
+                override fun deleteAll(keys: Collection<String>) {
+                    if (refuse && keys.any { it.startsWith("a-broken/") }) error("bucket unreachable")
+                    real.deleteAll(keys)
+                }
+            }
+        }
+        env(flaky) {
+            for (owner in listOf("a-broken", "b-fine")) {
+                blobs.put(owner, CHUNK_A, ByteArray(7), nowMs = now)
+                refs.declareRefs(owner, "c", listOf(CHUNK_A))
+                edges.writeEdges(owner, "h", HlcStamp(1, 0, "d"), listOf(EdgeWrite("p", "c")))
+                edges.writeEdges(owner, "h", HlcStamp(2, 0, "d"), listOf(EdgeWrite("p", null)))
+            }
+            now += T
+            val sweep = job(ContentSweepMode.ARMED)
+
+            val first = sweep.runOnce()
+            assertEquals(2, first.freed)
+            assertEquals(1, first.failedDrains)
+            assertFalse(files.exists("b-fine/$CHUNK_A"))
+            assertTrue(files.exists("a-broken/$CHUNK_A"))
+
+            refuse = false
+            assertEquals(1, sweep.runOnce().drainedBlobs)
+            assertFalse(files.exists("a-broken/$CHUNK_A"))
+        }
+    }
+
+    /** ⚠⚠ Each failing drain holds the database lock for as long as the store takes to give up. */
+    @Test
+    fun aStoreThatAnswersNobody_isAskedTwiceARun_andTheOthersComeFirstNextTime() {
+        var down = true
+        val asked = mutableListOf<String>()
+        val outage: (File) -> BlobStore = { dir ->
+            val real = FileBlobStore(dir)
+            object : BlobStore by real {
+                override fun deleteAll(keys: Collection<String>) {
+                    asked += keys.first().substringBefore('/')
+                    if (down) error("no answer")
+                    real.deleteAll(keys)
+                }
+            }
+        }
+        env(outage) {
+            val owners = listOf("o1", "o2", "o3", "o4")
+            owners.forEach { droppedContent(it) }
+            now += T
+            val sweep = job(ContentSweepMode.ARMED)
+
+            val first = sweep.runOnce()
+            assertEquals(listOf("o1", "o2"), asked)
+            assertEquals(2, first.failedDrains)
+            assertEquals(2, first.skippedDrains)
+            sweep.runOnce()
+            assertEquals(listOf("o1", "o2", "o3", "o4"), asked, "nobody is first in line for good")
+            assertEquals(4L, sweep.status().totals.failedDrains)
+
+            down = false
+            assertEquals(4, sweep.runOnce().drainedBlobs)
+            assertTrue(owners.none { files.exists("$it/$CHUNK_A") })
+        }
+    }
+
+    @Test
+    fun whatARestartLeftQueued_isDrainedByTheNextProcess() {
+        var down = true
+        val outage: (File) -> BlobStore = { dir ->
+            val real = FileBlobStore(dir)
+            object : BlobStore by real {
+                override fun deleteAll(keys: Collection<String>) {
+                    if (down) error("no answer")
+                    real.deleteAll(keys)
+                }
+            }
+        }
+        env(outage) {
+            droppedContent("o1")
+            now += T
+            assertEquals(1, job(ContentSweepMode.ARMED).runOnce().failedDrains)
+
+            down = false
+            assertEquals(1, job(ContentSweepMode.ARMED).runOnce().drainedBlobs, "a new job remembers nothing of the first")
+        }
+    }
+
+    /** The status route runs on a request thread, and a run lasts as long as the store takes. */
+    @Test
+    fun theStatusAnswers_whileARunWaitsForTheStore() {
+        val running = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        env {
+            droppedContent("o1")
+            now += T
+            val blocking = object : ContentEdgeRegistry by edges {
+                override fun expiredUnreferenced(cutoffMs: Long, limit: Int): List<ContentEdgeRegistry.Unreferenced> {
+                    running.countDown()
+                    release.await(60, TimeUnit.SECONDS)
+                    return edges.expiredUnreferenced(cutoffMs, limit)
+                }
+            }
+            val sweep = job(ContentSweepMode.ARMED, blocking)
+            val run = thread { sweep.runOnce() }
+            assertTrue(running.await(30, TimeUnit.SECONDS))
+            val answered = CountDownLatch(1)
+            val asking = thread { sweep.status(); answered.countDown() }
+            try {
+                assertTrue(answered.await(30, TimeUnit.SECONDS), "the status waited for the run")
+            } finally {
+                release.countDown()
+                run.join()
+                asking.join()
+            }
+        }
+    }
+
+    /** One depth step at a time, whatever the backlog's shape: the same answer as the twin that ranks every row. */
+    @Test
+    fun theTurns_matchTheInMemoryTwin() = env {
+        val random = kotlin.random.Random(7)
+        val memory = ContentEdgeStore { now }
+        repeat(120) { n ->
+            val owner = "o${minOf(random.nextInt(8), random.nextInt(8))}"
+            val at = 1_000L + random.nextInt(40)
+            for (store in listOf(edges, memory)) {
+                now = at
+                store.writeEdges(owner, "h$n", HlcStamp(1, 0, "d"), listOf(EdgeWrite("p", "c$n")))
+                store.writeEdges(owner, "h$n", HlcStamp(2, 0, "d"), listOf(EdgeWrite("p", null)))
+            }
+        }
+        for (limit in listOf(1, 3, 8, 9, 25, 60, 119, 120, Int.MAX_VALUE)) {
+            for (cutoff in listOf(999L, 1_010L, 1_039L)) {
+                assertEquals(memory.expiredUnreferenced(cutoff, limit), edges.expiredUnreferenced(cutoff, limit), "limit $limit cutoff $cutoff")
+            }
+        }
+    }
+
+    /** One chunk of [owner]'s, described and then deleted. */
+    private fun Env.droppedContent(owner: String) {
+        blobs.put(owner, CHUNK_A, ByteArray(7), nowMs = now)
+        refs.declareRefs(owner, "c", listOf(CHUNK_A))
+        edges.writeEdges(owner, "h", HlcStamp(1, 0, "d"), listOf(EdgeWrite("p", "c")))
+        edges.writeEdges(owner, "h", HlcStamp(2, 0, "d"), listOf(EdgeWrite("p", null)))
+    }
+
     // ---- status, and the in-memory relay ------------------------------------------------------------
 
     @Test

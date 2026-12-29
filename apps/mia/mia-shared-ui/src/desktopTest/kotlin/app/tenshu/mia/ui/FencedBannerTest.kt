@@ -34,7 +34,18 @@ class FencedBannerTest {
         shows(UnreachableReason.Fenced(null), "Updating Tenshu on this device fixes it.")
     }
 
-    /** Only `Fenced` belongs in Mia's strip; the other Control verdicts are walls or transient. */
+    /** A hold has its own sentence, and names the same binary a fence would. */
+    @Test
+    fun aHeldServiceSaysPartIsWaitingAndNamesTheHost() {
+        val waiting = "Some of your data on this device is waiting for an update"
+        shows(UnreachableReason.Held(UpdateTarget.CONTROL), waiting)
+        shows(UnreachableReason.Held(UpdateTarget.CONTROL), "Updating Tenshu Control fixes it.")
+        shows(UnreachableReason.Held(UpdateTarget.THIS_APP), "Updating Mia fixes it.")
+        shows(UnreachableReason.Held(UpdateTarget.BOTH), "Updating Mia and Tenshu Control fixes it.")
+        shows(UnreachableReason.Held(null), "Updating Tenshu on this device fixes it.")
+    }
+
+    /** Only `Fenced` and `Held` belong in Mia's strip; the other Control verdicts are walls or transient. */
     @Test
     fun anyOtherReasonDrawsNothing() = runComposeUiTest {
         setContent { TenshuTheme { FencedBanner(UnreachableReason.NotSetUp) } }

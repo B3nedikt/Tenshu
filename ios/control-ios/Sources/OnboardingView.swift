@@ -22,12 +22,19 @@ private enum OnboardingRoute: Hashable {
     /// stack the same way every other step does — and `SignInView`'s own `dismiss()` pops back
     /// to the terminal step, leaving the user to finish through Continue as before.
     case signIn
+    #if DEBUG
+    /// The plan step by itself, for a screenshot: no realm, fixed prices.
+    case planPreview(String)
+    #endif
 }
 
 struct OnboardingView: View {
     let onComplete: () -> Void
     @State private var path: [OnboardingRoute] = OnboardingView.initialPath()
     @State private var showPairing = OnboardingView.initialShowPairing()
+    /// Owned here because a paid plan picked on the plan step is bought when the sign-in screen, a
+    /// sibling route, verifies.
+    @StateObject private var plans = OnboardingPlans()
 
     /// DEBUG-only deep-link for screenshot/UI verification: `-onboardingRoute newUser|recovery`
     /// seeds the navigation stack so a screen can be captured without a tap. No effect in release.
@@ -38,6 +45,9 @@ struct OnboardingView: View {
             switch args[i + 1] {
             case "newUser": return [.newUser]
             case "recovery": return [.recovery]
+            case "plan": return [.planPreview("none")]
+            case "planFree": return [.planPreview("free")]
+            case "planBasic": return [.planPreview("basic")]
             default: break
             }
         }
@@ -67,9 +77,23 @@ struct OnboardingView: View {
             .navigationDestination(for: OnboardingRoute.self) { route in
                 switch route {
                 case .newUser:
-                    NewUserView(onComplete: onComplete, onSignIn: { path.append(.signIn) })
+                    NewUserView(onComplete: onComplete, onSignIn: { path.append(.signIn) }, plans: plans)
                 case .recovery: RecoveryView(onComplete: onComplete)
                 case .signIn: SignInView()
+                #if DEBUG
+                case .planPreview(let planKey):
+                    OnboardingScaffold {
+                        OnboardingPlanStep(
+                            plans: OnboardingPlans(paid: [
+                                .init(id: "basic", planKey: "basic", price: "€2.99"),
+                                .init(id: "premium", planKey: "premium", price: "€9.99"),
+                            ]),
+                            onSignIn: {},
+                            onSkip: {},
+                            preview: planKey
+                        )
+                    }
+                #endif
                 }
             }
         }
@@ -127,6 +151,13 @@ struct WelcomeView: View {
 
 // MARK: - New user (genesis)
 
+/// Whether Start fresh is past creating the realm and still on screen. `ControlRootView`'s foreground probe reads
+/// it: a realm that exists otherwise means "show Home".
+@MainActor
+enum OnboardingFlow {
+    static var holdsTheScreen = false
+}
+
 @MainActor
 final class NewUserModel: ObservableObject {
     @Published var step: String = "setup"
@@ -153,6 +184,7 @@ final class NewUserModel: ObservableObject {
         // headless; the passphrase is an opt-in.
         for await s in vm.uiState {
             step = ControlSurface.shared.genesisStepKey(state: s)
+            if step == "plan" || step == "set_up" { OnboardingFlow.holdsTheScreen = true }
             busy = s.unlockSetupBusy || s.biometricBusy
             errorMessage = ControlSurface.shared.genesisErrorMessage(state: s)
             advancedUnlock = s.advancedUnlock
@@ -181,6 +213,9 @@ final class NewUserModel: ObservableObject {
 
     func submit() { vm.onUnlockSetupSubmit() }
 
+    /// Leaves the plan step for "You're set up": "Not now", or storage having arrived.
+    func skipPlan() { vm.onSkipPlan() }
+
     func openControl() {
         // Route-1 handoff: publish the shared-Keychain key material the co-resident first-party apps
         // run on, then proceed. (Cross-app read is signed-build-gated — see RealmKeyMaterialBridge.)
@@ -191,9 +226,9 @@ final class NewUserModel: ObservableObject {
 
 struct NewUserView: View {
     let onComplete: () -> Void
-    /// Offered on the terminal step only — see `youreSetUpContent` for why sync is the one thing
-    /// worth surfacing here.
+    /// The plan step's way to the email sign-in.
     let onSignIn: () -> Void
+    @ObservedObject var plans: OnboardingPlans
     @StateObject private var model = NewUserModel()
 
     var body: some View {
@@ -201,6 +236,7 @@ struct NewUserView: View {
             switch model.step {
             case "setup": setupContent
             case "bootstrapping": bootstrappingContent
+            case "plan": OnboardingPlanStep(plans: plans, onSignIn: onSignIn, onSkip: { model.skipPlan() })
             case "set_up": youreSetUpContent
             default: EmptyView()
             }
@@ -324,10 +360,10 @@ struct NewUserView: View {
             .font(.onboardingHeadline)
             .multilineTextAlignment(.center)
         vGap(8)
-        // ⚠⚠ The sync sentence and its remedy, as one view that knows whether an account is bound:
-        // sign-in pops back to this page, and without that it went on saying nothing leaves the
-        // device, and offering the same sign-in again, to someone who had just turned sync on.
-        YoureSetUpSyncLine(onSignIn: onSignIn)
+        // ⚠⚠ As a view that knows whether storage arrived: the plan step's sign-in pops back here, and
+        // without that this page went on saying nothing leaves the device to someone who had just
+        // turned sync on.
+        YoureSetUpSyncLine()
         vGap(24)
         // RG/§5b.12 link 1: **offer** the phrase here. C2c minted it silently and nothing on iOS ever
         // showed it — not this screen, not Settings (a placeholder), not the shared banner (unbound).
@@ -352,35 +388,20 @@ struct NewUserView: View {
     }
 }
 
-/// "You're set up"'s sync sentence and its remedy (`newUserTurnOnSync`), driven by the Services status
-/// so a user back from sign-in reads that sync is on, once the plan has arrived, rather than an offer
-/// to turn it on.
+/// "You're set up"'s sync sentence, driven by the Services status so a user back from sign-in reads
+/// that sync is on once the plan has arrived. The offer to turn sync on is the plan step before this page.
 /// ⚠ Its own view so the Services status is read only once this page shows: the realm exists by then.
 private struct YoureSetUpSyncLine: View {
-    let onSignIn: () -> Void
     @StateObject private var services = ServicesModel()
 
     var body: some View {
         // ⚠⚠ Funded storage (a plan), never the session: a verified sign-in whose entitlement has not
         // arrived is still held local by `StorageSyncGate`.
         let syncFunded = services.planKey != "none"
-        VStack(spacing: 8) {
-            Text(syncFunded ? OnboardingStrings.newUserYoureSetUpSignedInBody : OnboardingStrings.newUserYoureSetUpBody)
-                .font(.body)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-            if !syncFunded {
-                // ⚠⚠ Directly under the sentence it answers, and BEFORE the phrase ceremony below —
-                // fact then remedy, while the user is still reading the fact. A realm created here is
-                // held local-only by `StorageSyncGate` until an account is bound, and a host cannot be
-                // rescued by a peer (`joinedFundedRealm` is false for the device that started the realm),
-                // so this is the difference between a realm that syncs and one that silently never can
-                // (ios-services-status-and-purchase.md §3.5). ⚠ A link, never a gate: finishing without
-                // an account is a legitimate local-first choice (ADR 0019), not a mistake to block.
-                Button(OnboardingStrings.newUserTurnOnSync, action: onSignIn)
-                    .buttonStyle(LinkButtonStyle())
-            }
-        }
-        .task { await services.observe() }
+        Text(syncFunded ? OnboardingStrings.newUserYoureSetUpSignedInBody : OnboardingStrings.newUserYoureSetUpBody)
+            .font(.body)
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+            .task { await services.observe() }
     }
 }

@@ -67,6 +67,20 @@ class DeviceRecordVerifierTest {
         assertTrue(removed(selfRemoval(device = victim)).isEmpty())
     }
 
+    /**
+     * ⚠⚠ A self-signed record names its own signer, so any realm member can write one under a key that is no
+     * usable point. Sync checks it while applying a page: it is ignored, never thrown, and hides no other record.
+     */
+    @Test
+    fun aSelfRemovalUnderAnInvalidKey_isIgnored() {
+        val smallOrder = ByteArray(32)
+        val noPoint = ByteArray(32).also { it[0] = 2 }
+        for (badKey in listOf(smallOrder, noPoint)) {
+            val record = selfRemoval(device = deviceIdForPublicKey(badKey), pub = badKey)
+            assertEquals(setOf(deviceId), removed(record, masterRemoval()))
+        }
+    }
+
     @Test
     fun aTamperedStamp_isIgnored() {
         val genuine = masterRemoval(stamp = at(5_000))

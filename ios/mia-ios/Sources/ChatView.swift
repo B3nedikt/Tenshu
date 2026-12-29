@@ -2,8 +2,7 @@ import SwiftUI
 import TenshuSdk
 
 // The chat surface (home-and-mia-apps.md §4): greeting empty state, bubbles, the citations
-// cell (mia-query-layer.md MQ-D1), text-first input (the mic arrives with the voice pipeline,
-// D4). Bound to `ChatViewModel` via `MiaSurface`.
+// cell (mia-query-layer.md MQ-D1), text-first input with an on-device mic (AV-1). Bound to `ChatViewModel` via `MiaSurface`.
 //
 // ⚠⚠ There is no confirmation cell, and that is not an omission to fill in from Swift. On this
 // platform the proxy never offers an action (`MiaActionOffer.WITHHELD`), so no
@@ -11,6 +10,7 @@ import TenshuSdk
 struct ChatView: View {
     @StateObject private var model = ChatModel()
     @Environment(\.scenePhase) private var scenePhase
+    @State private var explainingMic = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -36,10 +36,17 @@ struct ChatView: View {
         VStack(spacing: 8) {
             Spacer()
             Text("Hi, I'm Mia").font(.title2.weight(.semibold))
-            // ⚠ Names only what this build answers. "…or to control your home" stood here and is
-            // the one thing Mia on iPhone will not do.
-            Text("Ask me about your photos, files, places, workouts and calendar, and I'll show you what I found.")
+            // ⚠ Names no source Mia cannot be sure of: which ones answer depends on the Tenshu
+            // apps installed, and this screen is in the store listing.
+            Text("Ask me about what your other Tenshu apps keep on this device, such as Tenshu Calendar, and I'll show you what I found.")
                 .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 32)
+            // ⚠⚠ Mia creates nothing, so alone every answer is "Nothing matched." The empty chat
+            // says where answers come from, rather than leaving that to be found out.
+            Text("I keep no data of my own. With no other Tenshu app installed, there is nothing for me to find yet.")
+                .font(.footnote)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 32)
@@ -77,8 +84,9 @@ struct ChatView: View {
                 // AV-1: read-only while listening, so the recogniser and the keyboard never write
                 // the field at once.
                 .disabled(model.state?.listening == true)
-            // ⚠⚠ Only where recognition stays on the device (`MiaSurface.installSpeech`); elsewhere
-            // there is no mic, and Settings says why (IN-D11).
+            // ⚠⚠ Recognition stays on the device or does not run (`MiaSurface.installSpeech`,
+            // IN-D11). Where it cannot, the mic is still drawn, switched off, and a tap says why:
+            // a control left out reads to App Review as a hidden feature (guideline 5.6).
             if model.canListen {
                 Button(action: model.toggleListening) {
                     Image(systemName: model.state?.listening == true ? "mic.fill" : "mic")
@@ -86,6 +94,16 @@ struct ChatView: View {
                 }
                 .accessibilityLabel(model.state?.listening == true ? "Stop listening" : "Speak")
                 .disabled(model.state?.replying == true)
+            } else {
+                Button { explainingMic = true } label: {
+                    Image(systemName: "mic.slash").foregroundStyle(.secondary)
+                }
+                .accessibilityLabel("Speaking isn't available on this device")
+                .alert("Speaking isn't available on this device", isPresented: $explainingMic) {
+                    Button("OK", role: .cancel) {}
+                } message: {
+                    Text(MiaCopy.speechUnavailable)
+                }
             }
             Button(action: model.send) {
                 Image(systemName: "paperplane.fill")

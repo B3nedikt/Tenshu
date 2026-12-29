@@ -24,12 +24,14 @@ import kotlin.test.assertTrue
  */
 class WebDocumentReadingTest : SdkRuntimeTest() {
 
-    /** CS6-D12: the common readers, the very list natives start from, and no PDF reader. */
+    /** CS6-D12: the common readers, the very list natives start from, and no PDF or OCR reader. */
     @Test
     fun theReadersAreTheCommonOnes_andNoneTakesAPdf() {
         assertSame(TextExtractors.Default, WebDocumentReading.extractors, "never a list of the web's own")
         assertNull(WebDocumentReading.extractors.forName("statement.pdf"), "a PDF has no reader in a browser")
-        assertNull(WebDocumentReading.extractors.forName("scan.jpg"), "nor an image: no OCR in a browser")
+        // No OCR in a browser: an image is read for its caption alone, the reader every native
+        // device runs too, so the layer it publishes is the same (`photos-embedded-captions.md` §9).
+        assertEquals("embeddedCaption", WebDocumentReading.extractors.forName("scan.jpg")?.id)
         assertEquals("office", WebDocumentReading.extractors.forName("budget.xlsx")?.id)
         assertEquals("plainText", WebDocumentReading.extractors.forName("notes.txt")?.id)
     }

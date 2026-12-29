@@ -6,6 +6,7 @@ import app.tenshu.home.data.AutomationsRepository
 import app.tenshu.home.data.HomeDevicesRepository
 import app.tenshu.home.model.Automation
 import app.tenshu.home.model.Device
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -16,6 +17,11 @@ data class AutomationsUiState(
     /** For resolving device ids in row summaries. */
     val devices: List<Device> = emptyList(),
     val loaded: Boolean = false,
+    /**
+     * A switch or a delete the proxy refused. The list still shows what is stored, so the screen
+     * has to say the change did not land.
+     */
+    val writeFailed: Boolean = false,
 )
 
 /**
@@ -39,12 +45,31 @@ class AutomationsViewModel(
         }
     }
 
-    fun setEnabled(automationId: String, enabled: Boolean) {
-        viewModelScope.launch { repository.setEnabled(automationId, enabled) }
+    fun setEnabled(automationId: String, enabled: Boolean) = write {
+        repository.setEnabled(automationId, enabled)
     }
 
-    fun removeAutomation(automationId: String) {
-        viewModelScope.launch { repository.removeAutomation(automationId) }
+    fun removeAutomation(automationId: String) = write {
+        repository.removeAutomation(automationId)
+    }
+
+    fun dismissWriteFailure() = _uiState.update { it.copy(writeFailed = false) }
+
+    /**
+     * ⚠ A refused write is caught here: an exception that leaves `viewModelScope` uncaught ends the
+     * process on iOS, and on every platform it would leave the user with a switch that moved and a
+     * routine that did not.
+     */
+    private fun write(block: suspend () -> Unit) {
+        viewModelScope.launch {
+            try {
+                block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update { it.copy(writeFailed = true) }
+            }
+        }
     }
 
     fun deviceName(deviceId: String): String? =

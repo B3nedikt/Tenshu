@@ -6,7 +6,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.tenshu.core.Data
 import org.tenshu.core.TResult
-import org.tenshu.core.TaskHandle
 import org.tenshu.core.common.DefaultTenshuClient
 import org.tenshu.core.common.TenshuClient
 import org.tenshu.core.common.TenshuEnvironment
@@ -134,20 +133,6 @@ private object TwoOnlineOnlyFiles : FilesRepositoryPlatformDelegate {
         fileName: String,
         uriString: String,
     ): TResult<Data?> = error("no file is uploaded once the cloud prompt cancels")
-
-    override suspend fun uploadPlatformFileCancellable(
-        client: TenshuClient,
-        parentPath: String,
-        fileName: String,
-        uriString: String,
-    ): TaskHandle<Data?> = error("no file is uploaded once the cloud prompt cancels")
-
-    override suspend fun replacePlatformFileCancellable(
-        client: TenshuClient,
-        parentPath: String,
-        fileName: String,
-        uriString: String,
-    ): TaskHandle<Data?> = error("no file is uploaded once the cloud prompt cancels")
 
     override suspend fun contentHashOf(uriString: String): String? = null
 }

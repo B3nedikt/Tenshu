@@ -211,9 +211,11 @@
   "download": {
     "failedKind": "Impossible de télécharger ce fichier ({kind}).",
     "notHere": "Le contenu de ce fichier n’est pas encore sur cet appareil.",
-    "saveDialog": "Impossible d’ouvrir la boîte de dialogue d’enregistrement.",
     "failed": "Impossible de télécharger ce fichier.",
-    "fileFailed": "Impossible de télécharger « {name} » ({kind})."
+    "fileFailed": "Impossible de télécharger « {name} » ({kind}).",
+    "archiveFailed": "Impossible de préparer le téléchargement. Rien n'a été enregistré.",
+    "archiveTooLarge": "C'est trop pour un seul téléchargement (4 Go au maximum). Choisissez moins de fichiers.",
+    "archivePartial": "{saved} téléchargés. Non inclus : {failed}."
   },
   "preview": {
     "openFailed": "Impossible d’ouvrir « {name} ».",
@@ -233,7 +235,7 @@
   },
   "shares": {
     "empty": "Vous n’avez encore rien partagé.",
-    "revokeFailed": "Impossible de révoquer ce lien.",
+    "revokeFailed": "Impossible de révoquer ce lien : il fonctionne peut-être encore. Vérifiez votre connexion et réessayez.",
     "revokeTitle": "Révoquer le lien",
     "revoke": "Révoquer",
     "revokeMessage": "Révoquer le lien de partage de « {name} » ? Toute personne disposant du lien perdra l’accès.",

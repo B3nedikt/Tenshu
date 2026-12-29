@@ -8,6 +8,9 @@ import kotlinx.coroutines.flow.flow
 import org.tenshu.home.device.DeviceState as SyncedDeviceState
 import org.tenshu.home.device.HomeDevice
 import org.tenshu.home.device.client.deviceStatesFlow
+import org.tenshu.home.device.colorModeOrNull
+import org.tenshu.home.device.colorOrNull
+import org.tenshu.home.device.colorTempRangeMireds
 import org.tenshu.home.device.client.homeDeviceService
 import org.tenshu.home.device.client.homeDevicesFlow
 import org.tenshu.core.common.TenshuClient
@@ -37,8 +40,9 @@ class ClientDeviceSource(
         )
     }.catch { emptyOnUnreachable("device", it) }
 
-    private fun HomeDevice.toInfo(state: SyncedDeviceState?): SyncedDeviceInfo =
-        SyncedDeviceInfo(
+    private fun HomeDevice.toInfo(state: SyncedDeviceState?): SyncedDeviceInfo {
+        val color = state?.colorOrNull()
+        return SyncedDeviceInfo(
             deviceId = deviceId.get(),
             kind = kind.get(),
             bridgeId = bridgeId.get(),
@@ -56,9 +60,16 @@ class ClientDeviceSource(
                 ?.takeIf { it != SyncedDeviceState.NO_PERCENT }?.toInt(),
             batteryPercent = state?.batteryPercent?.get()
                 ?.takeIf { it != SyncedDeviceState.NO_PERCENT }?.toInt(),
+            colorTempMireds = state?.colorTempMireds?.get()
+                ?.takeIf { it != SyncedDeviceState.NO_VALUE }?.toInt(),
+            colorTempRangeMireds = colorTempRangeMireds(),
+            colorHue = color?.hue,
+            colorSaturation = color?.saturation,
+            colorMode = state?.colorModeOrNull(),
             // The correlation pair for actuation: whose command the hub last
             // consumed for this device, and what came of it.
             lastCommandId = state?.lastCommandId?.get().orEmpty(),
             lastCommandOutcome = state?.lastCommandOutcome?.get().orEmpty(),
         )
+    }
 }

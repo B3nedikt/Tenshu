@@ -34,8 +34,11 @@ kotlin {
             dependencies {
                 implementation(project(":timeline-shared-ui"))
                 implementation(project(":ui-map"))
-                // The live map: macOS only for now (`docs/proposals/desktop-basemap-renderer.md`).
-                if (System.getProperty("os.name").orEmpty().startsWith("Mac", ignoreCase = true)) {
+                // The live map on macOS, Linux and Windows (`docs/proposals/desktop-basemap-renderer.md` §7, §8, §11).
+                // ⚠ On Linux and in an MSIX its natives (LWJGL, the engine) leave their jars at packaging:
+                // `scripts/linux_stage_natives.py` / `stageWindowsMapNatives` stage them and fail on any they do not know.
+                val buildOs = System.getProperty("os.name").orEmpty()
+                if (listOf("Mac", "Linux", "Windows").any { buildOs.startsWith(it, ignoreCase = true) }) {
                     runtimeOnly(project(":ui-map-maplibre"))
                 }
                 implementation(project(":ui-core"))
@@ -59,7 +62,7 @@ kotlin {
                 // JVM engine for the Photon reverse-geocoding tier (place-geocoding.md G3);
                 // ktor-client-core rides in via :timeline-shared-data's api dependency.
                 implementation(libs.ktorClientOkhttp)
-                implementation("org.slf4j:slf4j-simple:2.0.19")
+                implementation("org.slf4j:slf4j-simple:2.0.20")
             }
         }
     }
@@ -124,7 +127,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Pkg)
             packageName = "TenshuTimeline"
-            packageVersion = "1.0.7"
+            packageVersion = "1.0.8"
             // Windows: the launcher .exe's icon (ADR 0026 §6b; scripts/windows-app-icons.py).
             windows { iconFile.set(project.file("icons/windows/timeline.ico")) }
             // The 1024 px tile scripts/linux-package.sh cuts the hicolor set from (see drive-desktop).

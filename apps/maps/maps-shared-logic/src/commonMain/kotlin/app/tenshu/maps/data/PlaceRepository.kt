@@ -55,4 +55,47 @@ interface PlaceRepository {
 
     /** Toggle a place's bookmark (Saved-tab toggle + detail header + "For you" Save). Re-emits. */
     suspend fun setSaved(id: String, saved: Boolean)
+
+    /**
+     * Create a place the user pinned on the map and named, and answer its id — `null` when it was
+     * not stored. [places] re-emits with it.
+     *
+     * ⚠ Defaults to `null`, never to a pretend success: an implementation with no store (the
+     * not-connected surface) must make the screen say the place was not saved.
+     */
+    suspend fun addPlace(name: String, latitude: Double, longitude: Double): String? = null
+
+    /** Give a place a user-authored name. `false` when nothing was written (same rule as [addPlace]). */
+    suspend fun renamePlace(id: String, name: String): Boolean = false
+}
+
+/**
+ * What the user typed and pinned, checked and converted to what the place store carries
+ * (`:place-service` keeps coordinates as E7 integers). [of] answers `null` for anything that must not
+ * be stored: a blank name, a coordinate off the globe, or `(0, 0)`, which reads as "no coordinate"
+ * everywhere else in Maps (the detail's map is gated on it).
+ */
+data class PlaceDraft(val name: String, val latE7: Long, val lngE7: Long) {
+
+    /**
+     * The id of a place pinned in Maps: its own coordinate. Pinning the same spot twice under one
+     * name, on one device or on two before they sync, is then one place and not two. The store
+     * gives a second, differently named pin on a taken spot an id derived from this one.
+     */
+    val placeId: String get() = "pin:$latE7,$lngE7"
+
+    companion object {
+        private const val E7 = 1e7
+
+        fun of(name: String, latitude: Double, longitude: Double): PlaceDraft? {
+            val trimmed = name.trim()
+            if (trimmed.isEmpty()) return null
+            if (latitude.isNaN() || longitude.isNaN()) return null
+            if (latitude !in -90.0..90.0 || longitude !in -180.0..180.0) return null
+            val latE7 = kotlin.math.round(latitude * E7).toLong()
+            val lngE7 = kotlin.math.round(longitude * E7).toLong()
+            if (latE7 == 0L && lngE7 == 0L) return null
+            return PlaceDraft(name = trimmed, latE7 = latE7, lngE7 = lngE7)
+        }
+    }
 }

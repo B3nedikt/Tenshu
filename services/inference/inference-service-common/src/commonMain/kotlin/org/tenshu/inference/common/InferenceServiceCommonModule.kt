@@ -26,12 +26,15 @@ import org.tenshu.inference.common.impl.MediaLabelDataIdProviderImpl
 import org.tenshu.inference.AvailableModel
 import org.tenshu.inference.AvailableModels
 import org.tenshu.inference.ClassifyIntent
+import org.tenshu.inference.CancelModelDownload
 import org.tenshu.inference.DeleteModel
 import org.tenshu.inference.DownloadModel
+import org.tenshu.inference.ModelDownloads
 import org.tenshu.inference.DownloadProgress
 import org.tenshu.inference.IndexProgress
 import org.tenshu.inference.MediaIndexProgress
 import org.tenshu.inference.ModelDownloadProgress
+import org.tenshu.inference.ModelDownloadUnderWay
 import org.tenshu.inference.InstalledModel
 import org.tenshu.inference.InstalledModels
 import org.tenshu.inference.IndexPassRefused
@@ -58,6 +61,8 @@ import org.tenshu.inference.common.impl.IndexPassRefusedDto
 import org.tenshu.inference.common.impl.MediaIndexProgressDto
 import org.tenshu.inference.common.impl.MediaLabelDto
 import org.tenshu.inference.common.impl.ModelDownloadProgressDto
+import org.tenshu.inference.common.impl.ModelDownloadUnderWayDto
+import org.tenshu.inference.common.impl.FeatureSetupStateDto
 import org.tenshu.inference.common.impl.ModelUnavailableDto
 import org.tenshu.inference.common.impl.SemanticSearchUnavailableDto
 import org.tenshu.inference.common.impl.IntentCandidateDto
@@ -122,6 +127,28 @@ val inferenceServiceCommonModule = tModule {
     // No stored row reshaped, so the step is empty (HR #9). ⚠ Never delete it.
     schemaMigration(
         org.tenshu.core.common.schema.migration.schemaMigration(InferenceService.ID, fromVersion = 8) {},
+    )
+
+    // v9 → v10 (Pets PT-5a, `photos-pets.md` §11.5): two new operations, `petGroupingCandidates` (over
+    // `GroupedFace`) and `rejectPetGrouping` (a device-local cannot-link in the pet store's rejections).
+    // Nothing stored in the realm reshaped, so the step is empty (HR #9). ⚠ Never delete it.
+    schemaMigration(
+        org.tenshu.core.common.schema.migration.schemaMigration(InferenceService.ID, fromVersion = 9) {},
+    )
+
+    // v10 → v11 (`photos-feature-onboarding.md` OB-1): `downloadModel` gains its mobile-data choice,
+    // two new operations, `cancelModelDownload` and `modelDownloads`, and the latter's row,
+    // `ModelDownloadUnderWay`. Nothing stored in the realm
+    // reshaped, so the step is empty (HR #9). ⚠ Never delete it.
+    schemaMigration(
+        org.tenshu.core.common.schema.migration.schemaMigration(InferenceService.ID, fromVersion = 10) {},
+    )
+
+    // v11 → v12 (`photos-feature-onboarding.md` OB-2): `setUpFeatures`, `featureSetups` and their row,
+    // `FeatureSetupState`. Nothing stored in the realm reshaped, so the step is empty (HR #9).
+    // ⚠ Never delete it.
+    schemaMigration(
+        org.tenshu.core.common.schema.migration.schemaMigration(InferenceService.ID, fromVersion = 11) {},
     )
 
     composite(
@@ -272,6 +299,10 @@ val inferenceServiceCommonModule = tModule {
     operation(org.tenshu.inference.NamePetGroup.Schema)
     operation(org.tenshu.inference.RejectPetSuggestion.Schema)
     operation(org.tenshu.inference.PetSuggestionRejections.Schema)
+    // Pets PT-5a (`photos-pets.md` §11.5): *"Are these the same pet?"* — the read-only candidates and the
+    // device-local "Not the same". Arrived with the v9 → v10 bump above.
+    operation(org.tenshu.inference.PetGroupingCandidates.Schema)
+    operation(org.tenshu.inference.RejectPetGrouping.Schema)
     operation(ClassifyIntent.Schema)
     // 1c-3. ⚠ The tick's payload — an unregistered stream element crosses as an unreadable blob,
     // and a progress bar that never moves is indistinguishable from a stalled download.
@@ -279,6 +310,18 @@ val inferenceServiceCommonModule = tModule {
         interfaceClass = ModelDownloadProgress::class,
         dataSchema = ModelDownloadProgress.Schema,
         dtoFactory = ::ModelDownloadProgressDto,
+    )
+
+    composite(
+        interfaceClass = ModelDownloadUnderWay::class,
+        dataSchema = ModelDownloadUnderWay.Schema,
+        dtoFactory = ::ModelDownloadUnderWayDto,
+    )
+
+    composite(
+        interfaceClass = org.tenshu.inference.FeatureSetupState::class,
+        dataSchema = org.tenshu.inference.FeatureSetupState.Schema,
+        dtoFactory = ::FeatureSetupStateDto,
     )
 
     // IN-D6 (1e-3). ⚠ The index pass's tick — same reasoning as the download tick above: an
@@ -294,6 +337,10 @@ val inferenceServiceCommonModule = tModule {
     operation(InstalledModels.Schema)
     operation(DownloadModel.Schema)
     operation(DeleteModel.Schema)
+    operation(CancelModelDownload.Schema)
+    operation(ModelDownloads.Schema)
+    operation(org.tenshu.inference.SetUpFeatures.Schema)
+    operation(org.tenshu.inference.FeatureSetups.Schema)
     operation(DownloadProgress.Schema)
     operation(IndexProgress.Schema)
     // v3: People & pets' revision stream (`photos-pets.md` §10.19).

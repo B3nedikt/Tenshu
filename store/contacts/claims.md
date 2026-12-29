@@ -38,25 +38,26 @@ is a public promise.
 
 ## Feature claims (reviewed by hand, not by the checker)
 
-Checked against the iOS code on 2026-10-17 (`ios/contacts-ios/Sources` and the shared modules). Paths are
+Checked against the iOS code on 2026-12-21 (`ios/contacts-ios/Sources` and the shared modules). Paths are
 under the repo root; a bare file name is in `ios/contacts-ios/Sources/`.
 
 | Claim | Evidence |
 |---|---|
 | Works on its own; sync needs Tenshu Control | `ios/contacts-ios/Sources/ContactsIosApp.swift` (`ControlSetUpGate(setUpHere:)`); `ios/ios-onboarding/Sources/ConnectToControlView.swift`, `SetUpHere.swift` (recovery phrase); `docs/proposals/ios-standalone-first-launch.md` §4.5, §9.6, §9.7 |
-| On iPhone alone the list stays empty | `ios/contacts-ios/Sources/ContactsListView.swift` ("No contacts yet"; iOS cannot add contacts or send invitations) |
-| Shows contacts added on other devices and people who accepted; cannot add or edit on iOS | no add/edit/delete in `ios/contacts-ios/Sources`; the accepted-invitation row in `ContactsListView.swift` |
+| Add a contact by name; rename, delete | `ContactsListView.swift` (the "+" menu, *Add a contact*); `ContactDetailView.swift` (the "..." menu: *Rename*, *Delete contact*) |
+| Phone numbers, email addresses, addresses, organization, note: add and edit | `ContactDetailView.swift` (`ContactDetailsEditorView`, over the shared `ContactDetailViewModel`) |
+| Import from a .vcf file | `ContactsListView.swift` (`fileImporter`, `ContactImportModel`); no address-book read |
 | Search by name, phone, email, organization | `ContactsListView.swift` (`.searchable`); `apps/contacts/contacts-shared-logic/.../model/Contact.kt` |
-| Phones, emails, organization, notes | `ContactDetailView.swift` (read-only) |
+| With sync: contacts from other devices and people who accepted an invitation sent there | the shared realm; the accepted-invitation row in `ContactsListView.swift` |
 | Verify with a six-digit code; key-changed warning | `ContactDetailView.swift` (Verify / Un-verify); `ContactsListView.swift` ("Key changed") |
 | Duplicates: choose, merge | `ContactsDuplicatesView.swift` (never automatic) |
 | Set your display name | `ContactsProfileView.swift` |
 | iOS 16, iPhone and iPad | `ios/contacts-ios/project.yml` (`deploymentTarget` 16.0; XcodeGen's default device family 1,2) |
 
-**Left out on purpose — the iOS app does not do it today:** adding, editing or deleting a contact (no UI on iOS; the list's empty state says contacts arrive from the user's
-other Tenshu devices); creating or accepting an invitation, an invitation link or QR code, and showing your
-own identity code (`ContactsProfileView.swift`: "not available on this device yet"); vCard import/export;
-reading the system address book.
+**Left out on purpose — the iOS app does not do it today:** creating or accepting an invitation, an
+invitation link or QR code, and showing your own identity code (`ContactsProfileView.swift`: "not
+available on this device yet"), which the description says in one sentence; vCard export; reading
+the system address book.
 
 ## Google Play only (store/contacts/play/) — Android can import from the address book
 

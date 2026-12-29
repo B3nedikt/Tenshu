@@ -103,23 +103,51 @@ enum TileImageLoader {
         return cache
     }()
 
-    /// A decoded tile already in memory — no fetch, no decode.
-    static func cached(photo: PhotosPhoto, edgePixels: Int) -> UIImage? {
-        cache.object(forKey: "\(photo.previewPath)#\(edgePixels)" as NSString)
+    /// Smaller thumbnails drawn until the size asked for can be fetched (`PhotosPreviewData.standIn`).
+    /// ⚠⚠ Apart from `cache`, whose entry ends the asking: `load` still fetches over one of these.
+    private static let standIns: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.countLimit = 600
+        return cache
+    }()
+
+    /// The realm is gone from this phone: its photographs must not be drawn for another's paths.
+    static func forgetAll() {
+        cache.removeAllObjects()
+        standIns.removeAllObjects()
     }
 
+    /// A decoded tile already in memory — no fetch, no decode. The stand-in, where that is all there is.
+    static func cached(photo: PhotosPhoto, edgePixels: Int) -> UIImage? {
+        cached(path: photo.previewPath, edgePixels: edgePixels)
+    }
+
+    static func cached(path: String, edgePixels: Int) -> UIImage? {
+        let key = "\(path)#\(edgePixels)" as NSString
+        return cache.object(forKey: key) ?? standIns.object(forKey: key)
+    }
+
+    // ⚠⚠ ED-3: the rendition of an edited photo, or nothing — never its original (§12.4).
     static func load(photo: PhotosPhoto, edgePixels: Int) async -> UIImage? {
-        let key = "\(photo.previewPath)#\(edgePixels)" as NSString
+        await load(path: photo.previewPath, edgePixels: edgePixels,
+                   pixelWidth: photo.pixelWidth?.int32Value ?? 0, pixelHeight: photo.pixelHeight?.int32Value ?? 0)
+    }
+
+    /// ⚠ Off the main actor, the decode included: nothing here is actor-bound, and a populated
+    /// Collections tab resumes many of these at once.
+    static func load(path: String, edgePixels: Int, pixelWidth: Int32, pixelHeight: Int32) async -> UIImage? {
+        let key = "\(path)#\(edgePixels)" as NSString
         if let hit = cache.object(forKey: key) { return hit }
-        // ⚠⚠ ED-3: the rendition of an edited photo, or nothing — never its original (§12.4).
-        let data: Foundation.Data? = try? await PhotosSurface.shared.tilePreview(
-            path: photo.previewPath,
-            tileEdgePx: Int32(edgePixels),
-            pixelWidth: photo.pixelWidth?.int32Value ?? 0,
-            pixelHeight: photo.pixelHeight?.int32Value ?? 0
+        let preview = try? await PhotosSurface.shared.tilePreview(
+            path: path, tileEdgePx: Int32(edgePixels), pixelWidth: pixelWidth, pixelHeight: pixelHeight
         )
-        guard let data, let image = downsample(data, maxPixels: edgePixels * 2) else { return nil }
-        cache.setObject(image, forKey: key)
+        guard let preview, let image = downsample(preview.data as Foundation.Data, maxPixels: edgePixels * 2) else { return nil }
+        if preview.standIn {
+            standIns.setObject(image, forKey: key)
+        } else {
+            cache.setObject(image, forKey: key)
+            standIns.removeObject(forKey: key)
+        }
         return image
     }
 

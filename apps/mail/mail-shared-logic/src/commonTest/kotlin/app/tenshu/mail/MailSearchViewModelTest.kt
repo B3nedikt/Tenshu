@@ -9,6 +9,8 @@ import app.tenshu.mail.model.MailMessageSummary
 import app.tenshu.mail.model.MailPerson
 import app.tenshu.mail.model.MailResult
 import app.tenshu.mail.model.MailSearchEntry
+import app.tenshu.mail.ui.InMemoryMailRecentSearches
+import app.tenshu.mail.model.MailSearchFilter
 import app.tenshu.mail.ui.MailSearchPhase
 import app.tenshu.mail.ui.MailSearchViewModel
 import kotlin.test.AfterTest
@@ -51,6 +53,12 @@ class MailSearchViewModelTest {
         override fun searchable(): Flow<List<MailSearchEntry>> = entries.onStart { reads++ }
 
         override fun messages(): Flow<List<MailMessageSummary>> = error("not read by search")
+        override fun conversationsPaged(folder: String, label: String?, readContext: kotlin.coroutines.CoroutineContext): Flow<androidx.paging.PagingData<app.tenshu.mail.model.MailConversation>> = error("not read by search")
+        override fun viewTotals(): Flow<List<app.tenshu.mail.model.MailViewTotal>> = error("not read by search")
+        override fun threadIndexState(): Flow<app.tenshu.mail.model.MailIndexState?> = error("not read by search")
+        override suspend fun threadMessages(threadId: String): List<MailMessageSummary>? = error("not read by search")
+        override suspend fun unreadInView(folder: String, label: String?): List<String>? = error("not read by search")
+        override fun watchMessage(messageId: String): Flow<MailMessageSummary?> = error("not read by search")
         override fun thread(threadId: String): Flow<List<MailMessageDetail>> = error("not read by search")
         override fun contacts(): Flow<List<MailContactOption>> = error("not read by search")
         override fun imagesAlwaysFrom(): Flow<Set<String>> = error("not read by search")
@@ -58,7 +66,7 @@ class MailSearchViewModelTest {
         override suspend fun setImagesAlwaysFrom(fingerprint: String, always: Boolean): Boolean = error("search writes nothing")
         override suspend fun message(messageId: String): MailMessageDetail? = error("not read by search")
         override fun newDraftId(): String = error("not used by search")
-        override suspend fun saveDraft(messageId: String, recipientFingerprints: List<String>, subject: String, body: String, threadId: String?): MailResult<Unit> = error("search writes nothing")
+        override suspend fun saveDraft(messageId: String, recipients: List<String>, subject: String, body: String, threadId: String?, fromAccountId: String?, replyToMessageId: String?): MailResult<Unit> = error("search writes nothing")
         override suspend fun send(messageId: String): MailResult<Unit> = error("search writes nothing")
         override suspend fun move(messageIds: List<String>, folder: String): MailResult<Unit> = error("search writes nothing")
         override suspend fun setRead(messageIds: List<String>, read: Boolean): MailResult<Unit> = error("search writes nothing")
@@ -70,8 +78,17 @@ class MailSearchViewModelTest {
         override fun ownAddresses(): Flow<Set<String>> = own
         override suspend fun readOwnAddresses(): Set<String>? = error("search reads no addresses")
         override suspend fun setOwnAddress(address: String, own: Boolean): Boolean = error("search writes nothing")
+        override fun receivingAddresses(): Flow<Set<String>> = kotlinx.coroutines.flow.emptyFlow()
+        override suspend fun registerAddress(address: String): app.tenshu.mail.model.AddressAnswer = error("search writes nothing")
+        override suspend fun releaseAddress(address: String): app.tenshu.mail.model.AddressRegistration = error("search writes nothing")
+        override suspend fun rotateInboxKey(): app.tenshu.mail.model.AddressRegistration = error("search writes nothing")
         override suspend fun attachmentData(attachmentId: String): MailResult<ByteArray?> = error("not read by search")
         override suspend fun sync(): MailResult<MailSyncSummary> = error("search exchanges nothing")
+        override fun accounts(): Flow<List<app.tenshu.mail.model.MailAccountInfo>> = error("not read by search")
+        override suspend fun addAccount(setup: app.tenshu.mail.model.MailAccountSetup, password: String): app.tenshu.mail.model.AccountAnswer = error("search writes nothing")
+        override suspend fun setAccountSending(accountId: String, sending: app.tenshu.mail.model.MailSendingSetup): app.tenshu.mail.model.AccountAnswer = error("search writes nothing")
+        override suspend fun removeAccount(accountId: String): MailResult<Unit> = error("search writes nothing")
+        override suspend fun mirrorAccounts(): MailResult<Unit> = error("search writes nothing")
         override fun labels(): Flow<List<MailLabelInfo>> = error("not read by search")
         override fun newLabelId(): String = error("not used by search")
         override suspend fun createLabel(labelId: String, kind: String, name: String, color: String, parentId: String?): MailResult<Unit> = error("search writes nothing")
@@ -268,5 +285,66 @@ class MailSearchViewModelTest {
         val sent = aliceSearch.uiState.first { it.results.isNotEmpty() }.results.single()
         assertEquals(MailFolder.SENT, sent.folder)
         assertEquals(id, sent.conversation.latest.messageId)
+    }
+
+    @Test
+    fun a_filter_is_a_new_question_and_its_answer_is_only_the_matches_that_have_it() = vmTest { vms ->
+        val unreadLunch = entry("m3", "Lunch again", at = 3_000).let { it.copy(summary = it.summary.copy(read = false)) }
+        val search = vms.own(search(SearchOnlyRepository(mailbox + unreadLunch)))
+        search.onQueryChanged("lunch")
+        advanceTimeBy(MailSearchViewModel.DEBOUNCE_MS + 1)
+        runCurrent()
+        assertEquals(3, search.uiState.value.results.size)
+
+        search.toggleFilter(MailSearchFilter.UNREAD)
+        assertEquals(MailSearchPhase.SEARCHING, search.uiState.value.phase, "the old results do not answer the chip")
+        advanceTimeBy(MailSearchViewModel.DEBOUNCE_MS + 1)
+        runCurrent()
+        assertEquals(MailSearchPhase.ANSWERED, search.uiState.value.phase)
+        assertEquals(listOf("m3"), search.uiState.value.results.map { it.conversation.threadId })
+
+        search.toggleFilter(MailSearchFilter.UNREAD)
+        advanceTimeBy(MailSearchViewModel.DEBOUNCE_MS + 1)
+        runCurrent()
+        assertEquals(3, search.uiState.value.results.size)
+    }
+
+    @Test
+    fun typing_the_field_empty_keeps_the_search_open_and_closing_it_starts_over() = vmTest { vms ->
+        val search = vms.own(search(SearchOnlyRepository(mailbox)))
+        search.setExpanded(true)
+        assertTrue(search.uiState.value.expanded)
+        search.onQueryChanged("lunch")
+        search.toggleFilter(MailSearchFilter.STARRED)
+        search.onQueryChanged("")
+        assertTrue(search.uiState.value.expanded, "an empty field is still the search screen")
+        assertEquals(setOf(MailSearchFilter.STARRED), search.uiState.value.filters)
+
+        search.setExpanded(false)
+        val closed = search.uiState.value
+        assertTrue(!closed.expanded && closed.filters.isEmpty() && closed.query.isEmpty())
+    }
+
+    @Test
+    fun a_search_is_remembered_when_submitted_or_a_result_is_opened_never_per_keystroke() = vmTest { vms ->
+        val recent = InMemoryMailRecentSearches()
+        val search = vms.own(MailSearchViewModel(SearchOnlyRepository(mailbox), compute = Dispatchers.Main, recent = recent))
+        search.onQueryChanged("l")
+        search.onQueryChanged("lunch")
+        assertTrue(search.uiState.value.recent.isEmpty())
+
+        search.onSearch()
+        assertEquals(listOf("lunch"), search.uiState.value.recent)
+        search.onQueryChanged("invoice")
+        search.onResultOpened()
+        assertEquals(listOf("invoice", "lunch"), search.uiState.value.recent)
+
+        search.searchAgain("lunch")
+        assertEquals("lunch", search.uiState.value.query)
+        assertEquals(listOf("lunch", "invoice"), search.uiState.value.recent)
+        search.forgetRecent("invoice")
+        assertEquals(listOf("lunch"), search.uiState.value.recent)
+        search.clearRecent()
+        assertTrue(search.uiState.value.recent.isEmpty())
     }
 }

@@ -28,7 +28,9 @@ import org.tenshu.sync.client.syncService
 import org.tenshu.sync.getSyncStatus
 import org.tenshu.sync.getUnlockStatus
 import app.tenshu.reachability.realmPresence
+import org.tenshu.calendar.CalendarService
 import org.tenshu.core.get
+import org.tenshu.sync.client.holdsNow
 
 /**
  * Koin assembly for the Calendar app (CA-2b). Both shells do
@@ -64,6 +66,7 @@ fun calendarRepositoryModule(): Module = module {
             probeScope = get(),
             schemaSkew = get<MutableSchemaSkewSource>().flow,
             schemaFence = get<MutableSchemaSkewSource>().fence,
+            schemaHold = get<MutableSchemaSkewSource>().hold,
             proxyHost = get<MutableSchemaSkewSource>().host,
             // ADR 0025 §Decision 8: Control installed and answering, no realm on this device → the
             // wall. The same two reads as Control's landing router; `get()` throws on a failed read,
@@ -89,6 +92,7 @@ fun calendarRepositoryModule(): Module = module {
         TenshuCalendarRepository(
             client = client,
             reachability = get(),
+            held = { client.syncService.holdsNow(CalendarService.ID) },
             // ⚠ A resolver, not a value: sync identity is not up the instant the
             // app starts, and a blank id read once would strand every per-device
             // preference for the session (`CalendarDeviceIdentity`).

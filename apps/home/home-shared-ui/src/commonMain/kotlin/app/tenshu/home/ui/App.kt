@@ -1,5 +1,7 @@
 package app.tenshu.home.ui
 
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.displayCutout
 import app.tenshu.ui.feedback.appControlBlockedLabel
 import app.tenshu.ui.feedback.appControlBlockedTitle
 import app.tenshu.ui.feedback.SyncActivityCapsule
@@ -38,7 +40,6 @@ import org.koin.core.context.GlobalContext
 import org.tenshu.core.common.TenshuClient
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -56,6 +57,7 @@ import app.tenshu.home.shared.resources.home_nav_home
 import app.tenshu.home.shared.resources.home_nav_settings
 import app.tenshu.home.shared.resources.home_placeholder_settings_body
 import app.tenshu.home.ui.navigation.Destination
+import app.tenshu.home.ui.navigation.rememberHomeNavState
 import app.tenshu.home.ui.screens.activity.ActivityScreen
 import app.tenshu.home.ui.screens.activity.ActivityViewModel
 import app.tenshu.home.ui.screens.automations.AutomationEditorScreen
@@ -152,7 +154,8 @@ fun App() {
         return
     }
 
-    val backStack = remember { mutableStateListOf<Destination>(Destination.Home) }
+    val navState = rememberHomeNavState()
+    val backStack = navState.backStack
     fun pop() { if (backStack.size > 1) backStack.removeLastOrNull() }
     fun selectTop(destination: Destination.TopLevel) {
         if (backStack.lastOrNull() != destination) {
@@ -184,8 +187,9 @@ fun App() {
         navItems = navItems,
         showNav = current is Destination.TopLevel,
         // Home's screens are headline Columns without their own TopAppBar, so nothing else
-        // consumes the status-bar inset — let the shared scaffold apply it (Fit's posture).
-        contentWindowInsets = WindowInsets.systemBars,
+        // consumes the status-bar inset — let the shared scaffold apply it (Fit's posture). The
+        // cutout too: on a phone on its side it sits beside the content on every screen.
+        contentWindowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout),
     ) {
         // ⚠ Inside the scaffold's content, which is where the status-bar inset has already been
         // applied (`contentWindowInsets = systemBars` above) — so the banner is inset for free.

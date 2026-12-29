@@ -6,6 +6,7 @@ import org.tenshu.commerce.store.SharedRealmClosure
 import org.tenshu.core.common.security.AccountClosureClaims
 import org.tenshu.core.common.security.AccountClosureScope
 import org.tenshu.core.common.security.AccountOwnerWitness
+import org.tenshu.core.common.security.MailAccountKey
 import org.tenshu.core.common.security.encodeAccountClosureToken
 
 /**
@@ -69,6 +70,28 @@ class AccountClosureMinter(
         }
         val shared = guarded("shared") { store.sharedRealmClosures() }.mapNotNull { row -> each("shared") { mintSharedRealm(row, nowMs) } }
         return personal + contested + shared
+    }
+
+    /**
+     * The records for the mail server's address registry (`mail-private-email-service.md` §3.10 *M1b-3 as built*): every
+     * closed account with a live owner, **contested ones included**, whatever [CommerceConfig.accountClosureContestedMint]
+     * says. The registry keys an address by the account ([MailAccountKey]), never by the realm, so another account bound to
+     * the same `ownerId` (the owner back, or a stranger) must not keep a closed account's address alive.
+     *
+     * ⚠⚠ Scoped [AccountClosureScope.MAIL_ADDRESS], so the relay erases nothing on one, which is what makes minting
+     * for a contested closure safe here.
+     */
+    fun mintForMailServer(nowMs: Long): List<MintedClosure> {
+        val closed = guarded("personal") { store.closedAccountsWithOwners() } + guarded("contested") { store.contestedClosedAccounts() }
+        return closed.distinctBy { it.accountId }.mapNotNull { row ->
+            each("mail") {
+                val claims = baseClaims(row.ownerId, row.closedAt, nowMs).copy(
+                    accountWitness = MailAccountKey.of(row.accountId),
+                    scope = AccountClosureScope.MAIL_ADDRESS,
+                )
+                MintedClosure(ownerId = row.ownerId, token = encodeAccountClosureToken(claims) { issuerKeypair.sign(it) })
+            }
+        }
     }
 
     private inline fun <T> guarded(kind: String, read: () -> List<T>): List<T> = try {

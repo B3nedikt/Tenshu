@@ -7,8 +7,6 @@ import org.tenshu.core.common.impl.EntityRo
 import org.tenshu.core.common.impl.array.StreamRo
 import org.tenshu.core.common.module.operation
 import org.tenshu.core.common.module.tModule
-import org.tenshu.core.file.system.ReplaceSourceFileBg
-import org.tenshu.core.file.system.UploadSourceFileBg
 import org.tenshu.core.file.system.ReplaceSourceFile
 import org.tenshu.core.file.system.UploadSourceFile
 import org.tenshu.core.common.module.type
@@ -44,14 +42,12 @@ import org.tenshu.core.file.system.EnsureThumbnailClass
 import org.tenshu.core.file.system.ReadSharedFile
 import org.tenshu.core.file.system.ReadSharedThumbnail
 import org.tenshu.core.file.system.ReplaceFile
-import org.tenshu.core.file.system.ReplaceFileBg
 import org.tenshu.core.file.system.ShareFolderIntoRealm
 import org.tenshu.core.file.share.RevokeShareLink
 import org.tenshu.core.file.share.Share
 import org.tenshu.core.file.share.ShareLink
 import org.tenshu.core.file.share.ShareLinkResult
 import org.tenshu.core.file.system.UploadFile
-import org.tenshu.core.file.system.UploadFileBg
 import org.tenshu.core.schema.CompositeSchema
 import org.tenshu.file.client.impl.CreateFolderRo
 import org.tenshu.file.client.impl.DeleteFileRo
@@ -66,7 +62,6 @@ import org.tenshu.file.client.impl.FileCategoryOfRo
 import org.tenshu.file.client.impl.GetStoredThumbnailRo
 import org.tenshu.file.client.impl.GetStoredTextRo
 import org.tenshu.file.client.impl.MoveFileRo
-import org.tenshu.file.client.impl.ReplaceFileBgRo
 import org.tenshu.file.client.impl.ReplaceFileRo
 import org.tenshu.file.client.impl.ListPlacementsRo
 import org.tenshu.file.client.impl.PhotosCapturedBetweenRo
@@ -77,7 +72,6 @@ import org.tenshu.file.client.impl.EnsureThumbnailClassRo
 import org.tenshu.file.client.impl.ReadSharedFileRo
 import org.tenshu.file.client.impl.ReadSharedThumbnailRo
 import org.tenshu.file.client.impl.ShareFolderIntoRealmRo
-import org.tenshu.file.client.impl.UploadFileBgRo
 import org.tenshu.file.client.impl.UploadFileRo
 import org.tenshu.file.client.impl.share.RevokeShareLinkRo
 import org.tenshu.file.client.impl.share.ShareLinkRo
@@ -97,16 +91,6 @@ val fileServiceClientModule = tModule {
         interfaceClass = ReplaceSourceFile::class,
         protocolSchema = ReplaceSourceFile.Schema,
         roFactory = { chain, context -> ReplaceSourceFileRo(chain, context) }
-    )
-    operation(
-        interfaceClass = UploadSourceFileBg::class,
-        protocolSchema = UploadSourceFileBg.Schema,
-        roFactory = { chain, context -> UploadSourceFileBgRo(chain, context) }
-    )
-    operation(
-        interfaceClass = ReplaceSourceFileBg::class,
-        protocolSchema = ReplaceSourceFileBg.Schema,
-        roFactory = { chain, context -> ReplaceSourceFileBgRo(chain, context) }
     )
     include(notificationServiceClientModule)
     include(fileServiceCommonModule)
@@ -302,18 +286,6 @@ val fileServiceClientModule = tModule {
         interfaceClass = ReplaceFile::class,
         protocolSchema = ReplaceFile.Schema,
         roFactory = ::ReplaceFileRo
-    )
-    // Background (cancellable Layer-2) folder-upload variants —
-    // docs/proposals/drive-folder-upload.md §3a.
-    operation(
-        interfaceClass = UploadFileBg::class,
-        protocolSchema = UploadFileBg.Schema,
-        roFactory = ::UploadFileBgRo
-    )
-    operation(
-        interfaceClass = ReplaceFileBg::class,
-        protocolSchema = ReplaceFileBg.Schema,
-        roFactory = ::ReplaceFileBgRo
     )
     operation(
         interfaceClass = Stream::class,

@@ -15,6 +15,7 @@ import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import io.ktor.utils.io.ByteWriteChannel
 import io.ktor.utils.io.writeFully
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.Serializable
 import org.tenshu.core.Data
 import org.tenshu.core.InternalError
@@ -137,13 +138,11 @@ class RestShareRelayClient(
             val response: HttpResponse = httpClient.delete("$baseUrl/share/$shareId") {
                 authTokenProvider()?.let { header("Authorization", "Bearer $it") }
             }
-            // 204 No Content on success; 404 means absent or owned-by-someone-else
-            // (existence-leak-proof). Both the local Eager `revoked` flip already
-            // happened — a 404 here is non-fatal (nothing left to revoke at the
-            // relay) but surfaced as a failure so the caller can log it.
-            if (response.status.isSuccess() ||
-                response.status == HttpStatusCode.NoContent
-            ) {
+            // 204 on success. The relay's own 404 means it serves nothing of this owner's under
+            // the id (never uploaded, or already collected), so there is nothing left to revoke.
+            // ⚠ Told apart by its body: a 404 from anything else in the way proves nothing.
+            val gone = response.status == HttpStatusCode.NotFound && response.bodyAsText() == SHARE_NOT_FOUND
+            if (response.status.isSuccess() || gone) {
                 TResult.Success.create(context, null)
             } else {
                 TResult.Failure.create(
@@ -151,6 +150,8 @@ class RestShareRelayClient(
                     refused("Share DELETE", response)
                 )
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             TResult.Failure.create(
                 context,
@@ -211,6 +212,9 @@ class RestShareRelayClient(
         val maxOpens: Int? = null,
     )
 }
+
+/** The body of `ShareRouting`'s 404 for a share that is absent or not this owner's. */
+private const val SHARE_NOT_FOUND = "Share not found"
 
 /** The relay's body for a share write from an account with no plan: `{"error":"entitlement_required"}`. */
 private val NO_ENTITLEMENT = Regex(""""error"\s*:\s*"entitlement_required"""")

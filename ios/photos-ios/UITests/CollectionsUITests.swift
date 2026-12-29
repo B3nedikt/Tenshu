@@ -102,7 +102,7 @@ final class CollectionsUITests: XCTestCase {
         let mia = personCards()["Mia"]
         XCTAssertTrue(mia.waitForExistence(timeout: 15), "a synced name still shows")
         XCTAssertEqual(mia.value as? String, "circle", "the pre-F7 card, not F7's")
-        XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'To see people here'")).firstMatch.exists)
+        XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'To see ' OR label CONTAINS 'may be missing'")).firstMatch.exists)
         mia.tap()
         XCTAssertTrue(app.navigationBars["Mia"].waitForExistence(timeout: 10), "titled as before, no header")
         XCTAssertFalse(app.descendants(matching: .any)["photoCover"].exists, "no person header")
@@ -128,9 +128,9 @@ final class CollectionsUITests: XCTestCase {
     /// first launch, the two names synced from another device, from their labels alone, with no face.
     func testEachEmptyStateSaysWhyAndWhereToGo() {
         let lines = [
-            "noModel": "To see people here, download the face model in Photos, under Settings → Models.",
-            "noConsent": "To see people here, turn on \"Group photos by people\" for this device in Photos, under Settings → Models.",
-            "notIndexed": "People appear after Photos looks through your photos on this device. Tap Index now, under Settings → Models.",
+            "noModel": "To see everyone here, download the face model in Photos, under Settings → Models.",
+            "noConsent": "To see everyone here, turn on \"Group photos by people\" for this device in Photos, under Settings → Models.",
+            "notIndexed": "Some people may be missing until Photos looks through your photos on this device. Tap Index now, under Settings → Models.",
         ]
         for (state, line) in lines {
             launchPeople(state)
@@ -147,7 +147,7 @@ final class CollectionsUITests: XCTestCase {
         XCTAssertTrue(personCards()["Mia"].waitForExistence(timeout: 15))
         XCTAssertEqual(personCards()["Mia"].value as? String, "photo")
         XCTAssertFalse(app.staticTexts["No people found yet."].exists, "the synced names are people")
-        XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'To see people here'")).firstMatch.exists)
+        XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'To see ' OR label CONTAINS 'may be missing'")).firstMatch.exists)
     }
 
     /// The unnamed clusters are cards, untitled; tapping one opens the person page, where naming it
@@ -173,9 +173,9 @@ final class CollectionsUITests: XCTestCase {
         app.alerts.buttons["Save"].tap()
 
         XCTAssertTrue(app.staticTexts["Ada"].waitForExistence(timeout: 10), "the page is titled")
-        // ⚠⚠ Naming is additive: the action now adds ANOTHER person, never "Rename".
+        // ⚠⚠ Naming is additive: it now adds ANOTHER person, beside the named person's own Rename.
         XCTAssertTrue(app.navigationBars.buttons["Add another person"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.navigationBars.buttons["Rename"].exists)
+        XCTAssertTrue(app.navigationBars.buttons["Rename"].exists)
         attach("person-named")
         app.navigationBars.buttons.firstMatch.tap() // Back
         let ada = personCards()["Ada"]

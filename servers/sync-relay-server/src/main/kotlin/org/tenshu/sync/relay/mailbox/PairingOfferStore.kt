@@ -33,6 +33,7 @@ class PairingOfferStore : PairingOfferRegistry {
         expiresAtMs: Long,
         nowMs: Long,
     ): PairingOfferRegistry.PostResult {
+        if (!entries.containsKey(pairingSecretHash) && !entries.makeRoomFor(response.ownerId, nowMs)) return PairingOfferRegistry.PostResult.TOO_MANY
         val existing = entries.putIfAbsent(pairingSecretHash, Entry(response, expiresAtMs))
         return if (existing == null) {
             PairingOfferRegistry.PostResult.STORED
@@ -50,12 +51,24 @@ class PairingOfferStore : PairingOfferRegistry {
         // A terminal response settles the hash; an announce after it is meaningless and must not
         // displace the blob the offerer is polling for.
         if (entries.containsKey(pairingSecretHash)) return PairingOfferRegistry.AnnounceResult.CONSUMED
+        if (!announces.containsKey(pairingSecretHash) && !announces.makeRoomFor(response.ownerId, nowMs)) {
+            return PairingOfferRegistry.AnnounceResult.TOO_MANY
+        }
         val existing = announces.putIfAbsent(pairingSecretHash, Entry(response, expiresAtMs))
         return if (existing == null) {
             PairingOfferRegistry.AnnounceResult.STORED
         } else {
             PairingOfferRegistry.AnnounceResult.ALREADY_ANNOUNCED
         }
+    }
+
+    /** False when the realm is at its cap and every row of it is still served. */
+    private fun MutableMap<String, Entry>.makeRoomFor(ownerId: String, nowMs: Long): Boolean {
+        val rows = entries.filter { it.value.response.ownerId == ownerId }
+        if (rows.size < PairingOfferRegistry.MAX_ROWS_PER_OWNER) return true
+        val oldest = rows.filter { it.value.expiresAtMs <= nowMs }.minByOrNull { it.value.expiresAtMs } ?: return false
+        remove(oldest.key)
+        return true
     }
 
     override fun fetch(pairingSecretHash: String, nowMs: Long): PairingOfferRegistry.Fetch {

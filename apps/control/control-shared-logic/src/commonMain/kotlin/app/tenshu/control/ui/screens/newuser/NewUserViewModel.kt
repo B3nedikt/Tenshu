@@ -55,6 +55,7 @@ sealed interface NewUserError {
  *     mnemonic is minted on submit, never shown.
  *  2. [NewUserStep.Bootstrapping] — registers the realm and wraps the
  *     plaintext phrase under the chosen credential.
+ *  2b. [NewUserStep.ChoosePlan] — the skippable account-then-plan step, where the surface offers it.
  *  3. [NewUserStep.YoureSetUp] — terminal "You're set up" page (§4.2) with
  *     the three onward CTAs (Open Drive / Add another device / Set up
  *     account recovery). The screen owns the routing dispatch through three
@@ -82,6 +83,11 @@ class NewUserViewModel(
      * not arrived (or failed to mint) is still held local by the storage gate.
      */
     syncFunded: Flow<Boolean> = flowOf(false),
+    /**
+     * Whether a new realm is offered a plan before "You're set up". ⚠ Off unless the surface draws
+     * [NewUserStep.ChoosePlan]: a surface that does not would strand the user on a step it cannot show.
+     */
+    private val offerPlans: Boolean = false,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(NewUserUiState())
@@ -95,7 +101,11 @@ class NewUserViewModel(
             _uiState.update { it.copy(biometricAvailable = available) }
         }
         viewModelScope.launch {
-            syncFunded.collect { funded -> _uiState.update { it.copy(syncFunded = funded) } }
+            syncFunded.collect { funded ->
+                // ⚠ Storage arriving does not leave the plan step: signing in there grants Free, and the
+                // step then shows what that account may still buy ([PlanStepViewModel] says when it is done).
+                _uiState.update { it.copy(syncFunded = funded) }
+            }
         }
     }
 
@@ -192,7 +202,7 @@ class NewUserViewModel(
             val phrase = Bip39.generateMnemonic()
             if (!createRealm(phrase)) return@launch
             _uiState.update {
-                it.copy(step = NewUserStep.YoureSetUp, unlockSetupBusy = false, error = null)
+                it.copy(step = stepAfterRealm(), unlockSetupBusy = false, error = null)
             }
         }
     }
@@ -270,7 +280,7 @@ class NewUserViewModel(
             pendingWrapKey = null
             _uiState.update {
                 it.copy(
-                    step = NewUserStep.YoureSetUp,
+                    step = stepAfterRealm(),
                     unlockSetupBusy = false,
                     unlockPassphrase = "",
                     unlockPassphraseConfirm = "",
@@ -305,6 +315,18 @@ class NewUserViewModel(
         return true
     }
 
+    /** A realm that already has storage is not asked to choose it. */
+    private fun stepAfterRealm(): NewUserStep =
+        if (offerPlans && !_uiState.value.syncFunded) NewUserStep.ChoosePlan else NewUserStep.YoureSetUp
+
+    /**
+     * Leaves the plan step: "Not now" (the realm stays on this device, which is a choice and not an error),
+     * keeping the plan the account has, or nothing left to offer.
+     */
+    fun onSkipPlan() {
+        _uiState.update { if (it.step == NewUserStep.ChoosePlan) it.copy(step = NewUserStep.YoureSetUp) else it }
+    }
+
     fun onOpenDrive() {
         _uiState.update { it.copy(exitTo = NewUserExit.OpenDrive, step = NewUserStep.Done) }
     }
@@ -321,6 +343,13 @@ sealed class NewUserStep {
 
     /** Realm bootstrap + unlock-wrapper setup, invisible spinner. */
     data object Bootstrapping : NewUserStep()
+
+    /**
+     * The realm exists; the user signs in or skips, and a signed-in account is shown what it may buy
+     * ([PlanStepViewModel]). Left by [NewUserViewModel.onSkipPlan] alone. Only reached when the view model was
+     * built with `offerPlans`.
+     */
+    data object ChoosePlan : NewUserStep()
 
     /** §4.2 — "You're set up" with a single Continue CTA into Home. */
     data object YoureSetUp : NewUserStep()
@@ -351,6 +380,6 @@ data class NewUserUiState(
      * headless intro or the credential-setup flow.
      */
     val advancedUnlock: Boolean = false,
-    /** The realm has funded storage: "You're set up" then says sync is on and drops "Turn on sync". */
+    /** The realm has funded storage: the plan step is passed, and "You're set up" says sync is on. */
     val syncFunded: Boolean = false,
 )

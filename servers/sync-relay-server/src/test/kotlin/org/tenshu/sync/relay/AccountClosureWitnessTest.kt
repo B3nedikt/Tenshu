@@ -230,7 +230,7 @@ class AccountClosureWitnessTest {
     fun `an owner device presenting its token is the witness`() = testApplication {
         val recorded = AccountWitnessStore()
         application {
-            testModule(config(), accountWitnessStore = recorded, ed25519 = ed)
+            testModule(config(), knownDevices = devices, accountWitnessStore = recorded, ed25519 = ed)
         }
 
         val response = client.post("/sync/push/probe") {
@@ -247,7 +247,7 @@ class AccountClosureWitnessTest {
     fun `a relay that gates nothing still records the witness`() = testApplication {
         val recorded = AccountWitnessStore()
         application {
-            testModule(config(enforce = false), accountWitnessStore = recorded, ed25519 = ed)
+            testModule(config(enforce = false), knownDevices = devices, accountWitnessStore = recorded, ed25519 = ed)
         }
 
         client.post("/sync/push/probe") {
@@ -264,7 +264,7 @@ class AccountClosureWitnessTest {
         val recorded = AccountWitnessStore()
         val bobs = AccountOwnerWitness.of("account-1", "bob")
         application {
-            testModule(config(), accountWitnessStore = recorded, ed25519 = ed)
+            testModule(config(), knownDevices = devices, accountWitnessStore = recorded, ed25519 = ed)
         }
 
         val response = client.post("/sync/push/probe") {
@@ -289,6 +289,7 @@ class AccountClosureWitnessTest {
                 config(),
                 contentBlobStore = blobs,
                 membershipStore = members,
+                knownDevices = KnownDevicesStore().apply { register("realm", "member-phone", ByteArray(32)) },
                 accountWitnessStore = recorded,
                 ed25519 = ed,
             )

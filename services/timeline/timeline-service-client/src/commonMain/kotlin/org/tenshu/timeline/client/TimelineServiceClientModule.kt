@@ -6,19 +6,24 @@ import org.tenshu.core.common.module.operation
 import org.tenshu.core.common.module.tModule
 import org.tenshu.core.common.module.type
 import org.tenshu.core.timeline.Moment
+import org.tenshu.core.timeline.MomentEndOf
 import org.tenshu.core.timeline.MovementTrace
 import org.tenshu.core.timeline.RecordMoment
 import org.tenshu.core.timeline.RecordMovementTrace
 import org.tenshu.core.timeline.RecordSnappedRoute
 import org.tenshu.core.timeline.RecordTrip
+import org.tenshu.core.timeline.ResolveTransitStops
 import org.tenshu.core.timeline.SnappedRoute
 import org.tenshu.core.timeline.SubjectRef
 import org.tenshu.core.timeline.TimelineService
+import org.tenshu.core.timeline.TransitStops
 import org.tenshu.core.timeline.Trip
+import org.tenshu.timeline.client.impl.MomentEndOfRo
 import org.tenshu.timeline.client.impl.RecordMomentRo
 import org.tenshu.timeline.client.impl.RecordMovementTraceRo
 import org.tenshu.timeline.client.impl.RecordSnappedRouteRo
 import org.tenshu.timeline.client.impl.RecordTripRo
+import org.tenshu.timeline.client.impl.ResolveTransitStopsRo
 import org.tenshu.timeline.client.impl.TimelineServiceRo
 
 val timelineServiceClientModule = tModule {
@@ -103,6 +108,31 @@ val timelineServiceClientModule = tModule {
         interfaceClass = RecordMovementTrace::class,
         protocolSchema = RecordMovementTrace.Schema,
         roFactory = ::RecordMovementTraceRo
+    )
+
+    type(
+        interfaceClass = TransitStops::class,
+        dataSchema = TransitStops.Schema,
+        roFactory = { chain, ctx ->
+            object : CompositeRo(chain, ctx, TransitStops.Schema), TransitStops {
+                override val schema: CompositeSchema get() = TransitStops.Schema
+            }
+        }
+    )
+
+    // ⚠⚠ The deferred `MovementTrace.TransitStops` dispatches through THIS registration.
+    operation(
+        interfaceClass = ResolveTransitStops::class,
+        protocolSchema = ResolveTransitStops.Schema,
+        roFactory = ::ResolveTransitStopsRo
+    )
+
+    // The resolver behind `Moment.EndsAt` (`timeline-home-load-performance.md` §8.3); the property
+    // is registered in `timelineServiceCommonModule`, beside the type it derives from.
+    operation(
+        interfaceClass = MomentEndOf::class,
+        protocolSchema = MomentEndOf.Schema,
+        roFactory = ::MomentEndOfRo,
     )
 
     type(

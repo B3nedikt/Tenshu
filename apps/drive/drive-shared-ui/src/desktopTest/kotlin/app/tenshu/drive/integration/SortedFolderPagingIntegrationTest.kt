@@ -299,12 +299,10 @@ class SortedFolderPagingIntegrationTest {
         // KDoc records); and no snapshot ever holds a row twice, because Drive keys its list by
         // path and a duplicate key is a crash.
         //
-        // ⚠⚠ ONE collector, deliberately. A first draft ran a timing collector beside a
-        // `boundedSnapshot` of the same chain and saw the signals stop dead at ~500 ms: two
-        // observers of an identical chain in one session share a stream id
-        // (`LocalRequestChain.createStreamId` hashes the callstack), so the snapshot's close
-        // ended the other's registration too. `docs/tech-debt.md` "Two identical observers in
-        // one session share a stream id". The presenter here is the screen's shape anyway.
+        // ONE collector: the presenter is the screen's shape. (A first draft ran a timing collector
+        // beside a `boundedSnapshot` of the same chain and saw the signals stop dead at ~500 ms,
+        // while identical observers in one session shared a stream id — `docs/tech-debt.md`
+        // "Two identical observers in one session share a stream id", resolved 2026-12-24.)
         val seeded = (0 until 45).map { "seed%02d.txt".format(it) }
         uploadSpaced(seeded)
 

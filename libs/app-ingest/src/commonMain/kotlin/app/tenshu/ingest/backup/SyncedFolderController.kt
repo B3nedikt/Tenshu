@@ -8,6 +8,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
@@ -62,9 +64,9 @@ const val DUPLICATE_LOOKAHEAD_BYTES = 64L * 1024 * 1024
  * already holds — the drain skips those without reading them. The item at [from] is always first.
  *
  * ⚠⚠ An item of **unknown** size ends the batch — it is not a free one. Counting it as zero let a
- * source that sizes nothing (iOS: PhotoKit has no cheap size) hash 32 videos of any length before
- * the first upload or the next Stop. So such a source gets a batch of one, i.e. one realm walk per
- * candidate: the cost of not knowing, and smaller than the cost of guessing.
+ * source that does not size an item (iOS sizes videos only, and only when PhotoKit tells) hash 32
+ * of any length before the first upload or the next Stop. So an unsized item gets a batch of one,
+ * i.e. one realm walk per candidate: the cost of not knowing, and smaller than the cost of guessing.
  */
 internal fun duplicateLookahead(items: List<MediaItem>, from: Int, seenUris: Set<String>): List<MediaItem> {
     val batch = mutableListOf(items[from])
@@ -127,6 +129,8 @@ class SyncedFolderController(
     private val mediaAccess: MediaAccessProvider = FullMediaAccessProvider,
     /** The ingest-time content dedup (`photos-app.md` §16). [NoopDuplicateContentGate] skips nothing. */
     private val duplicates: DuplicateContentGate = NoopDuplicateContentGate,
+    /** Whether this process is the one that drains. [BackupDrainRight.Unshared] wherever only one can. */
+    private val drainRight: BackupDrainRight = BackupDrainRight.Unshared,
     private val scope: CoroutineScope =
         CoroutineScope(SupervisorJob() + Dispatchers.Default),
 ) {
@@ -249,6 +253,14 @@ class SyncedFolderController(
         sources.forEach { source ->
             scope.launch {
                 source.selectedBuckets.distinctUntilChanged().collect { triggers.trySend(Unit) }
+            }
+        }
+        // Re-drain when videos are turned on or off. Turning them on is a request for the videos
+        // already in the selected buckets, and no media event announces those; a drain that is
+        // running read the old answer once, so this is also what makes the next one read the new.
+        sources.forEach { source ->
+            scope.launch {
+                source.includeVideo.distinctUntilChanged().collect { triggers.trySend(Unit) }
             }
         }
         // Single serialized drain consumer. A best-effort background backup must
@@ -526,8 +538,8 @@ class SyncedFolderController(
      * cancelling first would race the trigger loop into starting the next drain before the gate
      * could see the pause.
      *
-     * ⚠⚠ Cancelling reaches the *current file*, not just the queue: `uploadForBackup` awaits via
-     * `awaitOrWireCancel`, which sends a **wire cancel** for the task on cancellation — so the
+     * ⚠⚠ Cancelling reaches the *current file*, not just the queue: `uploadForBackup` is a call
+     * inside the drain's task, which Control stops when its caller is cancelled — so the
      * upload stops at a chunk boundary (D2, at most `chunkTransferConcurrency × 2 MB` in flight)
      * rather than after the whole file. That is the difference between Stop feeling instant and
      * Stop meaning "in a few minutes" on a 200 MB video.
@@ -561,12 +573,6 @@ class SyncedFolderController(
         userInitiated: () -> Boolean,
     ): Boolean {
         return drainMutex.withLock {
-            // Announce *before* the gate: a prompt costs no bandwidth and no quota,
-            // so being paused on cellular or out of space is no reason to withhold
-            // it. The master switch is the only gate that applies (a user with
-            // backup off has not asked to be told about their folders).
-            if (settings.enabled) announceNewFolders()
-
             val gate = evaluateBackupGate(
                 settings = settings.ignoring(ignore()),
                 storage = storage,
@@ -576,15 +582,140 @@ class SyncedFolderController(
             // ⚠ Once per drain, not per source: the view remembers the realm's answers, and every
             // source asks the same question of it. Opening reads only the setting — the realm is
             // asked per batch of candidates (§40), so a run with nothing new asks it nothing.
-            val duplicateView = if (gate == BackupGate.Allowed) duplicates.openForDrain() else null
+            // ⚠⚠ Before anything is enumerated: where two apps share the settings and cursors
+            // (iPhone), only the one holding the right walks the library.
+            val grant = if (gate == BackupGate.Allowed) drainRight.acquire() else null
+            if (grant is DrainGrant.Denied) {
+                // ⚠ Nothing is listed for an ask that was turned away: it may be asked again
+                // every few seconds, and a listing of the library's albums each time is not free.
+                retryWhenTheRightIsFree(grant.retryAfterMs)
+                // Not this app's drain any more: a run it handed away is another app's to finish.
+                if (grant.retryAfterMs == null) closeHandedAwayRuns()
+                return@withLock false
+            }
+            // Announce whatever the gate says: a prompt costs no bandwidth and no quota,
+            // so being paused on cellular or out of space is no reason to withhold
+            // it. The master switch is the only gate that applies (a user with
+            // backup off has not asked to be told about their folders). ⚠ Not for an app that was
+            // turned away above: the app that drains announces.
+            if (settings.enabled) announceNewFolders()
 
+            val handOver = (grant as? DrainGrant.Granted)?.handOver == true
+            val duplicateView = when {
+                gate != BackupGate.Allowed -> null
+                handOver -> duplicates.openForHandOver()
+                else -> duplicates.openForDrain()
+            }
+            if (grant == null) return@withLock settleSources(gate, settings, storage, duplicateView, ignore, shouldYield, userInitiated)
+            holdingTheRight {
+                settleSources(gate, settings, storage, duplicateView, ignore, shouldYield, userInitiated)
+            }
+        }
+    }
+
+    /**
+     * [drain] with the right renewed while it runs, and given back after.
+     *
+     * ⚠⚠ The drain counts as **completed** only if every source ran to its end and every cursor
+     * was written ([leftWork]). A drain that stopped short leaves files behind the cursor that
+     * this app has not looked at, so its next drain must check content again.
+     */
+    private suspend fun holdingTheRight(drain: suspend () -> Boolean): Boolean {
+        var completed = false
+        leftWork = false
+        try {
+            return coroutineScope {
+                val beat = drainRight.heartbeatMs?.let { every ->
+                    launch {
+                        while (true) {
+                            delay(every)
+                            runCatchingCancellable { drainRight.renew() }
+                        }
+                    }
+                }
+                try {
+                    val yielded = drain()
+                    completed = !yielded && !lostTheRight && !leftWork
+                    yielded
+                } finally {
+                    beat?.cancel()
+                }
+            }
+        } finally {
+            // ⚠ A drain that lost the right asks again: the other app may never take it (it asked
+            // and was suspended), or the record could not be read for a moment. The next ask
+            // either drains, or is told when to come back, or that this is not its drain.
+            if (lostTheRight) {
+                retryWhenTheRightIsFree(BackupDrainLease.HAND_OVER_POLL_MS)
+            } else {
+                // A drain that kept the right to its end: the next time it is turned away, it
+                // starts from the short wait again.
+                turnedAway = 0
+            }
+            lostTheRight = false
+            leftWork = false
+            withContext(NonCancellable) { runCatchingCancellable { drainRight.release(completed) } }
+        }
+    }
+
+    /** Set by a drain that stopped because the right was no longer its own. Under [drainMutex]. */
+    private var lostTheRight = false
+
+    /**
+     * Set when a drain that holds the right will end with something still behind a cursor: a
+     * pause or a switch-off part-way, no device label, a source switched off, a bucket deselected
+     * or stopped after its failures, a cursor that was not written. Under [drainMutex].
+     */
+    private var leftWork = false
+
+    /** Runs this app handed to another app for good: closed without a summary of their own. */
+    private fun closeHandedAwayRuns() {
+        for (source in sources) {
+            if (runs[source.sourceId]?.handedAway == true) setStable(source, BackupState.Disabled)
+        }
+    }
+
+    private var rightRetry: Job? = null
+
+    /** How many asks in a row ended without a drain that kept the right. Under [drainMutex]. */
+    private var turnedAway = 0
+
+    /**
+     * One pending wake-up for a drain another app's hold turned away.
+     *
+     * ⚠ Backed off: the wait doubles with each ask in a row that got nowhere, up to
+     * [MAX_RIGHT_RETRY_MS]. A record that cannot be read, or another app's upload that hangs
+     * with its heartbeat alive, would otherwise be asked about every two seconds for as long as
+     * the app runs.
+     */
+    private fun retryWhenTheRightIsFree(afterMs: Long?) {
+        if (afterMs == null || rightRetry?.isActive == true) return
+        val backedOff = (BackupDrainLease.HAND_OVER_POLL_MS shl turnedAway.coerceAtMost(10)).coerceAtMost(MAX_RIGHT_RETRY_MS)
+        turnedAway++
+        rightRetry = scope.launch {
+            delay(maxOf(afterMs, backedOff))
+            triggers.trySend(Unit)
+        }
+    }
+
+    /** @return whether the drain stopped early: [shouldYield], or the right was lost. */
+    private suspend fun settleSources(
+        gate: BackupGate,
+        settings: BackupSettings,
+        storage: StorageStatusModel?,
+        duplicateView: DuplicateContentView?,
+        ignore: () -> Set<BackupConstraint>,
+        shouldYield: () -> Boolean,
+        userInitiated: () -> Boolean,
+    ): Boolean {
             for (source in sources) {
-                if (shouldYield()) return@withLock true
+                if (shouldYield()) return true
                 // §5 read-gate preamble (per source): honour Control's central kill
                 // switch (`IngestSource.enabled`) for this source before the shared
                 // gate. One-shot, fail-open read; the in-app master toggle (the gate,
                 // below) remains the primary gate.
                 if (!registry.isEnabled(source.sourceId)) {
+                    leftWork = true
                     setStable(source, BackupState.Disabled)
                     continue
                 }
@@ -595,12 +726,11 @@ class SyncedFolderController(
                         setStable(source, BackupState.Paused(gate.reason, countWaiting(source)))
                     BackupGate.Allowed ->
                         if (drainSource(source, settings, storage, duplicateView, ignore, shouldYield, userInitiated)) {
-                            return@withLock true
+                            return true
                         }
                 }
             }
-            false
-        }
+            return false
     }
 
     /**
@@ -675,12 +805,118 @@ class SyncedFolderController(
     private suspend fun countWaiting(source: BackupSource): Int = runCatchingCancellable {
         val includeVideo = source.readIncludeVideo()
         val cursors = preferences.readCursors(source.sourceId)
+        // ⚠ Read-only: a count never copies a watermark, so the shared one stands in for it here.
+        val videoCursors = if (!includeVideo) null else when (preferences.videoWatermarks()) {
+            VideoWatermarks.OWN -> preferences.readCursors(BackupCursors.videoSource(source.sourceId))
+            VideoWatermarks.SHARED_WITH_PHOTOS -> cursors
+            VideoWatermarks.UNREADABLE -> null
+        }
         source.readSelectedBuckets()
-            .flatMap { bucketId -> source.provider.listNewItems(bucketId, cursors[bucketId], includeVideo) }
+            .flatMap { bucketId -> candidatesIn(source, bucketId, cursors, videoCursors).items }
+            // A video the drain will leave out as too large is not waiting for anything.
+            .filterNot { it.type == MediaType.VIDEO && (it.sizeBytes ?: 0L) > (source.maxVideoBytes ?: Long.MAX_VALUE) }
             // The same asset can sit in several selected albums — see `seenUris`.
             .distinctBy { it.uri }
             .size
     }.getOrDefault(0)
+
+    /** One bucket's candidates for a drain, oldest-first, and which of them are its videos. */
+    private class BucketCandidates(
+        val items: List<MediaItem>,
+        val videoUris: Set<String>,
+        /** Videos behind the video watermark, offered once more ([videosOwedAnOffer]): they never move it. */
+        val behindWatermark: Set<String> = emptySet(),
+    )
+
+    /**
+     * The size above which [source]'s videos behind the watermark are offered once more, or `null` when none
+     * are owed: its limit was lower once ([BackupSource.formerMaxVideoBytes]) and the videos it left out then
+     * have not all been offered since.
+     */
+    private suspend fun videosOwedAnOffer(source: BackupSource): Long? {
+        val former = source.formerMaxVideoBytes ?: return null
+        // ⚠ Never under the old limit: a row never written reads as its default, and from zero every video
+        // behind the watermark would be offered, each read whole to find it backed up.
+        val offered = maxOf(preferences.videoLimitOffered() ?: former, former)
+        return offered.takeIf { it < (source.maxVideoBytes ?: Long.MAX_VALUE) }
+    }
+
+    /**
+     * What [bucketId] offers: its photos past the photo watermark and, when [videoCursors] is
+     * not `null`, its videos past the video watermark ([VideoWatermarks]).
+     *
+     * ⚠ Each kind keeps the order its own read gave it, because each advances its own watermark;
+     * across the two the merge is by time and only decides what the user sees uploaded first.
+     */
+    private suspend fun candidatesIn(
+        source: BackupSource,
+        bucketId: String,
+        cursors: Map<String, String>,
+        videoCursors: Map<String, String>?,
+        owedOver: Long? = null,
+        offeredAgain: Set<String> = emptySet(),
+    ): BucketCandidates {
+        val photos = source.provider.listNewItems(bucketId, cursors[bucketId], includeVideo = false)
+        if (videoCursors == null) return BucketCandidates(photos, emptySet())
+        // A provider whose first read is not photos-only has listed these already.
+        val listed = photos.mapTo(mutableSetOf()) { it.uri }
+        val past = source.provider.listNewVideos(bucketId, videoCursors[bucketId]).filter { it.uri !in listed }
+        // ⚠ Only a video whose size is known to be over the old limit: one of unknown size was read then, and
+        // offering every video again would read each whole to tell it from one backed up.
+        val owed = if (owedOver == null || videoCursors[bucketId] == null) {
+            emptyList()
+        } else {
+            val current = past.mapTo(mutableSetOf()) { it.uri }
+            source.provider.listNewVideos(bucketId, null)
+                .filter { (it.sizeBytes ?: 0L) > owedOver && it.uri !in listed && it.uri !in current }
+                .filter { it.uri !in offeredAgain }
+        }
+        // The new ones first: an owed one is large, and one that keeps failing is tried again by every drain.
+        val videos = past + owed
+        val merged = ArrayList<MediaItem>(photos.size + videos.size)
+        var p = 0
+        var v = 0
+        while (p < photos.size || v < videos.size) {
+            val takeVideo = p == photos.size || (v < videos.size && videos[v].addedAtMillis < photos[p].addedAtMillis)
+            merged += if (takeVideo) videos[v++] else photos[p++]
+        }
+        return BucketCandidates(merged, videos.mapTo(mutableSetOf()) { it.uri }, owed.mapTo(mutableSetOf()) { it.uri })
+    }
+
+    /**
+     * The video watermarks this drain reads and advances, or `null` when it leaves videos alone
+     * (they are off, or [VideoWatermarks.UNREADABLE]).
+     *
+     * ⚠⚠ Called after [BackupSource.readIncludeVideo], never before: the switch writes its mark
+     * first, so a drain that saw videos on because of the switch sees the mark here too.
+     *
+     * ⚠ [VideoWatermarks.SHARED_WITH_PHOTOS] is settled here, once: every bucket's one watermark
+     * is copied to its video watermark before the mark is written. Under [drainMutex] and the
+     * right to drain, so nothing else moves a cursor meanwhile; cut short, the mark is still
+     * unwritten and the next drain copies what is missing.
+     */
+    private suspend fun videoCursorsFor(source: BackupSource, cursors: Map<String, String>): Map<String, String>? {
+        val videoSource = BackupCursors.videoSource(source.sourceId)
+        return when (preferences.videoWatermarks()) {
+            VideoWatermarks.OWN -> preferences.readCursors(videoSource)
+            VideoWatermarks.UNREADABLE -> {
+                leftWork = true
+                null
+            }
+            VideoWatermarks.SHARED_WITH_PHOTOS -> {
+                if (!drainRight.holds()) {
+                    leftWork = true
+                    return null
+                }
+                val own = preferences.readCursors(videoSource)
+                for ((bucketId, cursor) in cursors) {
+                    if (bucketId !in own) preferences.setCursor(videoSource, bucketId, cursor)
+                }
+                preferences.setVideoWatermarksOwn()
+                preferences.readCursors(videoSource)
+            }
+        }
+    }
 
     /**
      * The gate as it stands **right now**, not as it stood when this drain started
@@ -724,19 +960,40 @@ class SyncedFolderController(
         shouldYield: () -> Boolean,
         userInitiated: () -> Boolean,
     ): Boolean {
-        val deviceLabel = preferences.deviceLabel() ?: return false
+        val deviceLabel = preferences.deviceLabel() ?: run {
+            leftWork = true
+            return false
+        }
         // ⚠ One-shot reads, NOT `selectedBuckets.first()` — see [BackupSource].
         val selectedBuckets = source.readSelectedBuckets()
         val includeVideo = source.readIncludeVideo()
+        val cursorDevice = preferences.cursorDevice()
         val cursors = preferences.readCursors(source.sourceId)
+        val videoCursors = if (includeVideo) videoCursorsFor(source, cursors) else null
+        val videoCursorSource = BackupCursors.videoSource(source.sourceId)
         val buckets = source.provider.listBuckets(includeVideo = includeVideo).associateBy { it.id }
         val stateFlow = sourceStates.getValue(source.sourceId)
 
         // Snapshot the new items per bucket once, so `total` is known up-front and
-        // the cursor advances monotonically (items are oldest-first).
-        val perBucket = selectedBuckets.map { bucketId ->
-            bucketId to source.provider.listNewItems(bucketId, cursors[bucketId], includeVideo)
+        // each watermark advances monotonically (each kind is oldest-first).
+        val owedOver = if (videoCursors != null) videosOwedAnOffer(source) else null
+        // The owed videos earlier drains dealt with: kept until all are, so that one which keeps failing does
+        // not have the others read whole again by every drain.
+        val offeredAgain = if (owedOver != null) preferences.videosOfferedAgain().toMutableSet() else mutableSetOf()
+        val candidates = selectedBuckets.associateWith { bucketId ->
+            candidatesIn(source, bucketId, cursors, videoCursors, owedOver, offeredAgain)
         }
+        val owedTotal = candidates.values.sumOf { it.behindWatermark.size }
+        var owedDone = 0
+        // Every video the old limit left out was dealt with: they are not offered again. ⚠ Under the same
+        // conditions as a cursor write.
+        suspend fun offerMade() {
+            if (owedOver == null || owedDone != owedTotal) return
+            if (preferences.cursorDevice() != cursorDevice || !drainRight.holds()) return
+            preferences.setVideoLimitOffered(source.maxVideoBytes ?: Long.MAX_VALUE)
+            preferences.setVideosOfferedAgain(emptySet())
+        }
+        val perBucket = candidates.map { (bucketId, found) -> bucketId to found.items }
         val total = perBucket.sumOf { it.second.size }
         val enumeratedBytes = perBucket.sumOf { (_, items) -> items.sumOf { it.sizeBytes ?: 0L } }
         // An interrupted run (a job that yielded, an OS stop) still counts the files it never
@@ -746,8 +1003,10 @@ class SyncedFolderController(
             run.total = run.completed
             run.totalBytes = run.handedOffBytes
             run.interrupted = false
+            run.handedAway = false
         }
         if (total == 0) {
+            offerMade()
             // ⚠ Only when this drain stands alone. Mid-run — a coalesced drain that found
             // nothing new — reporting UpToDate would end the run on screen while the next
             // drain of the same run is about to start, which is the flicker [runs] exists to
@@ -773,6 +1032,7 @@ class SyncedFolderController(
         var uploaded = 0
         var failed = 0
         var alreadyHeld = 0
+        var tooLarge = 0
         var doneBytes = 0L
         // ⚠ `completed` and the bytes it stands for must move together at EVERY exit an item can
         // take — uploaded, skipped by path, skipped by content hash, failed. A site that bumped
@@ -816,6 +1076,7 @@ class SyncedFolderController(
             run.uploaded += uploaded
             run.failed += failed
             run.alreadyInRealm += alreadyHeld
+            run.tooLarge += tooLarge
             // ⚠ The run's cause is its LAST failure's, across drains as within one: a drain that
             // failed replaces both fields together (never one beside the other drain's), and a
             // drain in which nothing failed leaves them alone — the summary still counts the
@@ -826,6 +1087,7 @@ class SyncedFolderController(
                 run.failureKind = lastFailureKind
             }
             if (interrupted) run.interrupted = true
+            if (lostTheRight) run.handedAway = true
         }
         var yielded = false
         try {
@@ -839,32 +1101,81 @@ class SyncedFolderController(
             // empty `/Backup/<device>/<bucket>` behind, which reads as a backup that broke.
             var destinationEnsured = false
             var reachedInBucket = 0
-            var cursorFrozen = false
-            var consecutiveFailures = 0
+            // One per watermark ([VideoWatermarks]): a video that failed holds the video
+            // watermark where it is and leaves the photos' free to move, and the other way round.
+            val videoUris = candidates.getValue(bucketId).videoUris
+            val behindWatermark = candidates.getValue(bucketId).behindWatermark
+            var photoCursorFrozen = false
+            var videoCursorFrozen = false
+            // ⚠ A streak and a stop per kind: videos turned on late sit, as the older items, ahead
+            // of every new photo, so five that keep failing must not end the bucket for photos.
+            var photoFailures = 0
+            var videoFailures = 0
+            var photosStopped = false
+            var videosStopped = false
+            fun unbrokenStreak(item: MediaItem) {
+                if (item.uri in videoUris) videoFailures = 0 else photoFailures = 0
+            }
             // ⚠⚠ Every "this item is dealt with" path advances through here, and none may do so
-            // once something in this bucket has failed: the cursor is a watermark, not a ledger
-            // ([BackupPreferences.clearCursor]), so moving it past a failed file loses that file.
-            suspend fun advanceCursor(cursor: String) {
-                if (!cursorFrozen) preferences.setCursor(source.sourceId, bucketId, cursor)
+            // once something of its kind in this bucket has failed: the cursor is a watermark,
+            // not a ledger ([BackupPreferences.clearCursor]), so moving it past a failed file
+            // loses that file.
+            suspend fun advanceCursor(item: MediaItem) {
+                // ⚠ Its cursor is behind the watermark: writing it would offer every video since again.
+                if (item.uri in behindWatermark) {
+                    owedDone++
+                    if (offeredAgain.add(item.uri) && preferences.cursorDevice() == cursorDevice && drainRight.holds()) {
+                        preferences.setVideosOfferedAgain(offeredAgain)
+                    }
+                    return
+                }
+                val video = item.uri in videoUris
+                val frozen = if (video) videoCursorFrozen else photoCursorFrozen
+                // ⚠⚠ Nor once this device was paired anew ([BackupPreferences.cursorDevice]).
+                // ⚠⚠ Nor once another app on this device drains: the cursors are then that app's.
+                // ⚠ `holds`, not `stillHeld`: this is the file in hand, and giving way to a waiting
+                // app here would leave it without its cursor, for that app to read whole again.
+                if (!frozen && preferences.cursorDevice() == cursorDevice && drainRight.holds()) {
+                    preferences.setCursor(if (video) videoCursorSource else source.sourceId, bucketId, item.cursor)
+                } else {
+                    leftWork = true
+                }
             }
             /**
-             * Count [item] as failed and freeze the cursor at it. `true` when the bucket has now
-             * failed [MAX_CONSECUTIVE_BUCKET_FAILURES] times running — the caller then stops it,
-             * having given back what it will not reach (files AND bytes: the denominator spans
-             * the whole RUN, `drive-upload-progress.md` §14.3).
+             * Count [item] as failed and freeze its kind's cursor at it. Once a kind has failed
+             * [MAX_CONSECUTIVE_BUCKET_FAILURES] times running, the rest of that kind in this
+             * bucket is given back (files AND bytes: the denominator spans the whole RUN,
+             * `drive-upload-progress.md` §14.3) and skipped. `true` when nothing of the other
+             * kind is left to reach either — the caller then stops the bucket.
              */
             fun failItem(item: MediaItem, reason: String?, kind: BackupFailureKind? = null): Boolean {
                 failed++
                 lastFailureReason = reason
                 lastFailureKind = kind
-                cursorFrozen = true
-                consecutiveFailures++
-                if (consecutiveFailures < MAX_CONSECUTIVE_BUCKET_FAILURES) return false
-                // ⚠ `itemDone` because the caller breaks past the one at the end of the loop.
-                itemDone(item)
-                val dropped = items.drop(reachedInBucket)
+                val video = item.uri in videoUris
+                leftWork = true
+                // ⚠ One behind the watermark holds no watermark and ends no streak: it is offered again by the
+                // next drain, and several that keep failing must not stop the new videos of the bucket.
+                if (item.uri in behindWatermark) return false
+                if (video) videoCursorFrozen = true else photoCursorFrozen = true
+                val streak = if (video) ++videoFailures else ++photoFailures
+                if (streak < MAX_CONSECUTIVE_BUCKET_FAILURES) return false
+                if (video) videosStopped = true else photosStopped = true
+                val rest = items.drop(reachedInBucket)
+                val dropped = rest.filter { (it.uri in videoUris) == video }
                 run.total -= dropped.size
                 run.totalBytes -= dropped.sumOf { it.sizeBytes ?: 0L }
+                if (dropped.size < rest.size && !(if (video) photosStopped else videosStopped)) return false
+                // ⚠ `itemDone` because the caller breaks past the one at the end of the loop.
+                itemDone(item)
+                return true
+            }
+            /** A video the source's own read gave up on as too large: left out, not failed. */
+            suspend fun leftOutAsTooLarge(item: MediaItem): Boolean {
+                if (item.type != MediaType.VIDEO || !source.foundTooLarge(item.uri)) return false
+                tooLarge++
+                advanceCursor(item)
+                itemDone(item)
                 return true
             }
             // Candidates hashed ahead of their turn, so the realm is asked about a batch at once
@@ -877,14 +1188,24 @@ class SyncedFolderController(
                     yielded = true
                     break@buckets
                 }
+                // The same boundary for the right to drain: another app takes over from here, and
+                // this item is offered whole by its drain.
+                if (!drainRight.stillHeld()) {
+                    lostTheRight = true
+                    yielded = true
+                    break@buckets
+                }
                 reachedInBucket++
                 currentCoroutineContext().ensureActive()
+                // Given back when its kind was stopped ([failItem]).
+                if (if (item.uri in videoUris) videosStopped else photosStopped) continue
                 // "Off" must mean "stop", not "stop after this batch" — see [currentGate]. Both
                 // re-reads are per ITEM, so a stop lands at a file boundary: at most one
                 // upload finishes after the user acts, and no new one starts.
                 when (val now = currentGate(settings, storage, ignore())) {
                     BackupGate.Allowed -> Unit
                     BackupGate.PausedByUser -> {
+                        leftWork = true
                         setStable(source, BackupState.PausedByUser)
                         return false
                     }
@@ -892,10 +1213,12 @@ class SyncedFolderController(
                     // dropped to cellular, filled up). setStable ENDS the run, so
                     // finishRuns cannot later paper over this with "Backed up N".
                     BackupGate.Disabled -> {
+                        leftWork = true
                         setStable(source, BackupState.Disabled)
                         return false
                     }
                     is BackupGate.Paused -> {
+                        leftWork = true
                         // Recounted rather than derived from this drain's own figures: the
                         // cursors have moved, so the enumeration is the honest remainder.
                         setStable(source, BackupState.Paused(now.reason, countWaiting(source)))
@@ -919,6 +1242,7 @@ class SyncedFolderController(
                     val dropped = items.drop(reachedInBucket - 1)
                     run.total -= dropped.size
                     run.totalBytes -= dropped.sumOf { it.sizeBytes ?: 0L }
+                    leftWork = true
                     break
                 }
                 // Already uploaded via an earlier selected bucket this drain. Treated
@@ -928,7 +1252,18 @@ class SyncedFolderController(
                 // folder an overlapping photo lands in follows the user's own selection
                 // order rather than an invented rule.
                 if (!seenUris.add(item.uri)) {
-                    advanceCursor(item.cursor)
+                    advanceCursor(item)
+                    itemDone(item)
+                    continue
+                }
+                // A video this source's upload path cannot take ([BackupSource.maxVideoBytes]).
+                // ⚠ Before the content layer, which would read it whole to hash it. The
+                // watermark moves past it: held there, every video after it would be offered
+                // (and read) again by each drain. The run's summary says how many were left.
+                val maxVideoBytes = source.maxVideoBytes
+                if (maxVideoBytes != null && item.type == MediaType.VIDEO && (item.sizeBytes ?: 0L) > maxVideoBytes) {
+                    tooLarge++
+                    advanceCursor(item)
                     itemDone(item)
                     continue
                 }
@@ -949,6 +1284,8 @@ class SyncedFolderController(
                         duplicateView.prefetch(batch.mapNotNull { hashedAhead[it.uri] })
                     }
                     val hash = hashedAhead.remove(item.uri)
+                    // ⚠ Before the upload, which would read it up to the limit a second time.
+                    if (hash == null && leftOutAsTooLarge(item)) continue
                     when (if (hash == null) ContentPresence.New else duplicateView.check(hash)) {
                         // Treated exactly like [BackupUploadOutcome.Skipped]: the cursor advances
                         // so the bucket stops re-offering it, and it counts toward neither
@@ -957,9 +1294,9 @@ class SyncedFolderController(
                             // ⚠ The realm answered, so the streak of failures is broken — as it is
                             // by an upload or a data-plane skip. Without this, "could not look"
                             // alternating with "held" would stop the folder with no five in a row.
-                            consecutiveFailures = 0
+                            unbrokenStreak(item)
                             alreadyHeld++
-                            advanceCursor(item.cursor)
+                            advanceCursor(item)
                             itemDone(item)
                             continue
                         }
@@ -997,21 +1334,37 @@ class SyncedFolderController(
                 // unmarked and ride Control's own jobs (control-background-work-off-fgs.md §5.1).
                 val upload: suspend () -> BackupUploadOutcome =
                     { dataPlane.uploadForBackup(destination, item.fileName, item.uri) }
+                // ⚠⚠ Asked again here, with nothing between the answer and the upload: reading
+                // and hashing this file (and the few after it) can outlast a lease when the app
+                // is suspended part-way, and another app may have uploaded it meanwhile. ⚠ This
+                // narrows the window to the upload itself; it does not close it (§6.4).
+                if (!drainRight.holds()) {
+                    lostTheRight = true
+                    yielded = true
+                    break@buckets
+                }
                 when (val outcome = if (userInitiated()) userInitiatedWork(upload) else upload()) {
                     BackupUploadOutcome.Uploaded -> {
                         uploaded++
-                        consecutiveFailures = 0
-                        advanceCursor(item.cursor)
+                        unbrokenStreak(item)
+                        advanceCursor(item)
                     }
                     // Already at destination (§3.5) — advance past it, count neither.
                     BackupUploadOutcome.Skipped -> {
-                        consecutiveFailures = 0
-                        advanceCursor(item.cursor)
+                        unbrokenStreak(item)
+                        advanceCursor(item)
                     }
                     // ⚠⚠ Freeze the cursor, but keep draining. Stopping too would leave every file
                     // behind a single unuploadable one unreachable indefinitely (§8c).
                     is BackupUploadOutcome.Failed -> {
-                        if (failItem(item, outcome.reason)) break
+                        if (leftOutAsTooLarge(item)) continue
+                        // ⚠ The typed cause replaces the reason: the op's own is an error id here.
+                        val stop = if (source.shortOfDeviceSpace(item.uri)) {
+                            failItem(item, reason = null, kind = BackupFailureKind.NOT_ENOUGH_DEVICE_SPACE)
+                        } else {
+                            failItem(item, outcome.reason)
+                        }
+                        if (stop) break
                     }
                 }
                 itemDone(item)
@@ -1023,6 +1376,7 @@ class SyncedFolderController(
             foldIntoRun(interrupted = true)
             throw cancellation
         }
+        if (!yielded) offerMade()
         // ⚠ No terminal state here: this drain may be one of several in a run, and
         // a `JustFinished` between two of them is exactly the "19 of 20 → 5 of 60" restart
         // the run accounting removes. [finishRuns] publishes it once the engine goes idle.
@@ -1042,6 +1396,10 @@ class SyncedFolderController(
     private fun finishRuns() {
         if (runs.isEmpty()) return
         for (source in sources) {
+            // ⚠ A run that stopped because another app took the drain has not finished: no
+            // "Backed up N" for it. It stays open for the drain that gets the right back, or is
+            // closed when this app is told the drain is not its own.
+            if (runs[source.sourceId]?.handedAway == true) continue
             val run = runs.remove(source.sourceId) ?: continue
             sourceStates.getValue(source.sourceId).value = BackupState.JustFinished(
                 uploaded = run.uploaded,
@@ -1049,10 +1407,11 @@ class SyncedFolderController(
                 failureReason = run.failureReason,
                 failureKind = run.failureKind,
                 alreadyInRealm = run.alreadyInRealm,
+                tooLarge = run.tooLarge,
             )
             scheduleClear(source)
         }
-        runs.clear()
+        runs.entries.removeAll { !it.value.handedAway }
     }
 
     /**
@@ -1063,6 +1422,8 @@ class SyncedFolderController(
      * would make the on-screen count restart with a new denominator part-way through.
      */
     private class RunAccumulator {
+        /** The last drain of this run stopped because another app took the right to drain. */
+        var handedAway: Boolean = false
         var total: Int = 0
         var completed: Int = 0
         var uploaded: Int = 0
@@ -1070,6 +1431,9 @@ class SyncedFolderController(
 
         /** Files skipped because the realm already held their content — see [BackupState.JustFinished.alreadyInRealm]. */
         var alreadyInRealm: Int = 0
+
+        /** Videos left out as too large for the source — see [BackupState.JustFinished.tooLarge]. */
+        var tooLarge: Int = 0
 
         /** Bytes behind [total], summed from the same enumeration. Meaningless while [bytesKnown]
          *  is false. */
@@ -1142,6 +1506,9 @@ class SyncedFolderController(
 
     private companion object {
         const val SUMMARY_MS = 5000L
+
+        /** The longest wait between two asks for the right to drain. */
+        const val MAX_RIGHT_RETRY_MS = 60_000L
     }
 }
 
@@ -1179,6 +1546,7 @@ fun aggregateState(states: List<BackupState>): BackupState {
             failureReason = justFinished.firstOrNull { it.hasFailureCause }?.failureReason,
             failureKind = justFinished.firstOrNull { it.hasFailureCause }?.failureKind,
             alreadyInRealm = justFinished.sumOf { it.alreadyInRealm },
+            tooLarge = justFinished.sumOf { it.tooLarge },
         )
     }
     // ⚠ Ahead of the environment pauses: Stop is device-wide, so if any source reports it, that is
@@ -1310,6 +1678,12 @@ sealed interface BackupState {
          * ⚠ Defaulted to `0`, the reading for a caller that did not count.
          */
         val alreadyInRealm: Int = 0,
+        /**
+         * Videos left out because they are larger than the source can take
+         * ([BackupSource.maxVideoBytes]) — neither [uploaded] nor [failed], and not offered
+         * again. ⚠ Shown: they are the user's files and they are not backed up.
+         */
+        val tooLarge: Int = 0,
     ) : BackupState {
         /** Whether either the free-text reason or the typed cause is known. */
         val hasFailureCause: Boolean get() = failureReason != null || failureKind != null
@@ -1326,6 +1700,13 @@ enum class BackupFailureKind {
      * rather than uploaded or dropped (`photos-app.md` §40). The next drain asks again.
      */
     COULD_NOT_CHECK_REALM,
+
+    /**
+     * The device has no room to make an item ready for upload: on iPhone a photo-library
+     * original is written to a file first (`file-streaming-upload.md` §6d). ⚠ Not the realm's
+     * storage, which pauses the backup ([BackupPauseReason.OUT_OF_SPACE]).
+     */
+    NOT_ENOUGH_DEVICE_SPACE,
 }
 
 /** Why the loop is paused — drives the §5 footer + §3.6/§3.8 gate copy. */

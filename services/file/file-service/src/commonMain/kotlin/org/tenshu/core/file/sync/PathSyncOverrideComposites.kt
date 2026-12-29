@@ -1,5 +1,6 @@
 package org.tenshu.core.file.sync
 
+import org.tenshu.preference.PreferenceValue
 import org.tenshu.core.Composite
 import org.tenshu.core.TString
 import org.tenshu.core.collection.list.SimpleTList
@@ -123,7 +124,8 @@ interface PathSyncOverrideSet : Composite {
         val Schema: CompositeSchema = composite(
             id = ID,
             parent = Composite.Schema,
-            traits = listOf(PathSyncOverrideSetDataIdProvider.Schema),
+            // PreferenceValue: the set is stored as a preference value.
+            traits = listOf(PathSyncOverrideSetDataIdProvider.Schema, PreferenceValue.Schema),
             fields = {
                 string(Field.KEY)
                 // Optional so an empty override set (which serialises to an absent

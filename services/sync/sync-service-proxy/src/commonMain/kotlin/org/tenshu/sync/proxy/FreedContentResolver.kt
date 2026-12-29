@@ -3,6 +3,8 @@ package org.tenshu.sync.proxy
 import org.tenshu.core.Data
 import org.tenshu.core.TString
 import org.tenshu.core.collection.list.toList
+import org.tenshu.core.common.content.contentSegmentBytes
+import org.tenshu.core.common.content.segmentOfPropertyId
 import org.tenshu.core.common.content.ContentDeclarations
 import org.tenshu.core.common.proxy.ArrayDatabaseReference
 import org.tenshu.core.common.proxy.SessionContext
@@ -65,6 +67,10 @@ class FreedContentResolver(
     private val reupload: suspend (holder: DataId, propertyId: String, contentId: String) -> ReviveUpload,
     /** The P3 notice for a retired row (B4 §2.4). */
     private val notifyChangeLost: (holder: DataId, row: Data) -> Unit,
+    /** Whether this device has a file for [holder]'s [propertyId] at all: asked without reading it. */
+    private val holdsBytes: (holder: DataId, propertyId: String) -> Boolean = { _, _ -> true },
+    /** The cut the rest of the runtime names segments by. */
+    private val segmentBytes: Long = sessionContext.context.contentSegmentBytes(),
 ) {
 
     /** What became of a refused block. */
@@ -118,7 +124,7 @@ class FreedContentResolver(
             println("FreedContentResolver -> cannot open refused block $blockId; dropping it")
             return Resolution.Dropped(dropBlocksNaming(queues, holderWire, freed, alwaysDrop = blockId))
         }
-        val declarations = ContentDeclarations.of(registry)
+        val declarations = ContentDeclarations.of(registry, segmentBytes)
         val stored = runCatching { sessionContext.database.getData(holder, asEntity = true) }.getOrNull()
         val storedIds = stored?.let(declarations::edgesOf)?.mapNotNull { it.contentId }?.toSet().orEmpty()
         if (!storedIds.containsAll(missing)) {
@@ -130,9 +136,29 @@ class FreedContentResolver(
         val propertyOf = edges.associate { it.contentId!! to it.propertyId }
         val repairable = missing.all { id ->
             val property = propertyOf[id] ?: return@all false
-            ContentDeclarations.declarationOf(registry, property)?.kind == ContentDerivationKind.Primary
+            // ⚠⚠ A segment of primary content is that content's own bytes, on this device like the rest of the file.
+            // ⚠ Asked of `declarationOf` with the id as it stands: only that knows a segment's id from a property's own.
+            val declared = ContentDeclarations.declarationOf(registry, property) ?: return@all false
+            declared.kind == ContentDerivationKind.Primary ||
+                segmentOfPropertyId(property)?.first
+                    ?.let { ContentDeclarations.declarationOf(registry, it)?.kind } == ContentDerivationKind.Primary
         }
         if (!repairable) return retire(queues, holder, holderWire, stored ?: pushed, missing, blockId)
+        // ⚠⚠ A revive's refs ride ONE push, and the relay takes [MAX_REVIVE_SEGMENTS] segments' worth
+        // (`file-large-file-segments.md` §9). More than that waits for a relay that takes more: held,
+        // never retired, and nothing is uploaded for a push that cannot be made.
+        val segmentIds = (already.map { it.contentId } + missing).count { id ->
+            (propertyOf[id] ?: return@count false).let(::segmentOfPropertyId) != null
+        }
+        if (segmentIds > MAX_REVIVE_SEGMENTS) {
+            // ⚠ With no file here there is nothing to wait for: the row can never land.
+            val anyBytes = missing.any { id ->
+                holdsBytes(holder, propertyOf.getValue(id).let { segmentOfPropertyId(it)?.first ?: it })
+            }
+            if (!anyBytes) return retire(queues, holder, holderWire, stored ?: pushed, missing, blockId)
+            println("FreedContentResolver -> $segmentIds freed segments of one file are more than one push revives; held")
+            return Resolution.Held
+        }
 
         val revived = mutableListOf<RevivedContent>()
         for (id in missing) {
@@ -211,3 +237,9 @@ class FreedContentResolver(
                 ?: holder.toString()
     }
 }
+
+/**
+ * The segments whose refs one push's revive holds: two of 4,033 under the relay's 8,192 a request.
+ * ⚠ Raised together with the relay's `MAX_TOTAL_REFS_PER_REQUEST`, never by a relay deploy alone.
+ */
+internal const val MAX_REVIVE_SEGMENTS = 2

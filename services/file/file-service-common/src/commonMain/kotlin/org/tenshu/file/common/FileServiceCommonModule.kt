@@ -21,8 +21,6 @@ import org.tenshu.core.common.module.schemaMigration
 import org.tenshu.core.common.schema.migration.schemaMigration
 import org.tenshu.core.common.module.serviceRelation
 import org.tenshu.core.common.module.tModule
-import org.tenshu.core.file.system.ReplaceSourceFileBg
-import org.tenshu.core.file.system.UploadSourceFileBg
 import org.tenshu.core.file.system.ReplaceSourceFile
 import org.tenshu.core.file.system.UploadSourceFile
 import org.tenshu.core.common.module.trait
@@ -107,10 +105,8 @@ import org.tenshu.core.file.system.EnsureThumbnailClass
 import org.tenshu.core.file.system.ReadSharedFile
 import org.tenshu.core.file.system.ReadSharedThumbnail
 import org.tenshu.core.file.system.ReplaceFile
-import org.tenshu.core.file.system.ReplaceFileBg
 import org.tenshu.core.file.system.ShareFolderIntoRealm
 import org.tenshu.core.file.system.UploadFile
-import org.tenshu.core.file.system.UploadFileBg
 import org.tenshu.core.schema.propertyRelation
 import org.tenshu.file.common.impl.file.FileDataIdProviderImpl
 import org.tenshu.file.common.impl.file.CapturedPhotoDto
@@ -349,10 +345,6 @@ val fileServiceCommonModule = tModule {
     operation(BackfillLargePreviews.Schema)
     operation(UploadFile.Schema)
     operation(ReplaceFile.Schema)
-    // Background (cancellable Layer-2) folder-upload variants — same impls,
-    // BackgroundOperation trait. See docs/proposals/drive-folder-upload.md.
-    operation(UploadFileBg.Schema)
-    operation(ReplaceFileBg.Schema)
     composite(AlreadyExistsError.Schema)
     operation(GetData.Schema)
     operation(GetPreview.Schema)
@@ -535,8 +527,6 @@ val fileServiceCommonModule = tModule {
     // factory supplies one.
     operation(UploadSourceFile.Schema)
     operation(ReplaceSourceFile.Schema)
-    operation(UploadSourceFileBg.Schema)
-    operation(ReplaceSourceFileBg.Schema)
 
     service(FileService.Schema)
     // v1 -> v2 (`drive-content-search.md` §24.3): `File.TextLayer` and `GetStoredText` only. No stored
@@ -551,6 +541,12 @@ val fileServiceCommonModule = tModule {
     // v4 -> v5 (`drive-shared-placements.md` §11, PL1c): `SharedFile.Thumbnails`, a named slot. A v4 row lists no
     // thumbnails and reads as it was; its owner's reconciler places them on its next pass. ⚠ Never delete it.
     schemaMigration(schemaMigration(FileService.ID, fromVersion = 4) {})
+    // v5 -> v6 (`drive-folder-upload.md` §9.5): the replace ops' optional `sourceModifiedAt`. Op parameters are
+    // never stored, so no row moved. ⚠ Never delete it.
+    schemaMigration(schemaMigration(FileService.ID, fromVersion = 5) {})
+    // v6 -> v7 (`core-schema-fence-relaxation.md` §3.9): `SyncPolicy`'s parent and a marker trait on
+    // `PathSyncOverrideSet`. A parent and a trait are not part of a stored value, so no row moved. ⚠ Never delete it.
+    schemaMigration(schemaMigration(FileService.ID, fromVersion = 6) {})
     service(FileSystem.Schema)
 
     serviceDataRelation(
@@ -699,6 +695,12 @@ val fileServiceCommonModule = tModule {
         fromId = File.ID,
         requirementId = ContentReferencing.CONTENT_ID,
         property = File.ContentId,
+    )
+    // How many segments `File.Data` is stored as follows from the size (`file-large-file-segments.md`).
+    fulfilValueRequirement(
+        fromId = File.ID,
+        requirementId = ContentReferencing.CONTENT_SIZE,
+        property = File.Size,
     )
     valueProperty(fromId = File.ID, property = File.ContentHash) { TStringDto(it as String) }
     // Where the photograph was taken, from its own EXIF. Two scalars, written together at

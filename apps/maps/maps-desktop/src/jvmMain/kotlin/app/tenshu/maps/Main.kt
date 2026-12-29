@@ -27,7 +27,7 @@ import org.tenshu.core.common.util.DesktopViewModelStoreOwner
 
 // Maps desktop entry point (docs/proposals/maps-app.md §6 Ph0). Desktop has no Android
 // ViewModelStore / SavedState infra, so we provide them manually (same shims as
-// :timeline-desktop) before wrapping in TenshuTheme { App(openTargets = GlobalContext.get().get<OpenTargetInbox>().targets) } — ready for the Ph3 VMs.
+// :timeline-desktop) before wrapping in TenshuTheme { App(openTargets = GlobalContext.get().get<OpenTargetInbox>().unhandledTargets) } — ready for the Ph3 VMs.
 fun main() {
     // ⚠⚠ First, and on this thread: it decides the window class on Linux (LinuxWindowClass).
     LinuxWindowClass.claim()
@@ -61,7 +61,10 @@ fun main() {
             ) {
                 TenshuTheme {
                     UpgradedAppNotice(onExit = ::exitApplication) {
-                        App()
+                        // ⚠⚠ The whole receiving half (`control-cross-app-open.md` §5n). ⚠ Not `targets`:
+                        // App's collector restarts whenever a Control wall lifts, and a replayed target
+                        // would replace the back stack it kept across the wall.
+                        App(openTargets = GlobalContext.get().get<OpenTargetInbox>().unhandledTargets)
                     }
                 }
             }

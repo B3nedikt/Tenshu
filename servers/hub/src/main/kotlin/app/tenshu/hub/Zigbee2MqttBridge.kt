@@ -47,7 +47,7 @@ import org.tenshu.home.device.HomeDevice
  *    attributes in `extras`.
  *
  * **Permit-join** (HD-D7's admission gate) is addressed to the bridge's own
- * inventory row — `deviceId == bridgeId == "zigbee2mqtt"` — which advertises
+ * inventory row — `deviceId == bridgeId` — which advertises
  * [HomeDevice.CAP_PERMIT_JOIN]. It is always explicit, always time-bounded,
  * and clamped to [DeviceCommand.PERMIT_JOIN_MAX_SECONDS] here as well as in
  * the host: the network is never left open by default, and a request for an
@@ -55,12 +55,14 @@ import org.tenshu.home.device.HomeDevice
  */
 class Zigbee2MqttBridge(
     private val client: MqttClient,
+    /** The hub this runs on. Two hubs of one household must not write one bridge row, nor take each other's permit-join. */
+    hubDeviceId: String,
     baseTopic: String = Zigbee2Mqtt.DEFAULT_BASE_TOPIC,
     private val backoff: Backoff = Backoff(),
     private val log: (String) -> Unit = { println("tenshu-hub: $it") },
 ) : DeviceBridge {
 
-    override val bridgeId: String = Zigbee2Mqtt.BRIDGE_ID
+    override val bridgeId: String = Zigbee2Mqtt.deviceId(hubDeviceId)
 
     private val topics = Zigbee2Mqtt.Topics(baseTopic)
 
@@ -157,7 +159,7 @@ class Zigbee2MqttBridge(
         argValue: String,
     ): BridgeCommandResult {
         val friendlyName = synchronized(lock) {
-            friendlyByIeee[deviceId.removePrefix("$bridgeId:")]
+            friendlyByIeee[deviceId.removePrefix(Zigbee2Mqtt.deviceId(""))]
         } ?: return BridgeCommandResult(DeviceState.OUTCOME_UNSUPPORTED)
         val payload = Zigbee2Mqtt.setPayload(verb, argValue)
             ?: return BridgeCommandResult(DeviceState.OUTCOME_UNSUPPORTED)
@@ -224,7 +226,7 @@ class Zigbee2MqttBridge(
             log("zigbee2mqtt: malformed bridge/devices payload ignored (inventory unchanged)")
             return
         }
-        val self = Zigbee2Mqtt.bridgeSelfDevice(Zigbee2Mqtt.coordinatorModel(payload))
+        val self = Zigbee2Mqtt.bridgeSelfDevice(bridgeId, Zigbee2Mqtt.coordinatorModel(payload))
         synchronized(lock) {
             friendlyByIeee.clear()
             ieeeByFriendly.clear()

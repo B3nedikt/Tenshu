@@ -8,6 +8,8 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
 import app.tenshu.home.data.DeviceControlSource
 import app.tenshu.home.data.DevicePairingSource
 import app.tenshu.home.data.DeviceSource
@@ -61,6 +63,21 @@ class DevicesScreenTest {
         }
 
         override suspend fun setLevel(deviceId: String, percent: Int, commandId: String): Boolean {
+            commandIds += commandId
+            return true
+        }
+
+        val colorTempCalls = mutableListOf<Pair<String, Int>>()
+        val colorCalls = mutableListOf<Triple<String, Int, Int>>()
+
+        override suspend fun setColorTemp(deviceId: String, mireds: Int, commandId: String): Boolean {
+            colorTempCalls += deviceId to mireds
+            commandIds += commandId
+            return true
+        }
+
+        override suspend fun setColor(deviceId: String, hue: Int, saturation: Int, commandId: String): Boolean {
+            colorCalls += Triple(deviceId, hue, saturation)
             commandIds += commandId
             return true
         }
@@ -250,6 +267,128 @@ class DevicesScreenTest {
         }
     }
 
+    /**
+     * A colour bulb that is on: it opens on what it shows (its white), the
+     * white-tone slider covers the bulb's own range, and the colour sliders
+     * are one tap away. Each release of a slider is one command.
+     */
+    @Test
+    fun aColourBulbOffersItsWhiteToneAndItsColour() = composeVmTest { vms ->
+        val source = FakeDeviceSource(
+            listOf(
+                SyncedDeviceInfo(
+                    deviceId = LAMP_ID,
+                    kind = HomeDevice.KIND_LIGHT,
+                    bridgeId = HomeDevice.BRIDGE_MATTER,
+                    capabilities = listOf(
+                        HomeDevice.CAP_POWER,
+                        HomeDevice.CAP_LEVEL,
+                        HomeDevice.CAP_COLOR_TEMP,
+                        HomeDevice.CAP_COLOR,
+                    ),
+                    name = "Reading lamp",
+                    room = "",
+                    stateFresh = true,
+                    online = true,
+                    powerOn = true,
+                    levelPercent = 80,
+                    colorTempMireds = 370,
+                    colorTempRangeMireds = 153..370,
+                    colorHue = 0,
+                    colorSaturation = 100,
+                    colorMode = DeviceState.COLOR_MODE_TEMP,
+                ),
+            ),
+        )
+        val control = RecordingControlSource()
+        val vm = vms.own(DevicesViewModel(
+            repository = SyncedDeviceAwareHomeDevicesRepository(
+                delegate = MockHomeDevicesRepository(),
+                source = source,
+            ),
+            deviceSource = source,
+            controlSource = control,
+        ))
+        setContent {
+            TenshuTheme {
+                DevicesScreen(viewModel = vm, onAskMia = {})
+            }
+        }
+        fun shown(description: String) =
+            onAllNodesWithContentDescription(description, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+
+        waitUntil { shown(WHITE_TONE) }
+        assertEquals(false, shown(COLOUR_STRENGTH), "it shows its white, so the white control is the open one")
+
+        // Half way between this bulb's warmest (370) and coolest (153).
+        onNodeWithContentDescription(WHITE_TONE, useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(0.5f) }
+        waitUntil { control.colorTempCalls.isNotEmpty() }
+        assertEquals(LAMP_ID to 262, control.colorTempCalls.single())
+
+        // The hub answers; the row is free again.
+        source.flow.value = source.flow.value.map {
+            it.copy(
+                colorTempMireds = 262,
+                lastCommandId = control.commandIds.last(),
+                lastCommandOutcome = DeviceState.OUTCOME_OK,
+            )
+        }
+        waitUntil { vm.uiState.value.controls[LAMP_ID]?.busy == false }
+
+        // Looking at the colour sliders sends nothing; moving one does.
+        onNodeWithText("Colour", useUnmergedTree = true).performClick()
+        waitUntil { shown(COLOUR_STRENGTH) }
+        assertEquals(false, shown(WHITE_TONE))
+        assertEquals(1, control.commandIds.size)
+
+        onNodeWithContentDescription(COLOUR_STRENGTH, useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(0.4f) }
+        waitUntil { control.colorCalls.isNotEmpty() }
+        assertEquals(Triple(LAMP_ID, 0, 40), control.colorCalls.single(), "the hue it held, at the new strength")
+        assertEquals(true, vm.uiState.value.controls[LAMP_ID]?.showsColor)
+    }
+
+    /** A light that is off, and a light with neither, show no colour controls. */
+    @Test
+    fun colourControlsNeedALightThatIsOnAndHasThem() = composeVmTest { vms ->
+        fun lamp(id: String, on: Boolean, capabilities: List<String>) = SyncedDeviceInfo(
+            deviceId = id,
+            kind = HomeDevice.KIND_LIGHT,
+            bridgeId = HomeDevice.BRIDGE_ZIGBEE2MQTT,
+            capabilities = capabilities,
+            name = id,
+            room = "",
+            stateFresh = true,
+            online = true,
+            powerOn = on,
+            levelPercent = 50,
+        )
+        val colour = listOf(HomeDevice.CAP_POWER, HomeDevice.CAP_LEVEL, HomeDevice.CAP_COLOR_TEMP, HomeDevice.CAP_COLOR)
+        val source = FakeDeviceSource(
+            listOf(
+                lamp("colour lamp, off", on = false, capabilities = colour),
+                lamp("plain lamp, on", on = true, capabilities = listOf(HomeDevice.CAP_POWER, HomeDevice.CAP_LEVEL)),
+            ),
+        )
+        val vm = vms.own(DevicesViewModel(
+            repository = SyncedDeviceAwareHomeDevicesRepository(MockHomeDevicesRepository(), source),
+            deviceSource = source,
+            controlSource = RecordingControlSource(),
+        ))
+        setContent {
+            TenshuTheme {
+                DevicesScreen(viewModel = vm, onAskMia = {})
+            }
+        }
+
+        waitUntil {
+            onAllNodesWithContentDescription("Brightness", useUnmergedTree = true).fetchSemanticsNodes().size == 1
+        }
+        assertEquals(0, onAllNodesWithContentDescription(WHITE_TONE, useUnmergedTree = true).fetchSemanticsNodes().size)
+        assertEquals(0, onAllNodesWithText("Colour", useUnmergedTree = true).fetchSemanticsNodes().size)
+    }
+
     @Test
     fun aMockOnlyHouseholdRendersNoControls() = composeVmTest { vms ->
         val vm = vms.own(DevicesViewModel(MockHomeDevicesRepository()))
@@ -287,5 +426,7 @@ class DevicesScreenTest {
 
     private companion object {
         const val LAMP_ID = "zigbee2mqtt:0x000b57fffec6a5b2"
+        const val WHITE_TONE = "White tone, warm to cool"
+        const val COLOUR_STRENGTH = "Colour strength"
     }
 }

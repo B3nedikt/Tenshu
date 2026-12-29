@@ -26,8 +26,9 @@ import org.tenshu.core.trait.ContentReferencing
  *    Entity without the slot.
  *  - Only a row of the **same type** is carried over. `Folder` and `File` share one key space, and a
  *    folder replacing a file at the same `DataId` is a write that clears the file's content.
- *  - Only the declared slot is kept, never other properties (relations such as `Folder.files`
- *    may rely on the replace; unaudited).
+ *  - Only the declared slot is kept, and with it the type's [ContentReferencing.CONTENT_SIZE] if it
+ *    binds one (`File.Size`), never other properties (relations such as `Folder.files` may rely on
+ *    the replace; unaudited).
  *  - Sync ingest is not touched: a peer's row is applied as the peer wrote it (whole-row LWW).
  *
  * ⚠ Cost: one index lookup ([Database.contains]) per bare save of a content-referencing type, and one
@@ -51,6 +52,14 @@ class StoredContentReferences(
         val stored = database.getData(dataId, asEntity = true) as? Entity<*> ?: return data
         if (stored.type.get() != typeId) return data
         val kept = stored.getProperty<Data>(slot) ?: return data
-        return Entity.create<Composite>(context = context, composite = data, properties = mapOf(slot to kept))
+        // The size says how many segments the content has, so it is kept with the id or a bare
+        // save would clear every segment but the edges the type declares.
+        val size = registry.resolveValueRequirement(typeId, ContentReferencing.CONTENT_SIZE)?.id
+            ?.let { sizeSlot -> stored.getProperty<Data>(sizeSlot)?.let { sizeSlot to it } }
+        return Entity.create<Composite>(
+            context = context,
+            composite = data,
+            properties = listOfNotNull(slot to kept, size).toMap(),
+        )
     }
 }

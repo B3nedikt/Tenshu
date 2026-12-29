@@ -2,7 +2,6 @@ package app.tenshu.drive.data
 
 import org.tenshu.core.Data
 import org.tenshu.core.TResult
-import org.tenshu.core.TaskHandle
 import org.tenshu.core.common.TenshuClient
 
 /**
@@ -29,6 +28,11 @@ interface FilesRepositoryPlatformDelegate {
      */
     suspend fun listFolderEntries(uriString: String): FolderListing
 
+    /**
+     * ⚠ The one upload for a single file from a screen and for each file of a bulk loop. Inside a
+     * bulk upload's task a cancelled caller stops the file in flight in Control
+     * (`file-remove-bg-upload-variants.md`); anywhere else the call runs to its end.
+     */
     suspend fun uploadPlatformFile(
         client: TenshuClient,
         parentPath: String,
@@ -45,21 +49,6 @@ interface FilesRepositoryPlatformDelegate {
         fileName: String,
         uriString: String
     ): TResult<Data?>
-
-    /**
-     * Folder-upload (Phase 3a) counterpart of [uploadPlatformFile]: routes to
-     * the `BackgroundOperation` upload-op variant so the returned [TaskHandle]
-     * can wire-cancel the **in-flight** per-file encrypt in the Control proxy
-     * (Phase L2), not merely stop the loop between files. The single-file
-     * upload path keeps using [uploadPlatformFile]. See
-     * `docs/proposals/drive-folder-upload.md` §3a.
-     */
-    suspend fun uploadPlatformFileCancellable(
-        client: TenshuClient,
-        parentPath: String,
-        fileName: String,
-        uriString: String
-    ): TaskHandle<Data?>
 
     /**
      * The whole-file plaintext hash of the bytes behind [uriString], or `null` when they could not
@@ -80,13 +69,4 @@ interface FilesRepositoryPlatformDelegate {
      * upload it may avoid.
      */
     suspend fun contentHashOf(uriString: String): String?
-
-    /** Cancellable (Phase 3a) counterpart of [replacePlatformFile]; see
-     *  [uploadPlatformFileCancellable]. */
-    suspend fun replacePlatformFileCancellable(
-        client: TenshuClient,
-        parentPath: String,
-        fileName: String,
-        uriString: String
-    ): TaskHandle<Data?>
 }

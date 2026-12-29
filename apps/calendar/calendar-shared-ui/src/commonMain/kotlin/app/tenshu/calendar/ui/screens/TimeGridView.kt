@@ -1,5 +1,12 @@
 package app.tenshu.calendar.ui.screens
 
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.runtime.CompositionLocalProvider
+import app.tenshu.ui.layout.NavLabel
+import app.tenshu.ui.layout.rememberNavLabelGroup
+import androidx.compose.runtime.remember
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -83,9 +90,22 @@ fun TimeGridView(
     if (schedules.isEmpty()) return
 
     val scroll = rememberScrollState()
+    // Large text grows the hour floor, the ruler and the all-day band with it, so a label or a
+    // title is never cut to nothing.
+    val textScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+    // As wide as the widest hour label needs, measured, so "11:00 PM" at large text is never cut.
+    val labelStyle = MaterialTheme.typography.labelSmall
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val rulerWidth = remember(labelStyle, density) {
+        val widest = (1 until HOURS_PER_DAY).maxOf { hour ->
+            measurer.measure(CalendarDateFormat.shortTime(LocalTime(hour, 0)), labelStyle, maxLines = 1).size.width
+        }
+        maxOf(RULER_WIDTH, with(density) { widest.toDp() } + RULER_LABEL_END_PADDING * 2)
+    }
 
     Column(modifier.fillMaxSize()) {
-        DayHeaderRow(schedules, today, calendars, onOpen)
+        DayHeaderRow(schedules, today, calendars, onOpen, rulerWidth, ALL_DAY_BAND_MAX * textScale)
         HorizontalDivider()
 
         // ⚠ Measures what is left *after* the header band rather than the whole
@@ -93,7 +113,7 @@ fun TimeGridView(
         // hours to a height the grid does not have is how you get a viewport that
         // shows eleven hours on the days somebody has holidays booked.
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            val metrics = TimeGridMetrics.forViewport(maxHeight)
+            val metrics = TimeGridMetrics.forViewport(maxHeight, textScale)
             val density = LocalDensity.current
 
             // ⚠ Opens on the working day rather than at midnight — a grid that starts
@@ -110,7 +130,7 @@ fun TimeGridView(
             }
 
             Row(Modifier.fillMaxWidth().verticalScroll(scroll)) {
-                HourRuler(metrics)
+                HourRuler(metrics, rulerWidth, LABEL_LIFT * textScale)
                 schedules.forEach { schedule ->
                     VerticalDivider(Modifier.height(metrics.gridHeight))
                     DayColumn(
@@ -141,7 +161,7 @@ fun TimeGridView(
  *
  * ⚠ [MIN_HOUR_HEIGHT] is the old constant kept as a **floor**, so this can only
  * ever grow an hour, never shrink one. A short window keeps today's readable
- * 56 dp rows and scrolls, which is right: below a certain size, showing twelve
+ * 56 dp rows (grown with large text) and scrolls, which is right: below a certain size, showing twelve
  * hours would mean showing twelve unreadable ones.
  *
  * ⚠ No ceiling, deliberately. On a very tall display an hour genuinely should be
@@ -159,13 +179,11 @@ private data class TimeGridMetrics(val hourHeight: Dp) {
          * but a caller who ever puts this inside a scrolling parent gets today's
          * layout instead of a `NaN` height.
          */
-        fun forViewport(viewport: Dp): TimeGridMetrics = TimeGridMetrics(
-            if (viewport.isFinite) {
-                maxOf(MIN_HOUR_HEIGHT, viewport / VISIBLE_HOURS)
-            } else {
-                MIN_HOUR_HEIGHT
-            }
-        )
+        fun forViewport(viewport: Dp, textScale: Float = 1f): TimeGridMetrics {
+            // The floor grows with the text: an hour is never shorter than its label.
+            val floor = MIN_HOUR_HEIGHT * textScale
+            return TimeGridMetrics(if (viewport.isFinite) maxOf(floor, viewport / VISIBLE_HOURS) else floor)
+        }
     }
 }
 
@@ -176,21 +194,26 @@ private fun DayHeaderRow(
     today: LocalDate?,
     calendars: List<CalendarSummary>,
     onOpen: (ResolvedOccurrence) -> Unit,
+    rulerWidth: Dp,
+    allDayBandMax: Dp,
 ) {
+    val weekdays = rememberNavLabelGroup()
     Row(Modifier.fillMaxWidth()) {
-        Box(Modifier.width(RULER_WIDTH))   // aligns the header over the ruler
+        Box(Modifier.width(rulerWidth))   // aligns the header over the ruler
 
         schedules.forEach { schedule ->
             val isToday = schedule.date == today
             Column(
-                Modifier.weight(1f).padding(vertical = 4.dp, horizontal = 2.dp),
+                Modifier.weight(1f).padding(vertical = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text(
-                    text = CalendarDateFormat.weekdayShort(schedule.date.dayOfWeek),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                // A seventh of a phone is narrower than "Wed" at the largest text size.
+                CompositionLocalProvider(
+                    LocalTextStyle provides MaterialTheme.typography.labelSmall,
+                    LocalContentColor provides MaterialTheme.colorScheme.onSurfaceVariant,
+                ) {
+                    NavLabel(CalendarDateFormat.weekdayShort(schedule.date.dayOfWeek), maxLines = 1, group = weekdays)
+                }
                 Text(
                     text = schedule.date.day.toString(),
                     style = MaterialTheme.typography.titleMedium,
@@ -210,7 +233,8 @@ private fun DayHeaderRow(
                     Column(
                         Modifier
                             .fillMaxWidth()
-                            .heightIn(max = ALL_DAY_BAND_MAX)
+                            .padding(horizontal = 2.dp)
+                            .heightIn(max = allDayBandMax)
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
@@ -247,8 +271,8 @@ private fun AllDayChip(
 
 /** The hour labels down the left edge. */
 @Composable
-private fun HourRuler(metrics: TimeGridMetrics) {
-    Column(Modifier.width(RULER_WIDTH)) {
+private fun HourRuler(metrics: TimeGridMetrics, rulerWidth: Dp, labelLift: Dp) {
+    Column(Modifier.width(rulerWidth)) {
         (0 until HOURS_PER_DAY).forEach { hour ->
             Box(Modifier.height(metrics.hourHeight).fillMaxWidth()) {
                 // ⚠ Midnight gets no label: it sits at the very top with nothing
@@ -263,8 +287,8 @@ private fun HourRuler(metrics: TimeGridMetrics) {
                         maxLines = 1,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(end = 4.dp)
-                            .offset(y = LABEL_LIFT),
+                            .padding(end = RULER_LABEL_END_PADDING)
+                            .offset(y = labelLift),
                     )
                 }
             }
@@ -400,6 +424,9 @@ private const val VISIBLE_HOURS = 12
 /** The floor an hour never goes below — the phone-tuned constant this used to be. */
 private val MIN_HOUR_HEIGHT = 56.dp
 private val RULER_WIDTH = 48.dp
+
+/** The gap between an hour label and the day column. */
+private val RULER_LABEL_END_PADDING = 4.dp
 private val ALL_DAY_BAND_MAX = 48.dp
 
 /** Lifts an hour label so it straddles its divider rather than sitting under it. */

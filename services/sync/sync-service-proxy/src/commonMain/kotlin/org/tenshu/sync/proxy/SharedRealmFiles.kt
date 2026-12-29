@@ -26,6 +26,8 @@ import org.tenshu.core.common.util.toHexLower
 import org.tenshu.sync.SyncBlock
 import org.tenshu.sync.SyncService
 import org.tenshu.sync.common.RealmContentCopy
+import org.tenshu.core.common.content.contentSegmentBytes
+import org.tenshu.core.common.content.contentSegmentCount
 import org.tenshu.sync.common.RevivedContent
 import org.tenshu.sync.common.SemanticMergerRegistry
 import org.tenshu.sync.common.ContentBlobStore
@@ -113,18 +115,36 @@ class SharedRealmFiles internal constructor(
      * `NoLocalBytes` and delete the row.
      */
     suspend fun reviveFor(realmId: String, freed: List<String>): Revive {
+        // ⚠ A set that did not fit one push is not copied again in this process: each try re-sends every chunk.
+        val asked = "$realmId/" + freed.sorted().joinToString(",")
+        if (asked in overTheReviveLimit) return Revive.NotNow
         val revived = mutableListOf<RevivedContent>()
+        var refs = 0
         for (contentId in freed) {
-            when (val copied = reviver(contentId, realmId)) {
-                is RealmContentDescribe.Described -> revived += RevivedContent(contentId, copied.refs)
-                is RealmContentDescribe.Freed -> revived += RevivedContent(contentId, copied.refs)
+            val copied = when (val copied = reviver(contentId, realmId)) {
+                is RealmContentDescribe.Described -> copied.refs
+                is RealmContentDescribe.Freed -> copied.refs
                 RealmContentDescribe.Unsourced -> return Revive.Unsourced
                 // ⚠⚠ Not knowing is not "gone": the block stays queued and a later tick tries again.
                 RealmContentDescribe.Failed -> return Revive.NotNow
             }
+            refs += copied.size
+            // ⚠ The relay refuses a push whose revive names more (`file-large-file-segments.md` §9, decision 2): more
+            // than two freed segments of one file. The block waits for a relay that takes it.
+            if (refs > MAX_REVIVE_REFS) {
+                println("SharedRealmFiles -> $realmId: a revive of ${freed.size} contents names over $MAX_REVIVE_REFS refs; the block waits")
+                overTheReviveLimit += asked
+                return Revive.NotNow
+            }
+            revived += RevivedContent(contentId, copied)
         }
         return Revive.Revived(revived)
     }
+
+    private val overTheReviveLimit = mutableSetOf<String>()
+
+    /** What the relay takes as one push's revive, in refs (its `MAX_TOTAL_REFS_PER_REQUEST`). */
+    private val MAX_REVIVE_REFS = 8_192
 
     /** What [reviveFor] came to. */
     sealed interface Revive {
@@ -219,10 +239,17 @@ class SharedRealmFiles internal constructor(
         val copy = copier(contentId, realmId) ?: return false
         // ⚠ Described only where its row will push an edge, before the row is written (R3).
         val reclaiming = RealmReclaim.State.emitsEdges(reclaims.stateOf(realmId))
-        if (reclaiming && !describeAll(realmId, mapOf(contentId to copy.refs))) return false
+        val contents = mapOf(contentId to copy.refs) + copy.segments.associate { it.contentId to it.refs }
+        if (reclaiming && !describeAll(realmId, contents)) return false
+        // ⚠⚠ The size says whether the row names segments (`file-large-file-segments.md` §11.10): the index's for
+        // segmented content, and never one over the cut for content that is one object.
+        val was = SharedFileMetadata.ofRow(row)
+        val wasSize = was.size
+        val size = copy.segmentedSize
+            ?: wasSize?.takeIf { contentSegmentCount(it, sessionContext.context.contentSegmentBytes()) == 0 }
         // ⚠ Without its thumbnails: the relay may have freed them with the deleted row's edges, and a regenerable edge
         // naming a freed one would clear it with no bytes behind it. The reconciler places them again.
-        sessionContext.saveData(rebuiltEntity(row, rebuilt(row, parent = parentFileId, contentId = contentId), emptySet()))
+        sessionContext.saveData(rebuiltEntity(row, rebuilt(row, parent = parentFileId, contentId = contentId), emptySet(), was.copy(size = size)))
         return true
     }
 
@@ -326,8 +353,7 @@ class SharedRealmFiles internal constructor(
         val placed = mutableMapOf<String, List<String>>()
         for (contentId in liveContents) {
             when (val result = placer(contentId, realmId, SharedFile.DATA_PROPERTY_ID)) {
-                is RealmContentDescribe.Described -> placed[contentId] = result.refs
-                is RealmContentDescribe.Freed -> placed[contentId] = result.refs
+                is RealmContentDescribe.Described, is RealmContentDescribe.Freed -> placed += result.contentsOf(contentId)
                 // A source that went away since the scan, or a failure: the next pass starts again.
                 RealmContentDescribe.Unsourced, RealmContentDescribe.Failed -> return
             }
@@ -373,8 +399,7 @@ class SharedRealmFiles internal constructor(
                 val placed = mutableMapOf<String, List<String>>()
                 for (contentId in owed) {
                     when (val result = placer(contentId, realmId, SharedFile.DATA_PROPERTY_ID)) {
-                        is RealmContentDescribe.Described -> placed[contentId] = result.refs
-                        is RealmContentDescribe.Freed -> placed[contentId] = result.refs
+                        is RealmContentDescribe.Described, is RealmContentDescribe.Freed -> placed += result.contentsOf(contentId)
                         // A row whose content cannot be described now is not re-emitted now.
                         RealmContentDescribe.Unsourced, RealmContentDescribe.Failed -> Unit
                     }
@@ -451,8 +476,7 @@ class SharedRealmFiles internal constructor(
         val placed = mutableMapOf<String, List<String>>()
         for ((contentId, propertyId) in contents) {
             when (val result = placer(contentId, realmId, propertyId)) {
-                is RealmContentDescribe.Described -> placed[contentId] = result.refs
-                is RealmContentDescribe.Freed -> placed[contentId] = result.refs
+                is RealmContentDescribe.Described, is RealmContentDescribe.Freed -> placed += result.contentsOf(contentId)
                 RealmContentDescribe.Unsourced -> Unit
                 RealmContentDescribe.Failed -> return
             }
@@ -632,9 +656,14 @@ class SharedRealmFiles internal constructor(
      * ⚠⚠ A save replaces the stored row, slots included: a rebuild that dropped them would leave members a file with
      * no size until the owner next changed it, and drop its thumbnails' edges.
      */
-    private fun rebuiltEntity(row: Data, composite: SharedFile, thumbnails: Set<String>? = null): Entity<SharedFile> =
+    private fun rebuiltEntity(
+        row: Data,
+        composite: SharedFile,
+        thumbnails: Set<String>? = null,
+        metadata: SharedFileMetadata = SharedFileMetadata.ofRow(row),
+    ): Entity<SharedFile> =
         Entity.create(sessionContext.context, composite) {
-            SharedFileMetadata.ofRow(row).applyTo(this)
+            metadata.applyTo(this)
             SharedFileThumbnails.applyTo(this, thumbnails ?: SharedFileThumbnails.ofRow(row))
         }
 
@@ -692,7 +721,7 @@ internal fun SessionContext.installSharedRealmFiles(
         placer = syncObserver::placeRealmContent,
         describeAll = syncObserver::describeAllInRealm,
         rowVersion = syncObserver::rowVersion,
-        copier = { contentId, realmId -> syncObserver.copyContentToRealm(contentId, realmId, SharedFile.DATA_PROPERTY_ID) },
+        copier = { contentId, realmId -> syncObserver.copyContentOrSegmentsToRealm(contentId, realmId, SharedFile.DATA_PROPERTY_ID) },
         reviver = syncObserver::reviveRealmContent,
         sourced = syncObserver::hasPersonalSource,
         readable = syncObserver::readableUnderCurrentKey,
@@ -713,9 +742,9 @@ internal fun SessionContext.installSharedRealmFiles(
         realmRegistry = realmRegistry,
         files = files,
         publications = publications,
-        placer = syncObserver::placeRealmContent,
+        placer = { contentId, realmId, propertyId -> syncObserver.reconcileRealmContent(contentId, realmId, propertyId) },
         thumbnailPlacer = { contentId, realmId, propertyId ->
-            syncObserver.placeRealmContent(contentId, realmId, propertyId, rewriteChunks = true)
+            syncObserver.reconcileRealmContent(contentId, realmId, propertyId, rewriteChunks = true)
         },
         describeAll = syncObserver::describeAllInRealm,
         readable = syncObserver::readableUnderCurrentKey,

@@ -28,7 +28,7 @@ Today Control has exactly one `ServicesScreen`
 (`apps/control/control-shared/.../ui/screens/services/ServicesScreen.kt`, VM in `control-shared-logic`). It
 renders **a single card** — the Tenshu Relay — in three states (`TenshuRelayEmptyCard` → *Sign up*;
 `TenshuRelayCard` → plan + storage used/limit + identity + *Get more storage* / *Manage subscription*
-/ *Change identity* / *Disconnect*; `TenshuRelaySyncedCard` → the 2nd-device "storage active" card
+/ *Disconnect*; `TenshuRelaySyncedCard` → the 2nd-device "storage active" card
 (its figures re-derive when the owner resolves). Two things are **fused** in that one card:
 
 - **the account** — plan (`Free`/`Rei`), identity method (Email / ReiKey), manage-subscription; and
@@ -93,7 +93,7 @@ that convention is slash-namespaced ids, *not* a `.v<n>` version suffix.)
 ### D2. Separate the account axis from the service axis in the layout.
 
 Account (identity + subscription + recovery) is a header/section; services are the list. Axis-A CTAs
-(manage subscription, change identity, disconnect) move to the account section; Axis-B CTAs live on each
+(manage subscription, disconnect) move to the account section; Axis-B CTAs live on each
 card. Nuance to resolve (Q1): storage's *Get more storage* is a subscription upsell (Axis A) that
 *surfaces* on the storage card (where the quota is) — likely "quota on the card, action deep-links to the
 account/subscription flow."

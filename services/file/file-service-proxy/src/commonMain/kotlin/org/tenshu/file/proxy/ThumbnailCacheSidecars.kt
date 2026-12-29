@@ -4,13 +4,14 @@ import org.tenshu.core.common.proxy.FileDatabase
 
 /**
  * The tiny files that live **beside** a stored thumbnail blob and say something about it
- * (`drive-xxlarge-thumbnail-rung.md` §4.7). Five today, all under the blob's own
+ * (`drive-xxlarge-thumbnail-rung.md` §4.7). Six today, all under the blob's own
  * `/.thumbnails/<contentId>/<class>` address, all local-only and never synced:
  *
  * | suffix | written by | means |
  * |---|---|---|
  * | `.declined` | the backfill (`BackfillThumbnailClassesImplementation`) | this device tried to mint the class and the render said no |
  * | `.evicted` | the keeper's thumbnail sweep | the class was **deliberately** dropped to stay under the ceiling, and the relay has it |
+ * | `.elsewhere` | the backfill, on `list` and `large` only | another device minted the class: it is absent here because nothing pulled it |
  * | `.read` | `GetStoredThumbnailImplementation` | when something last read the blob here |
  * | `.unavailable` | the preview backfill (`BackfillLargePreviewsImplementation`, on `large` only) | the relay had no `LARGE` for this content when last asked; re-asked after a day (`suite-sync-status.md` §15.2) |
  * | `.failed` | the preview backfill, on `large` only | a fetch of the `LARGE` failed; the still is deferred, then asked again last (§15.2) |
@@ -48,6 +49,18 @@ internal object ThumbnailCacheSidecars {
 
     fun evictedPath(fileContentId: String, thumbnailClass: String): String =
         FileBytesPropertyWriter.thumbnailPath(fileContentId, thumbnailClass) + ".evicted"
+
+    fun elsewherePath(fileContentId: String, thumbnailClass: String): String =
+        FileBytesPropertyWriter.thumbnailPath(fileContentId, thumbnailClass) + ".elsewhere"
+
+    /** Whether the backfill found this default class on the relay. ⚠ A stat, and believed for good. */
+    fun isElsewhere(fileDatabase: FileDatabase, fileContentId: String, thumbnailClass: String): Boolean =
+        fileDatabase.fileSize(elsewherePath(fileContentId, thumbnailClass)) != null
+
+    /** Best-effort: unwritten, the relay is asked once more next run. */
+    fun markElsewhere(fileDatabase: FileDatabase, fileContentId: String, thumbnailClass: String) {
+        runCatching { fileDatabase.writeRawByteArray(elsewherePath(fileContentId, thumbnailClass), ByteArray(0)) }
+    }
 
     fun readStampPath(fileContentId: String, thumbnailClass: String): String =
         FileBytesPropertyWriter.thumbnailPath(fileContentId, thumbnailClass) + ".read"

@@ -192,6 +192,20 @@ struct LibraryScreen: View {
     @Environment(\.scenePhase) private var scenePhase
     /// Navigation only: Settings is pushed (ios-on-device-inference.md §14.18, M1).
     @State private var showSettings = LibraryScreen.opensSettings
+    /// OB-3b: the first-run sheet and the strip, over the holder the whole run shares.
+    @ObservedObject private var setup = PhotosSetupModel.shared
+    /// A strip line's *Open*: Photos' own Models page is where a feature is finished on iOS.
+    @State private var showModels = false
+    /// The setup sheet is up: once opened it stays through a reload of the feed, until it is answered.
+    @State private var setupSheetUp = false
+    /// Whether Drive is on this device: it decides what the empty Library offers.
+    @ObservedObject private var drive = DriveOnThisDevice.shared
+    /// An add is running, from here or from Settings.
+    @ObservedObject private var addActivity = AddPhotosActivity.shared
+    /// The system picker is up (*Add Photos*).
+    @State private var addingPhotos = false
+    /// How much of the screen's bottom the setup strip covers, its own gap included; 0 without one.
+    @State private var setupStripClearance: CGFloat = 0
 
     private static var opensSettings: Bool {
         #if DEV_HARNESS
@@ -218,6 +232,21 @@ struct LibraryScreen: View {
                 openSettings: { showSettings = true }
             ))
             .navigationDestination(isPresented: $showSettings) { PhotosSettingsScreen() }
+            .navigationDestination(isPresented: $showModels) { ModelsScreen() }
+            .addPhotosFlow(picking: $addingPhotos)
+            // OB-3b (§4, §24): once, over a feed that was read, with photos or empty (a new user's). Gone the moment it is answered: the holder never brings an answered sheet back.
+            .fullScreenCover(isPresented: Binding(
+                // ⚠ A sheet with no rows is its Places page alone, and the rows and the page arrive on two
+                // streams: until the page is here, an empty first page would offer a Continue that skips.
+                get: { hasSetupSheet && setupSheetUp },
+                set: { _ in }
+            )) {
+                PhotosSetupSheetView(rows: setup.sheet ?? [], places: setup.places)
+            }
+            // ⚠⚠ The feed decides the opening alone: the first photo's arrival reloads an empty feed, and a
+            // sheet taken away for that moment would come back with every tick gone.
+            .onChange(of: hasSetupSheet && feedWasRead) { opens in if opens { setupSheetUp = true } }
+            .onChange(of: hasSetupSheet) { has in if !has { setupSheetUp = false } }
             .navigationDestination(isPresented: Binding(
                 get: { openRoute != nil },
                 set: { if !$0 { openRoute = nil } }
@@ -236,18 +265,49 @@ struct LibraryScreen: View {
                 // Behind the viewer or gone: nobody sees a moving tile (Compose's DisposableEffect).
                 model.motion.setAppeared(false)
             }
-            .onAppear { model.motion.setAppeared(true) }
+            .onAppear {
+                model.motion.setAppeared(true)
+                setup.observe()
+                PhotosSetup.shared.refresh()
+                if hasSetupSheet && feedWasRead { setupSheetUp = true }
+            }
             // ⚠ A backgrounded app decoding video is a battery bug — paused with the scene, resumed
             // with it, in document order (Compose's `LifecycleResumeEffect`).
-            .onChange(of: scenePhase) { phase in model.motion.setSceneActive(phase == .active) }
+            .onChange(of: scenePhase) { phase in
+                model.motion.setSceneActive(phase == .active)
+                // Back in front: the user may have set something up meanwhile (OB-D9).
+                if phase == .active {
+                    PhotosSetup.shared.refresh()
+                    drive.refresh()
+                }
+            }
     }
 
+    private var feedWasRead: Bool { model.status == .loaded || model.status == .empty }
+
+    private var hasSetupSheet: Bool { setup.sheet.map { !$0.isEmpty || setup.places != nil } == true }
+
     private var librarySyncCapsule: LibrarySyncCapsule {
+        // ⚠ Gated here, never zeroed when the grid disappears: a pushed screen does that too, and on the
+        // way back an unchanged strip is not measured again.
+        let stripClearance = feedWasRead ? setupStripClearance : 0
         #if DEV_HARNESS
-        LibrarySyncCapsule(selection: model.selection, status: model.status, layoutsSeen: { [model] in model.layoutsSeen })
+        return LibrarySyncCapsule(selection: model.selection, status: model.status, bottomClearance: stripClearance, layoutsSeen: { [model] in model.layoutsSeen })
         #else
-        LibrarySyncCapsule(selection: model.selection, status: model.status)
+        return LibrarySyncCapsule(selection: model.selection, status: model.status, bottomClearance: stripClearance)
         #endif
+    }
+
+    private var setupStrip: some View {
+        // ⚠ The stack is measured, not the strip: it is there, at no height, when there is no strip.
+        VStack(spacing: 0) {
+            PhotosSetupStrip(model: setup, openModels: { showModels = true })
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+            // ⚠⚠ "Syncing…" sits at the same bottom edge: it is lifted over the strip.
+            setupStripClearance = height > 0 ? height + Self.setupStripGap : 0
+        }
+        .padding(.bottom, Self.setupStripGap)
     }
 
     @ViewBuilder
@@ -257,11 +317,7 @@ struct LibraryScreen: View {
             ProgressView()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         case .empty:
-            PhotosEmptyState(
-                title: "No Photos Yet",
-                systemImage: "photo.on.rectangle",
-                description: "Photos backed up from any of your devices appear here. Turn on backup in Drive."
-            )
+            emptyLibraryFrame
         case .unreachable:
             // ⚠ Not the empty state (photos-app.md §10.3): the library exists, this app cannot see it.
             PhotosEmptyState(
@@ -282,6 +338,39 @@ struct LibraryScreen: View {
         case .loaded:
             grid
         }
+    }
+
+    private var emptyLibrary: some View {
+        Group {
+            // ⚠ Always an action (`photos-ios-standalone-library.md` PSL-D1, PSL-D3): with only this
+            // app on the device the picker is the one way a photo gets here, and with Drive
+            // installed the same place says where adding went.
+            if drive.installed {
+                PhotosEmptyState(
+                    title: "No Photos Yet",
+                    systemImage: "photo.on.rectangle",
+                    description: "Photos backed up from any of your devices appear here. Add photos or turn on backup in Tenshu Drive.",
+                    actionTitle: "Open Tenshu Drive",
+                    action: { drive.open() }
+                )
+            } else {
+                PhotosEmptyState(
+                    title: "No Photos Yet",
+                    systemImage: "photo.on.rectangle",
+                    description: "Photos you add appear here, and so do photos backed up from your other devices.",
+                    actionTitle: "Add Photos",
+                    action: { addingPhotos = true },
+                    actionDisabled: addActivity.running
+                )
+            }
+        }
+    }
+
+    private var emptyLibraryFrame: some View {
+        emptyLibrary
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // The sheet opens over an empty library too (§24), so what it started is said here as well.
+            .overlay(alignment: .bottom) { setupStrip }
     }
 
     @State private var stickyLabel: String?
@@ -317,6 +406,9 @@ struct LibraryScreen: View {
         .overlay { LibraryStickyDate(label: stickyLabel) }
         // ⚠ Over the grid, not beside it — the reference apps float it on the photographs.
         .overlay { FeedScrubberView(state: model.scrubber) }
+        // OB-3b: the setups under way, floated over the photographs above the tab bar, so the grid's
+        // frame and insets never move.
+        .overlay(alignment: .bottom) { setupStrip }
         #if DEV_HARNESS
         .task {
             model.opener = { path in
@@ -343,6 +435,8 @@ struct LibraryScreen: View {
         }
         #endif
     }
+
+    private static let setupStripGap: CGFloat = 8
 
     /// The grid symbol for each grouping — denser grids for coarser groupings.
     private static func symbol(for density: FeedDensity) -> String {
@@ -389,6 +483,7 @@ private struct LibraryStickyDate: View {
 private struct LibrarySyncCapsule: ViewModifier {
     @ObservedObject var selection: SelectionState
     let status: FeedStatus
+    let bottomClearance: CGFloat
     #if DEV_HARNESS
     let layoutsSeen: () -> Int
     #endif
@@ -405,7 +500,8 @@ private struct LibrarySyncCapsule: ViewModifier {
             // `PhotosConnectedRoot` mounts `RealmStorageBanner` above the tabs.
             showsStorageBar: true,
             // The selection's bar is up: its actions own the bottom of the screen.
-            hidden: !selection.paths.isEmpty
+            hidden: !selection.paths.isEmpty,
+            bottomClearance: bottomClearance
         )
         #if DEV_HARNESS
         .overlay(alignment: .topLeading) { SyncCapsuleProbe.Readout() }

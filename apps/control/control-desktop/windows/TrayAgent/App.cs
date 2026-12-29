@@ -132,12 +132,15 @@ public sealed class App : Application, IXamlMetadataProvider
                 // failed call feeds nothing — never an empty list (see Notifier).
                 var pairing = TryCall("pairingApproval");
                 var reminders = TryCall("calendarReminders");
+                // An older daemon has no such method: TryCall answers null, and nothing is posted.
+                var setups = TryCall("featureSetupNotices");
                 lock (_notifierLock)
                 {
                     _notifier.ReconcileFence(sync);
                     if (requests != null) _notifier.ReconcileRequests(requests);
                     if (pairing != null) _notifier.ReconcilePairing(pairing);
                     if (reminders != null) _notifier.ReconcileReminders(reminders);
+                    if (setups != null) _notifier.ReconcileFeatureSetups(setups);
                 }
             }
             catch (BridgeException e) { next = TrayState.Unreachable(e.Message); }

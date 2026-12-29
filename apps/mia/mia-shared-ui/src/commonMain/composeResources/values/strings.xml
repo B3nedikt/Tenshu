@@ -84,5 +84,9 @@
     <string name="mia_fenced_update_this_app">Mia on this device is older than your other devices, so new changes have stopped arriving and my answers may miss newer items. Updating Mia fixes it.</string>
     <string name="mia_fenced_update_both">This device is older than your other devices, so new changes have stopped arriving and my answers may miss newer items. Updating Mia and Tenshu Control fixes it.</string>
     <string name="mia_fenced_update_unknown">This device is older than your other devices, so new changes have stopped arriving and my answers may miss newer items. Updating Tenshu on this device fixes it.</string>
+    <string name="mia_held_update_control">Some of your data on this device is waiting for an update, so my answers may miss newer items there and I can't change them. Everything else is current. Updating Tenshu Control fixes it.</string>
+    <string name="mia_held_update_this_app">Some of your data on this device is waiting for an update, so my answers may miss newer items there and I can't change them. Everything else is current. Updating Mia fixes it.</string>
+    <string name="mia_held_update_both">Some of your data on this device is waiting for an update, so my answers may miss newer items there and I can't change them. Everything else is current. Updating Mia and Tenshu Control fixes it.</string>
+    <string name="mia_held_update_unknown">Some of your data on this device is waiting for an update, so my answers may miss newer items there and I can't change them. Everything else is current. Updating Tenshu on this device fixes it.</string>
     <string name="mia_update_action">Update</string>
 </resources>

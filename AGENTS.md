@@ -60,7 +60,7 @@ as-built notes**. Rows are capped at one line — see *Keeping this file small* 
 | Inference & voice — classification, embeddings, dictation | [`inference-service.md`](docs/proposals/inference-service.md) | ⭐ Settings→Models is the only route to a model; the scheduled indexer needs idle+charging, *Index now* keeps only battery-not-low (§34). ⚠⚠ **Labels INERT** three ways (§37): empty vocabulary, no backend claims tagging, `tagImage` returns nothing. ⚠⚠ A service ships when in the proxy's schema list (§17). ⚠⚠ Two-switch consent, absence = NO. ⭐ IN-3m: 121ms/img. |
 | Cross-app open — a cited row opens its owner | [`control-cross-app-open.md`](docs/proposals/control-cross-app-open.md) | ⚠⚠ The address is a **`DataId`**, never an app (CO-D1); on iOS convention only (§5i.2). ⚠⚠ Android: Control may neither launch nor raise (§5e.1). ⚠⚠ A receiver **replaces** its back stack (CO-D11). ⚠⚠ A table line with no receiving route is worse than none (§5g.2). ⚠ Barely device-verified. |
 | Mia query layer — an utterance becomes a chain | [`mia-query-layer.md`](docs/proposals/mia-query-layer.md) | The planner is a grammar and **there is still no model**. ⚠⚠ Read-only is **enforced, not inherent**. ⚠⚠ A refusal returned as `ANSWERED` renders as "nothing matched" (§14.1). ⚠⚠ A model may pick the INTENT, never the slots and never a write (§16.1/§16.2). |
-| Photos videos — the `MOTION` class | [`photos-video-support.md`](docs/proposals/photos-video-support.md) | ⚠⚠ `MOTION` never joins `GetPreview`'s ladder. Backfill → `drive-synced-thumbnails.md` §15.11. |
+| Photos videos — the `MOTION` class | [`photos-video-support.md`](docs/proposals/photos-video-support.md) | ⚠⚠ `MOTION` never joins `GetPreview`'s ladder. ⚠ An app that streams video declares `StreamingVideoProvider` in its own manifest (§18.1). Backfill → `drive-synced-thumbnails.md` §15.11. |
 | Takeout import & recall (Track B) | [`takeout-import-and-recall.md`](docs/proposals/takeout-import-and-recall.md) | The **zip** is the unit of import and the router decides by **content, not path** (Google localises the folder names). ⚠⚠ Nobody has run any of it against a real export on a real phone, and `importFiles` still holds every timeline file's bytes at once. |
 | Schema-skew surface — telling the user to update | [`core-schema-skew-surface.md`](docs/proposals/core-schema-skew-surface.md) | ⚠⚠ The app to name is **not** the app the banner is in: Android/desktop = Control, iOS route-1 = the app itself. ⚠⚠ A fenced device is **reachable** — gate on `reason`, not `state`. ⚠⚠ The Update button opens the **stale** binary's page, from that copy's own channel (§8.5). |
 | Drive on the web — parity with KMP/iOS | [`drive-web-parity.md`](docs/proposals/drive-web-parity.md) | Browser uploads mint thumbnails. ⚠⚠ `GetPreview` has two call paths, only the dispatcher awaits — **nothing on web may project `File.Preview`** (§1.2i). ⚠ Android mints WebP, others PNG. |
@@ -83,9 +83,9 @@ Done, but each left behind a rule a later PR could break. Read the doc before ch
 | Deferred properties — `@defer` for expensive projections | [`core-deferred-properties.md`](docs/proposals/core-deferred-properties.md) | `deferred = true` on `dynamicProperty` + per-select `eager(…)`/`deferred(…)`; the authoring reference is `schema-dsl.md`. ⚠ `valueProperty` never got the parameter (§10.2) — §7 and §3.1's examples are wrong. |
 | Drive content preview — PDF / video / docs | [`drive-content-preview.md`](docs/proposals/drive-content-preview.md) | Image, PDF page and video poster all reduce to an `ImageBitmap` (§2); playback is the one thing that breaks the pattern (§5). Streaming is its own doc, `drive-streaming-preview.md`. Owes iOS viewers. |
 | Content-addressed file content | [`file-content-addressing.md`](docs/proposals/file-content-addressing.md) | Move/rename/copy are pure metadata, plus the generic `DataId`→ref-migration primitive (§3.3.4). ⚠ A relay-*derived* refcount is HR#1-impossible; a client-**declared** one shipped — `content-plane-refcount.md`. |
-| Compose Multiplatform upgrade | [`cmp-version-upgrade.md`](docs/proposals/cmp-version-upgrade.md) | CMP 1.12.1 + BOM 2026.09.00 (⚠ bump the pair together). ⚠ Never re-introduce the `force()`/`exclude()` blocks — `tech-debt.md` *CMP Version Pin* is the copy to trust. |
+| Compose Multiplatform upgrade | [`cmp-version-upgrade.md`](docs/proposals/cmp-version-upgrade.md) | CMP 1.13.0 + BOM 2026.11.01 (⚠ bump the pair together). ⚠ Never re-introduce the `force()`/`exclude()` blocks — `tech-debt.md` *CMP Version Pin* is the copy to trust. |
 | Store resident-set ceiling — bounded mailbox + read-through | [`bounded-store-cache.md`](docs/proposals/bounded-store-cache.md) | Closes the ~8k–12k thumbnail ceiling by construction. ⚠ The JS twin is **deliberately forked** — `IndexedDbObjectStore` cannot do synchronous read-through at all. ⚠ No store size-tiers any more (iOS's SQLite store has no row cache). |
-| Task-scoped sync lane + composite | [`core-task-composite.md`](docs/proposals/core-task-composite.md) | 1 task == 1 lane == 1 checkpoint block, via `DeltaBatchPayload` + an emit-boundary lane (`checkpointSyncLane`; no `SyncLane` type) + `TaskSpec`/`withTask`. ⚠ `core-background-processing.md`'s header is stale; §10.6 is truth. |
+| Task-scoped sync lane + composite | [`core-task-composite.md`](docs/proposals/core-task-composite.md) | 1 task == 1 lane == 1 block per service run, via `DeltaBatchPayload` + an emit-boundary lane (`checkpointSyncLane`; no `SyncLane` type) + `TaskSpec`/`withTask`. ⚠ `core-background-processing.md`'s header is stale; §10.6 is truth. |
 | iOS first-party route-1 migration | [`ios-first-party-route-1-migration.md`](docs/proposals/ios-first-party-route-1-migration.md) | Drive, Fit, Timeline and Maps are all on route 1 (§9 is canonical); EPC stays for third-party + remote proxy (§8). ⚠ Decision C — first-party apps are realm co-owners on iOS, no inter-app least privilege — is recorded in the threat model at A4. |
 | Client resubscription after a proxy restart | [`core-client-resubscription.md`](docs/proposals/core-client-resubscription.md) | Reactive IPC reads (listings, storage, sync health, membership) survive a proxy restart, and this is the reference for `TaskTransport` connection semantics. Open: Q3 thundering herd, Q4, Q6. |
 | Paged listings keep their place — `cachedIn` | [`core-paging-scroll-restoration.md`](docs/proposals/core-paging-scroll-restoration.md) | ⚠⚠ The three reactivity guards are the live contract: **one goes red ⇒ the ban is back — put `cachedIn` away rather than weaken the test.** ⚠⚠ On K/N `viewModelScope` is `Main.immediate` (§3.1). |
@@ -150,7 +150,7 @@ scripts/run-gate.sh --quick  # changed modules + dependents; ⚠ full before sha
 ./gradlew iosTestCheck
 
 # The only thing in this repo that compiles SWIFT (assembles the XCFramework first, so it
-# supersedes iosKotlinCheck — and is much slower). One app, or all ten if none is named.
+# supersedes iosKotlinCheck — and is much slower). One app, or all eleven if none is named.
 scripts/ios-smoke.sh --build-only fit
 
 # Specific module — KMP modules have `jvmTest` / `desktopTest`, NOT `test`.
@@ -173,7 +173,7 @@ For Android, run from Android Studio / IntelliJ. The Drive and Control apps inst
 same device together — Control is the proxy, Drive talks to it via Android Binder.
 
 **Android smoke gate** (House Rule #8): `scripts/android-smoke.sh` boots the emulator, builds +
-installs Control + Drive + Maps + Home + Calendar + Timeline + Mia + Photos, launches them,
+installs Control + Drive + Maps + Home + Calendar + Timeline + Mia + Photos + Mail, launches them,
 and fails on any crash / ANR. It also asserts **schema lockstep** across installed apps (HR #9). Run it for
 any PR touching `androidMain`, `:control`, or `:drive-android`.
 ⚠⚠ **Add a new first-party app to the built set the day it exists — but at least one must
@@ -186,15 +186,12 @@ lockstep beacon actually checks.
 each time**, and succeeds on retry with no change — `tech-debt.md` *"The Android smoke gate's
 packaging step fails ~1 run in 3"*. ⚠⚠ Retry once; a second failure **on the same task** is not this.
 
-⚠ **`compileSdk` is 37** (raised from 36 in the 2026-08-10 dependency sweep) — you need **Android
-SDK Platform 37** installed or every Android module fails at `checkDebugAarMetadata`, not at
-compile, with a message naming the *dependency* rather than the missing platform. The bump was
-forced, not elective: `androidx.core:core:1.19.0` and `androidx.lifecycle:*:2.11.0` both declare a
-compileSdk-37 floor in their AAR metadata, so holding 36 means freezing that whole line.
-`minSdk` (24) and `targetSdk` (36) are deliberately **unchanged**, so this carries no on-device
-behavioural change.
+⚠ **`compileSdk` is 37.2** (`release(37) { minorApiLevel = 2 }`) — you need **SDK Platform 37.2**
+installed or every Android module fails at `checkDebugAarMetadata`, not at compile, with a message
+naming the *dependency* rather than the missing platform. The floor is forced, not elective: Compose
+1.13 declares 37.1 and maplibre-compose 0.22 declares 37.2 in their AAR metadata. `minSdk` is 24, `targetSdk` 37.
 
-**Compose Multiplatform is on 1.12.1** + `compose-bom` **2026.09.00** — bump the pair together or
+**Compose Multiplatform is on 1.13.0** + `compose-bom` **2026.11.01** — bump the pair together or
 the Android and multiplatform runtimes split (the 1.7.3 pin was lifted 2026-07-08 — AGP 9 support
 landed in CMP 1.9.3). The plugin manages the compose graph now; **do not re-introduce
 `force()`/`exclude()` resolutionStrategy blocks or `fixComposeResourcesForAndroid` Sync tasks** —
@@ -230,27 +227,26 @@ These have load-bearing reasons. If you intend to break one, flag it in the PR d
    refactor works without running the affected tests. The `:core-test-utils` and per-module
    `*-test-utils` modules give you fixtures.
 8. **Android-touching PRs pass the smoke gate.** Any PR that changes `androidMain`, `:control`,
-   or `:drive-android` runs `scripts/android-smoke.sh` (boot emulator → install the eight built
+   or `:drive-android` runs `scripts/android-smoke.sh` (boot emulator → install the nine built
    apps → launch → assert no crash/ANR) before merge. Kotlin unit tests and `compileDebugKotlin`
    miss DI-wiring / manifest / startup regressions; the emulator catches them. Truly
    device/network-dependent flows (real uploads, pairing, metered-network deferral) still need
    a maintainer's own device — the gate is smoke, not functional.
-9. **Changed the stored-row or wire shape? Bump the owning service's version and ship its
-   `SchemaMigration` in the same PR** (amended by schema-evolution **E2j-2**, 2026-07-30 —
-   see below for what changed and why). Positional composites make even "additive" field
-   changes store/peer-breaking, so a reshape is never free. Which version moves depends on
-   who owns the type:
-   - **A service-owned type** → bump `service(id, version = N)` and register the
-     `SchemaMigration` step. ⚠ Do **not** bump `TENSHU_STORAGE_FORMAT_VERSION` for this: that
-     constant is `:core`'s version alone.
-   - **A `:core`-owned type** (no owning service) → bump `TENSHU_STORAGE_FORMAT_VERSION` and
-     register a `schemaMigration(CORE_SERVICE_ID, …)` step, else the bump still wipes.
-   - **Unsure whether you reshaped anything?** You do not have to be: `SchemaShapeBaseline`
-     pins every composite's positional layout **and every constant's existence** (E2j-1b), so a
-     reshape — or a new member of a sealed `TConstant` family — fails
-     `SchemaShapeBaselineEnforcementTest` and names it. Regenerate the pinned file once the bump
-     and migration are in place.
-     ⚠ A **new** service passes that test for the wrong reason until its `-common` module is
+9. **Changed a shape? Bump the numbers `SchemaShapeBaselineEnforcementTest` names, in the same
+   PR.** A service has two versions. `version` is **data**: stored rows and anything synced. It
+   fences other devices and drives `SchemaMigration`. `apiVersion` is all the other binary on
+   this device sees; it gates only the app↔Control session.
+   - **Stored or synced shape changed** → bump `version` **and** `apiVersion`, register the
+     `SchemaMigration` step, raise `apiFloor`.
+   - **Only an op's params or return, an error or a relation** → `apiVersion` only. ⚠⚠ Do
+     **not** bump `version`: it fences every older device over bytes that never leave this one.
+   - **Prefer adding to reshaping**: a new op or type leaves `apiFloor` alone; a reshape in
+     place raises it and cuts older apps off.
+   - **A `:core`-owned type** → the same with `TENSHU_STORAGE_FORMAT_VERSION` (plus a
+     `schemaMigration(CORE_SERVICE_ID, …)` step, else the bump wipes) and `TENSHU_CORE_API_*`.
+     ⚠ Never bump the storage constant for a service's type: it is `:core`'s version alone.
+     ⚠ The test files most core types under `tenshu/app/service`: bump what it names.
+   - ⚠ A **new** service passes that test for the wrong reason until its `-common` module is
      added to `:system-test-utils` — it is outside the baseline's graph until then.
 
    ⚠⚠ **Post-release, a wipe is data loss.** Every version restarted at **1** at the release

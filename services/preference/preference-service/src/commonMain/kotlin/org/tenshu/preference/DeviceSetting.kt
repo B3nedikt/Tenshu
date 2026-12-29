@@ -53,7 +53,7 @@ interface DeviceSetting : Setting {
             ),
             fields = {
                 string(Setting.Field.PREFERENCE_ID)
-                genericData(Setting.Field.VALUE)
+                genericData(Setting.Field.VALUE, of = Setting.VALUE_HOLDS)
                 string(Field.DEVICE_ID)
                 string(Field.COMPOSITE_KEY)
             }

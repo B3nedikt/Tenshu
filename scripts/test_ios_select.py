@@ -114,7 +114,7 @@ class IosSelectTest(unittest.TestCase):
     def test_the_halves_are_every_app_once(self):
         apps = [a for h in select.HALVES for a in h.split()]
         self.assertEqual(len(apps), len(set(apps)))
-        self.assertEqual(len(apps), 10)
+        self.assertEqual(len(apps), 11)
 
 
 if __name__ == "__main__":

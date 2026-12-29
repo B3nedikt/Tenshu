@@ -54,7 +54,7 @@ const KOTLIN_COPYRIGHT = 'JetBrains s.r.o. and Kotlin Programming Language contr
 export const SDK_BUNDLE_LIBRARIES: readonly SdkBundleLibrary[] = [
   {
     name: 'org.jetbrains.kotlin:kotlin-stdlib, kotlin-dom-api-compat, kotlinx-atomicfu-runtime',
-    version: '2.4.20',
+    version: '2.5.0',
     license: 'Apache-2.0',
     url: 'https://github.com/JetBrains/kotlin',
     copyright: KOTLIN_COPYRIGHT,
@@ -70,7 +70,7 @@ export const SDK_BUNDLE_LIBRARIES: readonly SdkBundleLibrary[] = [
   },
   {
     name: 'org.jetbrains.kotlinx:kotlinx-serialization-core, kotlinx-serialization-json, kotlinx-serialization-json-io',
-    version: '1.11.0',
+    version: '1.13.0',
     license: 'Apache-2.0',
     url: 'https://github.com/Kotlin/kotlinx.serialization',
     copyright: KOTLIN_COPYRIGHT,
@@ -94,7 +94,7 @@ export const SDK_BUNDLE_LIBRARIES: readonly SdkBundleLibrary[] = [
   },
   {
     name: 'org.jetbrains.kotlinx:kotlinx-io-core, kotlinx-io-bytestring',
-    version: '0.9.2',
+    version: '0.9.3',
     license: 'Apache-2.0',
     url: 'https://github.com/Kotlin/kotlinx-io',
     copyright: KOTLIN_COPYRIGHT,
@@ -102,7 +102,7 @@ export const SDK_BUNDLE_LIBRARIES: readonly SdkBundleLibrary[] = [
   },
   {
     name: 'io.ktor:ktor-client-core, ktor-client-js, ktor-client-content-negotiation, ktor-serialization-kotlinx-json, ktor-serialization-kotlinx, ktor-serialization, ktor-http, ktor-http-cio, ktor-io, ktor-utils, ktor-events, ktor-websockets, ktor-websocket-serialization, ktor-sse, ktor-openapi-schema',
-    version: '3.6.1',
+    version: '3.6.3',
     license: 'Apache-2.0',
     url: 'https://github.com/ktorio/ktor',
     copyright: KOTLIN_COPYRIGHT,
@@ -110,7 +110,7 @@ export const SDK_BUNDLE_LIBRARIES: readonly SdkBundleLibrary[] = [
   },
   {
     name: '@noble/hashes',
-    version: '1.7.1',
+    version: '2.5.0',
     license: 'MIT',
     url: 'https://github.com/paulmillr/noble-hashes',
     copyright: '2022 Paul Miller (https://paulmillr.com)',
@@ -118,7 +118,7 @@ export const SDK_BUNDLE_LIBRARIES: readonly SdkBundleLibrary[] = [
   },
   {
     name: '@noble/curves',
-    version: '1.8.1',
+    version: '2.5.0',
     license: 'MIT',
     url: 'https://github.com/paulmillr/noble-curves',
     copyright: '2022 Paul Miller (https://paulmillr.com)',
@@ -126,7 +126,7 @@ export const SDK_BUNDLE_LIBRARIES: readonly SdkBundleLibrary[] = [
   },
   {
     name: '@noble/ciphers',
-    version: '1.2.1',
+    version: '2.5.0',
     license: 'MIT',
     url: 'https://github.com/paulmillr/noble-ciphers',
     copyright: '2022 Paul Miller (https://paulmillr.com)',
@@ -163,7 +163,7 @@ export const SDK_BUNDLE_LIBRARIES: readonly SdkBundleLibrary[] = [
   },
   {
     name: 'webpack (runtime)',
-    version: '5.108.1',
+    version: '5.111.1',
     license: 'MIT',
     url: 'https://github.com/webpack/webpack',
     copyright: 'JS Foundation and other contributors',
@@ -173,6 +173,10 @@ export const SDK_BUNDLE_LIBRARIES: readonly SdkBundleLibrary[] = [
 
 /**
  * npm packages the SDK's Kotlin graph declares that are NOT in the bundle, with why — so the
- * drift check in licenses.test.ts can tell "left out on purpose" from "forgotten". Empty today.
+ * drift check in licenses.test.ts can tell "left out on purpose" from "forgotten".
  */
-export const SDK_BUNDLE_NOT_BUNDLED: Readonly<Record<string, string>> = {}
+export const SDK_BUNDLE_NOT_BUNDLED: Readonly<Record<string, string>> = {
+  // Declared for every Kotlin/JS package by the Kotlin Gradle plugin, for its test runner's
+  // output. No source of it is in the bundle's source map and its name is nowhere in the bundle.
+  'format-util': 'the Kotlin Gradle plugin\'s test tooling; nothing of it is in the bundle',
+}

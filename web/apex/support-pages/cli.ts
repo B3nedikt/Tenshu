@@ -15,9 +15,10 @@ for (const { file, content } of site.files) {
   mkdirSync(dirname(target), { recursive: true })
   writeFileSync(target, content)
 }
-// What Vite's public/ copy would have brought along: the icons the pages link. Screenshots are
-// not files of the site — the pages link them on R2 (store/<app>/screenshots.manifest.json).
-for (const dir of ['icons']) {
+// What Vite's public/ copy would have brought along: the icons the pages link, and the sample
+// files the store review notes link. Screenshots are not files of the site — the pages link them
+// on R2 (store/<app>/screenshots.manifest.json).
+for (const dir of ['icons', 'samples']) {
   const from = join(PUBLIC_DIR, dir)
   if (existsSync(from)) cpSync(from, join(outDir, dir), { recursive: true })
 }

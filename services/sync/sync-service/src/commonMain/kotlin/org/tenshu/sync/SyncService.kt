@@ -32,6 +32,12 @@ interface SyncService : Service {
     val schemaFenceStatuses: TList<SchemaFenceStatus>
 
     /**
+     * Which services this device holds (`core-schema-fence-relaxation.md` §4.6): one
+     * [SchemaHoldStatus] row, kept by the proxy, never synced.
+     */
+    val schemaHoldStatuses: TList<SchemaHoldStatus>
+
+    /**
      * The [RuntimeIdentity] of each binary hosting a proxy over this store
      * (`core-schema-skew-surface.md` SK-2, §8.7) — **one row per writer**: exactly one (Control's)
      * on Android and desktop, one per route-1 app on a shared iOS replica. Same posture as
@@ -91,7 +97,16 @@ interface SyncService : Service {
              * positional reshape (even of a local-only row) still owes a bump + migration.
              */
             // v1 = release baseline (core-schema-evolution.md Appendix A).
-            version = 1,
+            // v2: `FileSegmentIndexPayload` and `FileSegmentRef`, what sits at the content id of
+            // content stored as segments (`file-large-file-segments.md`). Additive, with an empty
+            // step. ⚠⚠ Every block names this service in its stamp (the payload wrapper is its
+            // type), so a device at v1 is fenced from the realm by the first write of one at v2,
+            // as at any bump of this service: devices move in lockstep.
+            version = 2,
+            // 2: the held-block ledger and `ServiceHeldError`. 3: `SchemaHoldStatus` and its
+            // relation. 4: `ReadNeedsUpdateError`. Device-local rows, errors and a relation, so
+            // the data version stayed. 5: with data version 2.
+            apiVersion = 5,
             relations = listOf(
                 serviceDataRelation(
                     id = Relations.SYNC_HEALTH,
@@ -100,6 +115,10 @@ interface SyncService : Service {
                 serviceDataRelation(
                     id = Relations.SCHEMA_FENCE,
                     type = TList.typeOf(SchemaFenceStatus.Schema),
+                ),
+                serviceDataRelation(
+                    id = Relations.SCHEMA_HOLD,
+                    type = TList.typeOf(SchemaHoldStatus.Schema),
                 ),
                 serviceDataRelation(
                     id = Relations.CONTENT_TRANSFER,
@@ -130,6 +149,9 @@ interface SyncService : Service {
 
         /** Single-row [SchemaFenceStatus] relation (§7.3) — see [schemaFenceStatuses]. */
         const val SCHEMA_FENCE = "$ID/schemaFence"
+
+        /** Single-row [SchemaHoldStatus] relation: see [schemaHoldStatuses]. */
+        const val SCHEMA_HOLD = "$ID/schemaHold"
 
         /**
          * Per-writer [RuntimeIdentity] relation (`core-schema-skew-surface.md` SK-2) — see
@@ -246,5 +268,12 @@ interface SyncService : Service {
          * signature only.
          */
         const val PENDING_DEVICE_ACCESS_REVOCATIONS = "tenshu/sync/collections/pendingDeviceAccessRevocations"
+
+        /**
+         * Device-local: the blocks this device pulled and set aside (`HeldBlock` in
+         * `:sync-service-common`), until an update can read them
+         * (`core-schema-fence-relaxation.md` §4.4). Ciphertext as received, for every realm.
+         */
+        const val HELD_BLOCKS = "tenshu/sync/collections/heldBlocks"
     }
 }

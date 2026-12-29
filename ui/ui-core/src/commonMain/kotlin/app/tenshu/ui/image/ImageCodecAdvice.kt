@@ -16,6 +16,7 @@ import app.tenshu.ui.resources.Res
 import app.tenshu.ui.resources.image_codec_heif_missing
 import app.tenshu.ui.resources.image_codec_hevc_missing
 import app.tenshu.ui.resources.image_codec_open_store
+import app.tenshu.ui.resources.image_codec_raw_missing
 import app.tenshu.ui.preview.PreviewBox
 import androidx.compose.ui.tooling.preview.Preview
 import org.jetbrains.compose.resources.stringResource
@@ -39,12 +40,18 @@ enum class ImageCodecAdvice(
      * payload needs — the common case on a PC where HEIF came preinstalled.
      */
     INSTALL_HEVC_EXTENSIONS(HEVC_EXTENSIONS_STORE_URI),
+
+    /**
+     * A camera raw on Windows whose raw decoder cannot decode: the Store's *Raw Image Extension* is
+     * missing (Windows registers the decoder either way, and it hands every file to that extension).
+     */
+    INSTALL_RAW_EXTENSION(RAW_EXTENSION_STORE_URI),
 }
 
 /**
- * The advice for [fileName] on this device. ⚠ On Windows the first answer for a HEIC probes WIC (COM,
- * the codec DLLs and one decode), so the desktop actual moves that off the caller's thread; the answer
- * is cached after.
+ * The advice for [fileName] on this device. ⚠ On Windows the first answer for a HEIC or a camera raw
+ * probes WIC (COM, the codec DLLs and one decode), so the desktop actual moves that off the caller's
+ * thread; the answer is cached after.
  */
 expect suspend fun imageCodecAdvice(fileName: String): ImageCodecAdvice
 
@@ -60,9 +67,28 @@ const val HEIF_EXTENSIONS_STORE_URI: String = "ms-windows-store://pdp/?ProductId
  */
 const val HEVC_EXTENSIONS_STORE_URI: String = "ms-windows-store://pdp/?ProductId=9NMZLZ57R3T7"
 
+/**
+ * The Microsoft Store page of the free *Raw Image Extension* (product 9NCTDW2W1BH8, Microsoft's LibRaw-based
+ * camera-raw codec; checked against the Store's catalogue with `winget show --source msstore`).
+ */
+const val RAW_EXTENSION_STORE_URI: String = "ms-windows-store://pdp/?ProductId=9NCTDW2W1BH8"
+
 /** Whether [fileName] names a HEIC/HEIF by its extension. */
 fun isHeifName(fileName: String): Boolean =
     fileName.substringAfterLast('.', "").lowercase().let { it == "heic" || it == "heif" }
+
+/**
+ * The camera-raw extensions, lower case. ⚠ A copy of `:file-service`'s `CAMERA_RAW_EXTENSIONS`, which this
+ * module cannot reach; `CameraRawListsAgreeTest` (`:drive-shared-ui`) fails when the two drift.
+ */
+val CAMERA_RAW_EXTENSIONS: Set<String> = setOf(
+    "dng", "cr2", "cr3", "crw", "nef", "nrw", "arw", "srf", "sr2", "orf", "rw2", "rwl", "raf",
+    "pef", "srw", "x3f", "3fr", "fff", "iiq", "mos", "erf", "kdc", "dcr", "mrw", "mef",
+)
+
+/** Whether [fileName] names a camera raw (DNG, CR2, CR3, NEF, ARW, …) by its extension. */
+fun isCameraRawName(fileName: String): Boolean =
+    fileName.substringAfterLast('.', "").lowercase() in CAMERA_RAW_EXTENSIONS
 
 /**
  * Tells the user which image extension this PC is missing and offers a button that opens its Store page.
@@ -78,8 +104,9 @@ fun isHeifName(fileName: String): Boolean =
  *
  * - [ImageCodecAdvice.INSTALL_HEIF_EXTENSIONS] — names the *HEIF Image Extension*.
  * - [ImageCodecAdvice.INSTALL_HEVC_EXTENSIONS] — names the *HEVC Video Extensions*.
+ * - [ImageCodecAdvice.INSTALL_RAW_EXTENSION] — names the *Raw Image Extension* (camera raw).
  *
- * Both carry the same Store button; only the message differs.
+ * All carry the same Store button; only the message differs.
  *
  * ### Accessibility
  *
@@ -101,6 +128,7 @@ fun AppImageCodecAdviceNote(
         ImageCodecAdvice.NONE -> return
         ImageCodecAdvice.INSTALL_HEIF_EXTENSIONS -> Res.string.image_codec_heif_missing
         ImageCodecAdvice.INSTALL_HEVC_EXTENSIONS -> Res.string.image_codec_hevc_missing
+        ImageCodecAdvice.INSTALL_RAW_EXTENSION -> Res.string.image_codec_raw_missing
     }
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Text(text = stringResource(message), color = color, textAlign = TextAlign.Center)
@@ -128,4 +156,10 @@ private fun AppImageCodecAdviceNoteHeifPreview() = PreviewBox {
 @Composable
 private fun AppImageCodecAdviceNoteHevcDarkPreview() = PreviewBox(useDarkTheme = true) {
     AppImageCodecAdviceNote(ImageCodecAdvice.INSTALL_HEVC_EXTENSIONS)
+}
+
+@Preview
+@Composable
+private fun AppImageCodecAdviceNoteRawPreview() = PreviewBox {
+    AppImageCodecAdviceNote(ImageCodecAdvice.INSTALL_RAW_EXTENSION)
 }

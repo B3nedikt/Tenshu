@@ -1,21 +1,13 @@
 package app.tenshu.ui.feedback
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudOff
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.unit.dp
 
 /**
  * A full-width, `errorContainer`-toned inline banner for a **broken** app state — the shared
@@ -31,6 +23,8 @@ import androidx.compose.ui.unit.dp
  * ⚠ Offer it only where *acting* is what recovers the state. A transport outage that clears itself
  * wants no button; "Control is installed but asleep" wants one; a schema skew wants neither, since
  * opening Control does not update it.
+ *
+ * At large text the button sits below the sentence rather than beside it ([BannerContent]).
  */
 @Composable
 fun ErrorBanner(
@@ -45,22 +39,12 @@ fun ErrorBanner(
         color = MaterialTheme.colorScheme.errorContainer,
         contentColor = MaterialTheme.colorScheme.onErrorContainer,
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Icon(imageVector = icon, contentDescription = null)
-            Text(
-                text = text,
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.weight(1f),
-            )
-            if (actionLabel != null && onAction != null) {
-                TextButton(onClick = onAction) { Text(actionLabel) }
-            }
-        }
+        BannerContent(
+            text = text,
+            icon = icon,
+            textStyle = MaterialTheme.typography.bodySmall,
+            actionLabel = actionLabel,
+            onAction = onAction,
+        )
     }
 }

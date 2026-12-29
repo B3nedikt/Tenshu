@@ -8,6 +8,7 @@ import org.tenshu.core.request.RequestChain
 import org.tenshu.photo.Album
 import org.tenshu.photo.AlbumEntry
 import org.tenshu.photo.PhotoEdit
+import org.tenshu.photo.PhotoCaption
 import org.tenshu.photo.PhotoFlags
 import org.tenshu.photo.PhotoService
 import org.tenshu.photo.PreviewBackfillStatus
@@ -35,6 +36,9 @@ internal class PhotoServiceRo(
 
     override val photoEdits: TList<PhotoEdit>
         get() = serviceRelation(PhotoService.Relations.PHOTO_EDITS, PhotoEdit.Schema)
+
+    override val photoCaptions: TList<PhotoCaption>
+        get() = serviceRelation(PhotoService.Relations.PHOTO_CAPTIONS, PhotoCaption.Schema)
 
     override val previewBackfillStatuses: TList<PreviewBackfillStatus>
         get() = serviceRelation(PhotoService.Relations.PREVIEW_BACKFILL, PreviewBackfillStatus.Schema)

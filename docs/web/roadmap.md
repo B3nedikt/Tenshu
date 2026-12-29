@@ -452,7 +452,7 @@ doc:
     form** (`PAIRING_URI_PREFIX = 'tenshu://pair'`; required params
     `d`/`ownerId`/`deviceId`, `v` optional/ignored). Reconciled in
     lockstep: the apex validator + its tests, the `mockOnboarding`
-    `isValidPairingUri`, the `PairNewDeviceDialog` host-display test
+    `isValidPairingUri`, the host-display test
     fixture, the user-facing `onboarding.json` paste placeholder +
     `wrongScheme` warning, and the `PairingSubmitError` doc-comment in
     `web/sdk/src/onboarding.ts`. The canonical migration stays a separate,
@@ -881,7 +881,7 @@ invert that. Pinned by `JsRuntimePluginTest`.
   variants), `RevealPhraseDialog` (gate disabled when WebAuthn
   unsupported, happy path → "coming soon" stage, cancelled WebAuthn
   copy, stale-assertion defence-in-depth fallback),
-  `PairNewDeviceDialog` (starting spinner, network failure, showing
+  the host pairing screen (now `AddDevicePage`: starting spinner, network failure, showing
   with pairingUri, request → SAS render → approve drives the
   session, paired success + onPaired callback, approve failure
   surfaces inline without leaving the request step). Remaining:

@@ -51,6 +51,7 @@ internal sealed record TrayState(
     private static (string, bool) Display(string? state) => state switch
     {
         "SYNCED" => (S.Synced, false),
+        "UPDATE_PENDING" => (S.UpdatePending, false),
         "SYNCING" => (S.Syncing, false),
         "OFFLINE" => (S.Offline, true),
         "DIVERGENCE" => (S.ConsistencyWarning, true),
@@ -86,6 +87,19 @@ internal sealed record TrayState(
         "contact_invite" => S.RequestContactInvite,
         _ => S.RequestDefault,
     };
+
+    /// <summary>
+    /// The <c>featureSetupNotices</c> reply (photos-feature-onboarding.md §25): each setup an app asked for, with its
+    /// per-press <c>Key</c> (the "posted already" test), its per-app <c>Id</c> (a second press replaces the first) and
+    /// its title. ⚠ The app's name comes from the daemon (the attested caller through the bundled catalogue); a row
+    /// with none is worded generically, and a row missing its key or id is dropped.
+    /// </summary>
+    internal static List<(string Key, string Id, string Title)> FeatureSetupNotices(JsonObject? result) =>
+        Rows(result, "notices")
+            .Select(r => (Key: Str(r, "key") ?? "", Id: Str(r, "notificationId") ?? "", App: Str(r, "app")))
+            .Where(r => r.Key.Length > 0 && r.Id.Length > 0)
+            .Select(r => (r.Key, r.Id, Title: r.App is { Length: > 0 } app ? string.Format(S.FeatureSetupTitle, app) : S.FeatureSetupTitleUnnamed))
+            .ToList();
 
     private static string NotificationText(JsonObject row)
     {

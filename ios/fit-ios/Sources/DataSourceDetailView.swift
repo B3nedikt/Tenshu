@@ -40,23 +40,11 @@ struct DataSourceDetailView: View {
 
             if model.kind == .tenshuHealth {
                 Section {
-                    Text("Workouts you record in Fit, enter by hand, or that are detected from your movement. Nothing is imported — this is where they already are.")
+                    // ⚠ No auto-detection switch and no "by hand": iOS has neither a detector nor a
+                    // manual entry, and a control that does nothing is worse than none.
+                    Text("Workouts you record in Fit. Nothing is imported: this is where they already are.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
-
-                    // Q1 (DS-6): auto-detection is this source's own setting, so it lives here
-                    // rather than in a separate section on Profile. ⚠ Read off the row's state,
-                    // not a second read — `Recording` carries exactly this.
-                    if let state = model.state?.row?.state,
-                       case .recording(let recording) = onEnum(of: state) {
-                        Toggle("Detect activities automatically", isOn: Binding(
-                            get: { recording.autoDetect },
-                            set: { model.setAutoImport($0) }
-                        ))
-                        Text("Log walks, runs and rides your phone already noticed, without pressing start.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
                 }
             } else {
                 Section {

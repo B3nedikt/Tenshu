@@ -39,6 +39,7 @@ import app.tenshu.photos.ui.components.PreviewLoader
 import app.tenshu.photos.ui.components.WidthScaledGridCells
 import app.tenshu.photos.ui.components.toAlbumSummary
 import app.tenshu.photos.ui.faceGroupingRunsHere
+import app.tenshu.photos.ui.indexingRemedyHere
 import app.tenshu.photos.ui.petGroupingRunsHere
 import app.tenshu.photos.ui.setup.rememberFaceModelOffered
 
@@ -69,6 +70,8 @@ fun CollectionSectionScreen(
     petsRunHere: Boolean = petGroupingRunsHere,
     /** See [CollectionsScreen]'s parameter of the same name. */
     faceModelOffered: Boolean? = rememberFaceModelOffered(),
+    /** See [CollectionsScreen]'s parameter of the same name. */
+    indexingRemedy: IndexingRemedy = indexingRemedyHere,
 ) {
     Scaffold(
         modifier = modifier,
@@ -111,7 +114,7 @@ fun CollectionSectionScreen(
             }
             val content = Modifier.fillMaxWidth().weight(1f)
             when (section) {
-                CollectionSection.PEOPLE -> PeopleGrid(state, loadPreview, onOpenSmartAlbum, onRetry, groupingRunsHere, faceModelOffered, content)
+                CollectionSection.PEOPLE -> PeopleGrid(state, loadPreview, onOpenSmartAlbum, onRetry, groupingRunsHere, faceModelOffered, indexingRemedy, content)
                 CollectionSection.ALBUMS -> CardGrid(state.albums, { it.albumId }, content) { album ->
                     AlbumCard(album, loadPreview, onClick = { onOpenAlbum(album.albumId, album.name) })
                 }
@@ -137,6 +140,7 @@ private fun PeopleGrid(
     onRetry: () -> Unit,
     groupingRunsHere: Boolean,
     faceModelOffered: Boolean?,
+    indexingRemedy: IndexingRemedy,
     modifier: Modifier,
 ) {
     val people = state.peopleNamedFirst
@@ -149,6 +153,7 @@ private fun PeopleGrid(
             hasPeople = people.isNotEmpty(),
             groupingRunsHere = groupingRunsHere,
             faceModelOffered = faceModelOffered,
+            indexingRemedy = indexingRemedy,
         )
     }
     LazyVerticalGrid(

@@ -1,14 +1,25 @@
-Tenshu Home works on its own. No other app is needed to review it.
+DRAFT, NOT READY TO SEND: the two items marked [OWED] below do not exist yet (docs/how-to/ios-5-6-audit.md, Home).
 
-To review, from a fresh install:
+Tenshu Home is the iPhone app for a Tenshu Hub, a home server the user builds and runs. It shows the devices the Hub reports and sets up the automations that switch them. No other app is needed to open it.
+
+On one device, from a fresh install:
 1. Open Tenshu Home. It shows "Welcome to Home". Tap "Start Using Home".
 2. Home sets up the encryption keys on the device, which takes a few seconds.
 3. Home shows "Home", "Automations", "Activity" and "Settings".
+4. "Home" says "No devices yet": devices are reported by a Tenshu Hub and are paired on the Hub, not on the iPhone.
+5. "Automations" says "No automations yet". Tap "New automation". The editor opens: enter a name and choose a time. Under "Do" it says that an action switches a device and that this home has none yet, so "Save" stays off. Tap "Cancel".
+6. "Activity" says "No activity yet": it lists each run of an automation.
+7. "Settings" has "Privacy policy" and "Open-source licences".
 
-What works today: Home on iPhone shows the devices, automations and activity that a Tenshu Hub in the user's realm reports. It is read-only: adding devices and editing automations are not available on iPhone yet, and the app says so. A Hub's reports reach the iPhone through sync, so on a device with only Home installed the screens are empty; that is expected. Without sync, a strip says the data is saved on this iPhone only.
+With a Tenshu Hub. [OWED: a demo realm that a Tenshu Hub reports devices into, with its sign-in details in App Review Information.] Install Tenshu Control (app.tenshu.control.ios), a separate free app, open it, tap "Turn on sync" and sign in with those details. Then, in Tenshu Home:
+1. "Home" lists the Hub, its storage and its devices with their last reported state. Home on iPhone does not switch a device; that is done in Home on Android.
+2. "Automations": tap "+". Enter a name, choose a time, tap "Add action" and "Turn on" for a device, then "Save". The automation appears in the list with its switch.
+3. Tap the automation to edit it. Turn its switch off and on. Swipe it left, tap "Delete" and confirm with "Delete" to remove it.
+4. Automations do not run on the iPhone. They run on the Hub, and "Activity" lists each run with its result.
+[OWED: a link to a video of these four steps on a phone in the demo realm.]
 
 Permissions: none. Home does not use HomeKit.
 
-Sync is optional and lives in Tenshu Control, a separate free app. To try it, install Tenshu Control (app.tenshu.control.ios) and open it: it picks up what Tenshu Home set up and opens on Control's own Home screen. Tap "Turn on sync" (under "Finish setting up"). Control first shows the 24-word recovery phrase, which from then on restores the synced data on a new device: tap "Show my recovery phrase", confirm with Face ID or the passcode, then tap "I've saved it" and "Sign in or create": it asks for an email address and then a 6-digit code. To try it without a mailbox, use the sign-in details in App Review Information: enter the user name as the email address and the password as the code (no email is sent to that address). Any address you can receive mail at also works, and a new account is free.
+Without sync, a strip says the data is saved on this iPhone only.
 
 All data is end-to-end encrypted on the device before it reaches our servers; the servers cannot read it.

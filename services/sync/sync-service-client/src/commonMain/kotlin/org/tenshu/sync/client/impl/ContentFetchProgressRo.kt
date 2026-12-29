@@ -1,10 +1,7 @@
 package org.tenshu.sync.client.impl
 
-import org.tenshu.core.common.impl.OperationDto
 import org.tenshu.core.common.impl.OperationRo
-import org.tenshu.core.common.request.createStreamId
-import org.tenshu.core.common.request.streamId
-import org.tenshu.core.common.util.toInteger
+import org.tenshu.core.common.request.addStreamOperation
 import org.tenshu.core.core.TContext
 import org.tenshu.core.request.RequestChain
 import org.tenshu.core.request.RequestObject
@@ -28,19 +25,14 @@ internal class ContentFetchProgressRo(
         get() = ContentFetchProgress.Schema
 
     override fun contentFetchProgress(entityType: String, entityKey: String, propertyId: String): RequestObject {
-        val streamIdChain = requestChain.createStreamId()
-        val streamId = streamIdChain.streamId
-
-        val nextChain = streamIdChain.addArray(
-            OperationDto(
-                params = mapOf(
-                    ContentFetchProgress.Params.ENTITY_TYPE to entityType.toTString(context),
-                    ContentFetchProgress.Params.ENTITY_KEY to entityKey.toTString(context),
-                    ContentFetchProgress.Params.PROPERTY_ID to propertyId.toTString(context),
-                    ContentFetchProgress.Params.STREAM_ID to streamId.toInteger(),
-                ),
-                schema = schema
-            )
+        val nextChain = requestChain.addStreamOperation(
+            schema = schema,
+            streamIdParam = ContentFetchProgress.Params.STREAM_ID,
+            params = mapOf(
+                ContentFetchProgress.Params.ENTITY_TYPE to entityType.toTString(context),
+                ContentFetchProgress.Params.ENTITY_KEY to entityKey.toTString(context),
+                ContentFetchProgress.Params.PROPERTY_ID to propertyId.toTString(context),
+            ),
         )
 
         return context.roProvider().createRequestObject<RequestObject>(

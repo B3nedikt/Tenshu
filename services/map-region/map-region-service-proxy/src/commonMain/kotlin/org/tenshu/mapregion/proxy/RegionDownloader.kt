@@ -19,6 +19,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.launch
 import org.tenshu.core.common.proxy.BackgroundLiveness
 import org.tenshu.core.common.util.Sha256Digest
+import org.tenshu.core.mapregion.WholeWorldRegion
 
 /**
  * Downloads a region bundle into the [RegionStore] (`maps-region-delivery.md` §4). Resolves the
@@ -123,6 +124,11 @@ class DefaultRegionDownloader(
         val catalog = catalogSource.load()
         val entry = catalog.regions.firstOrNull { it.regionId == regionId }
             ?: throw UnknownRegionException("No region '$regionId' in the catalog.")
+        // ⚠⚠ The whole-world region (~70 GB) is streamed, never downloaded: the apps never offer it, and
+        // this refuses a caller that asks anyway before a byte is fetched (`maps-region-delivery.md` §6.1).
+        if (WholeWorldRegion.isWholeWorld(entry.coverage)) {
+            throw WholeWorldRegionNotDownloadableException("Region '$regionId' is the whole world: it streams, it is never downloaded.")
+        }
 
         try {
             // Reusable bytes from an earlier attempt at *this same content* (0 = start clean).
@@ -236,6 +242,9 @@ class DefaultRegionDownloader(
 
 /** The requested region id is not present in the (verified) catalog. */
 internal class UnknownRegionException(message: String) : Exception(message)
+
+/** The requested region is the whole-world one, which is streamed and never downloaded. */
+internal class WholeWorldRegionNotDownloadableException(message: String) : Exception(message)
 
 /** The tile host refused or failed the bundle GET. */
 internal class RegionDownloadException(message: String) : Exception(message)

@@ -43,23 +43,28 @@ is a public promise.
 
 ## Feature claims (reviewed by hand, not by the checker)
 
-Checked against the iOS code on 2026-10-17 (`ios/timeline-ios/Sources` and the shared modules). Paths are
+Checked against the iOS code on 2026-10-17, and again on 2026-12-21 for guideline 5.6
+(`docs/how-to/ios-5-6-audit.md`, Timeline): a line under *WHAT YOU CAN DO* is reached by taps on one
+iPhone that stays where it is; what needs the phone to be carried is under *AS YOU MOVE*. Paths are
 under the repo root; a bare file name is in `ios/timeline-ios/Sources/`.
 
 | Claim | Evidence |
 |---|---|
 | Works on its own; sync needs Tenshu Control | `ios/timeline-ios/Sources/TimelineIosApp.swift` (`ControlSetUpGate(setUpHere:)`); `ios/ios-onboarding/Sources/ConnectToControlView.swift`, `SetUpHere.swift` (recovery phrase); `docs/proposals/ios-standalone-first-launch.md` §4.5, §9.6, §9.7 |
+| Turning recording on adds the place you are at; Home shows it with its running duration | `TimelineCaptureRuntime.kt` (`setCaptureEnabled`); `IosLocationCapture.kt` (`recordCurrentPlace`); `CurrentPlaceVisit.kt`; the "now" row in `TimelineHomeView.swift`; `docs/proposals/timeline-movement-capture.md` §41 |
+| Add the place you are at while the timeline is empty | `TimelineHomeView.swift` (`AddThisPlaceButton`, on Home's and Places' empty states) |
 | Record places and trips; Always permission; visit + significant-change wakes; short trips missed | `SettingsView.swift`; `IosLocationCapture.kt` (`requestAlwaysAuthorization`, `startMonitoringVisits`, `startMonitoringSignificantLocationChanges`, and its own note on short walks); no `UIBackgroundModes` |
 | Day feed; trip route, distance, duration, mode | `TimelineHomeView.swift`; `MomentDetailView.swift`; modes from `apps/timeline/timeline-shared-data/.../MovementSegmenter.kt` |
 | Multi-day trip suggestion, accept or not | `TimelineHomeView.swift` ("Read as a trip" / "Not a trip"); `TripDetailView.swift` |
-| Places, visits; name, merge, choose the right place | `PlaceDetailView.swift` (rename, merge, visit history); `ChoosePlaceSheet.swift` |
+| Places, visits; name, choose the right place; merge (two places, so under *AS YOU MOVE*) | `PlaceDetailView.swift` (rename, merge, visit history); `ChoosePlaceSheet.swift` |
 | Apple Maps, off until turned on | `ios/ios-basemap/Sources/MapRendererSection.swift` in `SettingsView.swift` |
 | iOS 16, iPhone and iPad | `ios/timeline-ios/project.yml` (`deploymentTarget` 16.0; XcodeGen's default device family 1,2) |
 
 **Left out on purpose — the iOS app does not do it today:** Google Takeout import (no iOS UI; iOS has no decompression — `takeout-import-and-recall.md`); automatic
 place names, transit stop names and nearby-place suggestions (the **Look up place names** opt-in is not offered
-on iOS route 1); Wi-Fi place recognition (the toggle shows, but the `wifi-info` entitlement is commented out in
-`Timeline.device.entitlements`, so it does nothing on a device); photo thumbnails (visits show colour tiles
+on iOS route 1); Wi-Fi place recognition (the `wifi-info` entitlement is commented out in `Timeline.device.entitlements`, and
+the Settings switch is left out with it: `TenshuWifiRecognition` in `ios/timeline-ios/project.yml`); the
+Activities tab (it lists Tenshu Fit's workouts and says so; Timeline cannot fill it); photo thumbnails (visits show colour tiles
 only); export, share and delete of a day, visit or place; QR pairing with Control (DEV_HARNESS only).
 ⚠ **When the place-name toggle ships on iOS**, the place-name sentence must change in the same PR, to: only after
 you turn on Look up place names does Timeline send a place's coordinates to a place-name service (Apple's

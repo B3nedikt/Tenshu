@@ -1,5 +1,7 @@
 package app.tenshu.mail.ui
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -41,6 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.tenshu.mail.model.MailLabelInfo
 import app.tenshu.mail.shared.resources.*
+import app.tenshu.ui.input.focusedOnOpen
 import org.jetbrains.compose.resources.stringResource
 import org.tenshu.mail.MailLabel
 
@@ -100,21 +103,32 @@ fun LabelAsDialog(
                     val on = label.labelId in ticked
                     Row(
                         Modifier.fillMaxWidth()
-                            .clickable { ticked = if (on) ticked - label.labelId else ticked + label.labelId }
+                            .toggleable(value = on, role = Role.Checkbox) {
+                                ticked = if (it) ticked + label.labelId else ticked - label.labelId
+                            }
+                            .heightIn(min = 48.dp)
                             .testTag("label-as-${label.labelId}")
                             .padding(start = (16 * label.depth).dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Checkbox(checked = on, onCheckedChange = { ticked = if (it) ticked + label.labelId else ticked - label.labelId })
+                        Checkbox(checked = on, onCheckedChange = null)
+                        Spacer(Modifier.width(12.dp))
                         LabelDot(label.color)
                         Spacer(Modifier.width(8.dp))
                         Text(label.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 if (offerArchive) {
-                    Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .padding(top = 12.dp)
+                            .toggleable(value = alsoArchive, role = Role.Switch) { alsoArchive = it }
+                            .heightIn(min = 48.dp)
+                            .testTag("label-as-archive"),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Text(stringResource(Res.string.mail_label_also_archive), Modifier.weight(1f))
-                        Switch(checked = alsoArchive, onCheckedChange = { alsoArchive = it }, modifier = Modifier.testTag("label-as-archive"))
+                        Switch(checked = alsoArchive, onCheckedChange = null)
                     }
                 }
             }
@@ -204,7 +218,11 @@ fun LabelEditorDialog(
                     onValueChange = { name = it.take(MailLabel.MAX_NAME_LENGTH) },
                     label = { Text(stringResource(Res.string.mail_label_name)) },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth().testTag("label-editor-name"),
+                    // A new one starts with its name; an existing one is as often opened for its
+                    // colour or to delete it, so the keyboard waits to be asked for.
+                    modifier = Modifier.fillMaxWidth()
+                        .then(if (existing == null) Modifier.focusedOnOpen() else Modifier)
+                        .testTag("label-editor-name"),
                 )
                 Text(stringResource(Res.string.mail_label_color), style = MaterialTheme.typography.labelMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -225,9 +243,12 @@ fun LabelEditorDialog(
                     parents.forEach { ParentChoice(it.labelId, it.name, it.depth, parentId) { id -> parentId = id } }
                 }
                 if (isFolder) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        Modifier.fillMaxWidth().toggleable(value = notify, role = Role.Switch) { notify = it }.heightIn(min = 48.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Text(stringResource(Res.string.mail_label_notify), Modifier.weight(1f))
-                        Switch(checked = notify, onCheckedChange = { notify = it })
+                        Switch(checked = notify, onCheckedChange = null)
                     }
                 }
                 if (existing != null) {

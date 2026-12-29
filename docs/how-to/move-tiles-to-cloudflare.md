@@ -178,8 +178,8 @@ taken hours. An idle host in the source's region did the whole verified copy in 
 Hand it the R2 key through ssh stdin into the process environment, never a file or an argument:
 
 ```bash
-{ security find-generic-password -a tenshu -s r2-access-key-id -w
-  security find-generic-password -a tenshu -s r2-secret-access-key -w; } \
+{ security find-generic-password -a tenshu -s r2-tiles-access-key-id -w
+  security find-generic-password -a tenshu -s r2-tiles-secret-access-key -w; } \
   | ssh root@<host> 'read -r A; read -r S; cd /root/tilecopy &&
       R2_ACCESS_KEY_ID="$A" R2_SECRET_ACCESS_KEY="$S" nohup setsid python3 -u \
         copy-tiles-from-digitalocean.py --source-base "<DO origin>" --verify-existing \

@@ -34,7 +34,7 @@ class ImageOcrTest {
     /** Counts its decodes, and answers [image] for anything. */
     private class FakeDecoder(private val image: BufferedImage?) : JvmImageDecoder {
         var decodes = 0
-        override fun decode(bytes: ByteArray): BufferedImage? {
+        override fun decode(bytes: ByteArray, fileName: String): BufferedImage? {
             decodes++
             return image
         }

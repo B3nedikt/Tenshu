@@ -70,6 +70,11 @@ is the routes that *can't* be pre-authenticated:
   (default 6, `0` disables) answers `429` + `Retry-After` — `ClientRateLimiter`, a
   size-bounded bucket map rather than Ktor's plugin, so rotating sources cannot grow
   it. Filling the store now takes ~280 sources (threat model T-RC-08).
+- **Share links (`GET /share/{id}` and `/chunk/{i}`)** — every read costs an object-store
+  round trip and up to 8 MiB of egress. **Defence (built 2026-12-15):** one per-IP (IPv6:
+  per /64) budget for both, `SHARE_READ_RATE_LIMIT_PER_MINUTE` (default 1 200, `0`
+  disables), and their own small thread pool (`BlobIo.anonymous`), so readers can slow
+  each other but never a device's sync (threat model T-R-16 (f), (g)).
 
 **Failed authentication is the other unauth surface, and the per-owner design
 cannot cover it (built 2026-08-18).** The reasoning above — *"authenticated routes

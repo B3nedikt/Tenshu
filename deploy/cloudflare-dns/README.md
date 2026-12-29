@@ -25,6 +25,15 @@ Tiles is the only proxied hostname in the zone, and it is not declared here (bel
 | every record in `records.json` — apex, relay, commerce, SPF, DKIM, DMARC, MX | **here** |
 | `CNAME tiles.service` → DigitalOcean's CDN, while that still serves tiles | **here**, via `tiles_cname_target` |
 | `tiles.service` after the swap | the R2 custom domain in `deploy/cloudflare-tiles` |
+| `assets`, `models.service`, `releases` (proxied CNAMEs to `public.r2.dev`) | their R2 buckets' custom domains, not this module |
+| `email` (proxied CNAME to `eu.mailgun.org`) | Mailgun's click tracking, set up by hand in the dashboard, not this module |
+
+⚠ Proxied records cannot be in `records.json` (every record there is DNS-only), so the plan neither
+sees nor touches the five above. Everything DNS-only is in the inventory: mail goes out through
+Mailgun (SPF `include:mailgun.org`, DKIM `mta._domainkey`, DMARC reports to Mailgun) and arrives
+through Cloudflare Email Routing; the Scaleway TEM DKIM key is still published. `scripts/dns-export.sh`
+reads the old DigitalOcean zone and is no use any more: edit `records.json` by hand, and copy a long
+value (a DKIM key) from the Cloudflare API rather than retyping it.
 
 ⚠⚠ Deliberately **not** one A record per service module: that works only while DNS and compute
 are one provider. They are not, so the record set is data in one file, and service IPs live there rather than in

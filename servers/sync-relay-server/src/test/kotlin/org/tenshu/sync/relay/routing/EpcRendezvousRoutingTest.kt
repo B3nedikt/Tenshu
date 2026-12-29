@@ -83,6 +83,25 @@ class EpcRendezvousRoutingTest {
     }
 
     @Test
+    fun underTheDiskFloor_noSessionAndNoFrame_butWhatIsThereIsRead() = testApplication {
+        var free = 2L
+        val floor = org.tenshu.sync.relay.storage.DiskFloor(1, volumeBytes = { free }, refreshMs = 1, nowMs = System::nanoTime)
+        application { testModule(diskFloor = floor) }
+        val id = sessionId(1)
+        suspend fun provision(id: String) = client.post("/sync/epc/$id") { header("X-Dev-Owner", "alice") }.status
+        suspend fun append() = client.post("/sync/epc/$id/c2p") {
+            contentType(ContentType.Application.Json)
+            setBody(frameBody(byteArrayOf(7)))
+        }.status
+        assertEquals(HttpStatusCode.NoContent, provision(id))
+        assertEquals(HttpStatusCode.NoContent, append())
+        free = 1
+        assertEquals(HttpStatusCode.InsufficientStorage, append())
+        assertEquals(HttpStatusCode.InsufficientStorage, provision(sessionId(2)))
+        assertEquals(1, json.decodeFromString(FetchFramesResponse.serializer(), client.get("/sync/epc/$id/c2p?since=0").bodyAsText()).frames.size)
+    }
+
+    @Test
     fun cursorAdvance_emptyFetchHoldsCursor() = testApplication {
         application { testModule() }
         val id = sessionId(2)

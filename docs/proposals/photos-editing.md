@@ -853,7 +853,7 @@ Mia's existence check, `:app-ingest`'s realm reads and the web SDK.
   opens it, *Revert* restores it. What the rule protects is every surface that **hands out** the
   photo — the feed, the viewer, a share — which is why a share, when Share ships (ED-D7), must
   hand out the rendition by default and the original only as an explicit choice, warned when
-  `redacted`. ⚠ Photos has no Share or Download today; the rule is recorded here so it is the one
+  `redacted`. ⚠ *Save to device* follows it (`photos-app.md` §45); Share does not exist yet. The rule is recorded here so it is the one
   they are built to (`Photo.renditionPath` is what they read).
 - **Save order: row first, then the rendition upload** (and, on a re-edit, the old rendition
   deleted last). The row arriving first means a peer that sees the rendition's file has, in sync
@@ -1025,7 +1025,7 @@ recipe goes with the row, so a revert cannot be undone).
   it needs paging (§12.9).
 - **Orphaned renditions** — a crash between a row change and its file — are counted and never shown;
   nothing sweeps them. A sweep would delete `EDIT_RENDITIONS_ROOT` files no `PhotoEdit` names.
-- **Share / Download** do not exist in Photos yet; when they do, they hand out the rendition, and
+- **Share** does not exist in Photos yet, and *Save to device* (`photos-app.md` §45) has no *original* choice; they hand out the rendition, and
   the original only as an explicit, warned choice (§12.4).
 - ✅ **People avatars no longer come from an edited photo** (closed 2026-11-10, §12.13). ⚠ Labels
   and search vectors still do: the indexer reads originals, and a rendition is under the trash, which

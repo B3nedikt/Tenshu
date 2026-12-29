@@ -5,6 +5,8 @@ import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.file.FileCategory
 import org.tenshu.core.file.fileCategoryForName
+import org.tenshu.core.file.isCameraRawName
+import org.tenshu.file.proxy.CaptionedImageOcrExtractor
 import org.tenshu.file.proxy.IndexText
 import org.tenshu.file.proxy.MeteredNetworkSignal
 import org.tenshu.file.proxy.TextExtractors
@@ -106,6 +108,9 @@ fun controlMediaSource(
     }
 }
 
+/** What the upload itself decodes whole at most (its `DERIVED_FROM_WHOLE_FILE_MAX_BYTES`). */
+private const val MAX_INDEXED_ORIGINAL_BYTES = 256L * 1024 * 1024
+
 private fun SessionContext.indexable(
     files: FileDatabase,
     metered: MeteredNetworkSignal?,
@@ -117,8 +122,16 @@ private fun SessionContext.indexable(
     // only on the relay is the COMMON case on a device that does not hold full copies — 1,290
     // warnings per pass on the maintainer's phone.
     // ⚠ Typed local: a bare `?.get()` here resolves against an unrelated operator.
+    // ⚠⚠ A camera raw is indexed from its preview, never its original: `javax.imageio` reads a raw's IFD 0
+    // thumbnail (160 × 120 in a NEF) as the photograph, and a phone would load a 25–60 MB file to decode it.
+    // Its preview is the rung a desktop with a raw codec minted (`desktop-windows-port.md` §3.13); without
+    // one the photo waits, unindexed, rather than being indexed from a stamp.
+    // ⚠⚠ Nor a file over the decode budget: the read throws for one larger than an array, and that
+    // throw ends the whole index pass, at the same file every time.
     bytes = {
-        if (files.fileSize(path) == null) null else (files.readBytes(path) as TByteArray?)?.get()
+        val size = files.fileSize(path)
+        if (isCameraRawName(path) || size == null || size > MAX_INDEXED_ORIGINAL_BYTES) null
+        else (files.readBytes(path) as TByteArray?)?.get()
     },
     // 2026-09-27: a photo whose original is not here is indexed from its preview.
     // ⚠ A pull is a network fetch, so never on a metered connection.
@@ -189,6 +202,10 @@ val fileLiveDocuments: LiveDocuments =
  * leaves the document unread, never read from pixels without consent. ⚠ [ocrExtractors] itself is
  * asked per walk too: where the engine is a downloaded model, it is there from the first walk after
  * the download (CS5-D25).
+ *
+ * ⚠ [walks] narrows the walk to the names a graph's index is for (`photos-ios-text-search.md`
+ * PTS-D2: Photos' iOS index holds photos only). It is asked before any extractor, and a name it
+ * refuses is never listed, read or counted, marked or not.
  */
 fun controlDocumentSource(
     files: FileDatabase,
@@ -204,16 +221,21 @@ fun controlDocumentSource(
      * indexes, and can withdraw, a PDF a desktop read. Asked once per walk.
      */
     markedContents: suspend (SessionContext) -> Set<String> = { emptySet() },
+    /** Which file names this graph indexes at all; every name by default. */
+    walks: DocumentWalkScope = DocumentWalkScope.EVERYTHING,
     /** Whether the bytes just read are still the walk's content. A seam for a test; production is [confirmsContent]. */
     confirm: suspend (SessionContext, FileDatabase, String, String) -> Boolean =
         { context, store, path, contentId -> context.confirmsContent(store, path, contentId) },
 ): DocumentSource = DocumentSource { sessionContext ->
     val ocr = ocrExtractors()
     val readsPixels = ocr != null && ocrAllowed(sessionContext)
-    val set = if (readsPixels) ocr!! else extractors
+    // ⚠⚠ The OCR set goes first, so its image reader takes every photo from the plain set's caption
+    // reader: it carries the caption itself (`photos-embedded-captions.md` CAP-D4). Wrapped here,
+    // where every OCR set passes, so no platform's set can forget it.
+    val set = if (readsPixels) TextExtractors(CaptionedImageOcrExtractor.wrapImageReaders(ocr!!.all)) else extractors
     val marked = markedContents(sessionContext)
     val library = sessionContext.walkDocumentLibrary { name, contentId ->
-        set.forName(name) != null || (contentId != null && contentId in marked)
+        walks.walks(name) && (set.forName(name) != null || (contentId != null && contentId in marked))
     }
     val documents = library.files.mapNotNull { file ->
         // ⚠ Asked again per file rather than carried out of the walk: the walk's predicate and
@@ -230,6 +252,12 @@ fun controlDocumentSource(
             contentId = file.contentId,
             extractor = ExtractorStamp(extractor.id, extractor.version),
             readsPixels = readsPixels && extractors.all.none { it.id == extractor.id },
+            // ⚠ A photo OCR'd before the caption was read: its synced OCR text has no caption.
+            rereadsSyncedOcr = if (extractor is CaptionedImageOcrExtractor) {
+                { producer -> !CaptionedImageOcrExtractor.carriesCaption(producer) }
+            } else {
+                { false }
+            },
             text = text@{
                 // ⚠ Only a reader the plain set does not have: a text file reads the same either way.
                 if (readsPixels && extractors.all.none { it.id == extractor.id } && !ocrAllowed(sessionContext)) {
@@ -244,8 +272,10 @@ fun controlDocumentSource(
                         source = read.kind.asSource(),
                         truncated = read.truncated,
                         mentionText = read.mentionText ?: read.text,
-                        mentionsFromPixels = read.kind == TextKind.OCR && read.mentionText == null,
-                        mentionsNeedATotal = read.mentionsNeedATotal,
+                        mentionsFromPixels = read.kind == TextKind.OCR && (read.mentionText == null || read.mentionTextFromPixels),
+                                mentionsNeedATotal = read.mentionsNeedATotal,
+                        layerGiven = read.layerGiven,
+                        layer = read.layer,
                     )
                     read is IndexText.Failed -> DocumentText.Failed(read.reason)
                     read is IndexText.ReadFailed -> DocumentText.ReadFailed(read.reason)
@@ -255,6 +285,19 @@ fun controlDocumentSource(
         )
     }
     if (library.complete) DocumentWalk.complete(documents, liveDocuments) else DocumentWalk.partial(documents)
+}
+
+/**
+ * Which file names a graph's document pass walks (`photos-ios-text-search.md` PTS-D2). Every name,
+ * unless the graph binds one: Photos' iOS graph walks the photos alone, so its copy of the index
+ * never holds a document's words.
+ */
+fun interface DocumentWalkScope {
+    fun walks(fileName: String): Boolean
+
+    companion object {
+        val EVERYTHING: DocumentWalkScope = DocumentWalkScope { true }
+    }
 }
 
 /** ⚠ Exhaustive on purpose: a new [TextKind] with no wire token is a compile error here. */

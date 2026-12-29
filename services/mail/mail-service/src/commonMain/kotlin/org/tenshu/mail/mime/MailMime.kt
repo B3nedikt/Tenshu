@@ -48,26 +48,23 @@ object MailMime {
 
     fun read(raw: ByteArray): MailMimeMessage = MimeReader(raw).read()
 
+    /**
+     * How many attachments [read] finds in [raw], without decoding any part or body: the mail edge
+     * asks it of mail a stranger sent, where decoding would cost many times the message's size.
+     */
+    fun attachmentCount(raw: ByteArray): Int = MimeReader(raw, counting = true).attachmentCount()
+
     /** [MailMimeMessage.deliveredTo] of [raw], reading its headers only ([readHeaders]). */
     fun deliveredTo(raw: ByteArray): List<String> = readHeaders(raw).deliveredTo
 
     /**
      * [raw] read as far as its headers: no body and no attachments. The import asks it of the
      * first messages of a file before importing any (§3.9 *The user's own addresses*, *Importing
-     * mail*).
+     * mail*), and the mail edge of every message a stranger sends.
+     *
+     * ⚠⚠ A message that never ends its headers is not read on as one long body: no more than [MAX_HEADER_BYTES] are looked at.
      */
-    fun readHeaders(raw: ByteArray): MailMimeMessage {
-        val lf = '\n'.code.toByte()
-        val cr = '\r'.code.toByte()
-        var end = raw.size
-        for (i in 0 until raw.size - 1) {
-            if (raw[i] == lf && (raw[i + 1] == lf || (raw[i + 1] == cr && i + 2 < raw.size && raw[i + 2] == lf))) {
-                end = i + 1
-                break
-            }
-        }
-        return read(raw.copyOf(end))
-    }
+    fun readHeaders(raw: ByteArray): MailMimeMessage = MimeReader(raw, withBody = false).read()
 }
 
 private class Header(val name: String, val value: String)
@@ -79,11 +76,22 @@ private class Entity(val headers: List<Header>, val bodyStart: Int, val bodyEnd:
 /** A header value's main token and its parameters, RFC 2231 values assembled and decoded. */
 private class Field(val value: String, val params: Map<String, String>)
 
-private class MimeReader(private val raw: ByteArray) {
+/**
+ * @param counting walks the parts and reads the headers the walk needs, and nothing else ([attachmentCount]).
+ * @param withBody `false` reads the message's own headers and stops there.
+ */
+private class MimeReader(private val raw: ByteArray, private val counting: Boolean = false, private val withBody: Boolean = true) {
 
     private val problems = mutableSetOf<MailMimeProblem>()
     private val attachments = mutableListOf<MailMimeAttachment>()
     private var parts = 0
+    private var counted = 0
+
+    fun attachmentCount(): Int {
+        val end = minOf(raw.size, MailMime.MAX_BYTES)
+        walk(entity(mboxLineEnd(end), end), 0, Bodies())
+        return counted
+    }
 
     fun read(): MailMimeMessage {
         val end = if (raw.size > MailMime.MAX_BYTES) {
@@ -94,7 +102,7 @@ private class MimeReader(private val raw: ByteArray) {
         }
         val message = entity(mboxLineEnd(end), end)
         val bodies = Bodies()
-        walk(message, 0, bodies)
+        if (withBody) walk(message, 0, bodies)
         val decode = { value: String -> MailMimeCodecs.encodedWords(value) { problems += MailMimeProblem.UNKNOWN_CHARSET } }
         return MailMimeMessage(
             from = addresses(message.header("from"), decode),
@@ -209,6 +217,10 @@ private class MimeReader(private val raw: ByteArray) {
         val fileName = disposition?.params?.get("filename") ?: type.params["name"]
         val isBody = (mimeType == "text/plain" || mimeType == "text/html") &&
             disposition?.value?.lowercase() != "attachment" && fileName.isNullOrBlank()
+        if (counting) {
+            if (!isBody) counted++
+            return
+        }
         if (isBody) {
             val text = text(entity, type)
             if (mimeType == "text/html") out.html += text else out.plain += text
@@ -307,24 +319,36 @@ private class MimeReader(private val raw: ByteArray) {
                 bodyStart = next
                 break
             }
-            val text = headerText(line, lineEnd)
-            if ((text[0] == ' ' || text[0] == '\t') && name != null) {
-                value.append(text)
+            if ((raw[line] == SPACE || raw[line] == TAB) && name != null) {
+                if (isRead(name)) value.append(headerText(line, lineEnd))
             } else {
-                val colon = text.indexOf(':')
-                if (colon <= 0 || !FIELD_NAME.matches(text.substring(0, colon))) {
+                val colon = fieldNameEnd(line, lineEnd)
+                if (colon < 0) {
                     // Not a header line: the body starts here, with no empty line before it.
                     bodyStart = line
                     break
                 }
                 flush()
-                name = text.substring(0, colon).lowercase()
-                value.appendRange(text, colon + 1, text.length)
+                name = raw.decodeToString(line, colon).lowercase()
+                // A field name is ASCII, so its bytes are as many characters.
+                if (isRead(name)) headerText(line, lineEnd).let { value.appendRange(it, colon + 1 - line, it.length) }
             }
             line = next
         }
         flush()
         return Entity(headers, bodyStart, end)
+    }
+
+    /** Whether a header's value is wanted: every one, or the two [walk] asks for when [counting]. */
+    private fun isRead(name: String?): Boolean = !counting || name == "content-type" || name == "content-disposition"
+
+    /** Where the colon after a field name is (RFC 5322 §3.6.8: printable ASCII), or -1 when the line has none. */
+    private fun fieldNameEnd(start: Int, end: Int): Int {
+        for (i in start until end) {
+            if (raw[i] == COLON) return if (i > start) i else -1
+            if (raw[i] !in PRINTABLE) return -1
+        }
+        return -1
     }
 
     /** A header line: ASCII by the rules, UTF-8 in practice (RFC 6532), else Windows-1252. */
@@ -352,19 +376,21 @@ private class MimeReader(private val raw: ByteArray) {
      * was added by the sender and is not text. The signature separator `-- ` is never flowed.
      */
     private fun unflow(text: String, deleteSpace: Boolean): String {
-        val out = StringBuilder()
-        val paragraph = StringBuilder()
-        for (rawLine in text.split('\n')) {
-            val line = if (rawLine.startsWith(' ')) rawLine.substring(1) else rawLine
-            if (line.endsWith(' ') && line != "-- ") {
-                paragraph.append(if (deleteSpace) line.dropLast(1) else line)
-            } else {
-                out.append(paragraph).append(line).append('\n')
-                paragraph.clear()
-            }
+        val out = StringBuilder(text.length)
+        // ⚠⚠ By index, never a list of lines: a message may be 25 MiB of empty ones, and a string for each costs
+        // twenty times the message.
+        var flowing = false
+        var at = 0
+        while (at <= text.length) {
+            val end = text.indexOf('\n', at).let { if (it < 0) text.length else it }
+            val from = if (at < end && text[at] == ' ') at + 1 else at
+            flowing = from < end && text[end - 1] == ' ' && !(end - from == 3 && text.startsWith("-- ", from))
+            out.appendRange(text, from, if (flowing && deleteSpace) end - 1 else end)
+            if (!flowing) out.append('\n')
+            at = end + 1
         }
-        out.append(paragraph)
-        return out.toString().removeSuffix("\n")
+        if (out.endsWith('\n')) out.setLength(out.length - 1)
+        return out.toString()
     }
 
     // ---- header values --------------------------------------------------------------------------
@@ -539,11 +565,12 @@ private class MimeReader(private val raw: ByteArray) {
         private const val DASH = '-'.code.toByte()
         private const val SPACE = ' '.code.toByte()
         private const val TAB = '\t'.code.toByte()
+        private const val COLON = ':'.code.toByte()
+        private val PRINTABLE = '!'.code.toByte()..'~'.code.toByte()
 
         private val MBOX_FROM = "From ".encodeToByteArray()
         private const val HEX_DIGITS = "0123456789abcdefABCDEF"
         private const val NOT_IN_ADDRESS = "<>,;:\"()[]\\"
-        private val FIELD_NAME = Regex("[!-9;-~]+")
         private val TYPE = Regex("[a-z0-9!#$&^_.+-]+/[a-z0-9!#$&^_.+-]+")
         private val COMMENT = Regex("""\(([^()]*)\)""")
         private val ANGLED = Regex("<([^<>\\s]+)>")

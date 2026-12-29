@@ -37,6 +37,7 @@ class ExternalCopyRepositoryTest {
         client = proxy.asTenshuClient(),
         deviceIdentity = CalendarDeviceIdentity { "device-a" },
         reachability = null /* test: no reachability engine */,
+        held = { false } /* test: nothing is held */,
     )
 
     private fun source(name: String = "Work", key: String = "com.google|me@gmail.com|work") = ExternalCalendar(

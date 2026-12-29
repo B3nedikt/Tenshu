@@ -269,6 +269,11 @@ struct TimelineRootView: View {
     /// no gate of its own.
     var onRecheck: () -> Void = {}
 
+    /// Whether the storage strip has said if it shows. ⚠ The navigation stack is built only then: a
+    /// strip that arrives above a stack already on screen pushes the title and the Home / Places /
+    /// Activities switch down, and can leave the switch the strip's height too far below the title.
+    @State private var stripAnswered = false
+
     var body: some View {
         VStack(spacing: 0) {
             // Honest not-connected signal, the twin of Fit's / Maps' / Contacts' shell banners
@@ -291,16 +296,22 @@ struct TimelineRootView: View {
             // ⚠ Below the not-connected banner, not instead of it: "Control is gone" and "the realm
             // cannot sync" are different facts, and a user can be owed both. Same ordering the
             // Compose shells use.
-            RealmStorageBanner()
-            NavigationStack {
-                TimelineHomeView()
-                    .navigationDestination(for: TimelineRoute.self) { route in
-                        switch route {
-                        case .moment(let id): MomentDetailView(momentId: id)
-                        case .trip(let id): TripDetailView(tripId: id)
-                        case .place(let id): PlaceDetailView(placeId: id)
-                        }
+            RealmStorageBanner(onAnswer: { if !stripAnswered { stripAnswered = true } })
+            Group {
+                if stripAnswered {
+                    NavigationStack {
+                        TimelineHomeView()
+                            .navigationDestination(for: TimelineRoute.self) { route in
+                                switch route {
+                                case .moment(let id): MomentDetailView(momentId: id)
+                                case .trip(let id): TripDetailView(tripId: id)
+                                case .place(let id): PlaceDetailView(placeId: id)
+                                }
+                            }
                     }
+                } else {
+                    Color(.systemBackground).ignoresSafeArea()
+                }
             }
             // The sync-activity capsule (`ios-sync-activity-indicator.md` §6a.2). One stack, so
             // one mount. `hostProblem` is the expression that decides the banner above.
@@ -311,6 +322,11 @@ struct TimelineRootView: View {
             )
         }
         .tint(.primary)
+        // The answer takes well under a tenth of a second; the app never waits longer than this for it.
+        .task {
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            stripAnswered = true
+        }
     }
 }
 

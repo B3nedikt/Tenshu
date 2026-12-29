@@ -1,5 +1,7 @@
 package org.tenshu.commerce
 
+import org.tenshu.commerce.store.Rail
+import org.tenshu.commerce.stripe.ChargeCustomer
 import io.ktor.client.HttpClient
 import io.ktor.client.request.header
 import io.ktor.client.request.post
@@ -15,6 +17,7 @@ import org.tenshu.commerce.store.EntitlementSource
 import org.tenshu.commerce.store.InMemoryCommerceStore
 import org.tenshu.commerce.stripe.BillingSubscription
 import org.tenshu.commerce.stripe.ChargeRefund
+import org.tenshu.commerce.stripe.CheckoutSession
 import org.tenshu.commerce.stripe.CheckoutSessionRequest
 import org.tenshu.commerce.stripe.InvoicePaymentEvidence
 import org.tenshu.commerce.stripe.StripeClient
@@ -39,17 +42,26 @@ class StripeReversalWebhookTest {
 
     private class LookupStripe : StripeClient {
         var refunds: List<ChargeRefund>? = emptyList()
-        override suspend fun createCheckoutSession(request: CheckoutSessionRequest): String? = null
+        override suspend fun createCheckoutSession(request: CheckoutSessionRequest): CheckoutSession? = null
         override suspend fun createPortalSession(customerId: String, returnUrl: String): String? = null
         override suspend fun billingSubscriptions(customerId: String): List<BillingSubscription>? = emptyList()
-        override suspend fun refundsForCharge(chargeId: String): List<ChargeRefund>? = refunds
-        override suspend fun invoicePaymentEvidence(invoiceId: String): InvoicePaymentEvidence? = null
+        override suspend fun refundsForCharge(paymentRef: String): List<ChargeRefund>? = refunds
+        override suspend fun invoicePaymentEvidence(invoiceId: String): InvoicePaymentEvidence? = evidence
+        var evidence: InvoicePaymentEvidence? = null
+        var charge: ChargeCustomer? = ChargeCustomer(null)
+        override suspend fun chargeCustomer(chargeId: String): ChargeCustomer? = charge
         /** `null` = Stripe could not be told to stop. */
         var cancelResult: Int? = 1
         val cancelledCustomers = mutableListOf<String>()
         override suspend fun cancelActiveSubscriptions(customerId: String): Int? {
             cancelledCustomers += customerId
             return cancelResult
+        }
+        var refundAnswer = true
+        val refunded = mutableListOf<String>()
+        override suspend fun refundPayment(paymentRef: String): Boolean {
+            refunded += paymentRef
+            return refundAnswer
         }
     }
 
@@ -92,7 +104,11 @@ class StripeReversalWebhookTest {
         eventId: String = "evt_sale",
         card: String? = null,
         paymentIntent: String? = null,
+        paidAt: Long? = null,
+        accountId: String? = null,
     ): String {
+        val paid = paidAt?.let { ""","status_transitions":{"paid_at":$it}""" }.orEmpty()
+        val account = accountId?.let { """"account_id":"$it",""" }.orEmpty()
         val pmd = card?.let { ""","payment_method_details":{"card":{"country":"$it"}}""" } ?: ""
         val payments = paymentIntent
             ?.let { ""","payments":{"data":[{"payment":{"payment_intent":"$it"}}]}""" }
@@ -101,8 +117,8 @@ class StripeReversalWebhookTest {
             {"id":"$eventId","type":"invoice.paid","data":{"object":{
               "id":"in_1","customer":"cus_1","customer_email":"buyer@x.com","client_reference_id":"owner-9",
               "customer_details":{"email":"buyer@x.com","address":{"country":"DE"}},
-              "amount_paid":1190,"currency":"eur","tax":190$pmd$payments,
-              "metadata":{"product_id":"${ProductCatalog.PREMIUM}","owner_id":"owner-9"},
+              "amount_paid":1190,"currency":"eur","tax":190$pmd$payments$paid,
+              "metadata":{$account"product_id":"${ProductCatalog.PREMIUM}","owner_id":"owner-9"},
               "current_period_end":1701000000}}}
         """.trimIndent()
     }
@@ -265,6 +281,53 @@ class StripeReversalWebhookTest {
         assertNull(note.vatAmountMinor)
         assertNull(note.vatRateBasisPoints)
         assertNull(note.referencesInvoiceNumber)
+    }
+
+    /** What live Stripe sends once a pending refund is done: the refund itself, which names no customer and no invoice. */
+    private fun refundEvent(eventId: String, status: String, type: String = "refund.updated") = """
+        {"id":"$eventId","type":"$type","data":{"object":{
+          "id":"re_p","object":"refund","amount":1190,"currency":"eur","charge":"ch_1","payment_intent":"pi_sale","status":"$status"}}}
+    """.trimIndent()
+
+    /** ⚠⚠ Else the VAT of a sale we gave back stays declared for ever. */
+    @Test
+    fun aRefundThatWasPending_isCreditedWhenItSucceeds_andOnce() = appTest { client ->
+        client.postWebhook(invoicePaid(paymentIntent = "pi_sale"))
+        stripeClient.refunds = emptyList()
+        assertEquals(HttpStatusCode.OK, client.postWebhook(liveChargeRefunded("evt_pending")).status)
+        assertEquals(HttpStatusCode.OK, client.postWebhook(refundEvent("evt_still", "pending")).status)
+        assertTrue(store.allCreditNotes().isEmpty())
+
+        assertEquals(HttpStatusCode.OK, client.postWebhook(refundEvent("evt_done", "succeeded")).status)
+        assertEquals(HttpStatusCode.OK, client.postWebhook(refundEvent("evt_again", "succeeded")).status)
+        val note = store.allCreditNotes().single()
+        assertEquals("re_p", note.stripeReferenceId)
+        assertEquals(190, note.vatAmountMinor)
+        assertEquals(store.allInvoices().single().number, note.referencesInvoiceNumber)
+    }
+
+    @Test
+    fun aRefundOfAnUnknownPayment_asksStripeWhoseItWas() = appTest { client ->
+        client.postWebhook(invoicePaid()) // the account behind cus_1, and an invoice without its payment
+        stripeClient.charge = null
+        assertEquals(HttpStatusCode.ServiceUnavailable, client.postWebhook(refundEvent("evt_who", "succeeded")).status)
+        stripeClient.charge = ChargeCustomer("cus_1")
+        assertEquals(HttpStatusCode.OK, client.postWebhook(refundEvent("evt_who", "succeeded")).status)
+        assertNull(store.allCreditNotes().single().vatAmountMinor, "no invoice to apportion from")
+    }
+
+    @Test
+    fun aRefundThatFailed_isForTheOperator() = appTest { client ->
+        client.postWebhook(invoicePaid(paymentIntent = "pi_sale"))
+        val errors = loggedErrors {
+            assertEquals(HttpStatusCode.OK, client.postWebhook(refundEvent("evt_failed", "failed", "refund.failed")).status)
+        }
+        assertTrue("by hand" in errors.single() && "no credit note" in errors.single(), "$errors")
+        assertTrue(store.allCreditNotes().isEmpty())
+        // ⚠⚠ The bank can send it back weeks after it succeeded, and then a credit note stands for money nobody got.
+        client.postWebhook(refundEvent("evt_ok", "succeeded"))
+        val later = loggedErrors { client.postWebhook(refundEvent("evt_back", "failed", "refund.failed")) }
+        assertTrue("Credit note ${store.allCreditNotes().single().number}" in later.single(), "$later")
     }
 
     // --- disputes ---------------------------------------------------------------------------
@@ -435,5 +498,191 @@ class StripeReversalWebhookTest {
 
     private companion object {
         const val FIXED_NOW = 1_700_000_000_000L
+    }
+
+    /** The lookup of the payment failed when the sale was invoiced, so the invoice carries no reference to match. */
+    @Test
+    fun aLostDispute_onAnInvoiceWithoutItsPayment_findsTheAccountThroughTheCharge() = appTest { client ->
+        client.postWebhook(invoicePaid())
+        val account = store.findAccountByEmail("buyer@x.com")!!
+        assertEquals(ProductCatalog.PREMIUM, store.currentEntitlement(account.id, FIXED_NOW)?.productId)
+        val lost = disputeClosed("evt_lost", "lost", paymentIntent = "pi_unknown", charge = "ch_9")
+            .replace(""""customer":"cus_1",""", "") // what Stripe really sends: a Dispute has no customer
+
+        stripeClient.charge = null
+        assertEquals(HttpStatusCode.ServiceUnavailable, client.postWebhook(lost).status)
+        assertEquals(emptyList(), stripeClient.cancelledCustomers)
+
+        stripeClient.charge = ChargeCustomer("cus_1")
+        assertEquals(HttpStatusCode.OK, client.postWebhook(lost).status)
+        assertEquals(listOf("cus_1"), stripeClient.cancelledCustomers)
+        assertTrue(store.currentEntitlement(account.id, FIXED_NOW)?.productId != ProductCatalog.PREMIUM)
+    }
+
+    /**
+     * The payment of a page left open when the account was closed. The closure could not cancel a subscription that did
+     * not exist, and the account has no customer the sweep could ask about.
+     */
+    @Test
+    fun aPurchaseByAClosedAccount_isStopped_andGrantsNothing() = appTest { client ->
+        val closed = store.createAccount("gone@x.com", Rail.Free, FIXED_NOW)
+        store.closeAccount(closed.id, FIXED_NOW)
+        val paid = invoicePaid("evt_closed", paymentIntent = "pi_late", paidAt = FIXED_NOW / 1000 + 60, accountId = closed.id)
+
+        stripeClient.cancelResult = null
+        assertEquals(HttpStatusCode.ServiceUnavailable, client.postWebhook(paid).status, "must be sent again")
+        // The closure's own sweep got there first. The money came all the same, and it goes back.
+        stripeClient.cancelResult = 0
+        stripeClient.refundAnswer = false
+        val errors = loggedErrors { assertEquals(HttpStatusCode.ServiceUnavailable, client.postWebhook(paid).status) }
+        assertTrue(errors.single().contains("refund it by hand"), "$errors")
+        // ⚠ Before the refund: a credit note that finds no sale cannot be linked to it later.
+        assertEquals(1, store.allInvoices().size)
+        stripeClient.refundAnswer = true
+        assertEquals(HttpStatusCode.OK, client.postWebhook(paid).status)
+        assertEquals(HttpStatusCode.OK, client.postWebhook(paid).status, "done is done")
+        assertEquals(listOf("pi_late", "pi_late"), stripeClient.refunded)
+        assertTrue(store.listEntitlementHistory(closed.id).isEmpty())
+        // Booked once however often it was sent, so the refund's credit note corrects a sale that is on the books.
+        assertEquals("pi_late", store.allInvoices().single().paymentRef)
+        client.postWebhook(
+            chargeRefunded("evt_back", listOf("re_late" to 1190L), invoice = null)
+                .replace(""""id":"ch_1",""", """"id":"ch_1","payment_intent":"pi_late","""),
+        )
+        assertEquals(190, store.allCreditNotes().single().vatAmountMinor)
+    }
+
+    /**
+     * ⚠⚠ The shape live Stripe sends on the pinned version: the invoice names no payment, so the lookup is the only way to
+     * it. Without that every late payment would be asked for again until Stripe gives up, and nobody refunded.
+     */
+    @Test
+    fun aLatePaymentTheInvoiceDoesNotName_isLookedUp_andRefunded() = appTest { client ->
+        val closed = store.createAccount("live@x.com", Rail.Free, FIXED_NOW)
+        store.closeAccount(closed.id, FIXED_NOW)
+        stripeClient.evidence = InvoicePaymentEvidence("pi_looked_up", "DE")
+        // Within the second of the closure: the invoice counts whole seconds, and the customer gets the benefit.
+        val paid = invoicePaid("evt_live", paidAt = FIXED_NOW / 1000, accountId = closed.id)
+        assertEquals(HttpStatusCode.OK, client.postWebhook(paid).status)
+        assertEquals(listOf("pi_looked_up"), stripeClient.refunded)
+        assertEquals("pi_looked_up", store.allInvoices().single().paymentRef)
+    }
+
+    /** The operator was faster: their refund found no invoice to credit, and Stripe never sends that event again. */
+    @Test
+    fun aPaymentRefundedBeforeItWasBooked_isStillCredited() = appTest { client ->
+        val closed = store.createAccount("fast@x.com", Rail.Free, FIXED_NOW)
+        store.closeAccount(closed.id, FIXED_NOW)
+        // Before the closure: not ours to refund, and the operator did so all the same.
+        val paid = invoicePaid("evt_fast", paymentIntent = "pi_sale", paidAt = FIXED_NOW / 1000 - 60, accountId = closed.id)
+        stripeClient.refunds = listOf(ChargeRefund("re_hand", 1190, "eur"))
+        assertEquals(HttpStatusCode.OK, client.postWebhook(liveChargeRefunded("evt_hand")).status)
+        assertTrue(store.allCreditNotes().isEmpty())
+
+        stripeClient.refunds = null
+        assertEquals(HttpStatusCode.ServiceUnavailable, client.postWebhook(paid).status)
+        stripeClient.refunds = listOf(ChargeRefund("re_hand", 1190, "eur"))
+        assertEquals(HttpStatusCode.OK, client.postWebhook(paid).status)
+        val note = store.allCreditNotes().single()
+        assertEquals(190, note.vatAmountMinor)
+        assertEquals(store.allInvoices().single().number, note.referencesInvoiceNumber)
+    }
+
+    /** Stripe redelivers for days. What was paid before the closure is forfeited (policy §5.2), however late it is told. */
+    @Test
+    fun aPaymentMadeBeforeTheClosure_isBooked_andNotRefunded() = appTest { client ->
+        val closed = store.createAccount("early@x.com", Rail.Free, FIXED_NOW)
+        store.closeAccount(closed.id, FIXED_NOW)
+        val paid = invoicePaid("evt_early", paymentIntent = "pi_early", paidAt = FIXED_NOW / 1000 - 60, accountId = closed.id)
+        assertEquals(HttpStatusCode.OK, client.postWebhook(paid).status)
+        assertEquals(emptyList(), stripeClient.refunded)
+        assertEquals("pi_early", store.allInvoices().single().paymentRef)
+        assertTrue(store.listEntitlementHistory(closed.id).isEmpty())
+    }
+
+    /** No time on the invoice: nothing is given back on a guess, and the operator is told. */
+    @Test
+    fun aPaymentThatDoesNotSayWhen_isLeftToTheOperator() = appTest { client ->
+        val closed = store.createAccount("when@x.com", Rail.Free, FIXED_NOW)
+        store.closeAccount(closed.id, FIXED_NOW)
+        val errors = loggedErrors {
+            client.postWebhook(invoicePaid("evt_when", paymentIntent = "pi_when", accountId = closed.id))
+        }
+        assertTrue(errors.single().contains("refund it by hand"), "$errors")
+        assertEquals(emptyList(), stripeClient.refunded)
+    }
+
+    /** An invoice row is permanent: one written without its payment could never be matched to the refund. */
+    @Test
+    fun aLatePaymentWhosePaymentCannotBeRead_isNotBookedYet() = appTest { client ->
+        val closed = store.createAccount("ref@x.com", Rail.Free, FIXED_NOW)
+        store.closeAccount(closed.id, FIXED_NOW)
+        val paid = invoicePaid("evt_ref", paidAt = FIXED_NOW / 1000 + 60, accountId = closed.id).created(FIXED_NOW)
+        loggedErrors { assertEquals(HttpStatusCode.ServiceUnavailable, client.postWebhook(paid).status) }
+        val before = invoicePaid("evt_before", paidAt = FIXED_NOW / 1000 - 60, accountId = closed.id).created(FIXED_NOW)
+        loggedErrors { assertEquals(HttpStatusCode.ServiceUnavailable, client.postWebhook(before).status) }
+        assertTrue(store.allInvoices().isEmpty())
+        // Stripe answered that it holds none: marked as paid by hand, and there is nothing to wait for.
+        stripeClient.evidence = InvoicePaymentEvidence(null, null)
+        assertEquals(HttpStatusCode.OK, client.postWebhook(before).status)
+        assertEquals(1, store.allInvoices().size)
+    }
+
+    private fun String.created(atMs: Long) = replace("\"type\":\"invoice.paid\"", "\"type\":\"invoice.paid\",\"created\":${atMs / 1000}")
+
+    /** Stripe gives up after three days. The sale is booked before that, and the log asks for the refund by hand. */
+    @Test
+    fun aLatePaymentWhosePaymentIsNeverRead_isBookedInTheEnd() = appTest { client ->
+        val closed = store.createAccount("never@x.com", Rail.Free, FIXED_NOW)
+        store.closeAccount(closed.id, FIXED_NOW)
+        val paid = invoicePaid("evt_never", paidAt = FIXED_NOW / 1000 + 60, accountId = closed.id).created(FIXED_NOW - 49 * 3_600_000L)
+        val errors = loggedErrors { assertEquals(HttpStatusCode.OK, client.postWebhook(paid).status) }
+        assertEquals(null, store.allInvoices().single().paymentRef)
+        assertTrue(stripeClient.refunded.isEmpty())
+        assertTrue(errors.any { "by hand" in it }, "$errors")
+    }
+
+    /** Nor may an outage of all of Stripe keep the sale out of the books. Once Stripe answers, the rest is done. */
+    @Test
+    fun aLatePayment_isBookedInTheEnd_evenIfStripeNeverAnswers() = appTest { client ->
+        val closed = store.createAccount("dark@x.com", Rail.Free, FIXED_NOW)
+        store.closeAccount(closed.id, FIXED_NOW)
+        stripeClient.cancelResult = null
+        fun paid(ageHours: Long) = invoicePaid("evt_dark", paidAt = FIXED_NOW / 1000 + 60, accountId = closed.id)
+            .created(FIXED_NOW - ageHours * 3_600_000L)
+        loggedErrors { assertEquals(HttpStatusCode.ServiceUnavailable, client.postWebhook(paid(ageHours = 1)).status) }
+        assertTrue(store.allInvoices().isEmpty())
+        loggedErrors { assertEquals(HttpStatusCode.ServiceUnavailable, client.postWebhook(paid(ageHours = 49)).status) }
+        assertEquals(1, store.allInvoices().size)
+
+        stripeClient.cancelResult = 1
+        stripeClient.evidence = InvoicePaymentEvidence("pi_dark", "DE")
+        assertEquals(HttpStatusCode.OK, client.postWebhook(paid(ageHours = 60)).status)
+        assertEquals(listOf("pi_dark"), stripeClient.refunded)
+        assertEquals(1, store.allInvoices().size)
+    }
+
+    /** A session that is not paid yet has started its subscription all the same. */
+    @Test
+    fun anUnpaidCheckoutOfAClosedAccount_isStoppedToo() = appTest { client ->
+        val closed = store.createAccount("sepa@x.com", Rail.Free, FIXED_NOW)
+        store.closeAccount(closed.id, FIXED_NOW)
+        val completed = """
+            {"id":"evt_sepa","type":"checkout.session.completed","data":{"object":{
+              "id":"cs_1","customer":"cus_sepa","payment_status":"unpaid","metadata":{"account_id":"${closed.id}"}}}}
+        """.trimIndent()
+        assertEquals(HttpStatusCode.OK, client.postWebhook(completed).status)
+        assertEquals(listOf("cus_sepa"), stripeClient.cancelledCustomers)
+    }
+
+    /** The metadata names a closed account, but the customer is somebody else's: theirs keeps running. */
+    @Test
+    fun aClosedAccountInTheMetadata_neverCancelsAnotherAccountsCustomer() = appTest { client ->
+        val open = store.createAccount("open@x.com", Rail.Free, FIXED_NOW)
+        store.attachStripeCustomer(open.id, "cus_1")
+        val closed = store.createAccount("gone2@x.com", Rail.Free, FIXED_NOW)
+        store.closeAccount(closed.id, FIXED_NOW)
+        client.postWebhook(invoicePaid("evt_mixed").replace(""""metadata":{""", """"metadata":{"account_id":"${closed.id}","""))
+        assertEquals(emptyList(), stripeClient.cancelledCustomers)
     }
 }

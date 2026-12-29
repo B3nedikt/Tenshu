@@ -36,6 +36,8 @@
     <string name="error_insufficient">Es ist nicht mehr genug Speicher frei.</string>
     <string name="error_no_storage">Dieses Realm hat noch keinen Speicher.</string>
     <string name="error_metered_network_refused">Nicht heruntergeladen: Du nutzt eine getaktete Verbindung.</string>
+    <string name="error_service_held">Das lässt sich auf diesem Gerät erst ändern, wenn Tenshu aktualisiert wurde. Ein anderes deiner Geräte hat es mit einer neueren Version gespeichert.</string>
+    <string name="error_read_needs_update">Das wurde mit einer neueren Version von Tenshu gespeichert. Aktualisiere Tenshu, um es zu öffnen.</string>
     <string name="control_checking_title">Tenshu Control wird geprüft…</string>
     <string name="control_blocked_title">Tenshu Control kann nicht starten</string>
     <string name="control_blocked_body">Dein Telefon hat Tenshu Control am Starten gehindert, deshalb kann diese App deine Daten nicht laden. Öffne Control. Damit das nicht wieder passiert, erlaube Control in den Einstellungen deines Telefons den Autostart und hebe seine Akku-Beschränkungen auf.</string>
@@ -98,5 +100,6 @@
     <string name="app_updated_restart">Neu starten</string>
     <string name="image_codec_heif_missing">Dieses Format kann auf diesem PC nicht geöffnet werden. Installiere die kostenlose HEIF-Bilderweiterung aus dem Microsoft Store.</string>
     <string name="image_codec_hevc_missing">Dieses Format kann auf diesem PC nicht geöffnet werden. Installiere die HEVC-Videoerweiterungen aus dem Microsoft Store.</string>
+    <string name="image_codec_raw_missing">Dieses Format kann auf diesem PC nicht geöffnet werden. Installiere die kostenlose Rohbilderweiterung aus dem Microsoft Store.</string>
     <string name="image_codec_open_store">Microsoft Store öffnen</string>
 </resources>

@@ -1,4 +1,4 @@
-# Project-level pieces of the OVH deployment: the SSH key the boxes boot with, the four buckets, and
+# Project-level pieces of the OVH deployment: the SSH key the boxes boot with, the five buckets, and
 # one S3 key per job, each limited to the buckets that job needs.
 #
 #   bucket                      | written by              | key (deploy.env names)
@@ -7,6 +7,8 @@
 #   <prefix>-relay-blobs-mirror | tenshu-blob-mirror      | blob_mirror     -> MIRROR_S3_*  (reads the content bucket)
 #   <prefix>-relay-db-backups   | tenshu-relay-backup     | relay_backup    -> BACKUP_S3_*  on the relay box
 #   <prefix>-commerce-db-backups| tenshu-commerce-backup  | commerce_backup -> BACKUP_S3_*  on the commerce box
+#   <prefix>-mail-registry-backups | tenshu-mail-backup   | mail_backup     -> BACKUP_S3_*  on the mail box
+#                               | (and its restore test, which reads the newest copy back)
 #
 # ⚠ Compared with Scaleway (deploy/scaleway-backup-access): OVH scopes an S3 user's policy to named
 # buckets directly, so least privilege needs no bucket policies. The content bucket is policed from
@@ -39,6 +41,8 @@ locals {
     mirror          = "${var.bucket_prefix}-relay-blobs-mirror"
     relay_backup    = "${var.bucket_prefix}-relay-db-backups"
     commerce_backup = "${var.bucket_prefix}-commerce-db-backups"
+    # The mail server's registry only, never its queues (mail-private-email-service.md §3.10 *Backups*).
+    mail_backup = "${var.bucket_prefix}-mail-registry-backups"
   }
 
   object_rw = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:AbortMultipartUpload", "s3:ListMultipartUploadParts"]
@@ -65,6 +69,11 @@ locals {
     ]
     commerce_backup = [
       { sid = "Backups", actions = concat(local.object_put, local.bucket_ro), resources = local.arn.commerce_backup },
+    ]
+    # object_put includes GetObject, which the mail box's nightly restore test needs: it reads the
+    # newest backup back. The box already holds the live registry, so reading its own backups adds nothing.
+    mail_backup = [
+      { sid = "Backups", actions = concat(local.object_put, local.bucket_ro), resources = local.arn.mail_backup },
     ]
   }
 
@@ -128,14 +137,14 @@ resource "ovh_cloud_project_user_s3_policy" "s3" {
   depends_on = [ovh_cloud_storage_object_bucket.this]
 }
 
-# Retention on the two database-backup buckets: every object expires after `backup_retention_days`.
+# Retention on the three database-backup buckets: every object expires after `backup_retention_days`.
 # The privacy notice and docs/policy/acceptable-use-and-limits.md promise this 30-day figure, so the
 # rule is what keeps them true. ⚠ The content bucket and the blob mirror get NO expiry rule: content
 # is durable and is deleted only by reclamation (retention-quota-model.md §2), and the mirror is
 # pruned by its own script (MIRROR_PRUNE). An age rule on either deletes user data.
 # Unlike Scaleway (deploy/scaleway-*-backups/set-lifecycle.py), OVH's provider expresses this.
 resource "ovh_cloud_project_storage_object_bucket_lifecycle_configuration" "backups" {
-  for_each = toset(["relay_backup", "commerce_backup"])
+  for_each = toset(["relay_backup", "commerce_backup", "mail_backup"])
 
   service_name   = var.service_name
   region_name    = upper(var.bucket_region)

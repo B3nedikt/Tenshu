@@ -39,6 +39,10 @@ enum class RoutineExecution { EXECUTES, NEVER }
  *        without a default (Calendar's `null` default hid exactly this gap): `null` makes the
  *        delete device-local, acceptable only in a sync-less test proxy.
  *
+ * @param lastSyncedAtEpochMs up to when this device has taken in everything the others wrote. ⚠⚠ Required: without it a
+ *        device that stands in for another one never does, and with a made-up one it runs routines the user has deleted.
+ * @param syncNow takes in what the others wrote. ⚠⚠ Required: the OS wakes a closed app, whose store is from last night.
+ *
  * ⭐ `RunRoutineNow` and `EvaluateDueRoutines` now resolve to the engine (§4.9).
  */
 fun routineServiceProxyImplementationFactory(
@@ -47,6 +51,8 @@ fun routineServiceProxyImplementationFactory(
     authorDeviceId: () -> String?,
     execution: RoutineExecution,
     tombstoneEmitter: TombstoneEmitter?,
+    lastSyncedAtEpochMs: () -> Long?,
+    syncNow: suspend () -> Unit,
     hostsDeviceBridge: Boolean = false,
 ): OperationImplementation? {
     if (execution == RoutineExecution.NEVER && (id == RunRoutineNow.ID || id == EvaluateDueRoutines.ID)) {
@@ -65,6 +71,8 @@ fun routineServiceProxyImplementationFactory(
         EvaluateDueRoutines.ID -> EvaluateDueRoutinesImplementation(
             nowEpochMs = nowEpochMs,
             thisDeviceId = authorDeviceId,
+            lastSyncedAtEpochMs = lastSyncedAtEpochMs,
+            syncNow = syncNow,
             hostsDeviceBridge = hostsDeviceBridge,
         )
 

@@ -440,6 +440,35 @@ deliberately minimal echo (one threshold in `FileSystem.kt`). Unifying all four 
 the follow-up — worth doing, but it touches three platforms' preview behaviour and did not belong
 in a web phase.
 
+### 1.2j ⚠⚠ The file operations' relay seams are optional, and leaving one out fails silently
+
+`FileServiceProxyImplementationFactory` takes its tombstone emitter, its offline check and its share
+client as optional arguments. `FilesPlugin` passed none of them until 2026-12-17, so a delete, rename
+or move in the browser worked there and left the old row on every other device: nothing was queued,
+and the relay's `delete_block` stayed empty. It now passes the emitter, and with it the two checks
+that make a move safe to send (`MoveNeedsLocalBytes`, and the reap order that keeps files newer than
+a pulled folder delete). `initFileService` gets the same holder, so an interrupted move is finished on
+the next load. Pinned by `FileDeletesOnWebTest`.
+
+- **Rows left by earlier web changes stay until the user deletes them on the device showing them.**
+  Nothing recorded that a tombstone was owed, so nothing can finish it. ⚠⚠ Do not add a clean-up that
+  guesses: an old path and a file the user really keeps look the same, and the guess deletes it on
+  every device.
+- **A delete waits for the realm's keys** (`deleteWithKeys`), which load after the page opens.
+- A move of a file this browser does not hold is refused until the first sync tick has answered.
+  Measured locally: the health read `online` at the first sample, about 1.2 s after navigation.
+- Left out on purpose: `objectStore` (it builds `OrphanedFileSweeper`, not a tab's work), the metered
+  and backfill arguments (background work), and `deviceId` (so web changes carry no "by this device").
+- ⚠⚠ **`shareRelayClient` and `cryptoManager` are what make a share link real.** Both are nullable,
+  and without them `ShareLink` writes a local record the relay never hears of (the link answers 410)
+  while `RevokeShareLink` marks a link revoked that the relay keeps serving (200). Create and revoke
+  wait for the realm's keys (`awaitRealmKeys`). Pinned by `ShareLinksOnWebTest`.
+- ⚠ **Records from before that wiring stay wrong.** A link made on the web then is dead: revoke it
+  (the relay's `Share not found` counts as done) and make a new one. ⚠⚠ A link revoked on the web
+  then is still live, and no screen offers a revoked row for revoking again. The same goes for a
+  revoke in an app up to 1.0.7 that did not reach the relay. Decided 2026-12-17: no repair. Newer
+  clients mark a row revoked only once the relay confirmed, so no new ones appear.
+
 ### 1.3 Already fixed today — do not re-file it
 
 The relay refused **every** web write with `402 entitlement_required` for as long as

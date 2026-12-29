@@ -72,6 +72,8 @@
     "error_invalid_caller": "This app is not allowed to do that.",
     "error_unannounced_session": "Tenshu needs to reconnect. Please try again.",
     "error_unsupported_operation": "This version does not support that yet.",
+    "error_service_held": "This can't be changed here until Tenshu is updated. Another of your devices saved it with a newer version. Reloading this page may help.",
+    "error_read_needs_update": "This was saved with a newer version of Tenshu. Reloading this page may help.",
     "error_mia_empty_utterance": "Type a question first.",
     "error_mia_utterance_too_long": "That question is too long. Keep it under 500 characters.",
     "error_mia_invalid_zone": "Mia couldn’t tell which time zone you’re in, so it didn’t ask. Check your browser’s time zone and try again.",

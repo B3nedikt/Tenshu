@@ -167,6 +167,8 @@ internal class SharedReplicaBinding(
      */
     private val contentDirectories = listOf(
         org.tenshu.core.common.proxy.IosFileDatabase.CONTENT_SUBDIRECTORY,
+        // ⚠ An upload being written is content too, and a video can sit here for minutes.
+        org.tenshu.core.common.proxy.IosFileDatabase.INCOMING_SUBDIRECTORY,
         UPLOAD_STAGING,
         org.tenshu.core.common.proxy.db.HlcWatermarkFile.SUBDIRECTORY,
     )

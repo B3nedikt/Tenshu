@@ -56,6 +56,10 @@ services:
     environment:
       APEX_DOMAIN: "${APEX_DOMAIN}"
       ACME_EMAIL: "${ACME_EMAIL}"
+      # The incident switch (docs/how-to/server-logging.md "Incident switch"): `delete` writes no client
+      # address to any log. ⚠⚠ Set it only on the command line of the timed recreate in that runbook,
+      # never in an env file, so the next plain `up -d` turns it off again.
+      INCIDENT_IP_FILTER: "${INCIDENT_IP_FILTER:-delete}"
       # Each hosted app on its own origin: `<ID>_SITE` + `<ID>_FRAME_ANCESTORS`, read by its
       # two-line site block in web/apex/Caddyfile (the `hosted_app` snippet). ⚠ Deliberately one
       # pair PER APP here rather than generated: compose cannot loop, and a missing default is a

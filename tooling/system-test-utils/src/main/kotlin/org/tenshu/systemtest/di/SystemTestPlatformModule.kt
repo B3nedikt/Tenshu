@@ -20,6 +20,9 @@ import org.tenshu.core.security.SyncCryptoManager
 import org.tenshu.calendar.proxy.EventMerger
 import org.tenshu.calendar.proxy.ReminderStateMerger
 import org.tenshu.calendar.proxy.calendarServiceProxyImplementationFactory
+import org.tenshu.calendar.proxy.InMemoryReminderDeliveryLedger
+import org.tenshu.calendar.proxy.NoReminderPlanSignal
+import org.tenshu.calendar.proxy.NoReminderHolder
 import org.tenshu.calendar.proxy.initCalendarService
 import org.tenshu.photo.proxy.initPhotoService
 import org.tenshu.file.proxy.FolderMerger
@@ -86,7 +89,7 @@ import org.tenshu.sync.proxy.syncProxyImplementationFactory
  *   `testApplication.client` passed in via [relayHttpClient]. `RestSyncRelay`
  *   uses it like any other Ktor client; the client dispatches into the in-process
  *   `Application.module()` instead of a real socket. `syncRelayUrl` is empty so
- *   request paths are relative.
+ *   request paths are relative, unless [relayUrl] names a relay reached over the network.
  *
  * - `platformClientConnectionFactory` always returns a [LocalClientConnection],
  *   regardless of `clientId`. SystemTests only ever have one client per proxy
@@ -142,6 +145,8 @@ fun systemTestPlatformModule(
      * the token half of the two-carrier design was untested anywhere.
      */
     entitlementTokenProvider: suspend () -> String? = { null },
+    /** The relay's address; empty for the in-process one, whose client takes paths alone. */
+    relayUrl: String = "",
     /** Builds the commerce client a shared realm's owner uses (`commerce-billing-plane.md` §10). */
     realmEntitlementIssuer: ((SyncCryptoManager) -> org.tenshu.sync.proxy.RealmEntitlementIssuer)? = null,
     /**
@@ -176,10 +181,10 @@ fun systemTestPlatformModule(
 ) = module {
     single(named("platformPackageName")) { deviceId }
 
-    // Empty string: the testApplication client routes by path. Production
+    // Empty by default: the testApplication client routes by path. Production
     // has e.g. "http://localhost:8080" here so a real Netty client knows
     // where to send.
-    single(named("syncRelayUrl")) { "" }
+    single(named("syncRelayUrl")) { relayUrl }
 
     single<HttpClient> { relayHttpClient }
 
@@ -333,7 +338,7 @@ fun systemTestPlatformModule(
         // Mirrors production (control-shared-proxy): one registered component
         // fanned out per service — file bytes + workout stream blobs.
         org.tenshu.core.common.proxy.DelegatingExternalPropertyWriter(
-            org.tenshu.file.proxy.FileBytesPropertyWriter(fileDatabase = get()),
+            org.tenshu.file.proxy.FileBytesPropertyWriter(fileDatabase = get(), emitterHolder = get()),
             org.tenshu.health.proxy.WorkoutStreamsPropertyWriter(fileDatabase = get()),
             org.tenshu.contact.proxy.ContactPhotosPropertyWriter(fileDatabase = get()),
             org.tenshu.mail.proxy.MailAttachmentBytesPropertyWriter(fileDatabase = get()),
@@ -396,6 +401,7 @@ fun systemTestPlatformModule(
                 tombstoneEmitterHolder = emitterHolder,
                 fileDatabase = get<FileDatabase>(),
                 objectStore = get<org.tenshu.core.common.proxy.db.ObjectStore>(),
+                replacedCopies = org.tenshu.file.proxy.ReplacedCopiesWiring(blockEmitterHolder) { syncManager.currentDeviceId },
             )
             initHealthService()
             initIdentityService()
@@ -646,6 +652,9 @@ fun systemTestPlatformModule(
                 ?: calendarServiceProxyImplementationFactory(
                     id = operationType,
                     nowEpochMs = { System.currentTimeMillis() },
+                    reminderDeliveryLedger = systemTestReminderDeliveryLedger,
+                    reminderHolderState = NoReminderHolder,
+                    reminderPlanSignal = NoReminderPlanSignal,
                     // As in production: without it a mirror stop never leaves the device.
                     tombstoneEmitter = emitterHolder.emitter,
                 )
@@ -683,6 +692,9 @@ fun systemTestPlatformModule(
                     execution = RoutineExecution.EXECUTES,
                     // Without it a routine delete never leaves this device (`SyncObserver.onDataDeleted` is a no-op).
                     tombstoneEmitter = emitterHolder.emitter,
+                    // No health figures here, and no system test evaluates a substitute's turn.
+                    lastSyncedAtEpochMs = { null },
+                    syncNow = {},
                 )
                 ?: contactServiceProxyImplementationFactory(operationType, get<ContactProxyComponents>())
                 // Mail as production wires it, minus the two servers: no mail server and no share
@@ -707,3 +719,6 @@ fun systemTestPlatformModule(
  * registry runs on the proxy caller (`SystemTestProxyModule`).
  */
 internal const val PROCESS_INITIALIZATION = "platformProxyProcessInitialization"
+
+/** One per test JVM: the system-test presenter posts nothing, so nothing is ever recorded. */
+private val systemTestReminderDeliveryLedger = InMemoryReminderDeliveryLedger()

@@ -45,6 +45,7 @@ class ExternalCopyWiringTest {
     }
 
     private object Mirrors : CalendarMirrorRepository {
+        override suspend fun calendarHeld() = false
         override fun observeMirrors() = emptyFlow<List<CalendarMirrorSummary>>()
         override suspend fun mirrors(): List<CalendarMirrorSummary> = emptyList()
         override suspend fun startMirror(source: ExternalCalendar, remindersEnabled: Boolean) = error("unused")

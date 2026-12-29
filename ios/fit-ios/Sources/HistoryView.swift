@@ -22,7 +22,11 @@ struct HistoryView: View {
                     }
                 }
                 if (model.state?.days ?? []).isEmpty {
-                    FitEmptyState(title: "No workouts yet", systemImage: "figure.run").frame(height: 200)
+                    FitEmptyState(
+                        title: String(localized: "No workouts yet"),
+                        systemImage: "figure.run",
+                        hint: String(localized: "Record one under Record, or import under Profile.")
+                    ).frame(height: 200)
                 }
             }
             .padding(20)

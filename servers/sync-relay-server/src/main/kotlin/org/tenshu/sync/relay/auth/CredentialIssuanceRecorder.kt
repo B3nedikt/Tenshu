@@ -11,16 +11,16 @@ import org.tenshu.sync.relay.mailbox.CredentialIssuanceRegistry
  */
 class CredentialIssuanceRecorder(
     private val registry: CredentialIssuanceRegistry,
-    /** Whether [deviceId] is a member's device admitted into [ownerId] (a shared realm), rather than its owner's. */
-    private val isMemberDevice: (ownerId: String, deviceId: String) -> Boolean,
+    /** Whether [deviceId] is one of [ownerId]'s own devices now ([OwnDevices]), and not a member's. */
+    private val isOwnDevice: (ownerId: String, deviceId: String) -> Boolean,
 ) {
     fun observe(ownerId: String, deviceId: String?, issuedAtMs: Long) {
         if (deviceId == null) return
-        // ⚠ First, from memory: a credential no newer than the value held changes nothing, and the member lookup is a
+        // ⚠ First, from memory: a credential no newer than the value held changes nothing, and the device lookup is a
         // database read on every credentialed write.
         val known = registry.latest(ownerId)
         if (known != null && known >= issuedAtMs) return
-        if (isMemberDevice(ownerId, deviceId)) return
+        if (!isOwnDevice(ownerId, deviceId)) return
         registry.raise(ownerId, issuedAtMs)
     }
 }

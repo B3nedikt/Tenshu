@@ -346,8 +346,8 @@ struct SmartGridScreen: View {
             .navigationTitle(person.header == nil ? title : "")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                // ⚠⚠ Always offered on a person, and never "Rename": naming is ADDITIVE, so on a named
-                // card it adds a SECOND person (`PersonPageCopy`). ⚠ Absent, not inert, elsewhere.
+                // ⚠⚠ Two actions on a named person: naming is ADDITIVE, so there it adds a SECOND person,
+                // and only Rename replaces the name (`PersonPageCopy`). ⚠ Absent, not inert, elsewhere.
                 if renameId != nil {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button(PhotosWords.say(PersonPageCopy.shared.RENAME)) {

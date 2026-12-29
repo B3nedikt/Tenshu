@@ -43,6 +43,8 @@ class AccountClosureDelivery(
      */
     private val holdingRealm: suspend (realmId: String, block: suspend (release: (nowMs: Long) -> Unit) -> Reply?) -> Reply? =
         { realmId, block -> block { nowMs -> onSharedRealmErased(realmId, nowMs) } },
+    /** Which records a sweep delivers: [AccountClosureMinter.mintAll] for the relay. */
+    private val mint: (nowMs: Long) -> List<AccountClosureMinter.MintedClosure> = minter::mintAll,
     /**
      * Post one record; return the relay's reply, or `null` if no response came back (network
      * fault). Must not throw for a network fault — a throw is counted as `null` regardless.
@@ -59,9 +61,16 @@ class AccountClosureDelivery(
      * [byStatus] keys each outcome by the relay's HTTP status (`null` = no response), so a sweep that
      * fails can say *how*: a run of `401`s is a signature / key / clock problem that will repeat every
      * sweep, which an `n/m delivered` line would hide as an ordinary outage.
+     *
+     * [held] counts, out of the `202`s, the records the relay keeps for a reason that does not end with the grace
+     * ([HELD_STATUSES]). ⚠⚠ Without it a closure held for good reads as one still waiting out its 30 days.
      */
-    data class Report(val attempted: Int, val byStatus: Map<Int?, Int> = emptyMap()) {
-        /** Records the relay accepted (any 2xx): `202` = within grace, `200` = reclaimed. */
+    data class Report(
+        val attempted: Int,
+        val byStatus: Map<Int?, Int> = emptyMap(),
+        val held: Map<String, Int> = emptyMap(),
+    ) {
+        /** Records the relay accepted (any 2xx): `202` = within grace or [held], `200` = reclaimed. */
         val delivered: Int get() = byStatus.entries.sumOf { (status, n) -> if (status.isSuccess()) n else 0 }
 
         /** e.g. `2 delivered (1×202 within grace, 1×200 reclaimed), 1 failed (1×401)`. */
@@ -77,14 +86,15 @@ class AccountClosureDelivery(
         }
 
         private fun Map<Int?, Int>.render(): String =
-            entries.sortedWith(compareBy(nullsLast()) { it.key }).joinToString(", ") { (status, n) ->
-                "$n×" + when (status) {
-                    null -> "no response"
-                    202 -> "202 within grace"
-                    200 -> "200 reclaimed"
-                    else -> "$status"
+            entries.sortedWith(compareBy(nullsLast()) { it.key }).flatMap { (status, n) ->
+                when (status) {
+                    null -> listOf("$n×no response")
+                    202 -> listOfNotNull((n - held.values.sum()).takeIf { it > 0 }?.let { "$it×202 within grace" }) +
+                        held.toSortedMap().map { (reason, count) -> "$count×202 $reason" }
+                    200 -> listOf("$n×200 reclaimed")
+                    else -> listOf("$n×$status")
                 }
-            }
+            }.joinToString(", ")
 
         private companion object {
             fun Int?.isSuccess(): Boolean = this != null && this in 200..299
@@ -98,8 +108,9 @@ class AccountClosureDelivery(
      * unreachable relay would otherwise starve whichever owner happened to sort first.
      */
     suspend fun deliverOnce(nowMs: Long): Report {
-        val records = minter.mintAll(nowMs)
+        val records = mint(nowMs)
         val byStatus = mutableMapOf<Int?, Int>()
+        val held = mutableMapOf<String, Int>()
         var skipped = 0
         for (record in records) {
             var notDue = false
@@ -127,8 +138,12 @@ class AccountClosureDelivery(
             }
             val status = reply?.status
             byStatus[status] = (byStatus[status] ?: 0) + 1
+            if (status == 202) {
+                HELD_STATUSES.firstOrNull { reply.body.contains("\"status\":\"$it\"") }
+                    ?.let { held[it] = (held[it] ?: 0) + 1 }
+            }
         }
-        return Report(attempted = records.size - skipped, byStatus = byStatus)
+        return Report(attempted = records.size - skipped, byStatus = byStatus, held = held)
     }
 
     /**
@@ -163,6 +178,25 @@ class AccountClosureDelivery(
     }
 
     companion object {
+        /**
+         * Closure records to the **mail server**, which tombstones the closed account's address so nobody else
+         * ever gets it (`mail-private-email-service.md` §3.10 *M1b-3 as built*): [AccountClosureMinter.mintForMailServer], one
+         * per closed account, contested ones included, each scoped to the mail server. ⚠ Never a shared realm's record,
+         * and never a release: those are the relay's alone.
+         */
+        fun toMailServer(
+            minter: AccountClosureMinter,
+            post: suspend (token: String) -> Reply?,
+        ): AccountClosureDelivery = AccountClosureDelivery(
+            minter = minter,
+            post = post,
+            mint = minter::mintForMailServer,
+            stillDue = { record -> !record.sharedRealm },
+        )
+
+        /** The relay's `202` statuses other than `within_grace`. ⚠ A fixed list: nothing else of a reply is ever logged. */
+        private val HELD_STATUSES = listOf("not_witnessed", "contested_held", "no_master_proof")
+
         /** How long one post may hold a shared realm's lock. */
         private const val POST_TIMEOUT_MS = 30_000L
 

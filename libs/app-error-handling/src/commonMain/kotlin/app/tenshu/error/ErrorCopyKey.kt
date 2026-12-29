@@ -55,6 +55,12 @@ data class ErrorCopyKey(val value: String) {
         val UNEXPECTED: ErrorCopyKey = ErrorCopyKey("${PREFIX}unexpected")
 
         /**
+         * The key `ServiceHeldError` derives, for an app that knows locally that a service is
+         * held and so never sent the write that would have been refused.
+         */
+        val SERVICE_HELD: ErrorCopyKey = ErrorCopyKey("${PREFIX}service_held")
+
+        /**
          * Control is not running, so the action could not be attempted at all.
          *
          * ⚠ Not derived from a `TError` — there is no error; the app knows locally that the proxy

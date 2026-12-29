@@ -40,7 +40,7 @@ the shipping default has no contacts at all.
 - **No map, so no `MapBearingApp` template** — that include would pull MapLibre and ~40 MB of tile
   archive into an app with nothing to plot.
 - **No app icon yet** (the icon track has not reached Contacts — `:contacts-desktop`'s posture).
-- **The write surfaces the Compose app has and this shell does not**: manual add, import, the
-  invitation sheet and the completion prompt. See §9.9 for why those are a follow-up rather than an
-  omission — each needs a native equivalent of a Compose sheet, and the read surfaces are what
-  prove the runtime.
+- **The invitation sheet and the completion prompt.** Manual add, the field editor, rename, delete
+  and `.vcf` import are here (`ContactsListView`, `ContactDetailView`); inviting is not, so a
+  contact with a key still arrives through sync. ⚠ Whatever the App Store listing shows must be
+  reachable on one fresh device (`docs/how-to/app-store-release.md` §4, guideline 5.6).

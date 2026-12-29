@@ -5,6 +5,7 @@ import app.tenshu.control.data.DesktopSecureStorageDelegate
 import app.tenshu.control.di.buildPlatformProxyModule
 import app.tenshu.control.di.buildProxyModule
 import java.io.File
+import java.util.Properties
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -31,7 +32,11 @@ import org.tenshu.core.common.proxy.JvmFileDatabase
 import org.tenshu.core.common.proxy.ProxyGateway
 import org.tenshu.core.common.proxy.db.ObjectStore
 import org.tenshu.core.common.proxy.db.openSqliteObjectStore
+import org.tenshu.file.proxy.OfflineKeeperReport
+import org.tenshu.sync.proxy.RealmRegistryHolder
+import org.tenshu.sync.proxy.SyncHealthHolder
 import org.tenshu.sync.proxy.SyncManagerImpl
+import org.tenshu.sync.proxy.relayUnreachableForFencing
 import org.tenshu.core.common.schema.migration.StoreSchemaMigrations
 import org.tenshu.core.file.sync.SyncPolicy
 import org.tenshu.core.file.system.OfflineKeeper
@@ -72,9 +77,11 @@ import java.util.concurrent.atomic.AtomicLong
  * the loop is only a JVM *driver* for the keeper (the desktop platform module wires
  * `NoOpPlatformScheduler`, and the in-process `ScheduleDrainLoop`'s keeper item ticks at
  * a fixed 6 h — too coarse for a device whose whole job is the replica). Eviction never
- * runs on the hub: the keeper is download-only by design, `EvictFileBytes` is a
+ * runs on the hub: the keeper evicts nothing that is kept offline, `EvictFileBytes` is a
  * client-invoked op no hub code calls, and the retention-model local-ceiling/LRU slice
- * (P2) is deliberately not wired here.
+ * (P2) is deliberately not wired here. A realm larger than the disk is therefore copied only
+ * in part: the keeper fetches nothing that would leave less than the free-space floor, because
+ * the command journal and the database are on the same disk.
  */
 class HubRuntime private constructor(
     private val koinApp: KoinApplication,
@@ -91,7 +98,10 @@ class HubRuntime private constructor(
     /** Epoch ms this runtime was assembled — the H4 status row's `startedAtEpochMs`. */
     val startedAtEpochMs: Long = System.currentTimeMillis()
 
-    /** Epoch ms of the last completed [runBackupPassNow]; `0` = none yet (H4 status). */
+    /**
+     * Epoch ms of the last [runBackupPassNow] after which the hub held everything; `0` = none yet (H4 status). ⚠⚠ Not of one
+     * that could not: the user reads it as "until then my files are safe at home".
+     */
     @Volatile
     var lastBackupPassAtEpochMs: Long = 0L
         private set
@@ -163,10 +173,12 @@ class HubRuntime private constructor(
      * (b) **Keeper drain**: dispatches the existing `HeadlessSafe` [OfflineKeeper]
      * op by id on the hub's session `SessionContext` — exactly how the
      * `ScheduleDrainLoop` dispatches it, just at the hub's own cadence.
+     *
+     * @return whether the hub holds everything now ([OfflineKeeperReport.complete] and [hasAllRows]).
      */
-    suspend fun runBackupPassNow() {
-        val deviceId = syncManager.currentDeviceId ?: return
-        if (!isPaired()) return
+    suspend fun runBackupPassNow(): Boolean {
+        val deviceId = syncManager.currentDeviceId ?: return false
+        if (!isPaired()) return false
 
         if (!keepEverythingEnsured) {
             val current = client.preferenceService.fileSyncDefaultPolicyOrNull(deviceId)
@@ -183,14 +195,37 @@ class HubRuntime private constructor(
             }
         }
 
+        val startedAtEpochMs = System.currentTimeMillis()
+        val hadAllRows = hasAllRows()
+        val report = koin.get<OfflineKeeperReport>()
+        val before = report.started
         koin.get<ClientRegistry>()
             .getSessionContext(PACKAGE_NAME)
             .executeAsync<Data>(operationId = OfflineKeeper.ID, caller = null, params = null)
 
-        lastBackupPassAtEpochMs = System.currentTimeMillis()
+        val isComplete = hadAllRows && report.complete > before
+        // ⚠ When it started: what arrived meanwhile may not be here.
+        if (isComplete) lastBackupPassAtEpochMs = startedAtEpochMs
         backupPasses.incrementAndGet()
         onBackupPassCompleted?.invoke()
+        return isComplete
     }
+
+    /**
+     * Whether this hub knows of every file there is: a pull that left nothing behind, started after the relay was last out
+     * of reach. ⚠⚠ Holding the content of every file it knows says nothing while a week of new files is still arriving.
+     */
+    private fun hasAllRows(): Boolean {
+        val pulls = koin.get<RealmRegistryHolder>().realmRegistry?.personalPulls ?: return false
+        if (koin.get<SyncHealthHolder>().current().relayUnreachableForFencing()) {
+            pullsWhenOffline = pulls.observe()
+            return false
+        }
+        return pulls.completeSince(pullsWhenOffline)
+    }
+
+    @Volatile
+    private var pullsWhenOffline = NO_PULL_YET
 
     @Volatile
     private var keepEverythingEnsured = false
@@ -225,6 +260,9 @@ class HubRuntime private constructor(
          */
         const val DEFAULT_BACKUP_INTERVAL_MS = 15L * 60 * 1000
 
+        /** Below every number a pull can have, so the first complete one counts. */
+        private const val NO_PULL_YET = -1L
+
         /**
          * Assemble (but do not yet [start]) a hub runtime.
          *
@@ -240,6 +278,7 @@ class HubRuntime private constructor(
             overrides: List<Module> = emptyList(),
         ): HubRuntime {
             dataRoot.mkdirs()
+            val masterKeyStore = openMasterKeyStore(dataRoot)
             val hubModule = module {
                 single(named("platformPackageName")) { PACKAGE_NAME }
                 // ⚠ The lambda parameter is NAMED on purpose. Inside a Koin `single { }` the implicit
@@ -254,13 +293,11 @@ class HubRuntime private constructor(
                     require(interval > 0) { "syncIntervalMs must be > 0, got $interval" }
                     single(named("syncPollingIntervalMs")) { interval }
                 }
+                single { OfflineKeeperReport() }
                 single<SecureStorageDelegate> {
                     DesktopSecureStorageDelegate(
                         storageDir = dataRoot,
-                        masterKeyStore = DesktopMasterKeyStore(
-                            storageDir = dataRoot,
-                            wrappingKeyStore = FileWrappingKeyStore(File(dataRoot, "wrap.key")),
-                        ),
+                        masterKeyStore = masterKeyStore,
                     )
                 }
                 single<ObjectStore> {
@@ -285,7 +322,7 @@ class HubRuntime private constructor(
                 // hub-specific now — desktop Control binds this same `JvmFileDatabase` (2026-08-03)
                 // rather than the in-memory one this override originally replaced, so this is a
                 // last-wins re-root, not a different implementation. See the class KDoc.
-                single<FileDatabase> { JvmFileDatabase(File(dataRoot, "content")) }
+                single<FileDatabase> { JvmFileDatabase(File(dataRoot, "content"), syncBeforeMove = { it.force(true) }) }
             }
             val koinApp = koinApplication {
                 modules(
@@ -294,5 +331,39 @@ class HubRuntime private constructor(
             }
             return HubRuntime(koinApp, dataRoot)
         }
+
+        /**
+         * The hub's keys, or [HubKeysUnusable] and nothing changed on disk.
+         *
+         * ⚠⚠ Never the in-memory store that a desktop without a keyring runs on. A hub has nobody in front of it: started on
+         * keys of its own it would wait for a pairing that nobody expects, while the user believes their backup runs.
+         */
+        private fun openMasterKeyStore(dataRoot: File): DesktopMasterKeyStore {
+            val secrets = File(dataRoot, "secrets.enc")
+            val wrapKey = File(dataRoot, "wrap.key")
+            // ⚠ An empty one is damage too: the store writes it in one step, and it never holds nothing.
+            val isCutOff = secrets.exists() && secrets.length() == 0L
+            // ⚠⚠ So is a missing one once the hub has an identity: its id is written after the key it follows from. The key
+            // file's own rule (a new key where nothing is saved) would make it a device nobody knows.
+            val isGone = !secrets.exists() && File(dataRoot, "local-store.properties").let { file ->
+                // Not readable says nothing about a first start.
+                file.exists() && (!file.canRead() ||
+                    Properties().also { props -> file.inputStream().use(props::load) }.containsKey(SyncManagerImpl.Keys.DEVICE_ID))
+            }
+            val store = if (isCutOff || isGone) null else DesktopMasterKeyStore(dataRoot, FileWrappingKeyStore(wrapKey))
+            return store?.takeIf { it.isPersistent() } ?: throw HubKeysUnusable(
+                if (secrets.exists() || isGone) {
+                    "This hub's keys in ${dataRoot.absolutePath} cannot be opened: ${wrapKey.name} or ${secrets.name} is " +
+                        "damaged, missing, or not readable for this user. Nothing was changed. Restore both files from a " +
+                        "backup. If there is none, move the whole folder aside, start the hub and pair it again."
+                } else {
+                    "This hub cannot write its key to ${wrapKey.absolutePath}. Check that the disk is mounted, has space and " +
+                        "belongs to the user that the hub runs as."
+                },
+            )
+        }
     }
 }
+
+/** The hub must not start: it would be a device that nobody knows. The message is for whoever reads the journal. */
+class HubKeysUnusable(message: String) : IllegalStateException(message)

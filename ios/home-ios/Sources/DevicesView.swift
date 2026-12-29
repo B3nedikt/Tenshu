@@ -19,12 +19,12 @@ struct DevicesView: View {
             if let state = model.state, state.loaded {
                 if state.devices.isEmpty {
                     // ⚠ An honest empty state, not demo rows: this realm has no hub reporting and
-                    // no bridged devices. It says where devices come from, because nothing on
-                    // this phone can add one.
+                    // no bridged devices. It says where devices come from and what this iPhone
+                    // does with them, because nothing on this phone can add one.
                     HomeEmptyState(
                         symbol: "house",
                         title: "No devices yet",
-                        message: "Devices appear here once a Tenshu Hub in your realm reports them. Adding devices from iPhone isn't available yet."
+                        message: "Home shows the devices a Tenshu Hub reports: lights, sensors and the Hub's own storage. A Hub is a home server you set up yourself. Once one has joined your realm through Tenshu Control, its devices appear here, and you can set up automations for them on this iPhone. Devices are paired on the Hub, so there is nothing to add here."
                     )
                 } else {
                     List {
@@ -70,24 +70,24 @@ struct DeviceRow: View {
     }
 
     private var subtitle: String {
-        let room = roomName ?? "Unassigned"
+        let room = roomName ?? String(localized: "Unassigned")
         return "\(room) · \(stateLine)"
     }
 
     private var stateLine: String {
         switch device.state {
         case let connectivity as DeviceStateConnectivity:
-            return connectivity.online ? "Connected" : "Disconnected"
+            return connectivity.online ? String(localized: "Connected") : String(localized: "Disconnected")
         case let light as DeviceStateLight:
-            return light.on ? "On · \(light.brightnessPercent)%" : "Off"
+            return light.on ? String(localized: "On · \(Int(light.brightnessPercent))%") : String(localized: "Off")
         case let storage as DeviceStateStorage:
             let free = HomeModelKt.formatByteSize(bytes: storage.freeBytes)
             let total = HomeModelKt.formatByteSize(bytes: storage.totalBytes)
-            return "\(free) free of \(total)"
+            return String(localized: "\(free) free of \(total)")
         case let thermostat as DeviceStateThermostat:
             let current = HomeModelKt.formatDeciC(deciC: thermostat.currentDeciC)
             let target = HomeModelKt.formatDeciC(deciC: thermostat.targetDeciC)
-            return "\(current) · set to \(target)"
+            return String(localized: "\(current) · set to \(target)")
         case let sensor as DeviceStateSensorReading:
             return sensor.summary
         default:

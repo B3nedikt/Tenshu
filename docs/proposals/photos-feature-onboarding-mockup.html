@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Photos first-run setup: mockups</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{--bg:#f4f4f2;--card:#fff;--soft:#fafafa;--line:rgba(0,0,0,.1);--text:#1a1a1a;--muted:#666;--accent:#1a73e8;--accent-bg:#e8f0fe;--neutral:#ececec;--off:#c9c9c9}
+@media (prefers-color-scheme:dark){:root{--bg:#121212;--card:#1f1f1f;--soft:#191919;--line:rgba(255,255,255,.12);--text:#eee;--muted:#a0a0a0;--accent:#8ab4f8;--accent-bg:#1e2a3d;--neutral:#2a2a2a;--off:#555}}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,sans-serif}
+main{display:flex;flex-wrap:wrap;gap:24px;justify-content:center;padding:24px}
+.lbl{font-size:12px;color:var(--muted);text-align:center;margin:0 0 6px}
+.ph{width:300px;border:1px solid var(--line);border-radius:28px;background:var(--card);padding:14px 14px 18px;font-size:13px}
+.ios{background:var(--bg)}
+.row{display:flex;align-items:center;gap:10px;padding:9px 0}
+.row .t{flex:1;min-width:0}.row .t b{font-weight:500;display:block}.row .t span{color:var(--muted);font-size:11.5px}
+.sw{width:36px;height:20px;border-radius:10px;background:var(--off);position:relative;flex:none;cursor:pointer;border:none;padding:0}
+.sw::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;transition:left .15s}
+.sw.on{background:var(--accent)}.sw.on::after{left:18px}.ios .sw.on{background:#34C759}
+.grp{background:var(--card);border-radius:10px;padding:0 12px;border:1px solid var(--line)}
+.grp .row+.row{border-top:1px solid var(--line)}
+.cap{font-size:11px;color:var(--muted);margin:12px 4px 4px}
+.ic{width:20px;text-align:center;color:var(--muted);flex:none}
+.btn{border:none;background:none;color:var(--accent);font:inherit;cursor:pointer}
+.fill{background:var(--accent);color:#fff;border-radius:20px;padding:8px 18px}
+.strip{border-radius:12px;padding:10px 12px;margin-bottom:8px}
+.bar{height:4px;background:var(--card);border-radius:2px;margin:8px 0}.bar i{display:block;height:4px;border-radius:2px}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:3px}.grid div{aspect-ratio:1;background:var(--neutral)}
+</style>
+</head>
+<body>
+<main>
+
+<div>
+<p class="lbl">Android: full-screen sheet</p>
+<div class="ph" data-p>
+<div style="font-size:20px;margin:6px 4px 2px">Set up Photos</div>
+<div style="color:var(--muted);font-size:12px;margin:0 4px 6px">Everything runs on this phone. You can change it later in Settings.</div>
+<div class="cap">Back up</div>
+<div style="padding:0 4px">
+<div class="row"><span class="ic">☁</span><div class="t"><b>Back up this phone's photos</b><span>End-to-end encrypted</span></div><button class="sw" data-k="bk" aria-label="Back up"></button></div>
+<div class="row"><span class="ic">▶</span><div class="t"><b>Videos too</b></div><button class="sw" data-k="vid" aria-label="Videos too"></button></div>
+</div>
+<div class="cap">Find your photos</div>
+<div style="padding:0 4px">
+<div class="row"><span class="ic">⌕</span><div class="t"><b>By what's in them</b><span>"beach", "red car" · 380 MB</span></div><button class="sw" data-mb="380" aria-label="By what's in them"></button></div>
+<div class="row"><span class="ic">Aa</span><div class="t"><b>By the words in them</b><span>Text in photos and file captions. Also makes Drive documents searchable · 14 MB</span></div><button class="sw" data-mb="14" aria-label="By the words in them"></button></div>
+<div class="row"><span class="ic">☺</span><div class="t"><b>People</b><span>Face data stays on this phone; only names sync. Off deletes it · 100 MB</span></div><button class="sw" data-mb="100" aria-label="People"></button></div>
+</div>
+<div style="border-top:1px solid var(--line);margin-top:8px;padding:4px 4px 0">
+<div class="row"><span class="ic">▲</span><div class="t"><b>Also use mobile data</b><span class="tot"></span></div><button class="sw" data-k="cell" aria-label="Also use mobile data"></button></div>
+</div>
+<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px"><button class="btn">Skip</button><button class="btn fill">Continue</button></div>
+</div>
+</div>
+
+<div>
+<p class="lbl">iOS: inset grouped list</p>
+<div class="ph ios" data-p>
+<div style="font-size:20px;font-weight:600;text-align:center;margin-top:6px">Set up Photos</div>
+<div style="color:var(--muted);font-size:12px;text-align:center;margin:2px 10px 4px">Everything runs on this iPhone.</div>
+<div class="cap">BACK UP</div>
+<div class="grp">
+<div class="row"><div class="t"><b>Back up this iPhone's photos</b></div><button class="sw" data-k="bk" aria-label="Back up"></button></div>
+<div class="row"><div class="t"><b>Videos too</b></div><button class="sw" data-k="vid" aria-label="Videos too"></button></div>
+</div>
+<div class="cap">FIND YOUR PHOTOS</div>
+<div class="grp">
+<div class="row"><div class="t"><b>By what's in them</b><span>740 MB</span></div><button class="sw" data-mb="740" aria-label="By what's in them"></button></div>
+<div class="row"><div class="t"><b>By the words in them</b><span>No download · also Drive documents</span></div><button class="sw" data-mb="0" aria-label="By the words in them"></button></div>
+<div class="row"><div class="t"><b>People</b><span>Face data stays here · 130 MB</span></div><button class="sw" data-mb="130" aria-label="People"></button></div>
+</div>
+<div class="grp" style="margin-top:12px"><div class="row"><div class="t"><b>Use mobile data</b></div><button class="sw" data-k="cell" aria-label="Use mobile data"></button></div></div>
+<div class="cap tot" style="margin-bottom:10px"></div>
+<button class="btn fill" style="width:100%;border-radius:12px;height:40px">Continue</button>
+<div style="text-align:center;margin-top:8px"><button class="btn">Not now</button></div>
+</div>
+</div>
+
+<div>
+<p class="lbl">Afterwards: the strip above the feed</p>
+<div class="ph">
+<div style="display:flex;justify-content:space-between;margin:0 4px 8px"><span style="font-size:18px">Photos</span><span style="color:var(--muted)">⌕ ⚙</span></div>
+<div class="strip" style="background:var(--accent-bg);color:var(--accent)">
+<div style="display:flex;gap:8px"><b style="font-weight:500;flex:1">Getting search ready</b><span>Waiting for Wi-Fi</span></div>
+<div class="bar"><i style="width:32%;background:var(--accent)"></i></div>
+<div style="font-size:11.5px">120 of 380 MB · <u>Use mobile data</u></div>
+</div>
+<div class="strip" style="background:var(--neutral)">
+<div style="display:flex;gap:8px"><b style="font-weight:500;flex:1">Finding people</b><span style="color:var(--accent)">Pause</span></div>
+<div class="bar"><i style="width:15%;background:var(--muted)"></i></div>
+<div style="font-size:11.5px;color:var(--muted)">1,240 of 8,500 photos · faster while charging</div>
+</div>
+<div class="grid"><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div></div>
+</div>
+</div>
+
+</main>
+<script>
+document.querySelectorAll('[data-p]').forEach(p=>{
+  const q=k=>p.querySelector('.sw[data-k='+k+']');
+  const upd=()=>{let mb=0;p.querySelectorAll('.sw.on[data-mb]').forEach(s=>mb+=+s.dataset.mb);
+    p.querySelector('.tot').textContent=mb===0?'Nothing to download':mb+' MB to download, '+(q('cell').classList.contains('on')?'starts now':'waits for Wi-Fi');};
+  p.querySelectorAll('.sw').forEach(s=>s.onclick=()=>{s.classList.toggle('on');
+    if(s===q('vid')&&s.classList.contains('on'))q('bk').classList.add('on');
+    if(s===q('bk')&&!s.classList.contains('on'))q('vid').classList.remove('on');upd();});
+  upd();});
+</script>
+</body>
+</html>

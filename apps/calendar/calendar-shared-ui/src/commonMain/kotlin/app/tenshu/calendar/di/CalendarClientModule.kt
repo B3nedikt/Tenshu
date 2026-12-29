@@ -1,7 +1,9 @@
 package app.tenshu.calendar.di
 
+import org.tenshu.calendar.CalendarService
 import app.tenshu.reachability.MutableSchemaSkewSource
 import org.tenshu.sync.client.runtimeIdentity
+import org.tenshu.sync.client.heldServices
 import org.tenshu.sync.client.schemaFence
 import org.tenshu.sync.client.syncService
 import org.tenshu.sync.fencedServices
@@ -130,6 +132,11 @@ val calendarClientModule = module {
             )
             get<MutableSchemaSkewSource>().bindFence(
                 client.syncService.schemaFence().map { it?.fencedServices() ?: emptyList() },
+                get<CoroutineScope>(),
+            )
+            get<MutableSchemaSkewSource>().bindHold(
+                // The services this app's banner speaks for, not every one it reads.
+                client.syncService.heldServices(listOf(CalendarService.ID)),
                 get<CoroutineScope>(),
             )
         }

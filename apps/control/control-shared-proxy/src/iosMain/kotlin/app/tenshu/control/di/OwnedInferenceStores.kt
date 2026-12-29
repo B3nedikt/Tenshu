@@ -32,6 +32,8 @@ import org.tenshu.inference.proxy.RealmReading
 import org.tenshu.inference.proxy.InferenceStoreCustody
 import org.tenshu.inference.proxy.InferenceStoreGate
 import org.tenshu.inference.proxy.MediaIndexRunner
+import org.tenshu.inference.proxy.DocumentPassRunner
+import org.tenshu.inference.proxy.TextIndex
 import org.tenshu.inference.proxy.catalog.FileModelIndexStorage
 import org.tenshu.inference.proxy.catalog.ModelIndexStorage
 import org.tenshu.inference.proxy.catalog.ModelStore
@@ -99,7 +101,16 @@ fun ownedInferenceStoresModule(
             files = get(named(INFERENCE_FILE_DATABASE)),
             embeddings = get(),
             faces = get(),
-            cancelPass = { get<MediaIndexRunner>().cancelRunningPass() },
+            // ⚠⚠ Both passes (`photos-ios-text-search.md` PTS-D3): a realm change a search finds must
+            // stop the document pass before the index is cleared under it. Unbound where no index is.
+            cancelPass = {
+                get<MediaIndexRunner>().cancelRunningPass()
+                if (getOrNull<TextIndex>() != null) get<DocumentPassRunner>().cancelRunningPass()
+            },
+            // ⚠ A model's arrival clears the vectors alone: the document pass and its index stay.
+            cancelVectorPass = { get<MediaIndexRunner>().cancelRunningPass() },
+            // Photos' text index (`photosTextIndexModule`), where installed: the realm's words, cleared with it.
+            textIndex = getOrNull(),
             // IN-D6a: the arrived paths are the realm's too, cleared with its stores.
             arrivals = getOrNull(),
             // Pets: keyed by path like the face templates, so they leave with the realm too.
@@ -373,7 +384,13 @@ object OwnedInferenceStores {
      */
     fun writerStopper(koin: Koin): suspend () -> Unit {
         val runner: MediaIndexRunner? = runCatching { koin.getOrNull<MediaIndexRunner>() }.getOrNull()
+        // The document pass writes the text index under the same root (PTS-D3), where one is bound.
+        val documents: DocumentPassRunner? = runCatching {
+            if (koin.getOrNull<TextIndex>() != null) koin.getOrNull<DocumentPassRunner>() else null
+        }.getOrNull()
         return {
+            runCatching { documents?.cancelRunningPass() }
+                .onFailure { println("OwnedInferenceStores -> stopping the document pass failed: $it") }
             // ⚠⚠ (B.16 (249)) Every pass's end, whoever cancelled it: the graph's own unload
             // (`AiReadiness.stopServing`) may claim the pass first, and a bare cancel would then
             // find nothing and return while that pass still writes.
@@ -413,7 +430,9 @@ object OwnedInferenceStores {
                 IosFileDatabase(root),
                 // ⚠ IN-D6a's arrived paths too: names of the realm's photographs.
                 // ⚠ And where the log was last read: no path, but this realm's.
-                listOf(INFERENCE_EMBEDDINGS_PATH, INFERENCE_FACES_PATH, INFERENCE_PETS_PATH, INFERENCE_ARRIVALS_PATH) + app.tenshu.control.inference.ARRIVALS_CURSOR_PATH,
+                listOf(INFERENCE_EMBEDDINGS_PATH, INFERENCE_FACES_PATH, INFERENCE_PETS_PATH, INFERENCE_ARRIVALS_PATH) + app.tenshu.control.inference.ARRIVALS_CURSOR_PATH +
+                    // ⚠ Photos' text index (PTS-D1), the words in its photos.
+                    OwnedTextIndex.indexFiles,
             )
         }
     }.onFailure { println("OwnedInferenceStores -> relinquish failed, the next check clears: $it") }.isSuccess

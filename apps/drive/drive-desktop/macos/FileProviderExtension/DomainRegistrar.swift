@@ -67,6 +67,9 @@ struct DomainRegistrar {
                     Thread.sleep(forTimeInterval: 1)
                 }
                 report(failure, action: "signal reachable for", quietOnSuccess: true)
+                // Items held back because the realm was full get one more try per launch:
+                // room made on another device reaches nothing else. Best effort.
+                _ = wait { manager.signalErrorResolved(NSFileProviderError(.insufficientQuota), completionHandler: $0) }
             }
         case "remove":
             for existing in existingDomains() {

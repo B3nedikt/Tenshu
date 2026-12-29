@@ -321,6 +321,9 @@ iOS route-1 is the most exposed platform, because `DriveLocalRuntime.install()` 
 Files screen come up in the same breath; Android reaches Control over Binder, which is
 usually up before Drive's first listing. Nothing about the race is iOS-specific, though.
 
+⚠ Superseded in part: `DeviceIdentity` is in `:app-ingest`, caches nothing, and reads are built on
+`observe`/`ids`, since a new pairing changes the id (`photos-feature-onboarding.md` §24).
+
 **Fix:** `DeviceIdentity` (`:drive-shared-logic`, `app.tenshu.drive.data`) — a small
 retry-and-cache resolver. `await()` suspends until the id lands (100 ms → 2 s backoff,
 cancellation is the exit); `awaitOrNull(timeoutMs)` bounds it for writes so a user gesture

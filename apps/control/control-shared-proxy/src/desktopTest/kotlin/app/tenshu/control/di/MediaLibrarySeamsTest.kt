@@ -292,6 +292,21 @@ class MediaLibrarySeamsTest {
         assertFalse(searchError is SemanticSearchUnavailable, "not a named refusal either: $searchError")
     }
 
+    /**
+     * ⚠⚠ A camera raw is walked like any photograph but never handed over as its original: the index pass
+     * reads its preview instead (`desktop-windows-port.md` §3.13) — `javax.imageio` would read the raw's IFD 0
+     * stamp as the photograph.
+     */
+    @Test
+    fun aCameraRawIsIndexedFromItsPreviewNeverItsOriginal() = runTest {
+        val device = Device(this)
+        device.seed("a1.jpg" to "anna", "DSC_0001.NEF" to "raw")
+        val media = device.source.walk(device.control).media.associateBy { it.filePath }
+        assertEquals(setOf("/photos/a1.jpg", "/photos/DSC_0001.NEF"), media.keys, "a raw is a photograph to walk")
+        assertNotNull(media.getValue("/photos/a1.jpg").bytes(), "a JPEG's original is read")
+        assertEquals(null, media.getValue("/photos/DSC_0001.NEF").bytes(), "a raw's original never is")
+    }
+
     // ---- B1 through the production source ------------------------------------------------------
 
     @Test

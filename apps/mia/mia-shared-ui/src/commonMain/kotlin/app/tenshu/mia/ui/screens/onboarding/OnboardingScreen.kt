@@ -1,6 +1,11 @@
 package app.tenshu.mia.ui.screens.onboarding
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -67,7 +72,8 @@ fun OnboardingScreen(viewModel: OnboardingViewModel) {
     // was invisible everywhere else.
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(
-            modifier = Modifier.fillMaxSize().padding(32.dp),
+            // It draws edge to edge with no scaffold of its own, so the bars and the cutout are its to clear.
+            modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = 32.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
@@ -78,7 +84,7 @@ fun OnboardingScreen(viewModel: OnboardingViewModel) {
                 }
             }
             Column(
-                modifier = Modifier.weight(1f).fillMaxWidth(),
+                modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
@@ -89,7 +95,11 @@ fun OnboardingScreen(viewModel: OnboardingViewModel) {
                     tint = MaterialTheme.colorScheme.primary,
                 )
                 Spacer(Modifier.height(24.dp))
-                Text(stepTitle(state.step), style = MaterialTheme.typography.headlineMedium)
+                Text(
+                    stepTitle(state.step),
+                    style = MaterialTheme.typography.headlineMedium,
+                    textAlign = TextAlign.Center,
+                )
                 Spacer(Modifier.height(12.dp))
                 Text(
                     stepBody(state.step),

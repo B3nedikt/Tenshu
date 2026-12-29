@@ -54,6 +54,27 @@
         <string>$(PRODUCT_MODULE_NAME).TenshuFileProviderExtension</string>
         <key>NSExtensionFileProviderSupportsEnumeration</key>
         <true/>
+        <!-- Keep Downloaded and its undo (proposal §5c). Each rule reads the `tenshuKept` the item
+             reports in `userInfo` (TenshuFileProviderItem.swift): "no" can be kept, "self" was chosen. -->
+        <key>NSExtensionFileProviderActions</key>
+        <array>
+            <dict>
+                <key>NSExtensionFileProviderActionIdentifier</key>
+                <string>app.tenshu.drive.keep-downloaded</string>
+                <key>NSExtensionFileProviderActionName</key>
+                <string>Keep Downloaded</string>
+                <key>NSExtensionFileProviderActionActivationRule</key>
+                <string>SUBQUERY(fileproviderItems, $item, $item.userInfo.tenshuKept == "no").@count &gt; 0</string>
+            </dict>
+            <dict>
+                <key>NSExtensionFileProviderActionIdentifier</key>
+                <string>app.tenshu.drive.stop-keeping-downloaded</string>
+                <key>NSExtensionFileProviderActionName</key>
+                <string>Stop Keeping Downloaded</string>
+                <key>NSExtensionFileProviderActionActivationRule</key>
+                <string>SUBQUERY(fileproviderItems, $item, $item.userInfo.tenshuKept == "self").@count &gt; 0</string>
+            </dict>
+        </array>
         <key>NSExtensionFileProviderDocumentGroup</key>
         <string>$(DEVELOPMENT_TEAM).app.tenshu.shared</string>
     </dict>

@@ -92,11 +92,18 @@ Every `CONTENT_SWEEP_INTERVAL_MS`, per owner, in `dry_run` or `armed`:
 
 `armed`: the owner's charged bytes = all `content_blob` bytes − bytes of refs that belong only to content
 in `content_unreferenced` or queued in `content_free_queue`. A ref shared with live content stays charged.
-`/sync/usage` reports the charged figure, plus `heldBytes` (the excluded part) for diagnostics.
+`/sync/usage` reports the charged figure, plus `heldBytes` for diagnostics.
+⚠⚠ At most **one quota's worth** of held bytes is left out (2026-12-15, threat model T-R-18 (3)): held content is live
+again the moment a push names it, so without the cap an owner could store any multiple of the quota by dropping and
+re-pushing edges.
 
 ### 1.5 Observability
 
-- One log line per sweep per owner (mode, candidates, freed, NOT_FREED, drained bytes).
+- One log line per sweep per owner (mode, candidates, freed, NOT_FREED, drained bytes). ⚠ Since 2026-12-15 a run
+  takes each owner's expired content **in turn** rather than the oldest relay-wide, and an owner whose drain throws
+  is logged, counted (`failedDrains`) and tried again next run, after everyone else, instead of ending it. Two such
+  owners in a row do end the draining: the blob store is down, and each try holds the database lock (`skippedDrains`;
+  threat model T-R-16 (i), (k)).
 - `GET /ops/content-sweep/status` (operator token): mode, T, last run, totals. Read-only.
 
 ## 2. Gates before switching to `armed` (§10.7, restated)

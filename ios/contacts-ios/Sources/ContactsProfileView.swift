@@ -24,7 +24,7 @@ struct ContactsProfileView: View {
                     }
                     .font(.footnote)
                 }
-                Text("This is the name people see when you invite them.")
+                Text("This is the name people see when you connect with them.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

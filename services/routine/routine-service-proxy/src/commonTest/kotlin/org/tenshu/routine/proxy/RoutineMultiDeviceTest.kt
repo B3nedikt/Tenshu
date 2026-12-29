@@ -17,8 +17,10 @@ import org.tenshu.home.device.common.homeDeviceServiceCommonModule
 import org.tenshu.routine.Routine
 import org.tenshu.routine.RoutineRun
 import org.tenshu.routine.RoutineService
+import org.tenshu.routine.common.engine.Admission
 import org.tenshu.routine.common.engine.CapabilityTier
 import org.tenshu.routine.common.engine.DefaultSafetyGate
+import org.tenshu.routine.common.engine.Firing
 import org.tenshu.routine.common.engine.FiringIds
 import org.tenshu.routine.common.engine.RosterDevice
 import org.tenshu.routine.common.program.Action
@@ -58,20 +60,23 @@ class RoutineMultiDeviceTest {
     }
 
     private fun engineFor(
-        me: String,
+        me: String?,
         roster: List<RosterDevice>,
         gate: DefaultSafetyGate = DefaultSafetyGate(),
+        synced: () -> Long? = { now },
+        clock: () -> Long = { now },
     ) = RoutineEngine(
         sessionContext = proxy.sessionContext,
         implementationFactory = OperationImplementationFactory { null },
-        nowEpochMs = { now },
+        nowEpochMs = clock,
         thisDeviceId = { me },
         roster = { roster },
+        lastSyncedAtEpochMs = synced,
         safetyGate = gate,
     )
 
     /** A routine that fires at 06:00 Berlin every day. */
-    private fun dailyRoutine(routineId: String = "r1") {
+    private fun dailyRoutine(routineId: String = "r1", updatedAt: Long = now) {
         val encoded = codec.encode(
             RoutineProgram(
                 trigger = Trigger.TimeOfDay(minuteOfDay = 6 * 60),
@@ -93,7 +98,7 @@ class RoutineMultiDeviceTest {
                     name = "Morning light",
                     timeZoneId = "Europe/Berlin",
                     createdAtEpochMs = now,
-                    updatedAtEpochMs = now,
+                    updatedAtEpochMs = updatedAt,
                     programJson = encoded.programJson,
                     programVersion = encoded.programVersion,
                 ),
@@ -294,5 +299,159 @@ class RoutineMultiDeviceTest {
             FiringIds.scheduled("r1", row.triggerInstantEpochMs.get()),
             row.firingId.get(),
         )
+    }
+
+    /** ⚠⚠ An alarm that starts a closed app: the hub may have done it, or the user deleted the routine hours ago. */
+    @Test
+    fun a_substitute_that_has_not_heard_since_does_nothing() {
+        dailyRoutine()
+        atSixAm()
+        val lastNight = now - 8 * 60 * 60 * 1000
+        now += DefaultSafetyGate.GRACE_MS + 1_000
+
+        // The last one: this device's clock was two hours ahead when it synced.
+        for (synced in listOf(null, lastNight, now + 2 * 60 * 60 * 1000)) {
+            val results = engineFor("desktop-1", listOf(hub, desktop), synced = { synced }).evaluateDue()
+            assertEquals(listOf<FiringResult>(FiringResult.AwaitingSync), results)
+        }
+        assertEquals(emptyList(), runs())
+    }
+
+    @Test
+    fun an_executor_that_wakes_late_hears_the_others_first() {
+        dailyRoutine()
+        atSixAm()
+        now += 10 * 60_000
+
+        val before = engineFor("hub-1", listOf(hub, desktop), synced = { null }).evaluateDue()
+        assertEquals(listOf<FiringResult>(FiringResult.AwaitingSync), before)
+        assertTrue(engineFor("hub-1", listOf(hub, desktop)).evaluateDue().single() is FiringResult.Ran)
+    }
+
+    /** ⚠⚠ It would be written over the hub's "ran", which may still be on its way. */
+    @Test
+    fun only_the_executor_records_a_missed_firing() {
+        dailyRoutine()
+        atSixAm()
+        now += 60 * 60 * 1000
+
+        assertTrue(engineFor("desktop-1", listOf(hub, desktop)).evaluateDue().single() is FiringResult.StoodDown)
+        assertEquals(emptyList(), runs())
+        engineFor("hub-1", listOf(hub, desktop)).evaluateDue()
+        assertEquals(listOf(RoutineRun.STATE_MISSED), runs().map { it.state.get() })
+    }
+
+    /** ⚠⚠ Whoever shares a folder with the user must not be able to switch their lights. */
+    @Test
+    fun a_routine_from_a_shared_realm_is_never_run() {
+        dailyRoutine(routineId = "someone-elses-realm::r1")
+        atSixAm()
+
+        assertEquals(emptyList(), engineFor("hub-1", listOf(hub)).evaluateDue())
+    }
+
+    /** ⚠ Written by a device whose clock is ahead. */
+    @Test
+    fun an_edit_dated_in_the_future_does_not_hold_the_routine_back() {
+        dailyRoutine(updatedAt = now + 30 * DAY_MS)
+        atSixAm()
+
+        assertTrue(engineFor("hub-1", listOf(hub)).evaluateDue().single() is FiringResult.Ran)
+    }
+
+    /** ⚠ Two clocks are never quite the same, and the routine was meant for tomorrow. */
+    @Test
+    fun a_routine_saved_after_its_time_by_a_clock_slightly_ahead_waits_for_tomorrow() {
+        atSixAm()
+        now += 5 * 60_000
+        dailyRoutine(updatedAt = now + 3_000)
+
+        assertEquals(emptyList(), engineFor("hub-1", listOf(hub)).evaluateDue())
+    }
+
+    /** ⚠⚠ The clock moves on while the engine works. What falls due in between must not be taken for tomorrow's. */
+    @Test
+    fun a_firing_that_falls_due_during_an_evaluation_is_looked_at_again_at_once() {
+        dailyRoutine()
+        atSixAm()
+        val sixAm = now
+        now -= 2
+        val engine = engineFor("hub-1", listOf(hub), clock = { now.also { now += 5 } })
+
+        assertEquals(emptyList(), engine.evaluateDue())
+        assertEquals(sixAm, engine.nextLookAt)
+        assertTrue(engine.evaluateDue().single() is FiringResult.Ran)
+    }
+
+    /** ⚠⚠ The receipt arrives between the question for it and the answer "missed". */
+    @Test
+    fun a_missed_firing_is_not_written_over_a_receipt_that_just_arrived() {
+        dailyRoutine()
+        atSixAm()
+        val sixAm = now
+        now += 60 * 60 * 1000
+
+        val engine = engineFor("hub-1", listOf(hub, desktop), synced = { receiptArrives(sixAm); now })
+        assertTrue(engine.evaluateDue().single() is FiringResult.StoodDown)
+        assertEquals(listOf(RoutineRun.STATE_RAN), runs().map { it.state.get() })
+    }
+
+    @Test
+    fun a_refused_firing_is_not_written_over_a_receipt_that_just_arrived() {
+        dailyRoutine()
+        atSixAm()
+        val gate = DefaultSafetyGate()
+        var n = 0
+        while (gate.admit(Firing("f${n++}", "r1", now, "f", depth = 0, chain = listOf("r1"), wasFallback = false), now) is Admission.Admit) Unit
+
+        val engine = engineFor("hub-1", listOf(hub, desktop), gate, synced = { receiptArrives(now); now })
+        assertTrue(engine.evaluateDue().single() is FiringResult.StoodDown)
+        assertEquals(listOf(RoutineRun.STATE_RAN), runs().map { it.state.get() })
+    }
+
+    private fun receiptArrives(firedAt: Long) {
+        val firingId = FiringIds.scheduled("r1", firedAt)
+        if (runs().isEmpty()) proxy.sessionContext.saveData(
+            RoutineRun.create(
+                context = proxy.tContext, firingId = firingId, routineId = "r1", triggerInstantEpochMs = firedAt,
+                executorDeviceId = "desktop-1", claimedAtEpochMs = firedAt, finishedAtEpochMs = firedAt, state = RoutineRun.STATE_RAN,
+                wasFallback = true, chainRootFiringId = firingId, depth = 0, conditionCitations = "", actionOutcomes = "", coalescedCount = 0,
+            ),
+        )
+    }
+
+    /** ⚠⚠ Right after a start: whose turn it is cannot be told, and the wake was for this very firing. */
+    @Test
+    fun a_device_that_does_not_know_itself_yet_asks_again_until_it_is_too_late() {
+        dailyRoutine()
+        atSixAm()
+        val sixAm = now
+        now -= 60_000
+        assertEquals(sixAm, engineFor(null, listOf(hub, desktop)).nextWake(), "it may be its own turn")
+
+        now = sixAm
+        assertEquals(listOf<FiringResult>(FiringResult.AwaitingSync), engineFor(null, listOf(hub, desktop)).evaluateDue())
+        now = sixAm + 60 * 60 * 1000
+        assertTrue(engineFor(null, listOf(hub, desktop)).evaluateDue().single() is FiringResult.StoodDown)
+        assertEquals(emptyList(), runs())
+    }
+
+    /** ⚠⚠ Another routine's wake inside the grace re-arms too, and must not take the substitute's turn away. */
+    @Test
+    fun aWakeInsideTheGrace_keepsTheSubstitutesTurn() {
+        dailyRoutine()
+        atSixAm()
+        val sixAm = now
+        val desktopEngine = engineFor("desktop-1", listOf(hub, desktop))
+
+        now = sixAm + 30_000
+        assertEquals(sixAm + DefaultSafetyGate.GRACE_MS, desktopEngine.nextWake())
+        now = sixAm + DefaultSafetyGate.GRACE_MS
+        assertEquals(sixAm + DAY_MS + DefaultSafetyGate.GRACE_MS, desktopEngine.nextWake(), "then it is tomorrow's")
+        assertEquals(sixAm + DAY_MS, engineFor("hub-1", listOf(hub, desktop)).nextWake())
+    }
+
+    private companion object {
+        const val DAY_MS = 24L * 60 * 60 * 1000
     }
 }

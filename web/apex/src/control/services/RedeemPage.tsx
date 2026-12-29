@@ -7,6 +7,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { useTranslation } from 'react-i18next'
+import { AFTER_PLAN_PATH } from '../../addDevice/addDevicePath'
 import { usePublisherClient } from './publisherContext'
 
 export function RedeemPage() {
@@ -25,7 +26,7 @@ export function RedeemPage() {
     const result = await client.redeem(code)
     setBusy(false)
     if (result.kind === 'redeemed') {
-      navigate('/control/services', { replace: true })
+      navigate(AFTER_PLAN_PATH, { replace: true })
     } else if (result.kind === 'notSaved') {
       setError(
         t(result.signedIn ? 'services.redeem.notSavedSignedIn' : 'services.redeem.notSavedSignedOut'),

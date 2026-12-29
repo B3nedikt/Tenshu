@@ -1,5 +1,6 @@
 package app.tenshu.control.ui.screens.settings.security
 
+import app.tenshu.ui.chrome.AppSwitchListItem
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,7 +14,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -32,7 +32,6 @@ import app.tenshu.control.shared.resources.security_require_unlock_headline
 import app.tenshu.control.shared.resources.security_require_unlock_support
 import app.tenshu.control.shared.resources.security_require_unlock_unavailable
 import app.tenshu.control.shared.resources.security_title
-import app.tenshu.ui.chrome.AppListItem
 import app.tenshu.ui.chrome.AppTopAppBar
 import app.tenshu.ui.layout.appContentWidth
 import org.jetbrains.compose.resources.stringResource
@@ -111,48 +110,31 @@ fun SecuritySettingsScreenContent(
             ) {
                 // (1) Require unlock — soft app-lock. Only interactive when the
                 // device can actually present a prompt.
-                AppListItem(
+                AppSwitchListItem(
                     headline = stringResource(Res.string.security_require_unlock_headline),
                     supportingText = stringResource(
                         if (uiState.available) Res.string.security_require_unlock_support
                         else Res.string.security_require_unlock_unavailable
                     ),
                     leadingContent = { Icon(Icons.Default.Fingerprint, contentDescription = null) },
-                    trailingContent = {
-                        Switch(
-                            checked = uiState.available && uiState.requireUnlock,
-                            enabled = uiState.available,
-                            onCheckedChange = onRequireUnlockChange,
-                        )
-                    },
-                    onClick = if (uiState.available) {
-                        { onRequireUnlockChange(!uiState.requireUnlock) }
-                    } else null,
+                    checked = uiState.available && uiState.requireUnlock,
+                    enabled = uiState.available,
+                    onCheckedChange = onRequireUnlockChange,
                 )
 
                 // (2) Encrypt on unlock only — hard key gate. Child of "Require
                 // unlock": only tappable when it's on (and the device can prompt).
                 // On ⇒ run passphrase-floor setup; off ⇒ relax to headless.
                 val hardEnabled = uiState.requireUnlock && uiState.available && !uiState.busy
-                AppListItem(
+                AppSwitchListItem(
                     headline = stringResource(Res.string.security_encrypt_on_unlock_headline),
                     supportingText = stringResource(Res.string.security_encrypt_on_unlock_support),
                     leadingContent = { Icon(Icons.Default.Lock, contentDescription = null) },
-                    trailingContent = {
-                        Switch(
-                            checked = uiState.encryptOnUnlock,
-                            enabled = hardEnabled,
-                            onCheckedChange = { on ->
-                                if (on) onEnableEncryptOnUnlock() else onDisableEncryptOnUnlock()
-                            },
-                        )
+                    checked = uiState.encryptOnUnlock,
+                    enabled = hardEnabled,
+                    onCheckedChange = { on ->
+                        if (on) onEnableEncryptOnUnlock() else onDisableEncryptOnUnlock()
                     },
-                    onClick = if (hardEnabled) {
-                        {
-                            if (uiState.encryptOnUnlock) onDisableEncryptOnUnlock()
-                            else onEnableEncryptOnUnlock()
-                        }
-                    } else null,
                 )
             }
         }

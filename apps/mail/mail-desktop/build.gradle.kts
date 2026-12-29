@@ -45,7 +45,7 @@ kotlin {
                 implementation(libs.savedstate)
                 implementation(libs.savedstate.compose)
                 implementation(libs.kotlinx.coroutines.swing)
-                implementation("org.slf4j:slf4j-simple:2.0.19")
+                implementation("org.slf4j:slf4j-simple:2.0.20")
             }
         }
     }
@@ -100,7 +100,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Pkg)
             packageName = "TenshuMail"
-            packageVersion = "1.0.7"
+            packageVersion = "1.0.8"
             macOS {
                 // Pin the CFBundleIdentifier explicitly — the desktop IPC gate
                 // authenticates on the signed identifier, so it must not be left to the

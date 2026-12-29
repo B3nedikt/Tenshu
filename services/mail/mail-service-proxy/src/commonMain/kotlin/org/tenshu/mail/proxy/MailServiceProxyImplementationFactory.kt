@@ -1,6 +1,16 @@
 package org.tenshu.mail.proxy
 
 import org.tenshu.core.common.proxy.executor.OperationImplementation
+import org.tenshu.mail.AddMailAccount
+import org.tenshu.mail.SetMailAccountSending
+import org.tenshu.mail.DiscoverMailServers
+import org.tenshu.mail.MirrorMailAccounts
+import org.tenshu.mail.RemoveMailAccount
+import org.tenshu.mail.proxy.impl.AddMailAccountImplementation
+import org.tenshu.mail.proxy.impl.SetMailAccountSendingImplementation
+import org.tenshu.mail.proxy.impl.DiscoverMailServersImplementation
+import org.tenshu.mail.proxy.impl.MirrorMailAccountsImplementation
+import org.tenshu.mail.proxy.impl.RemoveMailAccountImplementation
 import org.tenshu.mail.AddMailAttachment
 import org.tenshu.mail.DeleteMailMessage
 import org.tenshu.mail.GetMailAttachmentBytes
@@ -14,6 +24,12 @@ import org.tenshu.mail.SaveMailDraft
 import org.tenshu.mail.SendMailMessage
 import org.tenshu.mail.SetMailMessageRead
 import org.tenshu.mail.SyncMail
+import org.tenshu.mail.RegisterMailAddress
+import org.tenshu.mail.ReleaseMailAddress
+import org.tenshu.mail.RotateMailInboxKey
+import org.tenshu.mail.proxy.impl.RotateMailInboxKeyImplementation
+import org.tenshu.mail.proxy.impl.RegisterMailAddressImplementation
+import org.tenshu.mail.proxy.impl.ReleaseMailAddressImplementation
 import org.tenshu.mail.proxy.impl.AddMailAttachmentImplementation
 import org.tenshu.mail.proxy.impl.DeleteMailMessageImplementation
 import org.tenshu.mail.proxy.impl.GetMailAttachmentBytesImplementation
@@ -58,6 +74,9 @@ fun mailServiceProxyImplementationFactory(
     RemoveMailAttachment.ID -> RemoveMailAttachmentImplementation(components)
     PublishMailDraft.ID -> PublishMailDraftImplementation(components)
     ImportMailMessage.ID -> ImportMailMessageImplementation(components)
+    RegisterMailAddress.ID -> RegisterMailAddressImplementation(components)
+    ReleaseMailAddress.ID -> ReleaseMailAddressImplementation(components)
+    RotateMailInboxKey.ID -> RotateMailInboxKeyImplementation(components)
     GetMailAttachmentData.ID -> GetMailAttachmentDataImplementation(components)
     CreateMailLabel.ID -> CreateMailLabelImplementation(components.nowEpochMs)
     UpdateMailLabel.ID -> UpdateMailLabelImplementation(components.nowEpochMs)
@@ -66,6 +85,11 @@ fun mailServiceProxyImplementationFactory(
     ApplyMailLabel.ID -> ApplyMailLabelImplementation(components.nowEpochMs)
     RemoveMailLabel.ID -> RemoveMailLabelImplementation(components.nowEpochMs)
     GetMailAttachmentBytes.ID -> GetMailAttachmentBytesImplementation(components)
+    AddMailAccount.ID -> AddMailAccountImplementation(components)
+    SetMailAccountSending.ID -> SetMailAccountSendingImplementation(components)
+    DiscoverMailServers.ID -> DiscoverMailServersImplementation(components)
+    RemoveMailAccount.ID -> RemoveMailAccountImplementation(components)
+    MirrorMailAccounts.ID -> MirrorMailAccountsImplementation(components)
     else -> null
 }
 

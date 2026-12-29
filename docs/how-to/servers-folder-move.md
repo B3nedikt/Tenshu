@@ -11,6 +11,13 @@ changes nothing on a host: only the first-boot cloud-init and the redeploy scrip
 `/opt/tenshu/repo`, and nothing pulls it on a timer. A host keeps running the old layout until
 someone deploys to it.
 
+⚠⚠ **Neither OVH box has moved yet (checked 2026-12-16).** A command that names `servers/…` fails there with "no such
+file". Where it must not fail, take the compose file from the running container, which works before and after the move:
+
+```bash
+docker inspect -f '{{index .Config.Labels "com.docker.compose.project.config_files"}}' sync-relay-server-relay-1   # commerce: commerce-service-commerce-1, two files
+```
+
 ⚠⚠ **The repository a host pulls must carry the move first.** A box clones `git_repo_url`, which
 defaults to the public export, not this repository. Until the export has the move, the pull in
 `redeploy.sh` / `redeploy-commerce.sh` brings no `servers/` (and a failed pull is ignored,

@@ -179,8 +179,9 @@ Fit shows a notice about Google Fit under **Profile** → **Data sources**, foll
 older Google Fit workouts, import a Google Takeout export.
 :::
 
-Download your Google Fit data from Google Takeout, then go to **Profile** → **Batch import** →
-**Google Takeout**, tap **Import again** and pick the .zip file. You can also pick a single .gpx
+Download your Google Fit data from Google Takeout, then pick the .zip file: on iPhone and iPad under **Profile** →
+**Import a file** → **Choose a file**, on Android under **Profile** → **Batch import** →
+**Google Takeout** → **Import again**. You can also pick a single .gpx
 or .tcx workout file.
 
 ### My other device doesn't show my workouts

@@ -13,6 +13,7 @@ import { useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { Trans, useTranslation } from 'react-i18next'
 import { privacyPolicyUrl, termsOfUseUrl } from '@tenshu/web-tokens/legal'
+import { AFTER_PLAN_PATH } from '../../addDevice/addDevicePath'
 import { usePublisherClient } from './publisherContext'
 import { UNREACHABLE } from './commerceApi'
 import { purchasePath, tierForProductId } from './tiers'
@@ -31,7 +32,7 @@ export function FreeAccountSignupPage() {
   const product = tierForProductId(params.get('product') ?? undefined)?.productId ?? null
   const afterVerify =
     params.get('return') !== 'checkout'
-      ? '/control/services'
+      ? AFTER_PLAN_PATH
       : product !== null
         ? // Signing in on the way to a purchase: carry on to it.
           purchasePath(product, true)

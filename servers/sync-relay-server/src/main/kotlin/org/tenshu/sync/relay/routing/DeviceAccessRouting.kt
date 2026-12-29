@@ -15,6 +15,7 @@ import org.tenshu.sync.relay.auth.DeviceRevocation
 import org.tenshu.sync.relay.auth.DeviceRegistry
 import org.tenshu.sync.relay.logId
 import org.tenshu.sync.relay.mailbox.RealmRegistry
+import org.tenshu.sync.relay.storage.DiskFloor
 
 /**
  * `POST /sync/device-access/revoke` — cut one device's relay access without a `Device` tombstone
@@ -61,6 +62,7 @@ fun Route.configureDeviceAccessRouting(
     knownDevices: DeviceRegistry,
     deviceRevocation: DeviceRevocation,
     ed25519: Ed25519Backend,
+    diskFloor: DiskFloor? = null,
 ) {
     route("/sync/device-access") {
         post("/revoke") {
@@ -118,6 +120,13 @@ fun Route.configureDeviceAccessRouting(
             val message = DeviceAccessRevocation.message(authority, body.ownerId, body.deviceId, authoredAt)
             if (!ed25519.verify(verifyingKey, message, signature)) {
                 call.respond(HttpStatusCode.Unauthorized, "Invalid revocation signature")
+                return@post
+            }
+
+            // A device the relay never had has no access to lose. ⚠⚠ Refused rather than applied and not recorded: the
+            // remover asks again, and a removal nobody wrote down would let that device be admitted later.
+            if (diskFloor?.hasRoomForNewRows() == false && !deviceRevocation.mayRecordOnAFullDisk(body.ownerId, body.deviceId)) {
+                respondUnderDiskFloor(call)
                 return@post
             }
 

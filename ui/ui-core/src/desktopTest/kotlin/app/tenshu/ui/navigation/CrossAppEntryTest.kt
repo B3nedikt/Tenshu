@@ -63,4 +63,32 @@ class CrossAppEntryTest {
         backStack.popOrLeaveApp(null)
         assertEquals(listOf("MomentDetail(m-7)"), backStack)
     }
+
+    @Test
+    fun withARootAPlatformWithNoExitShowsTheRootInsteadOfADeadEnd() {
+        // Desktop Maps has no navigation bar: without this, back off a cross-app place did nothing
+        // and the window stayed on that place until it was restarted.
+        val backStack = mutableListOf("PlaceDetail(p-7)")
+        backStack.popOrLeaveApp(null, root = "Places")
+        assertEquals(listOf("Places"), backStack)
+    }
+
+    @Test
+    fun withARootTheExitStillWinsWhereThePlatformHasOne() {
+        // ⚠⚠ Android: showing the root here would put back the Home screen CO-D11 removed.
+        val backStack = mutableListOf("PlaceDetail(p-7)")
+        var left = 0
+        backStack.popOrLeaveApp({ left++ }, root = "Places")
+        assertEquals(listOf("PlaceDetail(p-7)"), backStack)
+        assertEquals(1, left)
+    }
+
+    @Test
+    fun withARootAnOrdinaryBackStillPopsAndTheRootStaysPut() {
+        val backStack = mutableListOf("Places", "PlaceDetail(p-7)")
+        backStack.popOrLeaveApp(null, root = "Places")
+        assertEquals(listOf("Places"), backStack)
+        backStack.popOrLeaveApp(null, root = "Places")
+        assertEquals(listOf("Places"), backStack, "back at the root is not a reason to rebuild it")
+    }
 }

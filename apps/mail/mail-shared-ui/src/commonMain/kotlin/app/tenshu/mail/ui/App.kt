@@ -142,6 +142,14 @@ private fun ControlBanner(reason: UnreachableReason) {
                     null -> Res.string.mail_fenced_update_unknown
                 }
             )
+            is UnreachableReason.Held -> stringResource(
+                when (reason.update) {
+                    UpdateTarget.CONTROL -> Res.string.mail_held_update_control
+                    UpdateTarget.THIS_APP -> Res.string.mail_held_update_this_app
+                    UpdateTarget.BOTH -> Res.string.mail_held_update_both
+                    null -> Res.string.mail_held_update_unknown
+                }
+            )
             UnreachableReason.Checking -> appControlCheckingLabel()
             UnreachableReason.NotSetUp -> stringResource(Res.string.mail_control_not_set_up)
             UnreachableReason.NotInstalled -> notInstalledText(route)

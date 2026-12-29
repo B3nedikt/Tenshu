@@ -40,3 +40,24 @@ fun <T> MutableList<T>.enterFromAnotherApp(destination: T) {
 fun <T> MutableList<T>.popOrLeaveApp(exitApp: (() -> Unit)?) {
     if (size > 1) removeAt(size - 1) else exitApp?.invoke()
 }
+
+/**
+ * [popOrLeaveApp] for an app whose cross-app entry would otherwise be a dead end: where the platform
+ * cannot leave the app ([exitApp] is `null`, i.e. desktop and iOS), back off the one screen another
+ * app sent the user to shows [root] instead of doing nothing.
+ *
+ * ⚠⚠ Needed wherever the receiving screen is the only way out. Maps has no navigation bar, so on
+ * desktop a place opened from another app with no fallback left the window on that place until it
+ * was restarted; Calendar's editor closes itself through the same back, so a cross-app occurrence
+ * could never be closed there (`control-cross-app-open.md` §5n).
+ *
+ * ⚠ [exitApp] still wins where it exists: on Android back returns the user to the app that sent
+ * them (CO-D11), and showing [root] there would put back the Home screen CO-D11 removed.
+ */
+fun <T> MutableList<T>.popOrLeaveApp(exitApp: (() -> Unit)?, root: T) {
+    when {
+        size > 1 -> removeAt(size - 1)
+        exitApp != null -> exitApp()
+        singleOrNull() != root -> enterFromAnotherApp(root)
+    }
+}

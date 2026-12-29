@@ -1,10 +1,5 @@
 package app.tenshu.drive.data
 
-import kotlinx.coroutines.CancellationException
-import org.tenshu.core.Data
-import org.tenshu.core.TResult
-import org.tenshu.core.TaskHandle
-
 /*
  * Types for client-orchestrated recursive folder upload.
  *
@@ -116,23 +111,3 @@ fun keepBothCandidateName(originalName: String, counter: Int): String {
     val extensionWithDot = if (extension.isNotEmpty()) ".$extension" else ""
     return "$baseName ($counter)$extensionWithDot"
 }
-
-/**
- * Await an in-flight per-file [TaskHandle], propagating folder-upload-loop
- * cancellation **cross-process** (`docs/proposals/drive-folder-upload.md` §5c).
- *
- * When [app.tenshu.drive.ui.common.folderupload.FolderUploadController.cancel]
- * cancels the loop coroutine, the suspended `await()` throws. Without the
- * explicit `handle.cancel()` only the client-side wait would unwind while the
- * Control proxy kept encrypting the file; `handle.cancel()` sends the wire
- * `cancel(taskId)` so the proxy's request job is cancelled too. Already-written
- * files stay; a later re-upload resumes via the per-file conflict path. Top-level + `internal` so the propagation is unit
- * testable without a proxy.
- */
-internal suspend fun TaskHandle<Data?>.awaitOrWireCancel(): TResult<Data?> =
-    try {
-        await()
-    } catch (c: CancellationException) {
-        cancel()
-        throw c
-    }

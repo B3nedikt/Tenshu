@@ -4,7 +4,7 @@
 // existing realm device scans it. No camera — the inverse of `QrScanner`.
 //
 // Sibling to `web/drive/src/components/QrImage.tsx`; kept local to the
-// onboarding widgets so the offerer screen and the host `PairNewDeviceDialog`
+// onboarding widgets so the offerer screen and the add-a-device wizard
 // share one renderer without pulling in the drive project.
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -14,7 +14,16 @@ import QRCode from 'qrcode'
 // `dataUrl: null` means that input failed to encode.
 type QrRender = { value: string; size: number; dataUrl: string | null }
 
-export function QrDisplay({ value, size = 220 }: { readonly value: string; readonly size?: number }) {
+export function QrDisplay({
+  value,
+  size = 220,
+  alt,
+}: {
+  readonly value: string
+  readonly size?: number
+  /** What the code holds; defaults to "pairing QR code". */
+  readonly alt?: string
+}) {
   const { t } = useTranslation('onboarding')
   // One state holding the render *and* the input it was produced from, written
   // only from the async callbacks. Resetting on a `value`/`size` change is then
@@ -53,7 +62,7 @@ export function QrDisplay({ value, size = 220 }: { readonly value: string; reado
   return (
     <img
       src={dataUrl}
-      alt={t('qrDisplay.alt')}
+      alt={alt ?? t('qrDisplay.alt')}
       width={size}
       height={size}
       className="rounded-lg border border-line bg-white p-2"

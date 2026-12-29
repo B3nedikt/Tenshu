@@ -5,9 +5,12 @@ import app.tenshu.timeline.data.capture.IosLocationCapture
 import app.tenshu.timeline.data.capture.IosTimelineCaptureControl
 import app.tenshu.timeline.data.capture.restoreOngoingMove
 import app.tenshu.timeline.data.capture.stopParkedLocationMonitoring
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import org.tenshu.core.common.TenshuClient
 import org.tenshu.core.core.TContext
 import platform.Foundation.NSRecursiveLock
+import kotlin.coroutines.resume
 
 /**
  * The Swift-facing **live-capture runtime** (M4, `docs/proposals/timeline-movement-capture.md` §6):
@@ -45,12 +48,15 @@ object TimelineCaptureRuntime {
         fun start()
         fun stop()
         fun detach()
+        fun recordCurrentPlace(automatic: Boolean, onDone: (Boolean) -> Unit)
     }
 
     private class LiveCapture(private val capture: IosLocationCapture) : Capture {
         override fun start() = capture.start()
         override fun stop() = capture.stop()
         override fun detach() = capture.detach()
+        override fun recordCurrentPlace(automatic: Boolean, onDone: (Boolean) -> Unit) =
+            capture.recordCurrentPlace(automatic, onDone)
     }
 
     private val control: TimelineCaptureControl = IosTimelineCaptureControl()
@@ -88,11 +94,43 @@ object TimelineCaptureRuntime {
     /** The persisted opt-in (threat-model A35(a)) — off by default. */
     fun isCaptureEnabled(): Boolean = control.enabled.value
 
-    /** Record the user's choice and enact it (start monitoring / stop + flush). */
+    /**
+     * Record the user's choice and enact it (start monitoring / stop + flush).
+     *
+     * Turning it on also opens a visit for where the device is (`timeline-movement-capture.md`
+     * §41): iOS reports a stay only after the user has left it, so without this a phone that stays
+     * put shows an empty timeline for as long as it stays. ⚠ Here and not in [startIfEnabled],
+     * which also runs at every launch and background wake: only the switch is the user asking.
+     */
     fun setCaptureEnabled(enabled: Boolean) {
         control.setEnabled(enabled)
-        if (enabled) startIfEnabled() else stopCapture()
+        if (enabled) {
+            startIfEnabled()
+            transition { active }?.recordCurrentPlace(automatic = true) {}
+        } else {
+            stopCapture()
+        }
     }
+
+    /**
+     * *Add this place*: open a visit for where the device is now (§41). True once it is in the
+     * timeline; false when capture is not running or iOS gave no location in time.
+     *
+     * ⚠ Never throws: an exception crossing the Swift `async` bridge aborts the process.
+     */
+    suspend fun addCurrentPlace(): Boolean {
+        val capture = transition { active } ?: return false
+        return withTimeoutOrNull(ADD_PLACE_TIMEOUT_MS) {
+            suspendCancellableCoroutine { continuation ->
+                capture.recordCurrentPlace(automatic = false) { added ->
+                    if (continuation.isActive) continuation.resume(added)
+                }
+            }
+        } ?: false
+    }
+
+    /** Past `requestLocation`'s own give-up (about ten seconds), so its answer is normally the one heard. */
+    private const val ADD_PLACE_TIMEOUT_MS = 20_000L
 
     /**
      * Start monitoring iff opted in and the live runtime is up. Idempotent — the launch path and

@@ -26,7 +26,8 @@ class SyncStateCodeTest {
         online: Boolean = true,
         syncing: Boolean = false,
         pendingBlockCount: Int = 0,
-    ) = syncStateCode(enabled, locked, paused, divergence, schemaFenced, online, syncing, pendingBlockCount)
+        servicesHeld: Boolean = false,
+    ) = syncStateCode(enabled, locked, paused, divergence, schemaFenced, online, syncing, pendingBlockCount, servicesHeld)
 
     @Test
     fun healthyIdleIsSynced() {
@@ -85,6 +86,23 @@ class SyncStateCodeTest {
         assertEquals(SyncStateCode.NEEDS_UPDATE, code(schemaFenced = true))
         assertEquals(SyncStateCode.NEEDS_UPDATE, code(schemaFenced = true, syncing = true, pendingBlockCount = 4))
         assertEquals(SyncStateCode.NEEDS_UPDATE, code(schemaFenced = true, online = false))
+    }
+
+    /**
+     * A held service takes SYNCED's place and nothing else's: the device is otherwise up to
+     * date, so every state that describes what sync is doing still wins.
+     */
+    @Test
+    fun updatePendingReplacesSyncedAndNothingElse() {
+        assertEquals(SyncStateCode.UPDATE_PENDING, code(servicesHeld = true))
+        assertEquals(SyncStateCode.SYNCING, code(servicesHeld = true, syncing = true))
+        assertEquals(SyncStateCode.SYNCING, code(servicesHeld = true, pendingBlockCount = 2))
+        assertEquals(SyncStateCode.OFFLINE, code(servicesHeld = true, online = false))
+        assertEquals(SyncStateCode.NEEDS_UPDATE, code(servicesHeld = true, schemaFenced = true))
+        assertEquals(SyncStateCode.DIVERGENCE, code(servicesHeld = true, divergence = true))
+        assertEquals(SyncStateCode.PAUSED, code(servicesHeld = true, paused = true))
+        assertEquals(SyncStateCode.LOCKED, code(servicesHeld = true, locked = true))
+        assertEquals(SyncStateCode.DISABLED, code(servicesHeld = true, enabled = false))
     }
 
     @Test

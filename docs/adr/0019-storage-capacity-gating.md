@@ -166,6 +166,11 @@ track:
    owner's devices (and for devices paired before the `joinedFundedRealm` latch
    existed); a *never-funded* realm is still never contacted. See
    [`storage-entitlement-sync.md` §3.3a](../proposals/storage-entitlement-sync.md).
+   **Refinement (2026-12-22):** the gate also holds the upload's own inline content
+   emit (`SyncObserver`, `personalPushGate`), which the scheduler never saw: file
+   bytes are journalled and sent by the scheduler's content drain once the gate
+   opens. See
+   [`ios-standalone-first-launch.md` §9.13](../proposals/ios-standalone-first-launch.md).
 2. **Lazy realm registration.** `CreateRealm` is local-only; the `POST /sync/realm`
    genesis is deferred to first-subscribe (`RealmRegistrar`, persistent
    `SyncManager.realmRelayRegistered` latch). Pairing a 2nd device now requires a

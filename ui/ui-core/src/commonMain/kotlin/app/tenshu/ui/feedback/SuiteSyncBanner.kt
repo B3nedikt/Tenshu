@@ -1,26 +1,24 @@
 package app.tenshu.ui.feedback
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
+import app.tenshu.ui.layout.WindowHeightSizeClass
+import app.tenshu.ui.layout.LocalWindowHeightSizeClass
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.unit.dp
 import app.tenshu.reachability.SuiteSyncProblem
 import app.tenshu.reachability.UnreachableReason
 import app.tenshu.reachability.evaluateSuiteSyncProblem
@@ -54,6 +52,9 @@ import org.tenshu.storage.common.RealmStorageState
  * which until now only Drive could say, so a phone the relay had stopped accepting showed Photos as
  * a grid of grey tiles with nothing on screen saying why.
  *
+ * It steps aside while the keyboard is up on a phone held sideways: at large text the strip takes
+ * all the room the keyboard leaves, and the field being typed in is out of sight.
+ *
  * ⚠ Actions open Control where acting there fixes it, and are omitted where no route exists (ADR
  * 0025: a button that does nothing is worse than none). [SuiteSyncProblem.Offline] has none: it
  * recovers by itself.
@@ -65,6 +66,7 @@ fun SuiteSyncBanner(
     modifier: Modifier = Modifier,
     storageBanner: @Composable (RealmStorageState) -> Unit = { RealmStorageStrip(it) },
 ) {
+    if (typingOnAShortWindow()) return
     when (problem) {
         SuiteSyncProblem.None -> Unit
         is SuiteSyncProblem.Control -> controlBanner(problem.reason)
@@ -120,6 +122,15 @@ fun SuiteSyncBanner(
     }
 }
 
+@Composable
+private fun typingOnAShortWindow(): Boolean {
+    val ime = WindowInsets.ime
+    val density = LocalDensity.current
+    // Derived: the keyboard slides in over many frames, and only the first and last change this.
+    val keyboardUp by remember(ime, density) { derivedStateOf { ime.getBottom(density) > 0 } }
+    return keyboardUp && LocalWindowHeightSizeClass.current == WindowHeightSizeClass.Compact
+}
+
 /**
  * The strip [SuiteSyncBanner] should show, from the app's Control verdict, its storage state and
  * Control's sync-health `connectivity` stream.
@@ -162,16 +173,12 @@ private fun HealthStrip(
         color = MaterialTheme.colorScheme.secondaryContainer,
         contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Icon(imageVector = icon, contentDescription = null)
-            Text(text = text, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-            if (actionLabel != null && onAction != null) {
-                TextButton(onClick = onAction) { Text(actionLabel) }
-            }
-        }
+        BannerContent(
+            text = text,
+            icon = icon,
+            textStyle = MaterialTheme.typography.bodySmall,
+            actionLabel = actionLabel,
+            onAction = onAction,
+        )
     }
 }

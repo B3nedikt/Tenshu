@@ -72,6 +72,9 @@ fun TakeoutImportResult.summary(name: String): String {
     val photoNote = when {
         photos.found == 0 -> ""
         photos.imported == 0 -> " None of the ${photos.found} photos could be read."
+        // CAP-5b: and how many brought their Google Photos caption, said only when any did.
+        photos.captioned > 0 ->
+            " Also brought in ${photos.imported} photos (${photos.located} with a location, ${photos.captioned} with a caption)."
         else -> " Also brought in ${photos.imported} photos (${photos.located} with a location)."
     }
     return photoNote.let { note ->

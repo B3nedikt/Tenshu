@@ -70,7 +70,7 @@ internal class RoutineRosterSource(
                 isEntity = false,
                 elementSchemaId = Device.ID,
             )
-        )?.toList().orEmpty().filterIsInstance<Device>()
+        )?.toList().orEmpty().filterIsInstance<Device>().filterNot { isOfSharedRealm(it.deviceId.get()) }
 
     private fun hubStatuses(): List<HubStatus> =
         sessionContext.database.getArrayData(
@@ -83,5 +83,8 @@ internal class RoutineRosterSource(
                 isEntity = false,
                 elementSchemaId = HubStatus.ID,
             )
-        )?.toList().orEmpty().filterIsInstance<HubStatus>()
+        )?.toList().orEmpty().filterIsInstance<HubStatus>().filterNot { isOfSharedRealm(it.deviceId.get()) }
 }
+
+/** Whether a row with this key came from a shared realm: its members can write only under their realm's id. */
+internal fun isOfSharedRealm(key: String): Boolean = "::" in key

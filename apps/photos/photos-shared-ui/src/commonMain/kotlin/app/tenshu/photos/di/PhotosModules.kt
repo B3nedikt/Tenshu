@@ -1,5 +1,10 @@
 package app.tenshu.photos.di
 
+import app.tenshu.photos.data.controlCatchingUp
+import kotlinx.coroutines.flow.map
+import org.tenshu.sync.common.SyncActivity
+import org.tenshu.sync.common.debounceSyncActivity
+import org.tenshu.sync.common.evaluateSyncActivity
 import app.tenshu.photos.data.MockPhotosRepository
 import app.tenshu.photos.data.PhotosRepository
 import app.tenshu.photos.data.TenshuPhotosRepository
@@ -68,6 +73,7 @@ fun photosRepositoryModule(): Module = module {
             probeScope = get(),
             schemaSkew = get<MutableSchemaSkewSource>().flow,
             schemaFence = get<MutableSchemaSkewSource>().fence,
+            schemaHold = get<MutableSchemaSkewSource>().hold,
             proxyHost = get<MutableSchemaSkewSource>().host,
             // ADR 0025 §Decision 8: Control installed and answering, no realm on this device → the
             // wall. The same two reads as Control's landing router; `get()` throws on a failed read,
@@ -108,8 +114,22 @@ fun viewModelsModule(): Module = module {
     // §38: the feed marks its first rows on this; Collections' first refresh waits for it. ⚠ ONE,
     // shared — two instances would leave Collections waiting on a mark that never comes.
     single { FeedFirstPage() }
-    viewModel { PhotosFeedViewModel(get(), PhotoDates::sectionStart, PhotoDates::yearOf, firstPage = get()) }
-    viewModel { (photo: app.tenshu.photos.model.Photo) -> PhotoViewerViewModel(get(), photo) }
+    // Save to device (`photos-app.md` §45). ⚠ Only a platform module that has a library binds a
+    // `DeviceGallery`; without one the action is absent, which is desktop today.
+    factory {
+        app.tenshu.photos.export.SaveToDevice(
+            get(),
+            getOrNull<app.tenshu.photos.export.DeviceGallery>() ?: app.tenshu.photos.export.NoDeviceGallery,
+        )
+    }
+    viewModel {
+        PhotosFeedViewModel(get(), PhotoDates::sectionStart, PhotoDates::yearOf, firstPage = get(), saveToDevice = get())
+    }
+    viewModel { (photo: app.tenshu.photos.model.Photo) ->
+        PhotoViewerViewModel(
+            get(), photo, app.tenshu.photos.ui.screens.viewer.platformViewerVideoSupport(), saveToDevice = get(),
+        )
+    }
     // ED-1: the editor. ⚠ The renderer is the Compose one on both Compose platforms; iOS builds its
     // own view model with a Core Image renderer (`PhotosSurface.editor`).
     viewModel { (photo: app.tenshu.photos.model.Photo) ->
@@ -131,6 +151,11 @@ fun viewModelsModule(): Module = module {
             // ⚠⚠ Control's People & pets revision (`photos-pets.md` §10.19): without it a pass
             // that changed the groups was seen only when the Collections tab was tapped again.
             indexChanges = get<PhotosRepository>().peopleIndexChanges(),
+            // ⚠⚠ Everything else the open tab draws (`photos-app.md` §36): without it photographs and
+            // names synced from another device wait for the next tap on the tab.
+            libraryChanges = get<PhotosRepository>().libraryChanges(),
+            // ⚠ The walk groups the whole library: on the main thread it drops frames at every tab switch.
+            workDispatcher = Dispatchers.Default,
         )
     }
     // The last two are platform-optional — a device that cannot enumerate its own folders
@@ -138,10 +163,42 @@ fun viewModelsModule(): Module = module {
     // SS-4c: the preview backfill's status line reads the photo service's local row.
     viewModel { SettingsViewModel(get(), get(), getOrNull(), getOrNull(), get(), get()) }
     // ⚠ `onChanged` from the route: a restore or delete changes what Collections shows, and
-    // without the hook the tab comes back stale. Absent (the Settings route) is a no-op.
-    viewModel { params -> TrashViewModel(get(), onChanged = params.getOrNull<() -> Unit>() ?: {}) }
+    // without the hook the tab comes back stale. Absent, it is a no-op.
+    // ⚠ The shell passes `false` (a writer that lists nothing); the Trash route passes its hook.
+    viewModel { params ->
+        TrashViewModel(
+            get(),
+            onChanged = params.getOrNull<() -> Unit>() ?: {},
+            lists = params.getOrNull<Boolean>() ?: true,
+        )
+    }
     // ⚠ The same hook, for the same reason: a keep-only trashes or deletes photographs (§8.18).
     viewModel { params -> DuplicatesViewModel(get(), onChanged = params.getOrNull<() -> Unit>() ?: {}) }
-    viewModel { PhotoSearchViewModel(get()) }
+    // §19: the online place lookup and its switch, where bound (Android, desktop); the device's
+    // language for the names it answers in, and its country for choosing between candidates.
+    viewModel {
+        PhotoSearchViewModel(
+            get(),
+            onlinePlaces = getOrNull(),
+            searchOnline = getOrNull(),
+            language = { androidx.compose.ui.text.intl.Locale.current.language },
+            deviceCountry = { androidx.compose.ui.text.intl.Locale.current.region.takeIf { it.isNotBlank() } },
+        )
+    }
+    // ⚠ Per open of the places map: its one library read (PM-D8) runs when the screen does, not at launch.
+    viewModel {
+        app.tenshu.photos.ui.screens.places.PlacesMapViewModel(
+            repository = get(),
+            dayStartOf = PhotoDates::dayStart,
+            // ⚠⚠ Without these two an open map keeps the library it opened on, and a device just paired
+            // reads "None of your photos has a location yet" while they are still arriving.
+            revision = get<PhotosRepository>().mediaRevision(),
+            syncing = getOrNull<TenshuClient>()?.let { client ->
+                controlCatchingUp(client).map { evaluateSyncActivity(catchingUp = it) }.debounceSyncActivity()
+                    .map { it != SyncActivity.Idle }
+            },
+            workDispatcher = Dispatchers.Default,
+        )
+    }
     viewModel { (albumId: String, title: String) -> AlbumDetailViewModel(get(), albumId, title) }
 }

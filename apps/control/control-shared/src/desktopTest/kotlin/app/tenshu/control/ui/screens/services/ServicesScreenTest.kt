@@ -4,6 +4,11 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import app.tenshu.control.data.BillingPeriod
+import app.tenshu.control.data.CommerceProducts
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
 import app.tenshu.control.data.PublisherAccount
 import org.junit.Rule
 import org.junit.Test
@@ -39,7 +44,6 @@ class ServicesScreenTest {
                 cardState = ServicesCardState.EMPTY,
                 onSignUp = { signUpClicks += 1 },
                 onGetMoreStorage = {},
-                onChangeIdentityMethod = {},
                 onDisconnect = {},
             )
         }
@@ -50,6 +54,119 @@ class ServicesScreenTest {
         assertEquals(1, signUpClicks)
     }
 
+    private fun periodCard(period: BillingPeriod?, now: Long = 0) {
+        composeTestRule.setContent {
+            ServicesScreenContent(
+                cardState = ServicesCardState(storage = storage(plan = SyncedPlanTier.Basic), identity = email()),
+                onSignUp = {},
+                onGetMoreStorage = {},
+                onDisconnect = {},
+                planPeriod = period,
+                nowMs = now,
+            )
+        }
+    }
+
+    @Test
+    fun aPlanThatRenews_saysWhen() {
+        periodCard(BillingPeriod("Stripe", JAN_17_2027, renews = true, productId = PLAN))
+        composeTestRule.onNodeWithTag(PLAN_PERIOD_TAG).assertTextContains("Renews on", substring = true)
+        composeTestRule.onNodeWithTag(PLAN_PERIOD_TAG).assertTextContains("2027", substring = true)
+    }
+
+    @Test
+    fun aPlanThatRenews_saysWhatTheNextPeriodCosts() {
+        periodCard(BillingPeriod("Stripe", JAN_17_2027, true, PLAN, renewalPriceMicros = 2_990_000, renewalCurrency = "EUR"))
+        composeTestRule.onNodeWithTag(PLAN_PERIOD_TAG).assertTextEquals(
+            "Renews on ${formatPlanPeriodDate(JAN_17_2027, withTime = false)} for ${formatPlanPrice(2_990_000, "EUR")}",
+        )
+    }
+
+    @Test
+    fun aPrice_isWrittenAsAnAmountOfItsCurrency() {
+        val euros = formatPlanPrice(2_990_000, "EUR")
+        assertEquals(true, euros.contains("2") && euros.contains("99") && (euros.contains("€") || euros.contains("EUR")))
+        // A code the platform does not know is still shown, beside the number.
+        assertEquals("2.99 ZZZ", formatPlanPrice(2_990_000, "ZZZ"))
+        // No decimals where the currency has none.
+        assertEquals(true, formatPlanPrice(500_000_000, "JPY").contains("500"))
+    }
+
+    @Test
+    fun aCancelledPlan_saysWhenItEnds() {
+        periodCard(BillingPeriod("Google", JAN_17_2027, renews = false, productId = PLAN))
+        composeTestRule.onNodeWithTag(PLAN_PERIOD_TAG).assertTextContains("Ends on", substring = true)
+    }
+
+    /** ⚠ Not "Ends on": the rail could not be asked, and the plan may well renew. */
+    @Test
+    fun whenTheRailCouldNotBeAsked_itOnlySaysWhatIsPaid() {
+        periodCard(BillingPeriod("Stripe", JAN_17_2027, renews = null, productId = PLAN))
+        composeTestRule.onNodeWithTag(PLAN_PERIOD_TAG).assertTextContains("Paid until", substring = true)
+    }
+
+    @Test
+    fun anAppleBilledPlan_saysWhereToManageIt() {
+        periodCard(BillingPeriod("Apple", JAN_17_2027, renews = true, productId = PLAN))
+        composeTestRule.onNodeWithTag(PLAN_BILLED_ELSEWHERE_TAG).assertTextContains("Apple", substring = true)
+    }
+
+    /** ⚠ The button is hidden on who bills alone, so the line must not wait for a date that fits the plan shown. */
+    @Test
+    fun anAppleBilledPlan_saysSo_evenWhenItsDateIsNotShown() {
+        periodCard(BillingPeriod("Apple", JAN_17_2027, renews = true, productId = "tenshu.drive.premium"), now = JAN_17_2027 + HOUR)
+        composeTestRule.onNodeWithTag(PLAN_PERIOD_TAG).assertDoesNotExist()
+        composeTestRule.onNodeWithTag(PLAN_BILLED_ELSEWHERE_TAG).assertTextContains("Apple", substring = true)
+    }
+
+    @Test
+    fun aGoogleBilledPlan_hasNoSuchLine() {
+        periodCard(BillingPeriod("Google", JAN_17_2027, renews = true, productId = PLAN))
+        composeTestRule.onNodeWithTag(PLAN_BILLED_ELSEWHERE_TAG).assertDoesNotExist()
+    }
+
+    @Test
+    fun aStripeBilledPlan_hasNoSuchLine() {
+        periodCard(BillingPeriod("Stripe", JAN_17_2027, renews = true, productId = PLAN))
+        composeTestRule.onNodeWithTag(PLAN_BILLED_ELSEWHERE_TAG).assertDoesNotExist()
+    }
+
+    @Test
+    fun aPlanWithoutAnEnd_hasNoRow() {
+        periodCard(BillingPeriod("Free", periodEnd = null, renews = null))
+        composeTestRule.onNodeWithTag(PLAN_PERIOD_TAG).assertDoesNotExist()
+    }
+
+    /** The store's test plans run for minutes: a day alone would read as "already over". */
+    @Test
+    fun anEndWithinADay_namesTheTime() {
+        val day = formatPlanPeriodDate(JAN_17_2027, withTime = false)
+        val dayAndTime = formatPlanPeriodDate(JAN_17_2027, withTime = true)
+        assertEquals(true, dayAndTime.length > day.length)
+
+        periodCard(BillingPeriod("Apple", JAN_17_2027, renews = true, productId = PLAN), now = JAN_17_2027 - HOUR)
+        composeTestRule.onNodeWithTag(PLAN_PERIOD_TAG).assertTextContains(dayAndTime, substring = true)
+    }
+
+    @Test
+    fun anEndFurtherOff_namesTheDayAlone() {
+        periodCard(BillingPeriod("Apple", JAN_17_2027, renews = true, productId = PLAN), now = JAN_17_2027 - 25 * HOUR)
+        composeTestRule.onNodeWithTag(PLAN_PERIOD_TAG)
+            .assertTextEquals("Renews on " + formatPlanPeriodDate(JAN_17_2027, withTime = false))
+    }
+
+    @Test
+    fun aDateThatHasPassed_hasNoRow() {
+        periodCard(BillingPeriod("Stripe", JAN_17_2027, renews = true, productId = PLAN), now = JAN_17_2027 + 1)
+        composeTestRule.onNodeWithTag(PLAN_PERIOD_TAG).assertDoesNotExist()
+    }
+
+    @Test
+    fun aDateOfAnotherPlanThanTheOneShown_hasNoRow() {
+        periodCard(BillingPeriod("Stripe", JAN_17_2027, renews = true, productId = "some.other.plan"))
+        composeTestRule.onNodeWithTag(PLAN_PERIOD_TAG).assertDoesNotExist()
+    }
+
     @Test
     fun signedIn_showsSyncedPlanStorageAndIdentity() {
         composeTestRule.setContent {
@@ -57,7 +174,6 @@ class ServicesScreenTest {
                 cardState = ServicesCardState(storage = storage(), identity = email()),
                 onSignUp = {},
                 onGetMoreStorage = {},
-                onChangeIdentityMethod = {},
                 onDisconnect = {},
             )
         }
@@ -79,7 +195,6 @@ class ServicesScreenTest {
                 cardState = ServicesCardState(storage = paid, identity = email()),
                 onSignUp = {},
                 onGetMoreStorage = {},
-                onChangeIdentityMethod = {},
                 onDisconnect = {},
             )
         }
@@ -98,7 +213,6 @@ class ServicesScreenTest {
                 onSignUp = {},
                 onSignIn = { signInClicks += 1 },
                 onGetMoreStorage = {},
-                onChangeIdentityMethod = {},
                 onDisconnect = {},
             )
         }
@@ -123,7 +237,6 @@ class ServicesScreenTest {
                 ),
                 onSignUp = {},
                 onGetMoreStorage = {},
-                onChangeIdentityMethod = {},
                 onDisconnect = {},
             )
         }
@@ -140,7 +253,6 @@ class ServicesScreenTest {
                 cardState = ServicesCardState(storage = null, identity = email()),
                 onSignUp = {},
                 onGetMoreStorage = {},
-                onChangeIdentityMethod = {},
                 onDisconnect = {},
             )
         }
@@ -162,22 +274,19 @@ class ServicesScreenTest {
     @Test
     fun signedIn_managementCtasFireCallbacks() {
         var storageClicks = 0
-        var identityClicks = 0
         var disconnectClicks = 0
         composeTestRule.setContent {
             ServicesScreenContent(
                 cardState = ServicesCardState(storage = storage(), identity = email("a@b.c")),
                 onSignUp = {},
                 onGetMoreStorage = { storageClicks += 1 },
-                onChangeIdentityMethod = { identityClicks += 1 },
                 onDisconnect = { disconnectClicks += 1 },
             )
         }
 
         composeTestRule.onNodeWithText("Get more storage").performClick()
-        composeTestRule.onNodeWithText("Change identity method").performClick()
         composeTestRule.onNodeWithText("Disconnect").performClick()
-        assertTrue(storageClicks == 1 && identityClicks == 1 && disconnectClicks == 1)
+        assertTrue(storageClicks == 1 && disconnectClicks == 1)
     }
 
     @Test
@@ -188,7 +297,6 @@ class ServicesScreenTest {
                 cardState = ServicesCardState(storage = storage(), identity = email("a@b.c")),
                 onSignUp = {},
                 onGetMoreStorage = {},
-                onChangeIdentityMethod = {},
                 onDisconnect = {},
                 onManageSubscription = { manageClicks += 1 },
                 portalNotice = "No paid subscription to manage yet.",
@@ -207,7 +315,6 @@ class ServicesScreenTest {
                 cardState = ServicesCardState(storage = storage(), identity = email("a@b.c")),
                 onSignUp = {},
                 onGetMoreStorage = {},
-                onChangeIdentityMethod = {},
                 onDisconnect = {},
             )
         }
@@ -223,7 +330,6 @@ class ServicesScreenTest {
                 cardState = ServicesCardState(storage = storage(), identity = email()),
                 onSignUp = {},
                 onGetMoreStorage = {},
-                onChangeIdentityMethod = {},
                 onDisconnect = {},
                 onDeleteAccount = { deletes += 1 },
             )
@@ -244,12 +350,33 @@ class ServicesScreenTest {
                 ),
                 onSignUp = {},
                 onGetMoreStorage = {},
-                onChangeIdentityMethod = {},
                 onDisconnect = {},
                 onDeleteAccount = {},
             )
         }
 
         composeTestRule.onNodeWithText("Delete account").assertDoesNotExist()
+    }
+
+    @Test
+    fun aDeviceWhoseSignInEnded_isNotToldItNeverSignedIn() {
+        composeTestRule.setContent {
+            ServicesScreenContent(
+                cardState = ServicesCardState(storage = storage(), identity = null, signInEnded = true),
+                onSignUp = {},
+                onGetMoreStorage = {},
+                onDisconnect = {},
+            )
+        }
+
+        composeTestRule.onNodeWithText("Your sign-in on this device has ended", substring = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText("You haven't signed in", substring = true).assertDoesNotExist()
+    }
+
+    private companion object {
+        /** 2027-01-17 12:00 UTC: the same calendar day in every zone a test machine is likely in. */
+        const val JAN_17_2027 = 1_800_187_200_000L
+        const val HOUR = 60 * 60 * 1_000L
+        const val PLAN = CommerceProducts.BASIC
     }
 }

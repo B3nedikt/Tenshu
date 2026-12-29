@@ -127,3 +127,11 @@ val MEDIA_INDEX_CAPABILITIES: List<InferenceCapability> = listOf(
     InferenceCapability.CONTENT_TAGGING,
     InferenceCapability.FACE_CLUSTERING,
 )
+
+/**
+ * Whether the pass a [ManualIndexLauncher] started is still the system's to run: queued, running, or stopped
+ * and to be run again. `false` once it ended or the user stopped it. A host with no launcher binds none.
+ */
+fun interface ManualIndexQueue {
+    suspend fun isQueued(): Boolean
+}

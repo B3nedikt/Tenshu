@@ -92,6 +92,16 @@ class DeviceStatePublishGateTest {
         )
     }
 
+    /** A Pi gets its time after a boot, and the one it started with can have been hours ahead. */
+    @Test
+    fun aClockThatStepsBack_holdsNothing() {
+        val gate = gate(minIntervalMs = 10_000)
+        gate.decide(sensor(215), t0)
+        val earlier = t0 - 3 * 60 * 60 * 1_000L
+        assertEquals(DeviceStatePublishGate.Decision.Publish, gate.decide(sensor(225), earlier))
+        assertEquals(DeviceStatePublishGate.Decision.RateLimited, gate.decide(sensor(235), earlier + 1), "and the interval is back")
+    }
+
     @Test
     fun forceAlwaysPublishes_andRebasesTheInterval() {
         val gate = gate(minIntervalMs = 10_000)

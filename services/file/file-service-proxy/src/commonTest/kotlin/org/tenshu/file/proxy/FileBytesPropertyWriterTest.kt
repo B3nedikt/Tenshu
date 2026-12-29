@@ -1,5 +1,11 @@
 package org.tenshu.file.proxy
 
+import org.tenshu.core.common.proxy.FileDatabase
+import org.tenshu.core.common.proxy.DelegatingExternalPropertyWriter
+import org.tenshu.sync.common.SyncBlockEmitterHolder
+import org.tenshu.sync.common.FileContentSyncEmitter
+import kotlinx.coroutines.test.runTest
+import kotlin.test.assertFalse
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.toTByteArray
 import org.tenshu.core.entity.Entity
@@ -255,5 +261,67 @@ class FileBytesPropertyWriterTest {
             )
         )
         return DataId.StringDataId.create(proxy.tContext, SharedFile.ID, SharedFile.compositeKey(realmId, fileId))
+    }
+
+    /**
+     * ⚠⚠ What a finished download may replace. Asked through the fan-out every host wires, which answers for the property's
+     * own writer or not at all.
+     */
+    @Test
+    fun aDownloadReplacesAnOlderCopy_andNothingTheUserStillNeeds() = runTest {
+        val queued = mutableSetOf<String>()
+        val holder = SyncBlockEmitterHolder().also {
+            it.fileContentEmitter = object : FileContentSyncEmitter {
+                override suspend fun emitFileContent(targetEntityId: DataId, propertyId: String, filePath: String) = true
+                override suspend fun shareContentToRealm(contentId: String, targetRealmOwnerId: String, targetPropertyId: String) = true
+                override suspend fun hasQueuedContentAt(filePath: String) = filePath in queued
+            }
+        }
+        val proxy = createFileProxy(backgroundScope)
+        val files = proxy.fileDatabase
+        var storedAs = "/doc"
+        val disk = object : FileDatabase by files {
+            override fun storedPath(filePath: String) = storedAs
+        }
+        val writer = DelegatingExternalPropertyWriter(FileBytesPropertyWriter(disk, holder))
+        val id = DataId.StringDataId.create(proxy.tContext, File.ID, "/doc")
+        proxy.sessionContext.saveData(
+            Entity.create<File>(proxy.tContext, File.create(proxy.tContext, "/doc")) { set(File.ContentId, "new") },
+        )
+        suspend fun replace(contentId: String = "new", path: String = "/doc"): Boolean {
+            var ran = false
+            val answer = writer.replacing(proxy.sessionContext, id, File.Data.id, contentId, path) { true.also { ran = true } }
+            assertEquals(ran, answer)
+            return answer
+        }
+
+        files.writeRawByteArray("/doc", byteArrayOf(1))
+        assertTrue(replace(), "an older copy nobody needs")
+        assertFalse(replace(contentId = "old"), "the row names another content by now")
+        assertFalse(replace(path = "/before-the-move"), "the file is elsewhere by now")
+
+        queued += "/doc"
+        assertFalse(replace(), "still to be uploaded")
+        queued.clear()
+
+        storedAs = "/DOC"
+        assertTrue(replace(), "no file has that name")
+        proxy.sessionContext.saveData(Entity.create<File>(proxy.tContext, File.create(proxy.tContext, "/DOC")) { })
+        assertFalse(replace(), "another file's bytes")
+        storedAs = "/doc"
+
+        runCatching {
+            LocalFileWrites.writing(files, "/doc") {
+                it.begins()
+                assertFalse(replace(), "being written")
+                files.writeRawByteArray("/doc", byteArrayOf(1, 2))
+                error("cut off")
+            }
+        }
+        assertFalse(replace(), "what a write that was cut off left")
+
+        files.deleteFile("/doc")
+        assertTrue(replace(), "nothing here to lose")
+        assertFalse(LocalFileWrites.isUnfinished(files, "/doc"), "and the mark of the lost write goes with it")
     }
 }

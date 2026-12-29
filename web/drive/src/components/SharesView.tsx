@@ -23,6 +23,8 @@ export function SharesView() {
   async function onRevoke(item: ShareListItem): Promise<string | null> {
     const ok = await revokeShare(item.shareId)
     if (!ok) return t('shares.revokeFailed')
+    // ShareDialog caches the link it minted, and would hand the dead one out again.
+    queryClient.removeQueries({ queryKey: queryKeys.shareMint(item.filePath) })
     queryClient.invalidateQueries({ queryKey: queryKeys.shares() })
     return null
   }

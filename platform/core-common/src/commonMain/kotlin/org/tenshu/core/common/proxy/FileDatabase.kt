@@ -113,6 +113,13 @@ interface FileDatabase {
     }
 
     /**
+     * Where a file can be written before it is moved into this store, or `null` when this store
+     * has no such place, and then a write that needs one is refused by its caller.
+     * ⚠ `null` by default: a place inside the namespace would not be one (see [IncomingFiles]).
+     */
+    fun incomingFiles(): IncomingFiles? = null
+
+    /**
      * Delete the file at [filePath] if it exists (no-op otherwise).
      * Used to clean up the P2 temp reassembly when the integrity gate
      * fails (clean no-op + retry-on-next-resolve, no partial-corrupt
@@ -139,6 +146,27 @@ interface FileDatabase {
      * rather than looking finished.
      */
     fun deleteTree(directoryPath: String): Boolean = false
+
+    /**
+     * The name under which the file at [filePath] is stored, or `null` when there is none. ⚠⚠ A Mac's or a Windows PC's disk
+     * takes "/Report.pdf" and "/report.pdf" for one file: for one of the two names the bytes there belong to the other.
+     */
+    fun storedPath(filePath: String): String? = filePath
+
+    /**
+     * Where the file at [filePath] is on this device's disk, for a platform reader that takes a
+     * file by its path and nothing else (a video decoder). `null` when there is no such file, or
+     * the store is not a directory of plain files.
+     * ⚠ For reading only, and only for as long as the caller's own read: the store moves and
+     * deletes its files without telling whoever holds a path.
+     */
+    fun localPath(filePath: String): String? = null
+
+    /**
+     * Whether the two names lead to one file. ⚠ What [storedPath] answers does not tell: a Mac's disk also takes two Unicode
+     * spellings of one name for the same.
+     */
+    fun isSameFile(filePath: String, otherPath: String): Boolean = filePath == otherPath
 
     /**
      * Suspends until every write and delete issued before this call is durable. A store that applies them

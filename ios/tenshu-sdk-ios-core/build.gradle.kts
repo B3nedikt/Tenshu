@@ -63,6 +63,8 @@ kotlin {
                 implementation(project(":contact-service-test-utils"))
                 // `MomentSliceRowMaxSharedReplicaTest`: a timeline proxy over the real SQLite store.
                 implementation(project(":timeline-service-test-utils"))
+                // `FolderDeleteCascadeSharedReplicaTest`: a file proxy over the real SQLite store.
+                implementation(project(":file-service-test-utils"))
             }
         }
     }

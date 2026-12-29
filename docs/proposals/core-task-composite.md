@@ -30,7 +30,9 @@ import TS-4 and folder upload TS-5 are the first consumers).
 `withTask` riding the **Phase-L2 cancellable envelope** as its carrier (the §1
 table's two mechanisms now compose instead of competing: the Stream-style
 in-band id for lifecycle ops, the L2 envelope for constituent-call tagging —
-and task-cancel can cancel an in-flight constituent call). As-built pins in
+and task-cancel can cancel an in-flight constituent call; ⚠ by the **caller's** cancellation, not by
+`TransitionTask(CANCEL)`: a Bg call through its handle, a plain call inside `withTask` over the
+wire since [`file-remove-bg-upload-variants.md`](file-remove-bg-upload-variants.md) §8). As-built pins in
 `core-background-processing.md` §10.6 TS-3.
 
 **Scope when picked up:** `:core` (`Interactor` hierarchy, a new `Task`
@@ -260,6 +262,12 @@ The `core-background-processing.md` §10 equation, made structural:
 
 > **1 `BackgroundTask` == 1 liveness op == 1 sync lane == 1 checkpoint block
 > per checkpoint == N content-plane blobs.**
+
+⚠ Amended 2026-12-20 (`core-schema-fence-relaxation.md` §4.12): a checkpoint seals **one block
+per run of a service group**, the consecutive deltas whose values hold the same services. A task
+that writes one service's rows still gets one block per checkpoint. ⚠ Staged order is kept
+across the blocks, because the receiving side does rely on it: a property delta is dropped if
+its entity has not been applied yet.
 
 - **Liveness:** the proxy's `TaskRegistry` live-task count feeds the same
   additive `StateFlow<Int>` that `ForegroundTaskLiveness` /

@@ -55,6 +55,21 @@ class BinderCallerAdmissionTest {
         assertEquals(listOf(IMPOSTOR_UID to listOf(MAPS)), refusals)
     }
 
+    /**
+     * An app with no Play listing (Mail) is in the first-party set, so its uid reaches the signer
+     * check at all: admitted when that check passes, refused when only its name is ours.
+     */
+    @Test
+    fun anUnlistedFirstPartyAppIsAdmittedOnlyWhenItsSignerPasses() {
+        installed[MAIL_UID] = arrayOf(MAIL)
+        assertNull(admission.admittedPackage(MAIL_UID))
+        assertEquals(listOf(MAIL_UID to listOf(MAIL)), refusals)
+
+        now += 120_000_000_000L
+        genuinelySigned += MAIL
+        assertEquals(MAIL, admission.admittedPackage(MAIL_UID))
+    }
+
     /** A signer check alone would admit a first-party-signed package Control does not know. */
     @Test
     fun aPackageOutsideTheFirstPartySetIsRefusedWhateverItsSigner() {
@@ -123,9 +138,11 @@ class BinderCallerAdmissionTest {
         const val CONTROL = FirstPartySigning.CONTROL_PACKAGE
         const val DRIVE = "app.tenshu.drive.android"
         const val MAPS = "app.tenshu.maps.android"
+        const val MAIL = "app.tenshu.mail.android"
         const val CONTROL_UID = 10_100
         const val DRIVE_UID = 10_200
         const val STRANGER_UID = 10_300
         const val IMPOSTOR_UID = 10_400
+        const val MAIL_UID = 10_500
     }
 }

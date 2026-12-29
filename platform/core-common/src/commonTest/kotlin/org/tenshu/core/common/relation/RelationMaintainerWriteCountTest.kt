@@ -218,6 +218,64 @@ class RelationMaintainerWriteCountTest {
         assertEquals(1, removed, "the delete path is untouched by R2b")
     }
 
+    /**
+     * A batch of deletes rewrites the relation's array once, not once per member, and still tells a
+     * reactive reader of each removed member. Every other observer still hears every row.
+     */
+    @Test
+    fun deletingManyMembersInOneBatch_isOneWrite_andNotifiesEach() {
+        listOf("a", "b", "c").forEach { save(it) }
+        val heard = mutableListOf<String>()
+        proxy.sessionContext.proxy.observerRegistry.add(object : org.tenshu.core.common.proxy.DataObserver {
+            override fun onDataSaved(data: Data, origin: WriteOrigin) = Unit
+            override fun onDataDeleted(dataId: DataId, origin: WriteOrigin) {
+                heard += (dataId as DataId.StringDataId).keyValue.get()
+            }
+        })
+        val ids = listOf("a", "c", "absent").map {
+            DataId.StringDataId.create(proxy.tContext, SyntheticTestData.ID, it)
+        }
+
+        val writes = countingArrayWrites { proxy.sessionContext.deleteAllData(ids) }
+
+        assertEquals(1, writes, "one rewrite for the batch (per-row deletes wrote it once per member)")
+        assertEquals(listOf("seed", "b"), namesInArray())
+        assertEquals(2, removed, "each member that was there is reported removed")
+        assertEquals(listOf("a", "c", "absent"), heard, "a row-by-row observer hears every row, in order")
+    }
+
+    /**
+     * ⚠⚠ The array is rewritten before any other observer runs. A store without rollback keeps what was
+     * written when one of them throws, and a deleted row still listed would stay listed for good.
+     */
+    @Test
+    fun anObserverThatThrowsMidBatch_leavesNoDeletedRowListed() {
+        listOf("a", "b", "c").forEach { save(it) }
+        proxy.sessionContext.proxy.observerRegistry.add(object : org.tenshu.core.common.proxy.DataObserver {
+            override fun onDataSaved(data: Data, origin: WriteOrigin) = Unit
+            override fun onDataDeleted(dataId: DataId, origin: WriteOrigin) = error("boom")
+        })
+        val ids = listOf("a", "c").map { DataId.StringDataId.create(proxy.tContext, SyntheticTestData.ID, it) }
+        val hashes = ids.map { it.getDataIdHash() }
+
+        assertTrue(runCatching { proxy.sessionContext.deleteAllData(ids) }.isFailure, "precondition: it threw")
+
+        val listed = proxy.sessionContext.database.getArrayMemberHashes(reference).orEmpty()
+        assertEquals(2, listed.size, "the seed and b are listed still")
+        assertTrue(listed.none { it in hashes }, "no deleted row is")
+    }
+
+    /** One id given twice is one removal, as two single deletes of it are. */
+    @Test
+    fun anIdGivenTwiceInABatch_isReportedRemovedOnce() {
+        save("a")
+        val id = DataId.StringDataId.create(proxy.tContext, SyntheticTestData.ID, "a")
+
+        proxy.sessionContext.deleteAllData(listOf(id, id))
+
+        assertEquals(1, removed)
+    }
+
     // --- fixtures ---------------------------------------------------------
 
     private fun countingArrayWrites(block: () -> Unit): Int {

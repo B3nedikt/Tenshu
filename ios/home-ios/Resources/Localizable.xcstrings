@@ -100,6 +100,17 @@
         }
       }
     },
+    "Dismiss" : {
+      "comment" : "Sync strip: closes the 'Saved on this iPhone only' notice (accessibility label)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schließen"
+          }
+        }
+      }
+    },
     "Downloaded separately; each model shows its licence under Settings → Models" : {
       "comment" : "Open-source licences (ios-about, docs/oss-licences.md)",
       "localizations" : {
@@ -690,6 +701,732 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nur auf diesem iPhone gespeichert. Wenn du die Tenshu-Apps löschst, sind die Daten weg. Mit Tenshu Control kannst du sie synchronisieren und sichern."
+          }
+        }
+      }
+    },
+    "Update this app to get everything. Some new changes from your other devices will appear after the update, and that data can't be changed on this device until then. Everything already here is safe." : {
+      "comment" : "Sync strip (ios-storage RealmStorageBanner)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktualisiere diese App, um alles zu erhalten. Einige neue Änderungen von deinen anderen Geräten erscheinen nach dem Update, und bis dahin lassen sich diese Daten auf diesem Gerät nicht ändern. Alles, was bereits hier ist, ist sicher."
+          }
+        }
+      }
+    },
+    "No devices yet" : {
+      "comment" : "Devices tab: empty state title",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noch keine Geräte"
+          }
+        }
+      }
+    },
+    "Home shows the devices a Tenshu Hub reports: lights, sensors and the Hub's own storage. A Hub is a home server you set up yourself. Once one has joined your realm through Tenshu Control, its devices appear here, and you can set up automations for them on this iPhone. Devices are paired on the Hub, so there is nothing to add here." : {
+      "comment" : "Devices tab: empty state. Says where devices come from and what this iPhone does with them (guideline 5.6)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Home zeigt die Geräte, die ein Tenshu Hub meldet: Lampen, Sensoren und den Speicher des Hubs. Ein Hub ist ein Heimserver, den du selbst einrichtest. Sobald einer über Tenshu Control deinem Realm beigetreten ist, erscheinen seine Geräte hier, und du kannst auf diesem iPhone Automationen für sie einrichten. Geräte werden am Hub gekoppelt, hier gibt es also nichts hinzuzufügen."
+          }
+        }
+      }
+    },
+    "No activity yet" : {
+      "comment" : "Activity tab: empty state title",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noch keine Aktivität"
+          }
+        }
+      }
+    },
+    "Each time an automation runs, it is listed here with its result. Automations run on your Tenshu Hub, or on a computer or Android phone with Tenshu Control, so this list fills once one of them is in your realm. You set automations up in the Automations tab." : {
+      "comment" : "Activity tab: empty state. Says what fills the list and where to start (guideline 5.6)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jedes Mal, wenn eine Automation läuft, steht sie hier mit ihrem Ergebnis. Automationen laufen auf deinem Tenshu Hub oder auf einem Computer oder Android-Smartphone mit Tenshu Control. Die Liste füllt sich also, sobald eines davon in deinem Realm ist. Automationen richtest du im Tab „Automationen“ ein."
+          }
+        }
+      }
+    },
+    "Today" : {
+      "comment" : "Activity tab: day header",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heute"
+          }
+        }
+      }
+    },
+    "Yesterday" : {
+      "comment" : "Activity tab: day header",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gestern"
+          }
+        }
+      }
+    },
+    "No automations yet" : {
+      "comment" : "Automations tab: empty state title",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noch keine Automationen"
+          }
+        }
+      }
+    },
+    "An automation switches your devices at a time of day. Tap New automation to set one up. Automations run on your Tenshu Hub, or on a computer or Android phone with Tenshu Control, not on this iPhone." : {
+      "comment" : "Automations tab: empty state; “New automation” is the button below it",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eine Automation schaltet deine Geräte zu einer Uhrzeit. Tippe auf „Neue Automation“, um eine einzurichten. Automationen laufen auf deinem Tenshu Hub oder auf einem Computer oder Android-Smartphone mit Tenshu Control, nicht auf diesem iPhone."
+          }
+        }
+      }
+    },
+    "New automation" : {
+      "comment" : "Automations tab: button and editor title for a new automation",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neue Automation"
+          }
+        }
+      }
+    },
+    "Edit automation" : {
+      "comment" : "Automation editor: title when editing",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automation bearbeiten"
+          }
+        }
+      }
+    },
+    "Automations run on your Tenshu Hub, or on a computer or Android phone with Tenshu Control, not on this iPhone." : {
+      "comment" : "Automations list and editor footer: where automations run",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automationen laufen auf deinem Tenshu Hub oder auf einem Computer oder Android-Smartphone mit Tenshu Control, nicht auf diesem iPhone."
+          }
+        }
+      }
+    },
+    "Delete" : {
+      "comment" : "Destructive button",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Löschen"
+          }
+        }
+      }
+    },
+    "Cancel" : {
+      "comment" : "Button",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abbrechen"
+          }
+        }
+      }
+    },
+    "Save" : {
+      "comment" : "Button",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sichern"
+          }
+        }
+      }
+    },
+    "OK" : {
+      "comment" : "Button",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OK"
+          }
+        }
+      }
+    },
+    "Edit" : {
+      "comment" : "Accessibility hint on an automation row",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bearbeiten"
+          }
+        }
+      }
+    },
+    "On" : {
+      "comment" : "Accessibility: the automation's on/off switch",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein"
+          }
+        }
+      }
+    },
+    "Delete automation" : {
+      "comment" : "Button and confirmation title",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automation löschen"
+          }
+        }
+      }
+    },
+    "“%@” is removed from all your devices and stops running." : {
+      "comment" : "Delete confirmation; %@ = the automation's name",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ wird von allen deinen Geräten entfernt und läuft nicht mehr."
+          }
+        }
+      }
+    },
+    "It is removed from all your devices and stops running." : {
+      "comment" : "Delete confirmation in the editor",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sie wird von allen deinen Geräten entfernt und läuft nicht mehr."
+          }
+        }
+      }
+    },
+    "That did not work" : {
+      "comment" : "Alert title: a change was refused",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das hat nicht geklappt"
+          }
+        }
+      }
+    },
+    "The change could not be saved. Try again." : {
+      "comment" : "Alert: switching or deleting an automation failed",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Änderung konnte nicht gespeichert werden. Versuche es erneut."
+          }
+        }
+      }
+    },
+    "The automation could not be saved. Try again." : {
+      "comment" : "Alert: saving an automation failed",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Automation konnte nicht gespeichert werden. Versuche es erneut."
+          }
+        }
+      }
+    },
+    "Name" : {
+      "comment" : "Automation editor: name field",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Name"
+          }
+        }
+      }
+    },
+    "When" : {
+      "comment" : "Automation editor: trigger section header",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wann"
+          }
+        }
+      }
+    },
+    "Time" : {
+      "comment" : "Automation editor: time-of-day picker",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uhrzeit"
+          }
+        }
+      }
+    },
+    "Every day at this time, in this iPhone's time zone." : {
+      "comment" : "Automation editor: trigger section footer",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jeden Tag um diese Uhrzeit, in der Zeitzone dieses iPhones."
+          }
+        }
+      }
+    },
+    "Use a time of day instead" : {
+      "comment" : "Automation editor: replaces a trigger made on another device",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stattdessen eine Uhrzeit verwenden"
+          }
+        }
+      }
+    },
+    "Only if" : {
+      "comment" : "Automation editor: conditions section header",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nur wenn"
+          }
+        }
+      }
+    },
+    "Do" : {
+      "comment" : "Automation editor: actions section header",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dann"
+          }
+        }
+      }
+    },
+    "Add action" : {
+      "comment" : "Automation editor: menu that adds an action",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktion hinzufügen"
+          }
+        }
+      }
+    },
+    "An action switches a device, and this home has none yet. Devices appear once a Tenshu Hub in your realm reports them. Until then an automation can't be saved." : {
+      "comment" : "Automation editor: shown instead of Add action when the realm has no devices (guideline 5.6: show and explain)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eine Aktion schaltet ein Gerät, und dieses Zuhause hat noch keines. Geräte erscheinen, sobald ein Tenshu Hub in deinem Realm sie meldet. Bis dahin kann eine Automation nicht gespeichert werden."
+          }
+        }
+      }
+    },
+    "Turn on %@" : {
+      "comment" : "Action; %@ = device name",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ einschalten"
+          }
+        }
+      }
+    },
+    "Turn off %@" : {
+      "comment" : "Action; %@ = device name",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ausschalten"
+          }
+        }
+      }
+    },
+    "Run “%@”" : {
+      "comment" : "Action; %@ = another automation's name",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ ausführen"
+          }
+        }
+      }
+    },
+    "Run another automation" : {
+      "comment" : "Action whose target automation is not on this device",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eine andere Automation ausführen"
+          }
+        }
+      }
+    },
+    "Notify: %@" : {
+      "comment" : "Action; %@ = the message",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Benachrichtigen: %@"
+          }
+        }
+      }
+    },
+    "Unknown device" : {
+      "comment" : "A device id with no device on this iPhone",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unbekanntes Gerät"
+          }
+        }
+      }
+    },
+    "At %@" : {
+      "comment" : "Trigger; %@ = time of day, e.g. 22:30",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Um %@"
+          }
+        }
+      }
+    },
+    "At sunrise" : {
+      "comment" : "Trigger",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bei Sonnenaufgang"
+          }
+        }
+      }
+    },
+    "At sunset" : {
+      "comment" : "Trigger",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bei Sonnenuntergang"
+          }
+        }
+      }
+    },
+    "%lld min before sunrise" : {
+      "comment" : "Trigger; minutes",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld Min. vor Sonnenaufgang"
+          }
+        }
+      }
+    },
+    "%lld min before sunset" : {
+      "comment" : "Trigger; minutes",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld Min. vor Sonnenuntergang"
+          }
+        }
+      }
+    },
+    "%lld min after sunrise" : {
+      "comment" : "Trigger; minutes",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld Min. nach Sonnenaufgang"
+          }
+        }
+      }
+    },
+    "%lld min after sunset" : {
+      "comment" : "Trigger; minutes",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld Min. nach Sonnenuntergang"
+          }
+        }
+      }
+    },
+    "When you arrive home" : {
+      "comment" : "Trigger",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wenn du nach Hause kommst"
+          }
+        }
+      }
+    },
+    "When you leave home" : {
+      "comment" : "Trigger",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wenn du das Zuhause verlässt"
+          }
+        }
+      }
+    },
+    "When you say “%@”" : {
+      "comment" : "Trigger; %@ = the phrase",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wenn du „%@“ sagst"
+          }
+        }
+      }
+    },
+    "Motion detected" : {
+      "comment" : "Device event",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bewegung erkannt"
+          }
+        }
+      }
+    },
+    "Person detected" : {
+      "comment" : "Device event",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Person erkannt"
+          }
+        }
+      }
+    },
+    "Opened" : {
+      "comment" : "Device event",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geöffnet"
+          }
+        }
+      }
+    },
+    "Closed" : {
+      "comment" : "Device event",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geschlossen"
+          }
+        }
+      }
+    },
+    "Between %@ and %@" : {
+      "comment" : "Condition; times of day",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zwischen %1$@ und %2$@"
+          }
+        }
+      }
+    },
+    "Nobody is home" : {
+      "comment" : "Condition",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Niemand ist zu Hause"
+          }
+        }
+      }
+    },
+    "Somebody is home" : {
+      "comment" : "Condition",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jemand ist zu Hause"
+          }
+        }
+      }
+    },
+    "%@ is on" : {
+      "comment" : "Condition; %@ = device name",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ist eingeschaltet"
+          }
+        }
+      }
+    },
+    "%@ is off" : {
+      "comment" : "Condition; %@ = device name",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ist ausgeschaltet"
+          }
+        }
+      }
+    },
+    "Unassigned" : {
+      "comment" : "Device row: the device has no room",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kein Raum"
+          }
+        }
+      }
+    },
+    "Connected" : {
+      "comment" : "Device row: the Hub is online",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verbunden"
+          }
+        }
+      }
+    },
+    "Disconnected" : {
+      "comment" : "Device row: the Hub is offline",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Getrennt"
+          }
+        }
+      }
+    },
+    "On · %lld%%" : {
+      "comment" : "Device row: a light that is on; brightness in percent",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein · %lld %%"
+          }
+        }
+      }
+    },
+    "Off" : {
+      "comment" : "Device row: a light that is off",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aus"
+          }
+        }
+      }
+    },
+    "%@ free of %@" : {
+      "comment" : "Device row: storage; %1$@ = free, %2$@ = total",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ frei von %2$@"
+          }
+        }
+      }
+    },
+    "%@ · set to %@" : {
+      "comment" : "Device row: thermostat; %1$@ = current temperature, %2$@ = target",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · eingestellt auf %2$@"
+          }
+        }
+      }
+    },
+    "Update this app to keep syncing. Your other devices use a newer version of Tenshu, so their latest changes aren't arriving on this device. Everything already here is safe." : {
+      "comment" : "Sync strip (ios-storage RealmStorageBanner)",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktualisiere diese App, um weiter zu synchronisieren. Deine anderen Geräte nutzen eine neuere Version von Tenshu, daher kommen ihre neuesten Änderungen auf diesem Gerät nicht an. Alles, was bereits hier ist, ist sicher."
           }
         }
       }

@@ -317,7 +317,7 @@
       "subtitle": "Geräte in deinem Realm. Jedes davon besitzt deine Hauptidentität und kann alles synchronisieren, was das Realm enthält.",
       "loading": "Wird geladen…",
       "count": "{count, plural, =1 {1 Gerät} other {{count} Geräte}}",
-      "pairNew": "Neues Gerät koppeln",
+      "pairNew": "Gerät hinzufügen",
       "empty": "Noch keine Geräte. Kopple ein erstes weiteres Gerät mit diesem Browser, um mit der Synchronisierung zu beginnen.",
       "thisDeviceBadge": "Dieses Gerät"
     },
@@ -362,45 +362,6 @@
     },
     "dialog": {
       "closeAriaLabel": "Schließen"
-    },
-    "pair": {
-      "dialogTitle": "Neues Gerät koppeln",
-      "starting": "Kopplungscode wird erzeugt…",
-      "failedStartFallback": "Kopplung konnte nicht gestartet werden.",
-      "networkError": "Das Relay war nicht erreichbar. Prüfe deine Verbindung und versuch es erneut.",
-      "close": "Schließen",
-      "showing": {
-        "body": "Öffne Tenshu auf deinem anderen Gerät und gib den Code unten ein, um es zu diesem Realm hinzuzufügen.",
-        "label": "Kopplungscode",
-        "validity": "Der Code ist etwa 5 Minuten gültig. Lass diesen Dialog geöffnet, bis das andere Gerät die Kopplung abgeschlossen hat.",
-        "waiting": "Warte auf das andere Gerät…",
-        "cancel": "Abbrechen"
-      },
-      "request": {
-        "wantsToJoinSuffix": " möchte deinem Realm beitreten.",
-        "sasLabel": "Prüfe, ob diese Ziffern auf dem anderen Gerät übereinstimmen",
-        "versionHint": "Wenn die Codes nicht übereinstimmen, fahre nicht fort. Stelle sicher, dass auf beiden Geräten die neueste Tenshu-Version läuft.",
-        "noSasHint": "Prüfe vor dem Bestätigen, ob der Gerätename oben stimmt.",
-        "approve": "Bestätigen",
-        "approving": "Wird bestätigt…",
-        "approvalFailed": "Bestätigung fehlgeschlagen.",
-        "deviceRemoved": "Das Gerät wurde schon einmal aus deinem Realm entfernt und kann nicht als dasselbe Gerät zurückkehren. Um es wieder hinzuzufügen, wähle dort „Dieses Gerät vergessen“ oder „Diesen Browser trennen“ und kopple es dann erneut.",
-        "approverRevoked": "Dieses Gerät kann keine Geräte mehr hinzufügen. Entferne es und kopple es von einem anderen Gerät aus neu.",
-        "cancel": "Abbrechen"
-      },
-      "paired": {
-        "body": "Gerät gekoppelt. Es erscheint in Kürze in deiner Geräteliste.",
-        "done": "Fertig"
-      },
-      "autoContinue": {
-        "stay": "Bleiben",
-        "countdown": "{seconds, plural, one {Weiter in # Sekunde} other {Weiter in # Sekunden}}"
-      },
-      "cancelled": {
-        "body": "Kopplung abgebrochen. Der Kopplungscode ist nicht mehr gültig.",
-        "close": "Schließen"
-      },
-      "errorFallback": "Kopplung fehlgeschlagen."
     }
   },
   "recoverySetup": {
@@ -634,7 +595,8 @@
       },
       "active": {
         "title": "Dein Plan ist aktiv",
-        "body": "Der Speicher deines Plans {plan} ist jetzt auf diesem Gerät aktiv."
+        "body": "Der Speicher deines Plans {plan} ist jetzt auf diesem Gerät aktiv.",
+        "cta": "Weiter"
       },
       "pending": {
         "title": "Danke! Dein Plan ist unterwegs",
@@ -668,7 +630,8 @@
       "body": "Jeder mit dem Link zu „{fileName}“ verliert den Zugriff. Das kann nicht rückgängig gemacht werden.",
       "cancel": "Abbrechen",
       "confirm": "Ja, widerrufen",
-      "inFlight": "Wird widerrufen…"
+      "inFlight": "Wird widerrufen…",
+      "failed": "Dieser Link konnte nicht widerrufen werden und funktioniert möglicherweise noch. Prüfe deine Verbindung und versuche es erneut."
     },
     "caps": {
       "opens": "{count, plural, =1 {bis zu 1 Aufruf} other {bis zu {count} Aufrufe}}",

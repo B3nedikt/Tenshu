@@ -32,12 +32,11 @@ class InferenceCapabilityTest {
     }
 
     @Test
-    fun faceClusteringIsNeverOfferedInOnboarding() {
-        // ⚠⚠ IN-D3, as a property of the capability rather than a convention a screen might
-        // forget: an onboarding flow that asks is an onboarding flow that pressures, and a feature
-        // that is fine when chosen becomes a different thing when it is the default.
-        assertFalse(InferenceCapability.FACE_CLUSTERING.offerableInOnboarding)
-        assertTrue(InferenceCapability.FACE_CLUSTERING !in InferenceCapability.offerable)
+    fun facesAndPetsAreOffered() {
+        // ⚠⚠ OB-D4 amends IN-D3: faces are OFFERED at first run, unticked (asking is not
+        // defaulting). Pets join them with OB-4 (OB-D5).
+        assertTrue(InferenceCapability.FACE_CLUSTERING in InferenceCapability.offerable)
+        assertTrue(InferenceCapability.PET_RECOGNITION in InferenceCapability.offerable)
         assertTrue(InferenceCapability.TEXT_IN_IMAGES in InferenceCapability.offerable)
     }
 

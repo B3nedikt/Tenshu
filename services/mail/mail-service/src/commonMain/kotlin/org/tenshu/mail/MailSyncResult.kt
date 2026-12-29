@@ -42,6 +42,13 @@ interface MailSyncResult : Composite {
     /** Genuine messages in a format newer than this app understands; left on the server. */
     val deferred: TInteger get() = getField(Field.DEFERRED)
 
+    /**
+     * Internet mail left on the server for another device or a later run (§3.10's failure table):
+     * sealed to a key this device does not hold yet, unreadable, or with a chunk missing or a
+     * wrong hash. ⚠ Not lost: it stays queued until a device can store it, or it expires.
+     */
+    val held: TInteger get() = getField(Field.HELD)
+
     /** Attachments whose bytes this device fetched in this run. */
     val attachmentsFetched: TInteger get() = getField(Field.ATTACHMENTS_FETCHED)
 
@@ -64,6 +71,7 @@ interface MailSyncResult : Composite {
                 int(Field.RECEIVED)
                 int(Field.REJECTED)
                 int(Field.DEFERRED)
+                int(Field.HELD)
                 int(Field.ATTACHMENTS_FETCHED)
                 string(Field.SEND_OUTCOME)
                 string(Field.COLLECT_OUTCOME)
@@ -78,6 +86,7 @@ interface MailSyncResult : Composite {
             received: Int,
             rejected: Int,
             deferred: Int,
+            held: Int,
             attachmentsFetched: Int,
             sendOutcome: String,
             collectOutcome: String,
@@ -90,6 +99,7 @@ interface MailSyncResult : Composite {
                 received.toLong(),
                 rejected.toLong(),
                 deferred.toLong(),
+                held.toLong(),
                 attachmentsFetched.toLong(),
                 sendOutcome,
                 collectOutcome,
@@ -104,6 +114,7 @@ interface MailSyncResult : Composite {
         const val RECEIVED = "$ID/received"
         const val REJECTED = "$ID/rejected"
         const val DEFERRED = "$ID/deferred"
+        const val HELD = "$ID/held"
         const val ATTACHMENTS_FETCHED = "$ID/attachmentsFetched"
         const val SEND_OUTCOME = "$ID/sendOutcome"
         const val COLLECT_OUTCOME = "$ID/collectOutcome"

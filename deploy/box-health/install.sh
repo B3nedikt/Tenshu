@@ -2,7 +2,7 @@
 # Install (or refresh) box health on a RUNNING Tenshu box (docs/how-to/box-health.md).
 #
 #   deploy/box-health/install.sh [--dry-run] <ssh-host> <box>      # box: commerce | apex | relay
-#   deploy/box-health/install.sh --dry-run root@51.15.229.94 commerce
+#   deploy/box-health/install.sh --dry-run root@141.94.175.130 commerce
 #
 # What it puts on the box:
 #   - /opt/tenshu/tenshu-disk-check.sh + tenshu-disk-check.{service,timer} (hourly), enabled;

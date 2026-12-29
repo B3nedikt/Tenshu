@@ -178,7 +178,7 @@ interface Routine : Composite {
                 int(Fields.UPDATED_AT_EPOCH_MS)
                 string(Fields.PROGRAM_JSON)
                 int(Fields.PROGRAM_VERSION)
-                genericData(Fields.EXTRAS, isOptional = true)
+                genericData(Fields.EXTRAS, of = TString.Schema, isOptional = true)
             }
         )
 

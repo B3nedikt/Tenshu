@@ -49,6 +49,10 @@ class SchemaRegistry(
     /** Lazily-built by-bytes type-id index; dropped on every [registerConfigImpl]. */
     private val typeIdIndexRef = AtomicReference<Map<TypeIdKey, String>?>(null)
 
+    /** Lazily-built [getReference] / [getTypeId]-by-class indexes; dropped with [typeIdIndexRef]. */
+    private val referenceIndexRef = AtomicReference<Map<String, Reference>?>(null)
+    private val classIndexRef = AtomicReference<Map<KClass<*>, String>?>(null)
+
     /**
      * Materialised [LazyComposite]s are cached by their creator instance. Reads
      * dominate writes — most lookups hit an already-populated cache — and the
@@ -173,6 +177,8 @@ class SchemaRegistry(
         // rather than patch: registration is rare and correctness here is worth more than the
         // rebuild.
         typeIdIndexRef.store(null)
+        referenceIndexRef.store(null)
+        classIndexRef.store(null)
     }
 
     override fun getSchema(type: String): DataSchema? {
@@ -243,6 +249,14 @@ class SchemaRegistry(
      * per-request `SessionContext`s would otherwise re-walk the whole module
      * graph on every op.
      */
+    /** Every type id declared with `registerPeerPayload` across the module graph. */
+    fun peerPayloadTypeIds(): List<String> =
+        configs.flatMap { it.peerPayloads }.distinct()
+
+    /** Every type id declared with `registerDeviceLocal` across the module graph. */
+    fun deviceLocalTypeIds(): List<String> =
+        configs.flatMap { it.deviceLocalTypes }.distinct()
+
     fun relationSpecs(): List<org.tenshu.core.common.relation.RelationSpec> =
         cachedRelationSpecs ?: configs.flatMap { it.relationSpecs }
             .also { cachedRelationSpecs = it }
@@ -293,6 +307,25 @@ class SchemaRegistry(
             ?.firstNotNullOfOrNull { it as? ServiceSchema }
             ?.id
             ?.get()
+
+    /**
+     * Every service registered in a module that registers [typeId], the last-registered module's
+     * first; empty when the type is unknown or no such module has a service.
+     *
+     * [owningServiceOf] picks one, which is enough to say whose number a change owes. A block
+     * stamp and the hold must not under-name: a module's services ship as one unit and nothing
+     * says which of them a type belongs to, so they take all of them
+     * (`core-schema-fence-relaxation.md` §4.16). Every module that registers the type counts,
+     * since a client or proxy module may register it again beside fewer services.
+     */
+    fun owningServicesOf(typeId: String): List<String> =
+        configs.asReversed()
+            .filter { typeId in it.schemaMapping }
+            .flatMap { config -> config.schemaMapping.values.mapNotNull { (it as? ServiceSchema)?.id?.get() } }
+            .distinct()
+
+    /** The other services registered beside [serviceId] in any module; empty when it is alone. */
+    fun moduleSiblingsOf(serviceId: String): List<String> = owningServicesOf(serviceId) - serviceId
 
     override fun getTrait(type: String, trait: String): Trait? {
         val traitSchema = getSchema(trait) as? TraitSchema ?: return null
@@ -540,13 +573,34 @@ class SchemaRegistry(
             other is TypeIdKey && bytes.contentEquals(other.bytes)
     }
 
-    override fun getTypeId(kClass: KClass<Data>): String {
-        return configs.asReversed().firstNotNullOfOrNull { it.classToTypeMapping[kClass] }
-            ?: error("No type id registered for class: ${kClass.simpleName}")
+    override fun getTypeId(kClass: KClass<Data>): String =
+        classIndex()[kClass] ?: error("No type id registered for class: ${kClass.simpleName}")
+
+    /**
+     * Type id → its [Reference]. The parser asks once per reference it decodes, so this was a scan
+     * over every config per value (`core-schema-id-precompute.md` step 1).
+     */
+    override fun getReference(type: String): Reference =
+        referenceIndex()[type] ?: error("No reference registered for type: $type")
+
+    /**
+     * Built like [typeIdIndex], but **last-registered wins** on a shared key — the precedence the
+     * `configs.asReversed().firstNotNullOfOrNull` scan it replaces had (see [registerConfig]).
+     */
+    private fun referenceIndex(): Map<String, Reference> {
+        referenceIndexRef.load()?.let { return it }
+        val built = HashMap<String, Reference>()
+        configs.forEach { built.putAll(it.referenceMapping) }
+        referenceIndexRef.compareAndSet(null, built)
+        return referenceIndexRef.load() ?: built
     }
 
-    override fun getReference(type: String): Reference {
-        return configs.asReversed().firstNotNullOfOrNull { it.referenceMapping[type] }
-            ?: error("No reference registered for type: $type")
+    /** As [referenceIndex], for [ModuleConfiguration.classToTypeMapping]. */
+    private fun classIndex(): Map<KClass<*>, String> {
+        classIndexRef.load()?.let { return it }
+        val built = HashMap<KClass<*>, String>()
+        configs.forEach { built.putAll(it.classToTypeMapping) }
+        classIndexRef.compareAndSet(null, built)
+        return classIndexRef.load() ?: built
     }
 }

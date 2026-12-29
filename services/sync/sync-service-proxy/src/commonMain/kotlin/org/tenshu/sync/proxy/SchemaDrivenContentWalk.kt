@@ -1,5 +1,6 @@
 package org.tenshu.sync.proxy
 
+import org.tenshu.core.common.content.contentSegmentBytes
 import org.tenshu.core.entity.DataId
 import org.tenshu.core.Data
 import org.tenshu.core.common.content.ContentDeclarations
@@ -66,6 +67,8 @@ class SchemaDrivenContentWalk(
     private val mapper: DbEntryMapper,
     /** Used when the store cannot enumerate — the Drive-tree walk, which works on any store. */
     private val fallback: (suspend () -> DeclarableContent.Result)? = null,
+    /** The cut the rest of the runtime names segments by. */
+    private val segmentBytes: Long = sessionContext.context.contentSegmentBytes(),
     /**
      * A row's content references; `null` builds them from the schema ([ContentDeclarations]), which
      * is what production uses. ⚠ A seam for tests only: the schema's answer cannot throw on demand,
@@ -93,7 +96,7 @@ class SchemaDrivenContentWalk(
         // row itself — the same answer the block builder and the content emit give, so the walk
         // cannot disagree with either.
         val rowEdges: (Data) -> List<ContentEdge>? = edgesOf
-            ?: (sessionContext.schemaProvider as? SchemaRegistry)?.let { ContentDeclarations.of(it)::edgesOf }
+            ?: (sessionContext.schemaProvider as? SchemaRegistry)?.let { ContentDeclarations.of(it, segmentBytes)::edgesOf }
             ?: return fallbackOr("the schema registry is not reachable, so nothing could be asked")
 
         val entries = mutableListOf<DeclarableContent.Entry>()

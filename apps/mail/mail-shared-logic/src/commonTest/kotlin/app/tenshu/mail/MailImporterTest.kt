@@ -18,6 +18,7 @@ class MailImporterTest {
         private val bytes: ByteArray,
         private val chunk: Int = 5,
         private val index: ByteArray? = null,
+        override val isServerCopy: Boolean = false,
     ) : MailImportSource {
         override suspend fun readIndex(): ByteArray? = index
 
@@ -153,5 +154,47 @@ class MailImporterTest {
         assertEquals(listOf(1, 5, null), flags(Source(bom + file, chunk = 3, index = msf(bom.size))))
         assertEquals(listOf(null, null, null), flags(Source(file, index = "not an index".encodeToByteArray())))
         assertEquals(listOf(null, null, null), flags(Source(file)))
+    }
+
+    /**
+     * ⚠⚠ In an IMAP account's offline store, a copy whose `Message-ID` Thunderbird's index no
+     * longer lists was deleted or moved on the server: it is left out and counted. Never in a
+     * local folder, never a message without an id, and never by an index that lists nothing.
+     */
+    @Test
+    fun aServerCopyTheIndexNoLongerListsIsLeftOut() = runTest {
+        val kept = "From \nMessage-ID: <kept@x>\nSubject: kept\n\n1\n"
+        val gone = "From \nMessage-ID: <gone@x>\nSubject: gone\n\n2\n"
+        val moved = "From \nMessage-ID: <kept@x>\nSubject: an older copy\n\n3\n"
+        val noId = "From \nSubject: no id\n\n4\n"
+        val last = "From \nMessage-ID: <last@x>\nSubject: last\n\n5\n"
+        // Stored after Thunderbird last saved its index: not in it, and not gone.
+        val newer = "From \nMessage-ID: <newer@x>\nSubject: newer\n\n6\n"
+        val file = (kept + gone + moved + noId + last + newer).encodeToByteArray()
+        val lastAt = (kept + gone + moved + noId).length
+        val listing = """
+            // <!-- <mdb:mork:z v="1.4"/> -->
+            < <(a=c)> (80=ns:msg:db:row:scope:msgs:all)(83=message-id)(88=flags)(9C=storeToken)>
+            {1:^80 [1(^83=kept@x)(^88=1)(^9C=0)][2(^83=last@x)(^88=1)(^9C=$lastAt)]}
+        """.trimIndent().encodeToByteArray()
+        val empty = """
+            // <!-- <mdb:mork:z v="1.4"/> -->
+            < <(a=c)> (80=ns:msg:db:row:scope:msgs:all)(83=message-id)(88=flags)(A0=ns:msg:db:row:scope:dbfolderinfo:all)>
+            [1:^A0(^88=0)]
+        """.trimIndent().encodeToByteArray()
+
+        suspend fun run(source: Source): Pair<List<String>, MailImportSummary> {
+            val got = mutableListOf<String>()
+            val summary = MailImporter(recording(got)).import(source)
+            return got.map { it.substringAfter("Subject: ").substringBefore("\n") } to summary
+        }
+        val (imported, summary) = run(Source(file, chunk = 3, index = listing, isServerCopy = true))
+        assertEquals(listOf("kept", "an older copy", "no id", "last", "newer"), imported)
+        assertEquals(1, summary.notOnServer)
+        assertEquals(5, summary.imported)
+
+        assertEquals(6, run(Source(file, index = listing)).first.size, "a local folder left a message out")
+        assertEquals(6, run(Source(file, index = empty, isServerCopy = true)).first.size, "an empty index left the folder out")
+        assertEquals(6, run(Source(file, isServerCopy = true)).first.size, "no index left a message out")
     }
 }

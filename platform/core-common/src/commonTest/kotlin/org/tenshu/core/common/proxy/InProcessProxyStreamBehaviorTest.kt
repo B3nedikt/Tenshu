@@ -165,10 +165,11 @@ class InProcessProxyStreamBehaviorTest {
 
     // ── contract 9: a state stream never joins a signal-only subscription of its chain ────
     /**
-     * ⚠⚠ Stream ids are callstack hashes, and one id is one interactor and one proxy registration. A
-     * signal-only subscription is answered with payload-free signals, so a `flow()` of the same chain
-     * that joined one would show an empty list forever — the two live in separate id spaces
-     * (`streamIdOf`). Here `changes()` subscribes FIRST, the order that used to make them share.
+     * ⚠⚠ One id is one interactor and one proxy registration. A signal-only subscription is answered
+     * with payload-free signals, so a `flow()` of the same chain that joined one would show an empty
+     * list forever. Ids are minted per subscription (`mintStreamId`), so the two never share one;
+     * while ids were callstack hashes they were kept in separate id spaces. Here `changes()`
+     * subscribes FIRST, the order that used to make them share.
      */
     @Test
     fun aFlowSubscribedAfterChangesOfTheSameChainStillReceivesRows() = runTest(timeout = TIMEOUT) {

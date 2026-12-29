@@ -181,6 +181,7 @@ class DocumentPassRunner(
                 }.also { result ->
                     println(result.summaryLine() + " manual=$manual")
                     lastNow.value = result
+                    if (result.wentThrough) progress?.completed()
                 }
             } catch (cancellation: CancellationException) {
                 throw cancellation

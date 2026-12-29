@@ -1,17 +1,22 @@
-Tenshu Mia works on its own. No other app is needed to review it.
+Tenshu Mia keeps no data of its own: it answers questions about what other Tenshu apps keep on the same device. To review it, install one other Tenshu app beside it. These steps use Tenshu Calendar (app.tenshu.calendar.ios). No account, no sync and no second device are needed.
 
-To review, from a fresh install:
-1. Open Tenshu Mia. It shows "Welcome to Mia". Tap "Start Using Mia".
-2. Mia sets up the encryption keys on the device, which takes a few seconds.
-3. Go through Mia's welcome pages ("Next", "Get started"). Mia shows "Chat", "History" and "Settings".
-4. In "Chat", type a question into "Ask Mia…", for example about your photos, files, places, workouts or calendar.
+To review, from a fresh install of both apps:
+1. Open Tenshu Calendar. It shows "Welcome to Calendar". Tap "Start Using Calendar". Calendar sets up the encryption keys on the device, which takes a few seconds.
+2. In Calendar, tap "+", enter a title, set "Date" to the Wednesday of next week, and tap "Save".
+3. Open Tenshu Mia. If it shows "Welcome to Mia", tap "Start Using Mia". Mia uses the keys Calendar set up.
+4. Go through Mia's three welcome pages ("Next", "Next", "Get started"). Mia shows "Chat", "History" and "Settings". The empty chat is the screenshot with "Hi, I'm Mia".
+5. In "Chat", type "What's on my calendar next week?" into "Ask Mia…" and send it. Mia answers "Looked at your calendar for…" and lists the event from step 2. This is the calendar screenshot.
+6. Tap "History". It lists this conversation, titled by its first question; tap it to read it again. This is the history screenshot. History is kept until Mia is closed.
+7. "Settings" says how speech is handled and what Mia reads, and links the privacy policy and the open-source licences.
 
-What works today: Mia answers questions about what the other Tenshu apps hold on this device, and shows what it found. It only reads; it never changes anything. Questions are answered on the device: no question is sent to a server or an AI service. On a device with only Mia installed there is no data, so most answers say that nothing matched; that is expected. Installing another Tenshu app on the same device (for example Tenshu Calendar, and adding an event) gives Mia something to find, without sync. The settings are marked "Coming soon".
+Every screen in the screenshots is reached this way, on one device, without sync and without an account.
 
-Permissions: the microphone and speech recognition, asked only on the first tap of the microphone button; Mia is fully usable by typing. Recognition runs on the device only: on a device that cannot recognise speech on the device, the microphone button is not shown.
+What Mia does: it matches simple English questions against fixed patterns and reads the matching rows. There is no AI model, and no question is sent to a server or an AI service. Mia only reads; it never changes anything. A question about data that no installed Tenshu app holds finds nothing and is answered with "Nothing matched."; the empty chat, the welcome pages and Settings all say that Mia answers from the other Tenshu apps.
+
+Permissions: the microphone and speech recognition, asked only on the first tap of the microphone button; Mia is fully usable by typing. Recognition runs on the device only. On a device that cannot recognise speech on the device, the microphone button is shown switched off, and tapping it says why.
 
 Without sync, a strip says the data is saved on this iPhone only; that is expected.
 
-Sync is optional and lives in Tenshu Control, a separate free app. To try it, install Tenshu Control (app.tenshu.control.ios) and open it: it picks up what Mia set up and opens on its Home screen. Tap "Turn on sync" (under "Finish setting up"). Control first shows the 24-word recovery phrase, which from then on restores the synced data on a new device: tap "Show my recovery phrase", confirm with Face ID or the passcode, then tap "I've saved it" and "Sign in or create": it asks for an email address and then a 6-digit code. To try it without a mailbox, use the sign-in details in App Review Information: enter the user name as the email address and the password as the code (no email is sent to that address). Any address you can receive mail at also works, and a new account is free.
+Sync is optional and lives in Tenshu Control, a separate free app. To try it, install Tenshu Control (app.tenshu.control.ios) and open it: it picks up what is already set up on the device and opens on its Home screen. Tap "Turn on sync" (under "Finish setting up"), then "Sign in or create" on the "Storage" screen. Control first shows the 24-word recovery phrase, which from then on restores the synced data on a new device: tap "Show my recovery phrase", confirm with Face ID or the passcode, then tap "I've saved it". Control then asks for an email address and then a 6-digit code. To try it without a mailbox, use the sign-in details in App Review Information: enter the user name as the email address and the password as the code (no email is sent to that address). Any address you can receive mail at also works, and a new account is free.
 
 All data is end-to-end encrypted on the device before it reaches our servers; the servers cannot read it.

@@ -31,8 +31,8 @@ function picker(): SaveFilePicker | null {
   return typeof candidate === 'function' ? candidate : null
 }
 
-/** Read [path] window by window into [sink]. Throws with the failing `kind`. */
-async function pump(path: string, sink: (chunk: ArrayBuffer) => Promise<void> | void): Promise<void> {
+/** Read [path] window by window into [sink]. Throws a [DownloadError] with the failing `kind`. */
+export async function pump(path: string, sink: (chunk: ArrayBuffer) => Promise<void> | void): Promise<void> {
   const stream = await openContentStream(path)
   if (!stream.ok) throw new DownloadError(stream.error.kind)
   try {
@@ -44,7 +44,9 @@ async function pump(path: string, sink: (chunk: ArrayBuffer) => Promise<void> | 
       if (!read.ok) throw new DownloadError(read.error.kind)
       const chunk = read.bytes
       if (chunk === null) throw new DownloadError('error_generic')
-      if (chunk.length === 0) break
+      // ⚠ Short of the stream's own size is a failure, never the end: a caller that has already
+      // passed bytes on (an archive) must not publish this file truncated.
+      if (chunk.length === 0) throw new DownloadError('error_generic')
       await sink(detach(chunk))
       written += chunk.length
     }
@@ -53,7 +55,7 @@ async function pump(path: string, sink: (chunk: ArrayBuffer) => Promise<void> | 
   }
 }
 
-class DownloadError extends Error {
+export class DownloadError extends Error {
   readonly errorKind: string
   constructor(errorKind: string) {
     super(errorKind)

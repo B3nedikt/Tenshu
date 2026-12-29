@@ -1,0 +1,28 @@
+Tenshu Home is the iPhone app for a Tenshu Hub, the home server you run yourself. It shows the devices your Hub reports, and you set up the automations that switch them. Your home data is end-to-end encrypted.
+
+WHAT HOME NEEDS
+Home shows and automates the devices of a Tenshu Hub: today an early, self-built home server for Zigbee devices. Without a Hub, Home opens and sets up your encryption keys on this iPhone, and each screen says what will fill it, but there are no devices to show and no automation can be saved.
+A Hub's devices reach this iPhone through sync. You turn sync on in Tenshu Control, a free app that connects your devices.
+
+WHAT YOU CAN DO WITH A HUB
+- See your devices and their last reported state: whether a light is on and how bright, what a sensor reads, and how much storage your Hub has left.
+- Create an automation that runs every day at a time you choose. It turns devices on or off, or runs another automation.
+- Edit an automation, switch it off, or delete it.
+- See in Activity when each automation ran and how it went.
+
+WHAT HOME ON IPHONE DOES NOT DO
+- It does not switch a device directly, and it does not pair a new one. Both are done in Home on Android.
+- It does not run automations. They run on your Hub, or on a computer or Android phone with Tenshu Control.
+
+HOW HOME KEEPS YOUR HOME PRIVATE
+- Your devices, automations and their activity are encrypted on your device before they are uploaded. Tenshu's servers store only encrypted data, and they don't have the keys to read it.
+- The server can still see some facts it needs to sync: how much you store, how many devices you have, and when they sync.
+- Home asks for no permission on your iPhone.
+- Without a storage plan, your automations stay on this device.
+
+REQUIREMENTS
+- iOS 16 or later, on iPhone or iPad.
+- A Tenshu Hub, to have devices and automations.
+- To sync with your Hub: Tenshu Control on this device, and a storage plan. The free plan has 5 GB.
+
+Help and common problems: tenshu.app/apps/support/en

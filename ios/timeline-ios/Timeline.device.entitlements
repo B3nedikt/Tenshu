@@ -25,7 +25,7 @@
     <string>group.app.tenshu.shared</string>
   </array>
   <!--
-    ⚠⚠ Wi-Fi place recognition is WIRED BUT INERT on device, and this is the one thing gating it.
+    ⚠⚠ Wi-Fi place recognition is wired and LEFT OUT of the app on device; this entitlement gates it.
 
     `NEHotspotNetwork.fetchCurrent` returns nil without `com.apple.developer.networking.wifi-info`
     ("Access WiFi Information"), which must be enabled on the App ID in the developer portal — a
@@ -40,7 +40,9 @@
       <key>com.apple.developer.networking.wifi-info</key>
       <true/>
 
-    …and nothing else changes — no code, no DI, no UI.
+    …and set `TenshuWifiRecognition: true` in project.yml, which is what shows the Settings switch.
+    Until both are done the switch is left out of the app: shown without the entitlement it reports
+    "No Wi-Fi network detected" on a phone that is on Wi-Fi.
   -->
 </dict>
 </plist>

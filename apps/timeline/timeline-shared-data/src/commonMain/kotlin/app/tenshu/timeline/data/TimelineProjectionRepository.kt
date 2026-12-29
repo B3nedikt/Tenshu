@@ -1,5 +1,6 @@
 package app.tenshu.timeline.data
 
+import app.tenshu.diagnostics.Diagnostics
 import app.tenshu.reachability.ControlReachability
 import app.tenshu.reachability.retryingOnThrow
 import app.tenshu.reachability.ProxyHost
@@ -12,7 +13,6 @@ import app.tenshu.timeline.data.geocode.PlaceGeocodingEgress
 import app.tenshu.timeline.data.capture.OngoingMoveState
 import app.tenshu.timeline.data.capture.OngoingVisit
 import app.tenshu.timeline.data.capture.OngoingVisitState
-import app.tenshu.timeline.model.MovementModes
 import app.tenshu.timeline.data.projection.TimelineProjection
 import app.tenshu.timeline.data.projection.TimelineProjection.ActivityCountInput
 import app.tenshu.timeline.data.projection.TimelineProjection.MomentInput
@@ -50,14 +50,26 @@ import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.transform
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import kotlin.time.Instant
 import kotlin.time.Clock
 import kotlinx.datetime.Month
+import org.tenshu.core.inRange
+import org.tenshu.core.collection.list.filter
+import kotlinx.datetime.atStartOfDayIn
+import kotlinx.datetime.plus
+import kotlinx.datetime.minus
+import kotlinx.datetime.DatePeriod
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
-import org.tenshu.core.common.util.runCatchingCancellable
 import org.tenshu.preference.MeasurementSystem
 import org.tenshu.preference.client.NoopOwnerProfile
 import org.tenshu.preference.client.OwnerProfile
@@ -84,8 +96,7 @@ import org.tenshu.core.file.system.hasLocalData
 import org.tenshu.core.file.system.photosCapturedBetween
 import org.tenshu.file.client.asksForHeroByName
 import org.tenshu.file.client.fileService
-import app.tenshu.vectortile.TransitLineIndex
-import org.tenshu.core.mapregion.linesServing
+import org.tenshu.core.timeline.overlapping
 import org.tenshu.core.timeline.recordTrip
 import org.tenshu.timeline.common.MomentReconciler
 import org.tenshu.timeline.common.ReconcilableMoment
@@ -122,7 +133,6 @@ import org.tenshu.core.common.impl.UnixInstantDto
 import org.tenshu.core.place.recordPlaceMerge
 import org.tenshu.core.place.recordPlaceRole
 import org.tenshu.place.client.placeService
-import org.tenshu.mapregion.client.mapRegionService
 import org.tenshu.timeline.client.timelineService
 import app.tenshu.timeline.model.Moment as UiMoment
 import org.tenshu.core.health.Workout as SvcWorkout
@@ -134,6 +144,7 @@ import org.tenshu.core.place.RoleSource as SvcRoleSource
 import org.tenshu.core.timeline.Moment as SvcMoment
 import org.tenshu.core.timeline.MomentSource as SvcMomentSource
 import org.tenshu.core.timeline.MovementTrace as SvcTrace
+import org.tenshu.core.timeline.TransitStops
 import org.tenshu.core.timeline.SnappedRoute as SvcSnappedRoute
 import org.tenshu.core.timeline.SubjectRef as SvcSubjectRef
 import org.tenshu.core.timeline.Trip as SvcTrip
@@ -180,6 +191,7 @@ class TimelineProjectionRepository(
      * and looks completely healthy while silently receiving nothing.
      */
     schemaFence: StateFlow<List<String>>? = null,
+    schemaHold: StateFlow<List<String>>? = null,
     /**
      * Which binary owns this app's proxy (SK-2), read from the proxy's own `RuntimeIdentity` row
      * rather than assumed. `null` means no host declared itself; the banner then reports the fence
@@ -204,13 +216,18 @@ class TimelineProjectionRepository(
      * ⚠⚠ `null` means **no**, not "ungated": absence of a choice is never consent. A platform that
      * binds no control gets unnamed stops and a free-text picker. See [PlaceGeocodingEgress].
      */
-    geocodingConsent: PlaceGeocodingControl? = null,
+    private val geocodingConsent: PlaceGeocodingControl? = null,
     /**
      * Whether Control's device has a realm (ADR 0025 §Decision 8) — wired on Android/desktop to
      * `syncService.getSyncStatus()`. ⚠ Last and defaulted so iOS route-1 constructs untouched;
      * absent, `NotSetUp` never fires.
      */
     private val controlHasRealm: app.tenshu.reachability.RealmProbe,
+    /**
+     * This app runs its own proxy in this process (iOS route 1), so there is no Control whose
+     * absence could explain a failed read. See [readFailed].
+     */
+    private val proxyInProcess: Boolean = false,
 ) : TimelineRepository {
 
     /**
@@ -231,6 +248,7 @@ class TimelineProjectionRepository(
         transportConnected = client.proxyConnected,
         schemaSkew = schemaSkew,
         schemaFence = schemaFence,
+        schemaHold = schemaHold,
         proxyHost = proxyHost,
         // ADR 0025: lets the shell say "Control isn't installed" instead of "open Control and unlock
         // it" — an instruction naming an app that is not on the device. `null` (desktop today, every
@@ -281,9 +299,27 @@ class TimelineProjectionRepository(
         }
 
     /**
+     * A read came back failed, or threw.
+     *
+     * Against a proxy in another process that is taken for Control being gone, and the probe
+     * recovers it. ⚠⚠ Against a proxy in this one ([proxyInProcess]) it is never an outage: nothing
+     * here probes, so the flag would stand for the life of the process, and the shell would put
+     * "Can't reach Tenshu Control" over a working app on a phone that may not have Control at all
+     * (`docs/how-to/ios-5-6-audit.md` T6). The read still degrades to empty, and says so in the log.
+     */
+    internal fun readFailed() {
+        if (proxyInProcess) {
+            Diagnostics.w("timeline", "a read failed over the in-process proxy; shown as empty", code = "read_failed_in_process")
+            return
+        }
+        reach.markUnreachable()
+    }
+
+    /**
      * Fold a read result while tracking Control reachability: a success proves the proxy
      * answered; a failure — the executor folds transport errors into a Failure — flips
-     * the signal. Reads still degrade to empty so screens render (blank, but *explained*).
+     * the signal. Reads still degrade to empty so screens render (blank, but *explained*; ⚠ not
+     * explained against an in-process proxy, where [readFailed] only logs).
      */
     private fun <T : Data?, R> TResult<T>.foldTracked(
         empty: R,
@@ -294,7 +330,7 @@ class TimelineProjectionRepository(
                 onSuccess(v)
             },
             onFailure = {
-                reach.markUnreachable()
+                readFailed()
                 empty
             },
         )
@@ -319,20 +355,174 @@ class TimelineProjectionRepository(
     override fun homeDays(): Flow<List<Day>> = homeDaysShared ?: homeDaysSource
 
     private val homeDaysSource: Flow<List<Day>> by lazy {
+        // One ticker for the feed and the photo refresh (shared when there is a scope to share on).
+        val live = liveCaptureFlow().shared()
+        val window = homeWindowFlow().shared()
+        val moments = window.map { it.moments }
+        val liveAndPhotos = combine(live, feedPhotosFlow(live, moments)) { capture, photos -> capture to photos }
         combine(
-            momentsFlow(), placesWithRoles(), workoutsFlow(), tracesFlow(), liveCaptureFlow(),
-        ) { moments, placesAndRoles, workouts, traces, live ->
+            window, placesWithRoles(), workoutsFor(moments), homeTracesFlow(), liveAndPhotos,
+        ) { window, placesAndRoles, workouts, traces, (live, photos) ->
             val (places, roles) = placesAndRoles
-            val reconciled = reconcile(moments, places)
+            val reconciled = reconcile(window.moments, places)
             TimelineProjection.days(
                 reconciled, places, workouts,
                 ongoingArrivalMs = live.visit?.arrivalMs, nowMs = live.nowMs, traces = traces,
                 roles = confirmedRoles(roles),
                 rolePlaceIds = roleBearingPlaceIds(roles),
                 ongoingMove = live.move?.toInput(),
-                photos = readPhotos(reconciled),
+                photos = photos?.photos.orEmpty(),
             )
-        }.flowOn(Dispatchers.Default)
+                // The margin day is read for its neighbours' sake, never shown (§7.1).
+                .filter { it.date >= window.start }
+                .let { days ->
+                    // Widen by itself while the feed is too short — a sparse week must not read as an
+                    // empty Home — or while the user's last "earlier" request added no day: the feed's
+                    // end keys on the day count, so a request that adds none would never be retried.
+                    val requestedFrom = olderRequestedFrom
+                    val tooShort = days.size < HOME_MIN_DAYS ||
+                        (requestedFrom != null && days.none { it.date < requestedFrom })
+                    if (tooShort && window.hasOlder) {
+                        showOlderHomeDays(from = window.start, doubling = true)
+                        // ⚠⚠ No frame while widening: an empty one reads as "no history" and shows
+                        // the import call to action to a user whose history is merely older.
+                        null
+                    } else {
+                        // ⚠ Photos read for THIS window's span, not the last one's: right after a
+                        // widening the scan still holds the old span, and [moment] would then serve
+                        // a new day's row without its photos for good.
+                        feedFrameHasPhotos = photos != null &&
+                            photos.window == photoWindowOf(window.moments.filter { it.supersededBy.isEmpty() })
+                        days
+                    }
+                }
+        }.filterNotNull().flowOn(Dispatchers.Default)
+    }
+
+    // ---- The window (`timeline-home-load-performance.md` §7) -----------------------------------
+
+    /** The oldest day [homeDays] shows. Only ever moves back: the feed grows, it never shrinks. */
+    private val homeWindowStart = MutableStateFlow(homeToday().minus(DatePeriod(days = HOME_WINDOW_DAYS - 1)))
+
+    /** Where the window began when the user last asked for earlier days; null before they have. */
+    @kotlin.concurrent.Volatile
+    private var olderRequestedFrom: LocalDate? = null
+
+    private data class HomeWindow(val start: LocalDate, val moments: List<MomentInput>, val hasOlder: Boolean)
+
+    private fun homeToday(): LocalDate = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
+
+    private fun startOfDayMs(day: LocalDate): Long =
+        day.atStartOfDayIn(TimeZone.currentSystemDefault()).toEpochMilliseconds()
+
+    /** Where the window's reads begin: [HOME_WINDOW_MARGIN_DAYS] before the first day shown. */
+    private fun homeReadFromMs(start: LocalDate): Long =
+        startOfDayMs(start.minus(DatePeriod(days = HOME_WINDOW_MARGIN_DAYS)))
+
+    /**
+     * The moments inside the window and its margin, folded like [momentsFlow], plus whether older
+     * moments exist.
+     *
+     * ⚠⚠ `filter`, never `searchAll`: `searchAll` is a tree search that also runs the predicate on
+     * every row's list members, and a moment's `sources` entries have no `timestamp` — the read
+     * throws, folds to empty, and Home shows nothing for any moment with provenance (§7.2).
+     *
+     * ⚠ A time filter, not `sortByDescending.take`: the window is a range of *days*, which is what
+     * the agreement rule is stated in (`WindowedProjectionAgreementTest`), and a count would cut
+     * through a day.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun homeWindowFlow(): Flow<HomeWindow> =
+        homeWindowStart.flatMapLatest { start ->
+            val fromMs = homeReadFromMs(start)
+            // ⚠⚠ Wait for THIS window's own answer. The shared read replays the previous window's
+            // at once; read as "no older days", it let an empty frame through mid-widening and
+            // flashed the import prompt.
+            val older = homeHasOlderShared.filter { it.first == start }.map { it.second }
+            combine(rawMomentsOverlapping(fromMs, HOME_WINDOW_END_MS), mergesFlow(), older) { moments, merges, hasOlder ->
+                HomeWindow(start = start, moments = PlaceMergeFolding.repointToRoots(moments, merges), hasOlder = hasOlder)
+            }
+        }
+
+    /**
+     * Every moment that **overlaps** `[fromMs, untilMs)`, not only those that start inside it: a
+     * stay from Friday to Sunday is Sunday's first moment's neighbour, and the projection's merge
+     * and endpoint rules measure from a moment's *end*.
+     *
+     * The cut is made in Control's store by `overlapping` (§8.3), the one copy the proxy test runs.
+     *
+     * ⚠ "Still running" means a stored duration that reaches the window, as an import writes it. A
+     * stay the capture is still in is stored once at confirmation with a duration of about the dwell
+     * threshold, so one that began before the window is not read. That costs nothing on screen: a
+     * stay is shown on the day it began, which is then not a shown day either.
+     */
+    private fun rawMomentsOverlapping(fromMs: Long, untilMs: Long): Flow<List<MomentInput>> =
+        reach.resubscribing {
+            client.timelineService.moments.overlapping(fromMs, untilMs)
+                .select { fields(*MOMENT_FIELDS) }.flow()
+                .map { r -> r.foldTracked(emptyList()) { it.toList().map(::momentInput) } }
+                .retrying("moments[window]")
+        }
+
+    /**
+     * `(window start, whether any moment starts before it)`, re-read when the window moves and
+     * shared by the feed and [homeHasOlderDays].
+     *
+     * ⚠ A filter + `take(1)`, not `sortBy { timestamp }.take(1)` for the oldest moment: that read
+     * threw `IllegalStateException` against stored moments (cause not chased), and a read that
+     * throws retries forever and holds back every frame.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val homeHasOlderShared: Flow<Pair<LocalDate, Boolean>> by lazy {
+        homeWindowStart.flatMapLatest { start ->
+            val beforeMs = startOfDayMs(start)
+            reach.resubscribing {
+                client.timelineService.moments
+                    .filter<SvcMoment> { timestamp.inRange(0L, beforeMs) }
+                    .take(1)
+                    .select { fields(SvcMoment.Fields.MOMENT_ID) }.flow()
+                    .map { r -> start to r.foldTracked(false) { rows -> rows.toList().isNotEmpty() } }
+                    .retrying("moments[older]")
+            }
+        }.shared()
+    }
+
+    /**
+     * Traces for the window and its margin, cut like the moments: a trace that starts before the
+     * window's end and ends after its start ([rawTracesRead]). A leg's trace spans its moment.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun homeTracesFlow(): Flow<List<TraceInput>> =
+        homeWindowStart.flatMapLatest { start ->
+            reach.resubscribing { rawTracesRead(fromMs = homeReadFromMs(start)) }
+                .retrying("traces[window]")
+        }
+
+    /**
+     * ⚠⚠ Holds its last answer while the window moves rather than dropping to false: the feed's end
+     * is shown only while this is true, and an end that leaves and re-enters composition asks for
+     * more days again, so one scroll would walk the history.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    override fun homeHasOlderDays(): Flow<Boolean> =
+        homeWindowStart.flatMapLatest { start -> homeHasOlderShared.filter { it.first == start }.map { it.second } }
+            .distinctUntilChanged()
+
+    override fun showOlderHomeDays() = showOlderHomeDays(from = null, doubling = false)
+
+    /**
+     * Move the window back by [HOME_WINDOW_STEP_DAYS], or by its whole current span when
+     * [doubling] — the sparse-history widening, which must cross a gap of years in a handful of
+     * reads rather than one read per step. [from], when given, is the start the caller saw: a
+     * second request for the same frame must not widen twice.
+     */
+    private fun showOlderHomeDays(from: LocalDate?, doubling: Boolean) {
+        homeWindowStart.update { current ->
+            if (from != null && current != from) return@update current
+            if (!doubling) olderRequestedFrom = current
+            val span = (homeToday().toEpochDays() - current.toEpochDays()).toInt() + 1
+            current.minus(DatePeriod(days = if (doubling) maxOf(span, HOME_WINDOW_STEP_DAYS) else HOME_WINDOW_STEP_DAYS))
+        }
     }
 
     /** Typed handle for [homeDaysSource]'s share, so [moment] can read `replayCache` without subscribing. */
@@ -437,10 +627,18 @@ class TimelineProjectionRepository(
         mode = provisionalMode,
     )
 
+    /**
+     * ⚠ No trips, no reads: Home subscribes to this on open, and projecting zero trips used to read
+     * every moment and scan the whole history's photos for nothing (§7.2).
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
     override fun boundTrips(): Flow<List<Trip>> =
-        combine(tripsFlow(), momentsFlow(), placesFlow(), workoutsFlow()) { trips, moments, places, workouts ->
-            val photos = readPhotos(moments)
-            trips.map { TimelineProjection.trip(it, moments, places, workouts, photos = photos) }
+        tripsFlow().map { it.isEmpty() }.distinctUntilChanged().flatMapLatest { none ->
+            if (none) kotlinx.coroutines.flow.flowOf(emptyList())
+            else combine(tripsFlow(), momentsFlow(), placesFlow(), workoutsFlow()) { trips, moments, places, workouts ->
+                val photos = readPhotos(moments)
+                trips.map { TimelineProjection.trip(it, moments, places, workouts, photos = photos) }
+            }
         }.flowOn(Dispatchers.Default)
 
     override fun places(): Flow<List<Place>> =
@@ -535,16 +733,46 @@ class TimelineProjectionRepository(
      * Falling back is always correct, never worse than before, and only ever costs the old path.
      */
     override suspend fun moment(id: String, fresh: Boolean): UiMoment? = withContext(Dispatchers.Default) {
-        if (!fresh) {
+        if (!fresh && feedFrameHasPhotos) {
             homeDaysReplay()?.flatMap { it.moments }?.firstOrNull { it.id == id }
                 ?.let { return@withContext it }
         }
-        val all = momentsFlowFresh().first()
         // The in-progress ride has no stored moment to find — it exists only as live capture state
         // (§12.6). Read it here too, or tapping the very row the feed just rendered would 404.
         val live = OngoingMoveState.current.value
             ?.takeIf { nowMs() - it.lastFixMs <= ONGOING_MOVE_STALE_MS }
-        if (all.none { it.id == id } && id != TimelineProjection.ONGOING_MOVE_ID) return@withContext null
+        if (id == TimelineProjection.ONGOING_MOVE_ID && live == null) return@withContext null
+        val atMs = if (id == TimelineProjection.ONGOING_MOVE_ID) nowMs() else momentTimeMs(id) ?: return@withContext null
+        // The moment's own days first (§7.2): every step of the projection is local, so these days
+        // show exactly what the feed does. A row the window cannot find — a stay merged across more
+        // days than the margin — falls back to the whole history rather than reporting it missing.
+        val day = Instant.fromEpochMilliseconds(atMs).toLocalDateTime(TimeZone.currentSystemDefault()).date
+        val fromMs = startOfDayMs(day.minus(DatePeriod(days = 1 + HOME_WINDOW_MARGIN_DAYS)))
+        // ⚠ Forward by [DETAIL_FORWARD_REACH_DAYS]: a stay that starts on this day can run on for
+        // days in fragments, and the row shows the whole merged stay. (Backward needs no reach: the
+        // read keeps every moment that ends after `fromMs`, however early it began.)
+        val untilMs = startOfDayMs(day.plus(DatePeriod(days = 1 + HOME_WINDOW_MARGIN_DAYS))) + DETAIL_FORWARD_REACH_MS
+        projectMoment(id, live, fromMs, untilMs) ?: projectMoment(id, live, null, null)
+    }
+
+    /** When moment [id] happened, by one keyed read; null when there is no such moment. */
+    private suspend fun momentTimeMs(id: String): Long? =
+        client.timelineService.moments
+            .search<SvcMoment> { momentId equalTo id }
+            .select { fields(SvcMoment.Fields.TIMESTAMP) }
+            .resolve()
+            .foldTracked(null as Entity<SvcMoment>?) { it }
+            ?.getFieldValue<UnixInstant>(SvcMoment.Fields.TIMESTAMP)?.toEpochMilliseconds()
+
+    /** [moment]'s projection over `[fromMs, untilMs)`, or the whole history when both are null. */
+    private suspend fun projectMoment(
+        id: String,
+        live: OngoingMove?,
+        fromMs: Long?,
+        untilMs: Long?,
+    ): UiMoment? {
+        val all = if (fromMs == null || untilMs == null) momentsFlowFresh().first() else
+            PlaceMergeFolding.repointToRoots(rawMomentsOverlapping(fromMs, untilMs).first(), mergesFlowFresh().first())
         // Project the full feed (not just this moment) so a merged visit surfaces its span +
         // contained movement — the tapped row carries the representative fragment's id (§2b).
         // Traces included, or opening a movement moment's detail would lose its mode + distance.
@@ -554,7 +782,15 @@ class TimelineProjectionRepository(
         val projected = TimelineProjection.days(
             all, placesFlowFresh().first(), workoutsFlowFresh().first(),
             nowMs = nowMs(),
-            traces = tracesFlowFresh().first(),
+            // ⚠ The names the feed knows, never a new lookup: names fold rides (the station-stop
+            // rule), so projecting with names the feed has not shown yet can merge away the very
+            // row the user tapped. Without the property selected, Control starts no resolution
+            // and every name comes from [lastKnownStops].
+            traces = rawTracesRead(
+                askControlForNames = false,
+                fromMs = fromMs,
+                untilMs = untilMs,
+            ).first(),
             roles = confirmedRoles(roles),
             rolePlaceIds = roleBearingPlaceIds(roles),
             ongoingMove = live?.toInput(),
@@ -562,7 +798,13 @@ class TimelineProjectionRepository(
             // screen it opens can never disagree about which photos belong to the moment.
             photos = readPhotos(all),
         )
-        return@withContext projected.flatMap { it.moments }.firstOrNull { it.id == id }
+        val rows = projected.flatMap { it.moments }
+        return rows.firstOrNull { it.id == id }
+            // Names landed between the tap and this read and folded the tapped leg into a ride:
+            // the ride carries every leg's trace, so open it rather than report "not found".
+            ?: all.firstOrNull { it.id == id }
+                ?.takeIf { it.subjectKind == TimelineProjection.Subject.TRACE }
+                ?.let { leg -> rows.firstOrNull { leg.subjectId in it.traceIds } }
     }
 
 
@@ -630,7 +872,7 @@ class TimelineProjectionRepository(
             throw e
         } catch (e: Exception) {
             // A dead dispatch may throw rather than fold (see [unreachable]); the hero just stays stats-only.
-            reach.markUnreachable()
+            readFailed()
             emptyList()
         }
     }
@@ -650,10 +892,54 @@ class TimelineProjectionRepository(
      * provenance then recency, so a truncated answer drops the oldest and least-likely-wanted
      * first. A moment old enough to fall past the cap shows no photos rather than wrong ones.
      */
-    private suspend fun readPhotos(moments: List<MomentInput>): List<TimelineProjection.PhotoInput> {
-        if (moments.isEmpty()) return emptyList()
+    private suspend fun readPhotos(moments: List<MomentInput>): List<TimelineProjection.PhotoInput> =
+        photoWindowOf(moments)?.let { readPhotosIn(it) }.orEmpty()
+
+    /** The capture-time span [readPhotos] scans for [moments], or null when there is nothing to scan. */
+    private fun photoWindowOf(moments: List<MomentInput>): LongRange? {
+        if (moments.isEmpty()) return null
         val startMs = moments.minOf { it.timestampMs }
         val endMs = moments.maxOf { it.timestampMs + it.durationSec * 1_000L } + MIN_PHOTO_WINDOW_MS
+        return startMs..endMs
+    }
+
+    /**
+     * The feed's photos as a source of their own (`timeline-home-load-performance.md` §5.4).
+     *
+     * They used to be read inside the projection, so every emission of any source paid a ~0.4 s
+     * photo scan before the feed could show anything. Now the scan runs only when the moments'
+     * time span changes, or on the live-capture tick that refreshed it before.
+     *
+     * ⚠ Starts with no photos, so the first frame never waits for the scan; rows gain their photos
+     * when it lands. The window comes from every moment not superseded, a superset of what
+     * [reconcile] keeps, so no reconciled moment's photos fall outside it.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun feedPhotosFlow(
+        live: Flow<LiveCapture>,
+        moments: Flow<List<MomentInput>>,
+    ): Flow<FeedPhotos?> =
+        combine(moments, live) { moments, _ -> photoWindowOf(moments.filter { it.supersededBy.isEmpty() }) }
+            .mapLatest { window -> FeedPhotos(window, window?.let { readPhotosIn(it) }.orEmpty()) }
+            .distinctUntilChanged()
+            // `null` = not scanned yet, so [moment] can tell a frame with no photos from one whose
+            // photos have not been read.
+            .onStart<FeedPhotos?> { emit(null) }
+
+    /** Photos with the span they were read for, so a frame can tell they are its own (§7.2). */
+    private data class FeedPhotos(val window: LongRange?, val photos: List<TimelineProjection.PhotoInput>)
+
+    /**
+     * Whether the feed's latest frame was projected with its photos read. ⚠ [moment] answers from
+     * the feed's replay only when it was: a detail is loaded once, so opening one from a
+     * photo-less first frame would show no photos for good.
+     */
+    @kotlin.concurrent.Volatile
+    private var feedFrameHasPhotos = false
+
+    private suspend fun readPhotosIn(window: LongRange): List<TimelineProjection.PhotoInput> {
+        val startMs = window.first
+        val endMs = window.last
         return try {
             client.fileService.defaultFileSystem
                 .photosCapturedBetween(startMs = startMs, endMs = endMs, limit = PHOTO_SCAN_CAP)
@@ -673,7 +959,7 @@ class TimelineProjectionRepository(
         } catch (e: Exception) {
             // A feed that cannot read photos is a feed without photos, never a feed that fails to
             // render — the same posture every other optional join here takes.
-            reach.markUnreachable()
+            readFailed()
             emptyList()
         }
     }
@@ -737,7 +1023,7 @@ class TimelineProjectionRepository(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                reach.markUnreachable()
+                readFailed()
                 null
             }
         }
@@ -1267,7 +1553,7 @@ class TimelineProjectionRepository(
                 throw e
             } catch (e: Exception) {
                 // A dead dispatch may throw rather than fold (see [unreachable]).
-                reach.markUnreachable()
+                readFailed()
                 null
             }
         }
@@ -1281,13 +1567,49 @@ class TimelineProjectionRepository(
      * distance; the `polyline` blob is deliberately **not** projected (the route surface is M5).
      */
     /** A fresh, unshared read — see [shared] for why one-shot readers must not share. */
+    /**
+     * ⚠⚠ The traces go out at once and their stop names follow (`timeline-home-load-performance.md`
+     * §5–§6): the names are the deferred `MovementTrace.TransitStops`, resolved in Control and
+     * patched in row by row, so no read here ever waits for a lookup.
+     *
+     * The opt-in is the property's parameter, so changing it resubscribes and Control names the
+     * legs under the new answer.
+     *
+     * ⚠ The feed may re-fold a stop when names land: [TimelineProjection]'s station-stop rule reads
+     * them, and it only ever widens, so a ride can merge; nothing that was merged splits.
+     */
     private fun tracesFlowFresh(): Flow<List<TraceInput>> =
-        reach.resubscribing {
-            client.timelineService.traces.select { fields(*TRACE_FIELDS) }.flow()
-                .map { r -> r.foldTracked(emptyList()) { it.toList().map(::traceInput) } }
-                .map { traces -> traces.map { withTransitStops(it) } }
-                .retrying("traces")
+        reach.resubscribing { rawTracesRead() }.retrying("traces")
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun rawTracesRead(
+        askControlForNames: Boolean = true,
+        fromMs: Long? = null,
+        untilMs: Long? = null,
+    ): Flow<List<TraceInput>> =
+        geocodingAllowed.distinctUntilChanged().flatMapLatest { allowed ->
+            client.timelineService.traces
+                .let { all ->
+                    if (fromMs == null) all else all
+                        .filter<SvcTrace> { startAt.inRange(Long.MIN_VALUE, untilMs ?: HOME_WINDOW_END_MS) }
+                        // ⚠ Stored `endAt`, with [TRACE_END_SLACK_MS] of give: the moments are cut on
+                        // the moment's own end, and a leg whose trace ended a little before its
+                        // moment (an import that timed the two apart) must not lose its mode.
+                        .filter<SvcTrace> { endAt.inRange(fromMs - TRACE_END_SLACK_MS, Long.MAX_VALUE) }
+                }
+                .select {
+                    fields(*TRACE_FIELDS)
+                    if (askControlForNames) relations(SvcTrace.TransitStops(allowGeocoding = allowed))
+                }
+                .flow()
+                .map { r -> r.foldTracked(emptyList()) { it.toList().map { e -> traceInput(e, allowed) } } }
         }
+            // ⚠⚠ Control patches the list once per trace as its names resolve, walks included (~200
+            // emissions on a phone), and each one re-projected Home: ~140 projections in the ~10 s
+            // after the first frame. Most patches change nothing this read keeps (a walk's empty
+            // names, a re-projection's null covered by [lastKnownStops]); the rest land in bursts.
+            .distinctUntilChanged()
+            .coalesceBursts(TRACE_COALESCE_MS)
 
     private val tracesFlowShared: Flow<List<TraceInput>> by lazy { tracesFlowFresh().shared() }
 
@@ -1394,94 +1716,57 @@ class TimelineProjectionRepository(
         }.getOrDefault(emptyList())
 
     /**
-     * The named stops a **transit** leg ran between (§32.14), or the leg unchanged.
+     * The last names Control gave each transit leg, by `traceId|consent`
+     * (`timeline-home-load-performance.md` §6).
      *
-     * ⚠ Transit only, and that is the whole safety argument: a walk that happens to finish near a
-     * station must not be renamed after it. Measured — an office sits 252 m from a station, so a
-     * radius wide enough for a real platform would rename it, and only the mode gate stops that.
-     *
-     * ⚠ Cached by `traceId` because a trace's endpoints never move, and the feed re-renders far more
-     * often than traces are written. Without it this would repeat two lookups per transit leg on
-     * every emission of a shared flow.
-     *
-     * ⚠⚠ **But "the endpoints never move" is a claim about the coordinates, not about the lookup**
-     * (§36.6a). [stopNear] collapses every failure to `""`, so caching unconditionally meant one
-     * failed tile read left a leg unnameable for the life of the process — observed on device, where
-     * a leg finishing at München Ost showed a bare `Transit` for hours and the identical stored trace
-     * named itself after a reinstall. [StopLookup] carries the retry budget and the reasoning; the
-     * short version is that neither "cache forever" nor "never cache a blank" is available, because
-     * the second re-sends a coordinate to the geocoder on every emission of every nameless leg.
+     * ⚠ The names arrive on the deferred `MovementTrace.TransitStops` property, which reads `null`
+     * until Control has resolved it, and again after every re-projection of the trace list (a live
+     * capture write is enough) until the row is patched once more. Without this, rows would flicker
+     * back to a bare "Transit" on every such write, and a one-shot read ([moment]) would see no
+     * names at all. Control holds the real cache, the retry budget and the egress gate; this only
+     * remembers what it last said, and only for this process.
      */
-    /** `traceId|consent -> `[StopLookup]. ⚠ Bounded retries, and a retry never takes a name away. */
-    private val transitStopCache = mutableMapOf<String, StopLookup>()
+    private val lastKnownStops = MutableStateFlow<Map<String, TransitNames>>(emptyMap())
 
-    private suspend fun withTransitStops(trace: TraceInput): TraceInput {
-        if (trace.mode != MovementModes.TRANSIT) return trace
-        // ⚠ Keyed on the opt-in too. With it off the stops are never asked (the egress refuses), so
-        // those attempts are spent on the line alone; if they were charged to the same entry, a user
-        // who opts in later would find the budget gone and the leg nameless for the whole process.
-        val cacheKey = "${trace.id}|${geocodingEgress.isAllowed}"
-        val cached = transitStopCache[cacheKey]
-        if (!StopLookup.shouldAsk(cached)) {
-            return trace.copy(
-                originStop = cached!!.originStop,
-                destinationStop = cached.destinationStop,
-                line = cached.line,
-            )
-        }
-        val resolved = StopLookup(
-            originStop = stopNear(trace.startLatE7, trace.startLngE7),
-            destinationStop = stopNear(trace.endLatE7, trace.endLngE7),
-            // §33 L5. ⚠ Independent of the stops: the overlay is joined by COORDINATE, so a leg whose
-            // endpoints the basemap cannot name can still be named by its line, and vice versa (§17.6).
-            line = lineOn(trace),
-            attempts = (cached?.attempts ?: 0) + 1,
-        ).mergedOver(cached)
-        transitStopCache[cacheKey] = resolved
-        return trace.copy(
-            originStop = resolved.originStop,
-            destinationStop = resolved.destinationStop,
-            line = resolved.line,
+    private data class TransitNames(val originStop: String, val destinationStop: String, val line: String)
+
+    /** The opt-in, live. ⚠ No control bound means no. */
+    private val geocodingAllowed: Flow<Boolean> = geocodingConsent?.enabled ?: flowOf(false)
+    private val geocodingAllowedNow: Boolean get() = geocodingConsent?.enabled?.value == true
+
+    /**
+     * Whether Control has answered for [traceId] under the opt-in as it stands. For tests, which
+     * otherwise could not tell "the lookup was refused" from "it has not run yet".
+     */
+    internal fun stopsAnswered(traceId: String): Boolean =
+        lastKnownStops.value.containsKey("$traceId|$geocodingAllowedNow")
+
+    /** [e]'s names: the property when Control has resolved it, otherwise the last it said. */
+    private fun transitNamesOf(e: Entity<out SvcTrace>, traceId: String, allowed: Boolean): TransitNames? {
+        val key = "$traceId|$allowed"
+        val resolved = runCatching { e.get(SvcTrace.TransitStops) }.getOrNull()
+        if (resolved == null) return lastKnownStops.value[key]
+        val names = TransitNames(
+            originStop = resolved.originStop.get(),
+            destinationStop = resolved.destinationStop.get(),
+            line = resolved.line.get(),
+        )
+        lastKnownStops.update { it + (key to names) }
+        return names
+    }
+
+    private fun traceInput(e: Entity<out SvcTrace>, allowed: Boolean): TraceInput {
+        val id = e.getFieldValue<TString>(SvcTrace.Fields.TRACE_ID).get()
+        val names = transitNamesOf(e, id, allowed)
+        return plainTraceInput(e, id).copy(
+            originStop = names?.originStop.orEmpty(),
+            destinationStop = names?.destinationStop.orEmpty(),
+            line = names?.line.orEmpty(),
         )
     }
 
-    /**
-     * The line(s) serving both ends of [trace], already rendered by the settled display rule.
-     *
-     * ⚠ Uses the **same** radius as the stop lookup: it is the same uncertainty about the same two
-     * endpoints, so two different numbers here would be two different claims about one fact.
-     *
-     * ⚠⚠ Blank on every failure — no overlay, no coverage, a fetch that failed. The row then reads
-     * exactly as it did before overlays existed, which is the whole posture of this tier.
-     */
-    private suspend fun lineOn(trace: TraceInput): String {
-        if (trace.startLatE7 == 0L && trace.startLngE7 == 0L) return ""
-        if (trace.endLatE7 == 0L && trace.endLngE7 == 0L) return ""
-        val refs = runCatchingCancellable {
-            client.mapRegionService
-                .linesServing(
-                    fromLatE7 = trace.startLatE7,
-                    fromLngE7 = trace.startLngE7,
-                    toLatE7 = trace.endLatE7,
-                    toLngE7 = trace.endLngE7,
-                    withinM = TRANSIT_STOP_RADIUS_M,
-                )
-                .fold(onSuccess = { it.get() }, onFailure = { "" })
-        }.getOrDefault("")
-        return TransitLineIndex.label(refs.split(',').filter { it.isNotBlank() }.toSet()).orEmpty()
-    }
-
-    /**
-     * ⚠⚠ Through [geocodingEgress], never the op directly: the proxy falls back from its tiles to
-     * komoot's public Photon, so this sends the leg's endpoint to a third party. It used to call
-     * `nearestTransitStop` itself and skipped the opt-in — every transit leg's endpoints left the
-     * device with place-name lookups off.
-     */
-    private suspend fun stopNear(latE7: Long, lngE7: Long): String =
-        geocodingEgress.transitStopNear(latE7, lngE7, TRANSIT_STOP_RADIUS_M).orEmpty()
-
-    private fun traceInput(e: Entity<out SvcTrace>) = TraceInput(
-        id = e.getFieldValue<TString>(SvcTrace.Fields.TRACE_ID).get(),
+    private fun plainTraceInput(e: Entity<out SvcTrace>, id: String) = TraceInput(
+        id = id,
         mode = e.getFieldValue<TString>(SvcTrace.Fields.MODE).get(),
         distanceM = e.getFieldValue<TInteger>(SvcTrace.Fields.DISTANCE_M).get(),
         // §32.12: free — the same row the other three come from, no extra read and no join.
@@ -1544,6 +1829,9 @@ class TimelineProjectionRepository(
         /** How often the current place's live duration re-emits while the user stays (§11.2). */
         const val LIVE_TICK_MS = 30_000L
 
+
+
+
         /**
          * How long an in-progress ride may go without a fix before the feed stops calling it
          * current. Deliberately *derived* from the segmenter's own continuity window rather than
@@ -1576,6 +1864,29 @@ class TimelineProjectionRepository(
 
         /** Keeps a shared read alive briefly with no collectors, so navigation does not re-read. */
         const val SHARE_STOP_TIMEOUT_MS = 5_000L
+
+        /** Days Home shows before the user scrolls to the end (§7). */
+        const val HOME_WINDOW_DAYS = 7
+        /** Days each "earlier" request adds. */
+        const val HOME_WINDOW_STEP_DAYS = 14
+        /**
+         * Days read before the first one shown, so every shown day projects as the whole history
+         * would. ⚠ Pinned by `WindowedProjectionAgreementTest`: change both together.
+         */
+        const val HOME_WINDOW_MARGIN_DAYS = 1
+        /**
+         * How far past a detail's day it reads for fragments of a stay that starts on that day.
+         * Backward there is no such constant: a read keeps every moment that *ends* after its start
+         * (`Moment.EndsAt`, §8.3). ⚠ Pinned with the margin by `WindowedProjectionAgreementTest`.
+         */
+        const val DETAIL_FORWARD_REACH_DAYS = 7
+        const val DETAIL_FORWARD_REACH_MS = DETAIL_FORWARD_REACH_DAYS * DAY_MS
+        /** How much earlier than a read's start a trace may end and still be read (§8.3). */
+        const val TRACE_END_SLACK_MS = DAY_MS
+        /** Fewer days than this, with older ones available, and the window widens by itself. */
+        const val HOME_MIN_DAYS = 5
+        /** The window's open end, as `inRange` needs one: 2100-01-01. */
+        const val HOME_WINDOW_END_MS = 4_102_444_800_000L
         // Placeholder cover tint for a photo-less suggestion (the Interlude card renders a color when
         // a Photo has no uri); captured-photo covers are a later slice.
         const val SUGGESTION_COVER_COLOR = "#6C7BdC"
@@ -1607,22 +1918,6 @@ class TimelineProjectionRepository(
         )
         // Only what the card reads. ⚠ A field absent here reads back empty — and the polyline is
         // deliberately absent: decoding a path per feed row is exactly what §2.1's split avoids.
-        /**
-         * How far a **transit** leg's endpoint may sit from a named stop and still be named by it
-         * (§32.14).
-         *
-         * **Measured, not guessed.** Against the production tiles at the reported journey's own
-         * endpoints: one station answers at **79 m** and a metro station at **210 m** — the latter because
-         * the rider surfaces some way from the platform, which is the normal shape of a metro exit.
-         * 300 m covers both. ⚠ It is also where the first false positive appears (an office sits 252 m
-         * from a metro station), which is survivable *only* because this is asked on transit legs alone —
-         * a walk that finishes near a station is never offered to it.
-         *
-         * ⚠ `StopTileReader` ranks **tier before distance**, so a `station` still beats a `tram_stop`
-         * inside this radius: at the U5 exit that is Odeonsplatz (210 m) over a nearer
-         * stop named after a street (165 m). Widening the radius does not mean taking the nearest thing.
-         */
-        const val TRANSIT_STOP_RADIUS_M = 300L
 
         val TRACE_FIELDS = arrayOf(
             SvcTrace.Fields.TRACE_ID, SvcTrace.Fields.MODE, SvcTrace.Fields.DISTANCE_M,
@@ -1667,3 +1962,13 @@ private fun TList<File>.navigateTo(parentPath: String): TList<File> {
     }
     return list
 }
+
+/** How often a burst of trace patches may re-project Home: the first emission is immediate. */
+internal const val TRACE_COALESCE_MS = 250L
+
+/**
+ * Passes the first value at once, then at most one per [windowMs], always the latest; the last
+ * value of a burst is never dropped.
+ */
+internal fun <T> Flow<T>.coalesceBursts(windowMs: Long): Flow<T> =
+    conflate().transform { emit(it); delay(windowMs) }

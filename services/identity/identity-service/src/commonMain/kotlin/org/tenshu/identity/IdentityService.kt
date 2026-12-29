@@ -52,6 +52,9 @@ interface IdentityService : Service {
             // `OutboundAcceptance` (new types) and MR-3's `Member` reshape — so the step, registered in
             // `identityServiceCommonModule`, is NOT empty: it maps the frozen v1 `Member` onto the live one.
             version = 2,
+            // API floor 2: v2 reshaped `Member` in place, and a stored row is returned over IPC in its
+            // new layout (`core-schema-fence-relaxation.md` §3.4, seeded in §3.10).
+            apiFloor = 2,
             relations = listOf(
                 serviceDataRelation(
                     id = Relations.DEVICES,

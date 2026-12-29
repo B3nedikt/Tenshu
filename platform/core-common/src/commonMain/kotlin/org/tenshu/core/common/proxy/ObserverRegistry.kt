@@ -1,5 +1,6 @@
 package org.tenshu.core.common.proxy
 
+import org.tenshu.core.common.util.HlcStamp
 import org.tenshu.core.Data
 import org.tenshu.core.entity.DataId
 import kotlin.concurrent.atomics.AtomicReference
@@ -206,6 +207,26 @@ class ObserverRegistry internal constructor() {
 
     fun onDataDeleted(dataId: DataId, origin: WriteOrigin) {
         observers.forEach { it.onDataDeleted(dataId, origin) }
+    }
+
+    /**
+     * One row of a [SessionContext.deleteAllData] batch: every observer but a
+     * [BatchDeleteAwareDataObserver], which hears the whole batch in [onDataDeletedBatch].
+     */
+    fun onDataDeletedInBatch(dataId: DataId, origin: WriteOrigin) {
+        observers.forEach { if (it !is BatchDeleteAwareDataObserver) it.onDataDeleted(dataId, origin) }
+    }
+
+    /** A whole [SessionContext.deleteAllData] batch, before its rows are dispatched one by one, to each [BatchDeleteAwareDataObserver]. */
+    fun onDataDeletedBatch(dataIds: List<DataId>, origin: WriteOrigin) {
+        observers.forEach { (it as? BatchDeleteAwareDataObserver)?.onDataDeletedBatch(dataIds, origin) }
+    }
+
+    /** [LostWriteObserver.onIncomingWriteLost], to those who asked for it. ⚠ One that throws must not end ingest. */
+    fun onIncomingWriteLost(kept: Data, lost: Data, lostAt: HlcStamp) {
+        observers.forEach { observer ->
+            if (observer is LostWriteObserver) runCatching { observer.onIncomingWriteLost(kept, lost, lostAt) }
+        }
     }
 
     fun clear() {

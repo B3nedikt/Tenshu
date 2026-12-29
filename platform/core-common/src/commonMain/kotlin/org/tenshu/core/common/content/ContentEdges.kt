@@ -10,6 +10,7 @@ import org.tenshu.core.common.util.sha256
 import org.tenshu.core.common.util.toHexLower
 import org.tenshu.core.entity.Entity
 import org.tenshu.core.id
+import org.tenshu.core.number.TInteger
 import org.tenshu.core.schema.CompositeSchema
 import org.tenshu.core.schema.DataSchema
 import org.tenshu.core.trait.ContentDerivation
@@ -84,6 +85,8 @@ class ContentDeclarations private constructor(
     val byReceiver: Map<String, List<ContentPropertyDeclaration?>>,
     /** Receiver type → its `Syncable(OnDemand)` property ids, whether or not they declare. */
     val onDemandByReceiver: Map<String, List<String>>,
+    /** Where primary content is cut into segments; anything but the default is a test's. */
+    private val segmentBytes: Long = ContentSegmentBytes,
 ) {
 
     /**
@@ -105,7 +108,7 @@ class ContentDeclarations private constructor(
         if (declared.any { it == null }) return null
         val slot = registry.resolveValueRequirement(typeId, ContentReferencing.CONTENT_ID) ?: return null
         val primary = (row as? Entity<*>)?.getProperty<Data>(slot.id).let { it as? TString }?.get()
-        return declared.map { declaration ->
+        val own = declared.map { declaration ->
             declaration!!
             ContentEdge(
                 propertyId = declaration.propertyId,
@@ -113,6 +116,38 @@ class ContentDeclarations private constructor(
                 regenerable = declaration.regenerable,
             )
         }
+        return own + segmentEdgesOf(row, typeId, primary, declared)
+    }
+
+    /**
+     * One edge per segment of [row]'s primary content, after the type's own: none when the content
+     * is one object, the type binds no [ContentReferencing.CONTENT_SIZE], or the row names no content.
+     *
+     * ⚠ Never regenerable: a segment is the content itself, and no device can remake it.
+     * ⚠ A segment the row no longer has is not named here. An edge left out of a push keeps its
+     * register, so a save that replaces larger content names the old row's surplus as `none` itself.
+     */
+    private fun segmentEdgesOf(
+        row: Data,
+        typeId: String,
+        primary: String?,
+        declared: List<ContentPropertyDeclaration?>,
+    ): List<ContentEdge> {
+        val contentId = primary?.takeIf { it.isNotBlank() } ?: return emptyList()
+        val size = contentSizeOf(registry, row, typeId) ?: return emptyList()
+        val segments = contentSegmentsOf(contentId, size, segmentBytes)
+        if (segments.isEmpty()) return emptyList()
+        return declared
+            .filter { it!!.kind == ContentDerivationKind.Primary }
+            .flatMap { declaration ->
+                segments.map { segment ->
+                    ContentEdge(
+                        propertyId = segmentPropertyId(declaration!!.propertyId, segment.index),
+                        contentId = segment.contentId,
+                        regenerable = false,
+                    )
+                }
+            }
     }
 
     /** Whether [typeId], or an ancestor, has any content-bearing property. */
@@ -131,12 +166,18 @@ class ContentDeclarations private constructor(
     companion object {
 
         /** Reads every registered relation once; build one per pass, not one per row. */
-        fun of(registry: SchemaRegistry): ContentDeclarations {
+        fun of(registry: SchemaRegistry, segmentBytes: Long = ContentSegmentBytes): ContentDeclarations {
             val onDemand = onDemandPropertiesByReceiver(registry)
             val declared = onDemand.mapValues { (_, propertyIds) ->
                 propertyIds.map { propertyId -> declarationOf(registry, propertyId) }
             }
-            return ContentDeclarations(registry, declared, onDemand)
+            return ContentDeclarations(registry, declared, onDemand, segmentBytes)
+        }
+
+        /** [row]'s [ContentReferencing.CONTENT_SIZE], or null when its type binds none or it has none. */
+        internal fun contentSizeOf(registry: SchemaRegistry, row: Data, typeId: String = typeIdOf(row)): Long? {
+            val slot = registry.resolveValueRequirement(typeId, ContentReferencing.CONTENT_SIZE) ?: return null
+            return (row as? Entity<*>)?.getProperty<Data>(slot.id).let { it as? TInteger }?.get()
         }
 
         /**
@@ -155,8 +196,26 @@ class ContentDeclarations private constructor(
                 }
                 .groupBy({ it.first }, { it.second })
 
-        /** [propertyId]'s declared derivation, or null when it carries no [ContentDerivation]. */
+        /**
+         * [propertyId]'s declared derivation, or null when it carries no [ContentDerivation].
+         *
+         * A segment's property id ([segmentPropertyId]) answers as content derived from the slot by
+         * the segment's number, never regenerable, when the property it is a segment of is primary.
+         * ⚠ Whether a given row has that segment is the row's size to say, not this.
+         */
         fun declarationOf(registry: SchemaRegistry, propertyId: String): ContentPropertyDeclaration? {
+            segmentOfPropertyId(propertyId)?.let { (of, index) ->
+                if (registry.getSchema(propertyId) != null) return@let
+                val primary = declarationOf(registry, of)?.takeIf { it.kind == ContentDerivationKind.Primary }
+                    ?: return null
+                return ContentPropertyDeclaration(
+                    propertyId = propertyId,
+                    kind = ContentDerivationKind.Derived,
+                    namespace = SEGMENT_CONTENT_NAMESPACE,
+                    qualifier = index.toString(),
+                    regenerable = false,
+                )
+            }
             val schema = registry.getSchema(propertyId) as? CompositeSchema ?: return null
             val trait = schema.traits.toList()
                 .filterIsInstance<Composite>()
@@ -185,13 +244,16 @@ class ContentDeclarations private constructor(
  * the same answer.
  */
 @OptIn(kotlin.concurrent.atomics.ExperimentalAtomicApi::class)
-class ContentDeclarationsCache(private val registry: SchemaRegistry) {
+class ContentDeclarationsCache(
+    private val registry: SchemaRegistry,
+    private val segmentBytes: Long = ContentSegmentBytes,
+) {
     private val cached = kotlin.concurrent.atomics.AtomicReference<Pair<Int, ContentDeclarations>?>(null)
 
     fun get(): ContentDeclarations {
         val generation = registry.generation
         cached.load()?.let { (built, declarations) -> if (built == generation) return declarations }
-        return ContentDeclarations.of(registry).also { cached.store(generation to it) }
+        return ContentDeclarations.of(registry, segmentBytes).also { cached.store(generation to it) }
     }
 }
 
@@ -214,5 +276,10 @@ fun contentEdgeOf(registry: SchemaRegistry, row: Data, propertyId: String): Cont
     val slot = registry.resolveValueRequirement(ContentDeclarations.typeIdOf(row), ContentReferencing.CONTENT_ID)
         ?: return null
     val primary = (row as? Entity<*>)?.getProperty<Data>(slot.id).let { it as? TString }?.get()
+    // A segment the row's size does not reach is `none`, as it is absent from `edgesOf`.
+    segmentOfPropertyId(propertyId)?.takeIf { registry.getSchema(propertyId) == null }?.let { (_, index) ->
+        val size = ContentDeclarations.contentSizeOf(registry, row) ?: 0L
+        if (index >= contentSegmentCount(size)) return ContentEdge(propertyId, null, declaration.regenerable)
+    }
     return ContentEdge(propertyId, declaration.contentIdFor(primary), declaration.regenerable)
 }

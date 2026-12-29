@@ -28,6 +28,7 @@ import java.util.concurrent.ConcurrentHashMap
 class FakeStripeClient(
     /** Absolute origin the confirm page is reachable at, e.g. `http://localhost:8081`. */
     private val publicBaseUrl: String,
+    private val now: () -> Long = System::currentTimeMillis,
 ) : StripeClient {
 
     /** A checkout the user has been sent to but not yet confirmed. */
@@ -47,6 +48,8 @@ class FakeStripeClient(
         val customerEmail: String,
         /** The existing customer the checkout was opened for; the purchase stays on it. */
         val customerId: String? = null,
+        /** When the buyer was sent to the page: a real session's `created`, which is not when it was paid. */
+        val startedAtMs: Long,
     )
 
     /** One subscription this rail has sold; [cancelled] ones no longer bill. */
@@ -60,7 +63,7 @@ class FakeStripeClient(
     /** Customer id → every subscription sold to it. */
     private val subscriptions = ConcurrentHashMap<String, List<FakeSubscription>>()
 
-    override suspend fun createCheckoutSession(request: CheckoutSessionRequest): String? {
+    override suspend fun createCheckoutSession(request: CheckoutSessionRequest): CheckoutSession? {
         // Stripe refuses a session for a customer it does not know; so does the rail (e.g. one
         // created before a restart), rather than silently selling on a fresh customer.
         val customerEmail = request.customerId?.let { customers[it] ?: return null }
@@ -68,6 +71,7 @@ class FakeStripeClient(
             ?: return null
         val sessionId = "cs_fake_${randomToken()}"
         pending[sessionId] = PendingCheckout(
+            startedAtMs = now(),
             sessionId = sessionId,
             accountId = request.accountId,
             ownerId = request.ownerId,
@@ -79,7 +83,13 @@ class FakeStripeClient(
             customerEmail = customerEmail,
             customerId = request.customerId,
         )
-        return "$publicBaseUrl$CHECKOUT_PATH/$sessionId"
+        return CheckoutSession(id = sessionId, url = "$publicBaseUrl$CHECKOUT_PATH/$sessionId")
+    }
+
+    override suspend fun endCheckoutSession(sessionId: String): CheckoutEnd {
+        pending.remove(sessionId)
+        val buyer = subscriptions.entries.firstOrNull { (_, held) -> held.any { it.id == subscriptionIdFor(sessionId) } }
+        return buyer?.let { CheckoutEnd.Completed(it.key) } ?: CheckoutEnd.Unused
     }
 
     /**
@@ -111,7 +121,7 @@ class FakeStripeClient(
             .map { BillingSubscription(id = it.id, priceIds = listOf(it.priceId)) }
 
     /** The fake rail never refunds. */
-    override suspend fun refundsForCharge(chargeId: String): List<ChargeRefund> = emptyList()
+    override suspend fun refundsForCharge(paymentRef: String): List<ChargeRefund> = emptyList()
 
     /** The fake rail's own event already carries the payment it invented; there is nothing to look up. */
     override suspend fun invoicePaymentEvidence(invoiceId: String): InvoicePaymentEvidence? = null
@@ -128,6 +138,9 @@ class FakeStripeClient(
         }
         return cancelled
     }
+
+    /** The fake rail moved no money, so there is none to give back. */
+    override suspend fun refundPayment(paymentRef: String): Boolean = true
 
     /** The fake rail moved no money, so a rail switch only cancels; nothing to refund. */
     override suspend fun refundUnusedAndCancel(customerId: String, nowMs: Long): Long {

@@ -31,6 +31,16 @@ interface DuplicateContentGate {
      * candidate as [ContentPresence.Unknown], which the drain defers.
      */
     suspend fun openForDrain(): DuplicateContentView?
+
+    /**
+     * Open the gate for the first drain after another app on this device drained
+     * ([DrainGrant.Granted.handOver]). ⚠⚠ Not the user's setting to switch off: the setting says
+     * whether a photo another *device* uploaded is skipped, and this is the check that the two
+     * apps on one phone never store the same photo twice.
+     *
+     * Defaults to [openForDrain], for a gate with no realm to ask.
+     */
+    suspend fun openForHandOver(): DuplicateContentView? = openForDrain()
 }
 
 /** What the realm says about one candidate's content. */
@@ -129,8 +139,12 @@ class TenshuDuplicateContentGate(
     private val settings: IngestSettings,
 ) : DuplicateContentGate {
 
-    override suspend fun openForDrain(): DuplicateContentView? {
-        if (!settings.readSkipExistingContent()) return null
+    override suspend fun openForDrain(): DuplicateContentView? =
+        if (settings.readSkipExistingContent()) open() else null
+
+    override suspend fun openForHandOver(): DuplicateContentView = open()
+
+    private fun open(): DuplicateContentView {
         var everyHash: Set<String>? = null
         return DuplicateContentView { hashes ->
             everyHash?.let { all -> return@DuplicateContentView hashes.filterTo(mutableSetOf()) { it in all } }

@@ -105,8 +105,8 @@ class PeopleIndexChangesTest {
     }
 
     /**
-     * ⚠ Two collectors of one chain share ONE stream id, interactor and proxy feeder (a stream's id is
-     * its callstack's hash): ending one must leave the other fed, not take the shared feeder with it.
+     * ⚠ Two collectors of one op are two streams, each with its own id and proxy feeder (ids are
+     * minted per subscription, `mintStreamId`): ending one must leave the other fed.
      */
     @Test
     fun oneCollectorsEndLeavesAnotherFed() = runTest(timeout = STREAM_TIMEOUT) {
@@ -119,14 +119,16 @@ class PeopleIndexChangesTest {
         until { first.value.isNotEmpty() }
         backgroundScope.launch(Dispatchers.Default) { client.inferenceService.peopleIndexChanges().collect { second.value = second.value + it } }
         until { second.value.isNotEmpty() }
-        assertEquals(1, revision.subscriptionCount.value, "one feeder for one chain")
+        until { revision.subscriptionCount.value == 2 }
+        assertEquals(2, revision.subscriptionCount.value, "one feeder per collector")
 
         one.cancel()
+        until { revision.subscriptionCount.value == 1 }
         revision.value = 1L
         until { 1L in second.value }
 
-        assertEquals(listOf(0L, 1L), second.value, "the late collector was caught up, then fed")
-        assertEquals(1, revision.subscriptionCount.value, "the shared feeder outlived the first collector")
+        assertEquals(listOf(0L, 1L), second.value, "the second collector was sent its own start, then fed")
+        assertEquals(1, revision.subscriptionCount.value, "the second collector's feeder outlived the first collector")
     }
 
     /**

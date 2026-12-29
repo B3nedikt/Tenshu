@@ -1,15 +1,23 @@
 package org.tenshu.mail.proxy
 
 import org.tenshu.mail.mime.MailMime
+import org.tenshu.core.common.delegate.SecureStorageDelegate
 import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.common.util.generateId
 import org.tenshu.core.common.util.nextSecureRandomBytes
 import org.tenshu.core.security.SyncCryptoManager
+import org.tenshu.mail.common.MailInboxReader
+import org.tenshu.mail.common.MailInboxRegistry
 import org.tenshu.mail.common.MailRelayClient
+import org.tenshu.mail.proxy.imap.ImapConnector
+import org.tenshu.mail.proxy.imap.ImapLimits
 import org.tenshu.sync.common.ShareReader
 import org.tenshu.sync.common.ShareRelayClient
 import org.tenshu.sync.common.SyncBlockEmitterHolder
 import org.tenshu.sync.common.TombstoneEmitter
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.withLock
 
 /**
  * What the mail operations need from their host.
@@ -43,7 +51,68 @@ class MailProxyComponents(
     val syncGate: MailSyncGate? = null,
     val blockEmitterHolder: SyncBlockEmitterHolder? = null,
     val readerVersion: Int = MailMime.READER_VERSION,
+    /** Accounts at other providers (§3.11). `null` = this host cannot reach IMAP servers. */
+    val accounts: MailAccountComponents? = null,
 )
+
+/**
+ * What mirroring accounts at other providers needs (`mail-private-email-service.md` §3.11
+ * *Accounts and the one-way mirror*).
+ *
+ * @param secrets this device's secret store, where an account's password is kept. ⚠⚠ The only place.
+ * @param deviceId this device's sync device id, or `null` while there is none: what a
+ *   `MailAccount` row names as the device holding its login.
+ * @param gate this runtime's one gate for the mirror, apart from the Tenshu exchange's, so a slow
+ *   provider never holds up Tenshu mail. ⚠⚠ The same instance at every dispatch.
+ */
+class MailAccountComponents(
+    val connector: ImapConnector,
+    val secrets: SecureStorageDelegate,
+    val deviceId: () -> String?,
+    val gate: MailSyncGate,
+    val limits: Limits = Limits(),
+    val imapLimits: ImapLimits = ImapLimits(),
+    val newAccountId: () -> String = { nextSecureRandomBytes(8).joinToString("") { (it.toInt() and 0xFF).toString(16).padStart(2, '0') } },
+    /** DNS and HTTPS for finding an address's servers (`DiscoverMailServers`); `null` = this host cannot. */
+    val lookup: MailServerLookup? = null,
+) {
+    /**
+     * How many adds and removals wait for [gate]: a mirror run stops after its current mailbox when
+     * any do, so the user's own change does not wait out a whole run.
+     */
+    internal val waiting = MutableStateFlow(0)
+
+    /** How often each queued change broke an IMAP session, by its id; only read under [gate]. */
+    internal val writeFailures: MutableMap<String, Int> = mutableMapOf()
+
+    /** Runs [block] under [gate], asking a running mirror to stop early. */
+    internal suspend fun <T> exclusive(block: suspend () -> T): T {
+        waiting.update { it + 1 }
+        try {
+            return gate.exchange.withLock { block() }
+        } finally {
+            waiting.update { it - 1 }
+        }
+    }
+
+    /**
+     * How much one run takes from one account: at most [messagesPerRun] messages or [bytesPerRun]
+     * bytes fetched, older mail [backfillWindow] UIDs at a time (at most [backfillWindowsPerRun]
+     * windows per mailbox), and the read and starred state of the [refreshNewest] newest mirrored
+     * messages of each mailbox. At most [deletionsPerRun] messages gone from the server are taken
+     * out of Mail per run, and at most [writesPerRun] messages changed in Mail are changed on the
+     * server, the rest on the next.
+     */
+    data class Limits(
+        val messagesPerRun: Int = 200,
+        val bytesPerRun: Long = 256L * 1024 * 1024,
+        val backfillWindow: Long = 500,
+        val backfillWindowsPerRun: Int = 50,
+        val refreshNewest: Int = 1000,
+        val deletionsPerRun: Int = 500,
+        val writesPerRun: Int = 1000,
+    )
+}
 
 /**
  * @param fileDatabase the device's file store; attachment bytes live under
@@ -70,6 +139,7 @@ class MailAttachmentTransit(
 )
 
 /**
+ * @param inboxRegistry the edge's address registry (`mail-private-email-service.md` §3.10).
  * @param identityKeyPair this user's own contact keypair (A13) — the key contacts seal mail to.
  *   `null` while the device is locked. ⚠ A supplier, read at each run: the key is not available
  *   when the host assembles its components.
@@ -78,4 +148,8 @@ class MailTransport(
     val relayClient: MailRelayClient,
     val cryptoManager: SyncCryptoManager,
     val identityKeyPair: () -> SyncCryptoManager.KeyPair?,
+    /** Where the user's addresses are registered to their inbox (§3.10). `null` = none: registering is refused. */
+    val inboxRegistry: MailInboxRegistry? = null,
+    /** The user's internet inbox on the mail server (§3.10 *Draining*). `null` = none: nothing is drained. */
+    val inboxReader: MailInboxReader? = null,
 )

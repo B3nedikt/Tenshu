@@ -1,5 +1,8 @@
 package app.tenshu.maps.ui.screens.regions
 
+import app.tenshu.maps.shared.resources.maps_region_get_named
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -109,7 +112,7 @@ fun RegionPickerScreen(
 }
 
 @Composable
-private fun RegionRow(
+internal fun RegionRow(
     region: RegionItem,
     onDownload: () -> Unit,
     onDelete: () -> Unit,
@@ -155,7 +158,9 @@ private fun RegionRow(
                     }
                 }
             } else {
-                Button(onClick = onDownload) {
+                // Spoken as "Get Bavaria": a list of bare "Get" buttons does not say which is which.
+                val getLabel = stringResource(Res.string.maps_region_get_named, region.name)
+                Button(onClick = onDownload, modifier = Modifier.semantics { contentDescription = getLabel }) {
                     Text(stringResource(Res.string.maps_region_get))
                 }
             }

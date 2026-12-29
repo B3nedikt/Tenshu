@@ -5,7 +5,7 @@
     "bundleId": "app.tenshu.contacts.ios",
     "languages": {"en-US": "en", "de-DE": "de"},
     "screenshots": {
-      "iphone69": {"framed": true, "screens": ["01-contacts", "03-verify", "05-duplicates"]},
+      "iphone69": {"framed": false, "screens": ["01-contacts", "02-contact", "03-search", "04-duplicates", "05-merge", "06-you"]},
       "ipad13": {"framed": false, "screens": ["01-contacts", "02-contact", "03-search", "04-duplicates", "05-merge", "06-you"]}
     }
   }

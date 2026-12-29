@@ -6,6 +6,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -20,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
@@ -133,12 +137,18 @@ internal fun NavItemIcon(item: AdaptiveNavItem) {
  *
  * ### What it does
  *
- * Renders the canonical Material nav pattern for the current
- * [WindowWidthSizeClass]:
+ * Renders the canonical Material nav pattern for the current window, by
+ * [usesBottomNavigation]:
  *
- * - [WindowWidthSizeClass.Compact] — [NavigationBar] at the bottom.
- * - Every wider class — [WideNavigationRail] leading, **always collapsed**
+ * - A narrow window ([WindowWidthSizeClass.Compact]) **or a short one**
+ *   ([WindowHeightSizeClass.Compact], a phone held sideways) — [NavigationBar]
+ *   at the bottom, or the floating pill, and no window margin.
+ * - Every other window — [WideNavigationRail] leading, **always collapsed**
  *   (96dp), with no expand/collapse control.
+ *
+ * ⚠⚠ Not by width alone. A phone in landscape is a Medium or Expanded *width*, and placing the chrome
+ * by width gave it a tablet's rail and margin: a fifth of a short screen gone to two or three
+ * buttons. See [usesBottomNavigation].
  *
  * ### ⚠⚠ Why there is no expand toggle — at any width
  *
@@ -224,7 +234,7 @@ fun AdaptiveNavScaffold(
     navItems: List<AdaptiveNavItem>,
     modifier: Modifier = Modifier,
     showNav: Boolean = true,
-    /** What a phone sees; see [CompactNavStyle]. Ignored at every wider size class. */
+    /** What a phone sees, in either orientation; see [CompactNavStyle]. Ignored where the rail is drawn. */
     compactNavStyle: CompactNavStyle = CompactNavStyle.Bar,
     contentWindowInsets: WindowInsets = WindowInsets(0, 0, 0, 0),
     /**
@@ -235,20 +245,22 @@ fun AdaptiveNavScaffold(
      */
     overlay: @Composable BoxScope.() -> Unit = {},
     /**
-     * Whether the current screen shows the [AdaptiveNavItem.primaryAction] item's FAB at the rail
-     * size classes. Ignored on compact (the item is in the bar there) and when no item is marked.
+     * Whether the current screen shows the [AdaptiveNavItem.primaryAction] item's FAB beside the
+     * rail. Ignored where the chrome is at the bottom ([usesBottomNavigation]: the item is in the bar
+     * there) and when no item is marked.
      */
     showPrimaryActionFab: Boolean = true,
     content: @Composable () -> Unit,
 ) {
-    val sizeClass = LocalWindowWidthSizeClass.current
-    // Compact puts the chrome in a bottom bar; every wider class puts it in a leading rail. Both
-    // are siblings of the content, so which one is drawn — or neither — never reaches [content].
-    val compact = showNav && sizeClass == WindowWidthSizeClass.Compact
+    val bottom = usesBottomNavigation()
+    // A narrow or short window puts the chrome in a bottom bar; every other one puts it in a leading
+    // rail. Both are siblings of the content, so which one is drawn — or neither — never reaches
+    // [content].
+    val compact = showNav && bottom
     val floating = compactNavStyle == CompactNavStyle.Floating
     val showBar = compact && !floating
     val showPill = compact && floating
-    val showRail = showNav && sizeClass != WindowWidthSizeClass.Compact
+    val showRail = showNav && !bottom
     // The rail lists places only; the primary action leaves it for a FAB (see [AdaptiveNavItem.primaryAction]).
     val primaryAction = navItems.firstOrNull { it.primaryAction }
     val railItems = if (primaryAction == null) navItems else navItems.filterNot { it.primaryAction }
@@ -301,9 +313,26 @@ fun AdaptiveNavScaffold(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    // The window margin belongs to the rail layout only: compact takes none, and a
-                    // chrome-less screen is deliberately edge-to-edge.
-                    .then(if (showRail) Modifier.appWindowMargin() else Modifier),
+                    // The window margin belongs to the rail layout only: a bottom bar takes none,
+                    // and a chrome-less screen is deliberately edge-to-edge.
+                    .then(if (showRail) Modifier.appWindowMargin() else Modifier)
+                    // ⚠⚠ Beside a bottom bar the content reaches the side edges, so in landscape the
+                    // camera cutout sits over it: on the maintainer's phone Drive's list ran through
+                    // the punch hole's strip (2026-12-16), where the rail used to stand. The screens'
+                    // own scaffolds pad by the system bars, which leave the cutout out. A 3-button
+                    // navigation bar stands at the side there too, over anything a screen draws
+                    // outside its own scaffold: a FAB, a row menu, a banner. Padded here once and
+                    // consumed, so a screen that already pads for either is not padded twice.
+                    .then(
+                        if (compact) {
+                            Modifier.windowInsetsPadding(
+                                WindowInsets.displayCutout.union(WindowInsets.navigationBars)
+                                    .only(WindowInsetsSides.Horizontal),
+                            )
+                        } else {
+                            Modifier
+                        },
+                    ),
             ) {
                 // ⚠ Always provided, 0.dp when there is no pill, so this stays the one call site of
                 // `content()` (see the KDoc) whichever chrome is showing.
@@ -352,16 +381,17 @@ fun AdaptiveNavScaffold(
  * row scroll clear of it, rather than leaving that row's trailing edge under the button.
  *
  * ⚠ Its own local, not [LocalNavBarClearance]: callers read that one as "the floating pill is
- * showing". `0.dp` whenever the FAB is not drawn (compact, an opted-out screen, no primary action),
+ * showing". `0.dp` whenever the FAB is not drawn (bottom chrome, an opted-out screen, no primary action),
  * so a screen can read it unconditionally; measured, so `0.dp` on the FAB's first frame.
  */
 val LocalPrimaryActionClearance = compositionLocalOf<Dp> { 0.dp }
 
-/** Test tag of the primary-action FAB drawn at the rail size classes. */
+/** Test tag of the primary-action FAB drawn beside the rail. */
 const val PRIMARY_ACTION_FAB_TAG = "adaptive-nav-primary-action-fab"
 
 /**
- * The leading navigation rail — every non-compact size class renders this same collapsed rail.
+ * The leading navigation rail — every window that is neither narrow nor short renders this same
+ * collapsed rail ([usesBottomNavigation]).
  * See [AdaptiveNavScaffold]'s KDoc for why it never expands.
  */
 @Composable

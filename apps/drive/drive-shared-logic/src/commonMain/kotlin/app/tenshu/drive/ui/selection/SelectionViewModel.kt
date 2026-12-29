@@ -7,6 +7,7 @@ import app.tenshu.drive.data.OfflinePreferences
 import app.tenshu.ingest.backup.StorageStatusModel
 import app.tenshu.drive.data.SyncRulesPreferences
 import app.tenshu.drive.domain.StorageGate
+import app.tenshu.drive.export.ExportItem
 import app.tenshu.drive.domain.StorageGateDecision
 import app.tenshu.drive.ui.common.delete.DeleteConfirmation
 import app.tenshu.ingest.backup.BackupDestination
@@ -86,6 +87,12 @@ class SelectionViewModel(
         _selectedFolderPaths.update { current ->
             if (nowSelected && isFolder) current + path else current - path
         }
+    }
+
+    /** The selection as an export: each path, and whether it is a folder to walk. */
+    fun exportItems(): List<ExportItem> {
+        val folders = _selectedFolderPaths.value
+        return _selectedPaths.value.map { ExportItem(it, isFolder = it in folders) }
     }
 
     fun clearSelection() {

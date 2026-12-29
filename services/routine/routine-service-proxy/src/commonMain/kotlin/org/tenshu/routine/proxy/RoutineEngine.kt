@@ -1,5 +1,6 @@
 package org.tenshu.routine.proxy
 
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Instant
 import org.tenshu.core.Data
 import org.tenshu.core.collection.list.TList
@@ -54,6 +55,9 @@ sealed interface FiringResult {
     class Throttled(val coalescedInto: String?) : FiringResult
     /** Nothing to do: not eligible, not the executor, unknown program version, disabled. */
     class StoodDown(val reason: String) : FiringResult
+
+    /** Due, but another device may have run it or the user may have changed it, and this one has not heard since. Ask again. */
+    data object AwaitingSync : FiringResult
 }
 
 /**
@@ -81,6 +85,8 @@ internal class RoutineEngine(
     private val nowEpochMs: () -> Long,
     private val thisDeviceId: () -> String?,
     private val roster: () -> List<RosterDevice>,
+    /** The moment up to which this device has taken in everything the others wrote, or `null` for never. */
+    private val lastSyncedAtEpochMs: () -> Long? = { null },
     private val hostsDeviceBridge: Boolean = false,
     private val hasLocationSource: Boolean = false,
     private val codec: RoutineProgramCodec = JsonRoutineProgramCodec(),
@@ -109,18 +115,19 @@ internal class RoutineEngine(
         // init hook would have to break. Reconciliation only corrects display
         // state (a stuck CLAIMED row), so doing it on the first wake rather than
         // at process start costs nothing, and it is idempotent.
-        reconcileOnStart()
+        failInterrupted()
 
         val results = mutableListOf<FiringResult>()
         val now = Instant.fromEpochMilliseconds(nowEpochMs())
 
         for (routine in loadRoutines()) {
             val prepared = prepare(routine) ?: continue
-            val due = prepared.dueFiring(now) ?: continue
+            val due = prepared.dueFiring(routine, now) ?: continue
             results += runFiring(routine, prepared, due.instant, due.wasFallback)
         }
 
-        reArm()
+        // ⚠ From the same moment: what fell due since is neither done above nor still ahead of a later one.
+        reArm(now.toEpochMilliseconds())
         return results
     }
 
@@ -162,8 +169,13 @@ internal class RoutineEngine(
      * "interrupted" and the marker is cleared so it does not re-reconcile
      * forever.
      */
-    fun reconcileOnStart(): Int {
-        val markers = journal.incomplete()
+    fun reconcileOnStart(): Int = failInterrupted().also { reArm() }
+
+    private fun failInterrupted(): Int {
+        // ⚠ A wake can come while another one is running a routine: that one is not interrupted.
+        val markers = sessionContext.database.transaction {
+            journal.incomplete().filterNot { it.firingId.get() in running }
+        }
         markers.forEach { marker ->
             val firingId = marker.firingId.get()
             patchRun(firingId) { existing ->
@@ -175,7 +187,6 @@ internal class RoutineEngine(
             }
             journal.complete(firingId)
         }
-        reArm()
         return markers.size
     }
 
@@ -257,8 +268,14 @@ internal class RoutineEngine(
     private class Prepared(
         val program: RoutineProgram,
         val locale: RoutineLocale,
-        val isExecutor: Boolean,
-    )
+        /** `null` while this device does not know who it is, right after a start. */
+        val isExecutor: Boolean?,
+        /** No other device could run it, so there is none to hear from. */
+        val isAlone: Boolean,
+    ) {
+        /** How long after the trigger it is this device's turn. */
+        val turnMs: Long get() = if (isExecutor == false) DefaultSafetyGate.GRACE_MS else 0
+    }
 
     private class Due(val instant: Long, val wasFallback: Boolean)
 
@@ -280,7 +297,8 @@ internal class RoutineEngine(
 
         // 3. CLAIM.
         val me = thisDeviceId()
-        val winner = claim.executorFor(routine.routineId.get(), roster())
+        val devices = roster()
+        val winner = claim.executorFor(routine.routineId.get(), devices)
         return Prepared(
             program = program,
             locale = RoutineLocale(
@@ -288,7 +306,8 @@ internal class RoutineEngine(
                 homeLatE5 = routine.homeLatE5.get(),
                 homeLonE5 = routine.homeLonE5.get(),
             ),
-            isExecutor = me != null && me == winner,
+            isExecutor = me?.let { it == winner },
+            isAlone = devices.none { !it.revoked && it.deviceId != me },
         )
     }
 
@@ -299,16 +318,38 @@ internal class RoutineEngine(
      * what makes RE-D2's second half real rather than decorative. It stands down
      * if a receipt has arrived in the meantime.
      */
-    private fun Prepared.dueFiring(now: Instant): Due? {
+    private fun Prepared.dueFiring(routine: Routine, now: Instant): Due? {
         // The most recent firing at or before `now`: walk back from a horizon so
         // a wake that is slightly late still sees the firing it woke for.
-        val horizon = now - HORIZON
+        // ⚠ But not past the last edit: "every day at 8", saved or switched on at 8:05, is meant for tomorrow.
+        // ⚠ An edit far in the future comes from a clock that is wrong, and would hold the routine back until then.
+        val edited = Instant.fromEpochMilliseconds(routine.updatedAtEpochMs.get()).takeIf { it <= now + CLOCKS_DIFFER }
+        val horizon = maxOf(now - HORIZON, edited ?: now - HORIZON)
         val candidate = calculator.nextFiring(program.trigger, locale, horizon) ?: return null
         val candidateMs = candidate.toEpochMilliseconds()
 
-        val offset = if (isExecutor) 0 else DefaultSafetyGate.GRACE_MS
-        if (now.toEpochMilliseconds() < candidateMs + offset) return null
-        return Due(instant = candidateMs, wasFallback = !isExecutor)
+        if (now.toEpochMilliseconds() < candidateMs + turnMs) return null
+        return Due(instant = candidateMs, wasFallback = isExecutor == false)
+    }
+
+    /**
+     * Whether it has to hear from the others first. ⚠⚠ The hub's receipt may be on its way, and the routine may have been
+     * deleted hours ago. Every wake passes here: an alarm starts a closed app with a store from last night.
+     *
+     * Whoever stands in, or is late, acts only on what it has heard since the firing. Who is on time waits
+     * [ON_TIME_WAIT_MS] at most: without internet a routine still runs.
+     */
+    private fun Prepared.hearsFirst(triggerInstantEpochMs: Long, now: Long): Boolean {
+        if (isExecutor == null) return true
+        if (isAlone) return false
+        val lateMs = now - triggerInstantEpochMs
+        // ⚠ Later than now: the clock was set back since, and it says nothing.
+        val heardAt = lastSyncedAtEpochMs()?.takeIf { it <= now } ?: Long.MIN_VALUE
+        return if (isExecutor && lateMs <= DefaultSafetyGate.GRACE_MS) {
+            lateMs < ON_TIME_WAIT_MS && heardAt < now - HEARD_LATELY_MS
+        } else {
+            heardAt < triggerInstantEpochMs + RECEIPT_ARRIVES_MS
+        }
     }
 
     private fun runFiring(
@@ -329,10 +370,19 @@ internal class RoutineEngine(
         if (journal.contains(firingId)) return FiringResult.StoodDown("already in flight")
         if (loadRun(firingId) != null) return FiringResult.StoodDown("receipt already exists")
 
+        val lateMs = now - triggerInstantEpochMs
+        val tooLate = catchUpApplies && lateMs > DefaultSafetyGate.CATCHUP_WINDOW_MS
+        // ⚠ Only the executor's word: a substitute's "missed" would be written over a receipt it has not seen.
+        if (tooLate && prepared.isExecutor != true) return FiringResult.StoodDown("too late for a substitute")
+
+        // 4b. HEAR FROM THE OTHERS.
+        if (catchUpApplies && prepared.hearsFirst(triggerInstantEpochMs, now)) return FiringResult.AwaitingSync
+
         // 5. CATCH-UP — ⚠ before the journal, so a missed firing leaves nothing
         //    to replay. `DeviceCommand.STALE_WINDOW_MS` does NOT cover this: a
         //    late routine issues a perfectly fresh command.
-        if (catchUpApplies && now - triggerInstantEpochMs > DefaultSafetyGate.CATCHUP_WINDOW_MS) {
+        if (tooLate) return sessionContext.database.transaction {
+            if (isTaken(firingId)) return@transaction FiringResult.StoodDown("another wake took it")
             writeRun(
                 firingId = firingId, routineId = routineId,
                 triggerInstantEpochMs = triggerInstantEpochMs,
@@ -341,7 +391,7 @@ internal class RoutineEngine(
                 chainRootFiringId = chainRootFiringId, depth = depth,
                 actionOutcomes = "woke ${(now - triggerInstantEpochMs) / 60_000} min late",
             )
-            return FiringResult.Missed
+            FiringResult.Missed
         }
 
         // 6. SAFETY GATE — also before the journal.
@@ -354,7 +404,16 @@ internal class RoutineEngine(
             chain = chain,
             wasFallback = wasFallback,
         )
-        when (val admission = safetyGate.admit(firing, now)) {
+        // ⚠ The gate remembers for as long as the process lives, which on a hub is months: a routine that was switched on
+        // again since is only held back by that memory.
+        // ⚠ In a transaction, because one gate serves every engine of the process and has no lock of its own.
+        val admission = sessionContext.database.transaction {
+            safetyGate.suspendedAtEpochMs(routineId)?.let { suspendedAt ->
+                if (routine.updatedAtEpochMs.get() > suspendedAt) safetyGate.reinstate(routineId)
+            }
+            safetyGate.admit(firing, now)
+        }
+        when (admission) {
             is Admission.Admit -> Unit
             is Admission.Throttled -> return recordRefusal(firing, now, "throttled")
             is Admission.Suspended -> {
@@ -382,12 +441,39 @@ internal class RoutineEngine(
         }
 
         // 7. JOURNAL, then 8. RECEIPT. ⚠⚠ This order is load-bearing (RE-D4).
-        journal.begin(firingId, routineId, now)
-        writeRun(
-            firingId, routineId, triggerInstantEpochMs, now, RoutineRun.NOT_FINISHED,
-            RoutineRun.STATE_CLAIMED, wasFallback, chainRootFiringId, depth,
-        )
+        // ⚠⚠ And as one step with the question whether somebody else has it: the OS and [RoutineClock] can wake the engine
+        // at the same moment.
+        val claimed = sessionContext.database.transaction {
+            if (isTaken(firingId)) return@transaction false
+            journal.begin(firingId, routineId, now)
+            writeRun(
+                firingId, routineId, triggerInstantEpochMs, now, RoutineRun.NOT_FINISHED,
+                RoutineRun.STATE_CLAIMED, wasFallback, chainRootFiringId, depth,
+            )
+            running.add(firingId)
+        }
+        if (!claimed) return FiringResult.StoodDown("another wake took it")
+        try {
+            return runClaimed(
+                prepared, firingId, routineId, triggerInstantEpochMs, now, wasFallback, chain, depth, chainRootFiringId,
+            )
+        } finally {
+            sessionContext.database.transaction { running.remove(firingId) }
+        }
+    }
 
+    @Suppress("LongParameterList")
+    private fun runClaimed(
+        prepared: Prepared,
+        firingId: String,
+        routineId: String,
+        triggerInstantEpochMs: Long,
+        now: Long,
+        wasFallback: Boolean,
+        chain: List<String>,
+        depth: Int,
+        chainRootFiringId: String,
+    ): FiringResult {
         // 9. SNAPSHOT — once, at action time (RE-D7). 10. CONDITIONS.
         val snapshot = takeSnapshot()
         val verdict = conditions.evaluate(prepared.program.conditions, snapshot, prepared.locale)
@@ -457,7 +543,8 @@ internal class RoutineEngine(
                 if (prepared == null) {
                     "failed: ${action.routineId} cannot run on this device"
                 } else {
-                    val childId = FiringIds.chained(chainRootFiringId, index)
+                    // ⚠ Under its own parent: under the root, the first action of every routine in the chain shares one id.
+                    val childId = FiringIds.chained(firingId, index)
                     val result = runFiring(
                         routine = target,
                         prepared = prepared,
@@ -534,29 +621,41 @@ internal class RoutineEngine(
      * everything this device is eligible for — including **fallback** instants,
      * or the grace fallback never fires.
      *
-     * ⚠⚠ Must also be called on **roster change**, not only after a fire or an
+     * ⚠⚠ Must also happen on **roster change**, not only after a fire or an
      * edit: the armed set is a function of the roster, so a revoked hub silently
      * makes this device the executor for routines nothing re-armed it for
-     * (§4.9). That wiring is the caller's job.
+     * (§4.9). [RoutineClock] does both.
      */
-    fun reArm() {
-        val now = Instant.fromEpochMilliseconds(nowEpochMs())
+    fun reArm(nowMs: Long = nowEpochMs()): Long? = nextWake(nowMs).also { next ->
+        // ⚠ Each arming is a write, and an alarm that is set anew. ⚠ One that failed is tried again.
+        if (next != armed && armer?.invoke(next) != false) armed = next
+        nextLookAt = next
+    }
+
+    private var armed: Long? = null
+
+    /** What the last [reArm] found, which can be past by now. */
+    var nextLookAt: Long? = null
+        private set
+
+    /** When this device has to look next: later than [nowMs], or `null` when nothing is planned. */
+    fun nextWake(nowMs: Long = nowEpochMs()): Long? {
+        val now = Instant.fromEpochMilliseconds(nowMs)
         var earliest: Long? = null
 
         for (routine in loadRoutines()) {
             val prepared = prepare(routine) ?: continue
-            val next = calculator.nextFiring(prepared.program.trigger, prepared.locale, now)
-                ?: continue
-            val at = next.toEpochMilliseconds() +
-                if (prepared.isExecutor) 0 else DefaultSafetyGate.GRACE_MS
+            // ⚠ A substitute's turn is still ahead while the firing itself is already past.
+            val from = now - prepared.turnMs.milliseconds
+            val next = calculator.nextFiring(prepared.program.trigger, prepared.locale, from) ?: continue
+            val at = next.toEpochMilliseconds() + prepared.turnMs
             if (earliest == null || at < earliest) earliest = at
         }
-
-        armer?.invoke(earliest)
+        return earliest
     }
 
-    /** Set by the wiring; `null` in tests that only assert firing behaviour. */
-    var armer: ((nextWakeEpochMs: Long?) -> Unit)? = null
+    /** Set by the wiring; `null` in tests that only assert firing behaviour. Answers whether the OS took it. */
+    var armer: ((nextWakeEpochMs: Long?) -> Boolean)? = null
 
     // ---------------------------------------------------------------- store access
 
@@ -585,6 +684,8 @@ internal class RoutineEngine(
             ?.toList()
             .orEmpty()
             .filterIsInstance<Routine>()
+            // ⚠⚠ A member of a shared realm must not be able to plant one here (RE-D12).
+            .filterNot { isOfSharedRealm(it.routineId.get()) }
 
     private fun presenceRows(): List<DevicePresence> =
         sessionContext.database.getArrayData(
@@ -599,6 +700,8 @@ internal class RoutineEngine(
             )
         )?.toList().orEmpty()
             .filterIsInstance<PresenceState>()
+            // ⚠⚠ Who shares a folder would otherwise decide whether somebody is at home.
+            .filterNot { isOfSharedRealm(it.deviceId.get()) }
             .map {
                 DevicePresence(
                     deviceId = it.deviceId.get(),
@@ -606,6 +709,9 @@ internal class RoutineEngine(
                     freshAsOfEpochMs = it.freshAsOfEpochMs.get(),
                 )
             }
+
+    /** ⚠ In one transaction with what is written because of it. */
+    private fun isTaken(firingId: String) = journal.contains(firingId) || loadRun(firingId) != null
 
     private fun loadRun(firingId: String): RoutineRun? =
         sessionContext.database.getData(
@@ -714,7 +820,8 @@ internal class RoutineEngine(
      * `THROTTLED` rows instead of `RAN` rows. The first refusal in a window
      * writes one row; the rest bump its counter.
      */
-    private fun recordRefusal(firing: Firing, now: Long, reason: String): FiringResult {
+    private fun recordRefusal(firing: Firing, now: Long, reason: String): FiringResult = sessionContext.database.transaction {
+        if (isTaken(firing.id)) return@transaction FiringResult.StoodDown("another wake took it")
         val open = safetyGate.openRefusalRowFor(firing.routineId)
         if (open == null) {
             writeRun(
@@ -723,10 +830,10 @@ internal class RoutineEngine(
                 firing.depth, actionOutcomes = reason, coalescedCount = 0,
             )
             safetyGate.recordRefusalRow(firing.routineId, firing.id)
-            return FiringResult.Throttled(firing.id)
+            return@transaction FiringResult.Throttled(firing.id)
         }
         patchRun(open) { it.copyWith(coalescedCount = it.coalescedCount.get() + 1) }
-        return FiringResult.Throttled(open)
+        FiringResult.Throttled(open)
     }
 
     private fun patchRun(firingId: String, patch: (RoutineRun) -> RoutineRun) {
@@ -793,5 +900,18 @@ internal class RoutineEngine(
     private companion object {
         /** How far back a wake looks for the firing it woke for. */
         val HORIZON = kotlin.time.Duration.parse("2h")
+
+        /** A receipt is written within a second of the firing and sent with the executor's next sync, at most 30 s later. */
+        const val RECEIPT_ARRIVES_MS = 45_000L
+
+        /** How late a firing may get because its own device has not heard from the others [HEARD_LATELY_MS] back. */
+        const val ON_TIME_WAIT_MS = 20_000L
+        const val HEARD_LATELY_MS = 10 * 60_000L
+
+        /** How far two devices' clocks are apart when both are right. */
+        val CLOCKS_DIFFER = kotlin.time.Duration.parse("2m")
+
+        /** Firings this process is running, over all engines. ⚠ Only inside a store transaction. */
+        val running = mutableSetOf<String>()
     }
 }

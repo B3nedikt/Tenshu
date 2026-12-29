@@ -20,7 +20,7 @@ import org.tenshu.core.collection.list.toTList
 import org.tenshu.core.common.TestProxy
 import org.tenshu.core.common.impl.OperationDto
 import org.tenshu.core.toTString
-import org.tenshu.core.common.schema.currentVersionVector
+import org.tenshu.core.common.schema.currentApiVector
 import org.tenshu.core.common.app.AnnounceSession
 import org.tenshu.core.common.impl.OperationRo
 import org.tenshu.core.common.module.operation
@@ -196,9 +196,9 @@ class PhaseL2CancellationTest {
                     params = mapOf(
                         AnnounceSession.Params.APP_ID to "app.test".toTString(proxy.tContext),
                         AnnounceSession.Params.CURRENT to
-                            proxy.schemaRegistry.currentVersionVector(proxy.tContext),
+                            proxy.schemaRegistry.currentApiVector(proxy.tContext),
                         AnnounceSession.Params.REQUIRES to
-                            proxy.schemaRegistry.currentVersionVector(proxy.tContext),
+                            proxy.schemaRegistry.currentApiVector(proxy.tContext),
                     ),
                     schema = AnnounceSession.Schema,
                 )

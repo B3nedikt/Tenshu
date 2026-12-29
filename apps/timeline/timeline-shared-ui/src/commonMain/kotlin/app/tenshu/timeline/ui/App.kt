@@ -38,7 +38,6 @@ import androidx.compose.runtime.collectAsState
 import app.tenshu.ui.core.ProvideMeasurementSystem
 import org.tenshu.preference.MeasurementSystem
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -64,9 +63,13 @@ import app.tenshu.timeline.shared.resources.timeline_control_not_set_up
 import app.tenshu.timeline.shared.resources.timeline_control_open_action
 import app.tenshu.timeline.shared.resources.timeline_skew_update_both
 import app.tenshu.timeline.shared.resources.timeline_fenced_update_unknown
+import app.tenshu.timeline.shared.resources.timeline_held_update_unknown
 import app.tenshu.timeline.shared.resources.timeline_fenced_update_both
+import app.tenshu.timeline.shared.resources.timeline_held_update_both
 import app.tenshu.timeline.shared.resources.timeline_fenced_update_this_app
+import app.tenshu.timeline.shared.resources.timeline_held_update_this_app
 import app.tenshu.timeline.shared.resources.timeline_fenced_update_control
+import app.tenshu.timeline.shared.resources.timeline_held_update_control
 import app.tenshu.timeline.shared.resources.timeline_skew_update_control
 import app.tenshu.timeline.shared.resources.timeline_skew_update_this_app
 import app.tenshu.timeline.shared.resources.timeline_nav_activities
@@ -79,7 +82,9 @@ import app.tenshu.ui.layout.AdaptiveNavScaffold
 import app.tenshu.timeline.ui.components.rememberRealmStorageState
 import org.tenshu.storage.common.RealmStorageState
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import app.tenshu.ui.feedback.AppControlUnavailableWall
 import app.tenshu.ui.feedback.AppControlCheckingGate
@@ -90,6 +95,7 @@ import app.tenshu.ui.feedback.rememberControlBannerAction
 import app.tenshu.ui.storage.ControlInstallRoute
 import app.tenshu.ui.storage.rememberControlInstallRoute
 import app.tenshu.timeline.ui.navigation.Destination
+import app.tenshu.timeline.ui.navigation.rememberTimelineNavState
 import app.tenshu.timeline.ui.screens.home.TimelineHomeScreen
 import app.tenshu.timeline.ui.screens.home.TimelineHomeViewModel
 import app.tenshu.timeline.ui.screens.moment.MomentDetailScreen
@@ -113,7 +119,7 @@ import org.koin.core.parameter.parametersOf
 
 /**
  * Timeline app root (Ph5+Ph6, docs/proposals/timeline-app.md). The shared `AdaptiveNavScaffold`
- * chrome over a `KmpNavHost` on a plain back stack (`mutableStateListOf(Home)`); Home is the
+ * chrome over a `KmpNavHost` on a back stack kept across a rotation (`TimelineNavState`); Home is the
  * single top-level content destination and trip/moment/place push detail destinations. Both
  * shells call this inside `TenshuTheme { App() }`.
  *
@@ -138,7 +144,8 @@ fun App(
     // Registration must not wait for a screen to issue an operation (agent.md §7): resolving the
     // client opens the session, and the client module announces on the scope it was wired with.
     AnnounceAtLaunch { GlobalContext.get().get<TenshuClient>() }
-    val backStack = remember { mutableStateListOf<Destination>(Destination.Home) }
+    val navState = rememberTimelineNavState()
+    val backStack = navState.backStack
     fun push(destination: Destination) = backStack.add(destination)
     // ⚠⚠ The guard is not defensive tidiness — `NavDisplay` requires a non-empty back stack and
     // throws on one — and since CO-D11 a cross-app open leaves exactly one entry that is NOT Home,
@@ -199,7 +206,8 @@ fun App(
     // keeps the read inside the entry's own composition scope, where the snapshot system can
     // invalidate it. See `KmpNavHost` — desktop re-invokes the provider each recomposition, so
     // this class of bug is invisible on desktop and only ever shows up on a device.
-    val tab = remember { mutableStateOf(HomeTab.Home) }
+    // Held by [TimelineNavState] beside the stack, so a rotation keeps the surface as well as the route.
+    val tab = navState.tab
 
     val current = backStack.last()
     val navItems = HomeTab.entries.map { entry ->
@@ -352,7 +360,10 @@ fun App(
                     if (syncProblem != SuiteSyncProblem.None ||
                         openFailure != null
                     ) {
-                        Modifier.windowInsetsPadding(WindowInsets.statusBars)
+                        // The sides too: on a detail screen no nav scaffold clears a side 3-button bar.
+                        Modifier.windowInsetsPadding(
+                            WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+                        )
                     } else {
                         Modifier
                     }
@@ -383,6 +394,13 @@ fun App(
                             UpdateTarget.BOTH -> stringResource(Res.string.timeline_fenced_update_both)
                             // No host declared itself: name nothing rather than guess wrong on a platform.
                             null -> stringResource(Res.string.timeline_fenced_update_unknown)
+                        }
+                        is UnreachableReason.Held -> when (r.update) {
+                            UpdateTarget.CONTROL -> stringResource(Res.string.timeline_held_update_control)
+                            UpdateTarget.THIS_APP -> stringResource(Res.string.timeline_held_update_this_app)
+                            UpdateTarget.BOTH -> stringResource(Res.string.timeline_held_update_both)
+                            // No host declared itself: name nothing rather than guess wrong on a platform.
+                            null -> stringResource(Res.string.timeline_held_update_unknown)
                         }
                         // ⚠ Normally behind the wall (ADR 0025 §Decision 8); worded anyway, never as an outage.
                         // Never reaches a banner — the root shows AppControlCheckingGate first (ADR 0025 §8.6).

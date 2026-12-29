@@ -106,7 +106,10 @@ class DefaultFiringCalculator : FiringCalculator {
         val startDate = after.toLocalDateTime(zone).date
         // A generous horizon: at high latitudes a sun event can be absent for
         // months, and returning null after a bounded search is the honest answer.
-        for (dayOffset in 0..370) {
+        // ⚠ Begins with the day whose event can still lie ahead: an hour after midnight, "sunset plus three hours" is
+        // yesterday's.
+        val firstDay = -1 - (trigger.offsetMinutes / (24 * 60)).toInt().coerceAtLeast(0)
+        for (dayOffset in firstDay..370) {
             val date = startDate.plus(dayOffset, kotlinx.datetime.DateTimeUnit.DAY)
             val event = sunEventUtc(date, zone, locale.latitude, locale.longitude, trigger.event)
                 ?: continue

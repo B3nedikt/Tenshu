@@ -18,6 +18,8 @@
     <!-- The backup summary's body when the "already backed up?" check could not read the realm, so
          the photos were held back rather than uploaded twice (photos-app.md §40). -->
     <string name="synced_folders_failure_could_not_check">Could not check whether these are already backed up. Will retry.</string>
+    <!-- The device itself, not the plan's storage, has no room to prepare an item for upload. -->
+    <string name="synced_folders_failure_device_space">Not enough free space on this device to back these up.</string>
 
     <!-- New-folder prompt (drive-synced-folders-new-folder-prompt.md). Its own
          DEFAULT-importance channel, separate from the low-importance backup

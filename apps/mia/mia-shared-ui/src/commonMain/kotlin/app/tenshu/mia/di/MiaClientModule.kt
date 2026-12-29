@@ -34,6 +34,7 @@ import app.tenshu.reachability.realmPresence
 import org.tenshu.core.get
 import org.tenshu.sync.client.syncService
 import org.tenshu.sync.client.runtimeIdentity
+import org.tenshu.sync.client.heldServices
 import org.tenshu.sync.client.schemaFence
 import org.tenshu.sync.fencedServices
 import org.tenshu.sync.isControlHosted
@@ -154,6 +155,10 @@ val miaClientModule = module {
                 it.syncService.schemaFence().map { status -> status?.fencedServices() ?: emptyList() },
                 get<CoroutineScope>(),
             )
+            get<MutableSchemaSkewSource>().bindHold(
+                it.syncService.heldServices(get<SchemaRegistry>()),
+                get<CoroutineScope>(),
+            )
             get<SchemaAnnouncer>()
         }
     }
@@ -177,6 +182,7 @@ val miaClientModule = module {
             probeScope = get(),
             schemaSkew = get<MutableSchemaSkewSource>().flow,
             schemaFence = get<MutableSchemaSkewSource>().fence,
+            schemaHold = get<MutableSchemaSkewSource>().hold,
             proxyHost = get<MutableSchemaSkewSource>().host,
             // ADR 0025 §Decision 8: Control installed and answering, no realm on this device → the
             // wall. The same two reads as Control's landing router; `get()` throws on a failed read,

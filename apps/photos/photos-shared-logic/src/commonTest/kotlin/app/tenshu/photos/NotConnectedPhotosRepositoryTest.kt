@@ -71,6 +71,19 @@ class NotConnectedPhotosRepositoryTest {
         assertEquals(DuplicatesResult.Unreachable, repository.duplicates())
         assertEquals(ExifReadResult.Unreachable, repository.photographicSettings("/Photos/a.jpg"))
         assertEquals(SemanticSearchStatus.Failed, repository.searchSemantic("dog", 10).second)
+        // ⚠ `Failed`, never a reason: a reason names a switch, and nothing was asked.
+        assertEquals(app.tenshu.photos.model.TextSearchStatus.Failed, repository.searchText("dog", 10).second)
+        assertNull(repository.searchUserCaptions("dog", 10), "not connected is could-not-look, not no match")
+        assertNull(repository.photosAtPlaces(emptyList(), emptyList(), 10), "not connected is could-not-look, not nothing taken there")
+        assertNull(
+            repository.photosInCountries(setOf("PT"), app.tenshu.photos.model.CountryTable.Bundled.loadNow(), 10),
+            "not connected is could-not-look, not nothing taken there",
+        )
+        assertNull(repository.placesRead(), "not connected is could-not-look, not a Photos-only user with no places")
+        assertNull(repository.syncedCaption("/Photos/a.jpg"))
+        assertEquals(false, repository.showsCaptionsInViewer())
+        assertEquals(app.tenshu.photos.model.UserCaption.Unreadable, repository.userCaption("c"))
+        assertEquals(false, repository.setUserCaption("c", "x"))
         // ⚠ Nothing was searched — `null`, never an empty list the Search screen would call "no photos match".
         assertNull(repository.searchByNameRead("dog"))
         assertNull(repository.searchByLabelRead("dog"))

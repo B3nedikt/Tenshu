@@ -1,6 +1,6 @@
 # zigbee2mqtt data/configuration.yaml for a Tenshu Hub node
-# (home-device-service.md HD-2). Copy to /opt/zigbee2mqtt/data/configuration.yaml
-# and edit `serial.port`. See docs/how-to/hub-pi-deploy.md §7.
+# (home-device-service.md HD-2). Copy to /var/lib/tenshu-sidecars/zigbee2mqtt/configuration.yaml
+# and edit `serial.port` (and `serial.adapter`). See docs/how-to/hub-pi-deploy.md §7.
 
 # The broker is on loopback (see mosquitto-tenshu.conf): both processes live
 # on this node, and nothing about the household should be on the wire.
@@ -15,7 +15,7 @@ serial:
   # Sonoff ZBDongle-E / SkyConnect and friends usually land here; check with
   # `ls -l /dev/serial/by-id/`. Prefer the by-id path — it survives replugging.
   port: /dev/ttyUSB0
-  # adapter: ezsp   # uncomment for Silicon Labs EFR32 dongles if autodetect fails
+  # adapter: ember   # set for Silicon Labs EFR32 dongles (ZBDongle-E, Dongle Plus MG24)
 
 # ⚠ Permit-join is OFF, permanently, in this file. Joining is an explicit,
 # time-bounded act driven from Home (`permitJoin` command → the hub →
@@ -26,7 +26,7 @@ permit_join: false
 advanced:
   # The Zigbee NETWORK KEY. `GENERATE` mints a random one on first start and
   # writes it back into this file — which is why the data dir belongs on the
-  # LUKS volume (hub-pi-deploy.md §6). Never commit a real key.
+  # LUKS volume (hub-pi-deploy.md §7.3). Never commit a real key.
   network_key: GENERATE
   # Publish per-device availability so a dead battery shows as "offline"
   # rather than as a stale reading.

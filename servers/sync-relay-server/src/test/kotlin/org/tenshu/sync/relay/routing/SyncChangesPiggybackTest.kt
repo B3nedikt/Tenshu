@@ -271,4 +271,28 @@ class SyncChangesPiggybackTest {
         assertEquals(HttpStatusCode.OK, response.status)
         assertTrue(tipStore.allTips("dev-owner").isNotEmpty())
     }
+
+    /** ⚠ The tip is stored and sent to every other device on every poll, and the clock's id is the sender's to choose. */
+    @Test
+    fun aClockWithAnOverlongDeviceId_isRefused() = testApplication {
+        val (ctx, serializer, _) = makeContext()
+        val tips = HlcTipStore()
+        application {
+            testModule(
+                config = RelayConfig(devMode = false, bindHost = "127.0.0.1", port = 8080),
+                knownDevices = KnownDevicesStore().apply { register(ownerId, deviceId, devicePublicKey) },
+                hlcTipStore = tips,
+            )
+        }
+        val hlc = HybridLogicalClock.create(ctx, 1_000L, 0, "x".repeat(100_000))
+        val signature = stubEd25519Signature(devicePrivateKey, hlcTipCanonicalMessage(ownerId, deviceId, hlc))
+        val response = client.post("/sync/changes") {
+            parameter("since", "0")
+            header("Authorization", "Bearer ${jwt()}")
+            contentType(ContentType.Application.OctetStream)
+            setBody(serializer.serialize(SignedHlcTip.create(ctx, ownerId, deviceId, hlc, signature)))
+        }
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+        assertTrue(tips.allTips(ownerId).isEmpty())
+    }
 }

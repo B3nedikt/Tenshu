@@ -1,6 +1,7 @@
 # Cross-app open — turning a cited row into the app that owns it
 
-**Status:** v2.4 — **§6b Q2 answered for Drive** (§5m): a target it cannot show says so in catalogue copy. ⚠⚠ It rendered `RepositoryError.toString()`, and CO-D11 had just made that string the *whole app* — a decision that removes a fallback promotes every latent defect underneath it (§5m.1). ⚠ Still open for every other receiver.
+**Status:** v2.5 — **Maps, Fit and desktop Calendar actually receive** (§5n). ⚠⚠ Five shells called `App()` with no `openTargets`, the §5l.3 omission again: delivered, raised, navigated nowhere. Maps and Fit also *pushed* and Calendar kept its month underneath, so all three now replace (CO-D11), and a desktop back off the entry shows the app's root instead of dead-ending. ⚠ Not device-verified.
+**v2.4 — §6b Q2 answered for Drive** (§5m): a target it cannot show says so in catalogue copy. ⚠⚠ It rendered `RepositoryError.toString()`, and CO-D11 had just made that string the *whole app* — a decision that removes a fallback promotes every latent defect underneath it (§5m.1). ⚠ Still open for every other receiver.
 **v2.3 — CO-D11: back returns the user to the app that sent them** (§5l), ⭐⭐ device-verified 2026-09-01, which also closes §5f.3's eleven-day-old Timeline→Drive gap. A cross-app open now *replaces* the receiving app's back stack instead of pushing onto it, so back leaves rather than descending into a Home screen nobody asked for. ⚠⚠ The same pass found that a *feed row's* photo must not be a cross-app target at all — one card was opening two different apps depending on which pixel was pressed (§5l.1). ⚠⚠ And that Timeline's receiving half was never wired into either shell: it delivered perfectly and navigated nowhere (§5l.3). ⚠⚠ The stack rule makes the bottom entry poppable, which `NavDisplay` treats as a crash — it ships with `popOrLeaveApp` (§5l.2b).
 **v2.2 — TT-4b: the swap is a setting the user can make** (§5k). Control's Apps screen renders an *"opens by default"* picker for every type two installed apps can show. ⚠⚠ A picker that disagrees with the resolver is worse than none — four named guards, each verified by deletion (§5k.1). ⚠⚠ `HandlerTable` is public now: one table, read by both the resolver and the settings screen (§5k.3). ⚠⚠ Nobody has flipped it on a device and watched a place open elsewhere (§5k.6).
 **v2.1 — TT-4a: the user's primary-handler choice, mechanism shipped** (§5j). ⭐⭐ A choice is a *re-ordering* of `handlersFor`'s candidate list, so it degrades on a device without the chosen app instead of breaking. ⭐ No new wire surface — it is an ordinary `RealmSetting`, so `AppService` stays at v2. ⚠⚠ TT-4's other two thirds (`handles`, the evaluator check) are **Rei-blocked**: `:rei-service` does not exist (§5j.1). ⚠⚠ Nothing in the product sets the preference yet — TT-4b owes the Apps-screen swap (§5j.5).
@@ -1806,6 +1807,77 @@ Proven: the mapping and the §5.0 rule (4 tests, `RepositoryErrorCopyKeyTest`; t
 ⚠⚠ **Not proven: nobody has watched the new sentence on a device.** It needs a realm holding a
 `DataId` for a row that is gone — the same setup that produced the report, which was found by
 accident rather than constructed.
+
+---
+
+## 5n. As built — the receivers that were never handed the inbox (2026-12-16)
+
+Found by a session touching every app's `App()` call site for an unrelated rotation fix.
+
+### 5n.1 ⚠⚠ §5l.3, three more times
+
+| App | Android shell | Desktop shell | Receiver in `:*-shared-ui` |
+|---|---|---|---|
+| Maps (place, fallback after Timeline) | `App()` | `App()` | pushed |
+| Fit (workout) | `App()` | `App()` | pushed |
+| Calendar (occurrence) | wired | `App(openedIcsFiles = …)` only | kept the month underneath |
+
+Every Android shell injected `OpenTargetInbox`, read the extra in `onCreate` and `onNewIntent`, and
+delivered; every desktop client module wired the warm push into the same inbox. Each file's header
+comment named the `App(openTargets = …)` call it did not make. So `openTarget` returned `Delivered`,
+the app came forward, and it showed its home screen. §5g.5's *"routers pinned per app"* was true and
+proved nothing about a shipped binary, exactly as §5l.3 said of Timeline.
+
+⭐ All five now pass `inbox.unhandledTargets`, never `targets`: a rotation (Android) or a Control
+wall lifting (both) re-collects, and a replayed target would replace the stack a second time.
+
+⚠⚠ **The guard reads the shell's source** (`ShellsHandOverOpenTargetsTest` in each of the three
+`-shared-ui` modules). Nothing composes a shell in a test, and the defect lived only there. It strips
+comments first, string-aware, because the comment is where the call *was* written. The shells are
+declared inputs of `desktopTest`, or a shell edit leaves the test UP-TO-DATE. Verified by mutation:
+`App()` in Fit's Android shell and `.targets` in Calendar's desktop shell each turn it red.
+
+### 5n.2 CO-D11 had not reached these receivers
+
+Maps and Fit collected with `push`: latent, since nothing reached them, but wiring the shells alone
+would have sent back from a cited workout into Fit instead of to Mia. Calendar (live on Android) reused the reminder path's `openOccurrence`, which truncates to the month and
+pushes the editor. Now:
+
+- Maps and Fit: `MutableList<Destination>.receiveOpenTarget` (beside `destinationForTarget`) =
+  route, then `enterFromAnotherApp`.
+- Calendar: `CalendarNavState.openFromAnotherApp(occurrence)` writes the occurrence slot and makes the
+  editor the only entry. ⚠ The reminder tap keeps its truncate-and-push; that is not a cross-app open
+  and this pass did not decide it. ⚠ It now restores the month first when the bottom entry is a
+  cross-app editor, or the stack would hold two editors against one occurrence slot.
+- ⚠⚠ Calendar's editor pops itself when the slot does not match its route, and an editor fading
+  *out* sees the slot already holding the next occurrence. With one entry that pop removed the
+  editor that had just replaced it, so a second cross-app open landed on the month. The self-pop
+  now fires only while its entry is the top. (Found in review, not on a device.)
+- ⚠ Fit's two `pop(); push(…)` sites became `swapTop`: at the bottom of the stack `pop` now leaves
+  the app, which would finish the activity halfway through replacing a screen (the §5l.2b audit).
+
+### 5n.3 ⚠⚠ A desktop back must not dead-end: `popOrLeaveApp(exitApp, root)`
+
+CO-D11 accepted *"a back arrow that does nothing"* on desktop because Drive and Timeline have tabs to
+walk away with. Maps has no navigation bar, and Calendar's editor closes itself (Save, Cancel)
+through the same back: a cross-app place or occurrence there would have been the window's last screen
+until a restart. The `:ui-core` overload pops, else leaves where the platform can (Android), else
+shows `root`. ⚠ Android is unchanged: the exit wins, or the Home screen CO-D11 removed comes back.
+Calendar's *editor with no occurrence* falls back with `exitApp = null`: that is this app's own
+failure, so it shows the month rather than closing on the user.
+
+⚠ Drive and Timeline still use the root-less form, so their desktop back arrow on a cross-app entry
+still does nothing. Not changed here.
+
+### 5n.4 What is proven, and what is not
+
+Proven by test: the shell hand-over (6, one per shell), the replace for each receiver (Maps and Fit
+through a real `OpenTargetInbox`, Calendar through `CalendarNavState`), and the root fallback
+(`CrossAppEntryTest`). Each guard was reverted and watched to fail.
+
+⚠⚠ **Not device-verified**, and Fit is still a smoke-gate canary (§5g.5): the gate never rebuilds
+it. ⚠ **iOS is untouched:** only Drive and Timeline have Swift receivers, so a place, workout or
+occurrence opened on iOS reaches an app with no route for it.
 
 ---
 

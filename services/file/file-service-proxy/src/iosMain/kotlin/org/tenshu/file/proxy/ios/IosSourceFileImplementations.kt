@@ -13,7 +13,10 @@ import org.tenshu.core.common.proxy.executor.read
 import org.tenshu.core.file.system.ReplaceSourceFile
 import org.tenshu.core.file.system.UploadSourceFile
 import org.tenshu.core.number.TInteger
+import org.tenshu.file.impl.InMemoryUploadSource
+import org.tenshu.file.impl.StagedUploadSource
 import org.tenshu.file.impl.UploadFileImplementation
+import org.tenshu.file.impl.UploadSource
 import org.tenshu.storage.proxy.StorageCapacityHolder
 import org.tenshu.sync.common.SyncBlockEmitterHolder
 
@@ -52,13 +55,18 @@ internal class IosUploadSourceFileImplementation(
         val sourceModifiedAt: Long? =
             (params?.get(UploadSourceFile.Params.SOURCE_MODIFIED_AT) as? TInteger)?.get()
 
-        val result = UploadFileImplementation(
+        val upload = UploadFileImplementation(
             fileDatabase, syncBlockEmitterHolder, deviceId, storageCapacityHolder,
-        ).uploadFile(
+            stillsFromStoredFile = true,
+        )
+        val source = uploadSourceOf(uri.get(), reader, fileDatabase, syncBlockEmitterHolder) { size ->
+            upload.admit(sessionContext, parentPath.get(), fileName.get(), size)
+        }
+        val result = upload.uploadFile(
             sessionContext = sessionContext,
             parentPath = parentPath.get(),
             fileName = fileName.get(),
-            data = reader.readBytes(uri.get()),
+            source = source,
             sourceModifiedAt = sourceModifiedAt,
         )
         if (result is TResult.Failure<*>) {
@@ -91,20 +99,55 @@ internal class IosReplaceSourceFileImplementation(
         val parentPath: TString = params.read(ReplaceSourceFile.Params.PARENT_PATH)
         val fileName: TString = params.read(ReplaceSourceFile.Params.FILE_NAME)
         val uri: TString = params.read(ReplaceSourceFile.Params.URI)
+        // The replacing file's own date — see `ReplaceFile`. Absent, the content is stamped `now`.
+        val sourceModifiedAt: Long? = (params?.get(ReplaceSourceFile.Params.SOURCE_MODIFIED_AT) as? TInteger)?.get()
 
-        val result = UploadFileImplementation(
+        val upload = UploadFileImplementation(
             fileDatabase, syncBlockEmitterHolder, deviceId, storageCapacityHolder,
-        ).uploadFile(
+            stillsFromStoredFile = true,
+        )
+        val source = uploadSourceOf(uri.get(), reader, fileDatabase, syncBlockEmitterHolder) { size ->
+            upload.admit(sessionContext, parentPath.get(), fileName.get(), size, replaceExisting = true)
+        }
+        val result = upload.uploadFile(
             sessionContext = sessionContext,
             parentPath = parentPath.get(),
             fileName = fileName.get(),
-            data = reader.readBytes(uri.get()),
+            source = source,
             replaceExisting = true,
+            sourceModifiedAt = sourceModifiedAt,
         )
         if (result is TResult.Failure<*>) {
             throw TenshuException(result.error)
         }
         @Suppress("UNCHECKED_CAST")
         return (result as TResult.Success<*>).value as T
+    }
+}
+
+/**
+ * What an upload of [uri] reads: the file [reader] staged, where it stages this source and the
+ * store has somewhere to stage it, else the source's bytes.
+ *
+ * ⚠ Staged only where the upload can take a staged file: a proxy with no content emitter takes
+ * bytes alone (`UploadFileImplementation.incomingForStreamedUpload`), and would refuse what was
+ * just written.
+ *
+ * [admit] is handed to the reader, which asks it before it writes ([IosUploadSourceReader.stage]).
+ */
+private suspend fun uploadSourceOf(
+    uri: String,
+    reader: IosUploadSourceReader,
+    fileDatabase: FileDatabase,
+    syncBlockEmitterHolder: SyncBlockEmitterHolder?,
+    admit: suspend (size: Long) -> Unit,
+): UploadSource {
+    val incoming = fileDatabase.incomingFiles()
+        ?.takeIf { syncBlockEmitterHolder == null || syncBlockEmitterHolder.fileContentEmitter != null }
+    val staged = incoming?.let { reader.stage(uri, it, admit) }
+    return if (incoming != null && staged != null) {
+        StagedUploadSource(incoming, staged.name, staged.contentHash)
+    } else {
+        InMemoryUploadSource(reader.readBytes(uri))
     }
 }

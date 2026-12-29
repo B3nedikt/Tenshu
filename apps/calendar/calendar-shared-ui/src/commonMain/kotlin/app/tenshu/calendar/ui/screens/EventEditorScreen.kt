@@ -1,5 +1,10 @@
 package app.tenshu.calendar.ui.screens
 
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -172,7 +177,7 @@ fun EventEditorScreen(
         EditorForm(
             state = state,
             viewModel = viewModel,
-            modifier = Modifier.padding(padding),
+            modifier = Modifier.padding(padding).consumeWindowInsets(padding).imePadding(),
         )
     }
 
@@ -235,9 +240,13 @@ private fun EditorForm(
             label = { Text(state.startDate?.let(CalendarDateFormat::mediumDate) ?: stringResource(Res.string.calendar_pick_a_date)) },
         )
 
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.fillMaxWidth().toggleable(value = state.allDay, role = Role.Switch, onValueChange = viewModel::setAllDay)
+                .heightIn(min = 48.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Text(stringResource(Res.string.calendar_all_day), Modifier.weight(1f))
-            Switch(checked = state.allDay, onCheckedChange = viewModel::setAllDay)
+            Switch(checked = state.allDay, onCheckedChange = null)
         }
 
         // ⚠ Times are hidden, not disabled, for an all-day event: a greyed-out

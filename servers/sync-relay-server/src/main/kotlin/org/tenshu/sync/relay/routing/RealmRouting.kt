@@ -151,7 +151,8 @@ fun Route.configureRealmRouting(
      * leaves it uncapped. ⚠ A size-bounded [org.tenshu.sync.relay.auth.ClientRateLimiter], never
      * Ktor's `RateLimit` plugin — see that class.
      */
-    genesisRateLimiter: org.tenshu.sync.relay.auth.ClientRateLimiter? = null
+    genesisRateLimiter: org.tenshu.sync.relay.auth.ClientRateLimiter? = null,
+    diskFloor: org.tenshu.sync.relay.storage.DiskFloor? = null,
 ) {
     route("/sync") {
         // The bootstrap handler, registered either bare or inside a per-IP rate-limit scope. It's
@@ -159,7 +160,7 @@ fun Route.configureRealmRouting(
         // so the per-IP cap is the only bound on anonymous owner creation.
         post("/realm") {
             if (genesisRateLimiter.refuseIfLimited(call, "Too many realm creations from this address")) return@post
-            handleRealmBootstrap(realmStore, knownDevices, ed25519, nowEpochMillis)
+            handleRealmBootstrap(realmStore, knownDevices, ed25519, diskFloor, nowEpochMillis)
         }
 
         // `POST /sync/admit-device` (SR-3b.4b, `sync-multi-realm-runtime.md` §3.1) — admit
@@ -259,6 +260,8 @@ fun Route.configureRealmRouting(
                 return@post
             }
 
+            if (refuseOwnerDeviceFlood(call, ownerId, newDeviceId, knownDevices, membershipStore, diskFloor)) return@post
+
             // Record WHEN the admitter authored this admission, so a `Device` tombstone that was
             // authored earlier but delivered later cannot revoke it (see DeviceRegistry.revokeIfNotStale).
             // ⚠ Optional: every current admitter stamps (`SyncManager.admissionStamp`, and since §5b R3
@@ -285,6 +288,7 @@ private suspend fun RoutingContext.handleRealmBootstrap(
     realmStore: RealmRegistry,
     knownDevices: DeviceRegistry,
     ed25519: Ed25519Backend,
+    diskFloor: org.tenshu.sync.relay.storage.DiskFloor?,
     nowEpochMillis: () -> Long
 ) {
     val body = try {
@@ -377,6 +381,9 @@ private suspend fun RoutingContext.handleRealmBootstrap(
         call.respond(HttpStatusCode.BadRequest, "Invalid masterSelfSignature")
         return
     }
+
+    // ⚠ A realm brings its own caps with it, so without this the rows those allow could be had again and again.
+    if (realmStore.get(claimedOwnerId) == null && refuseNewRowUnderDiskFloor(call, diskFloor)) return
 
     // Atomic insert. Two clients racing for the same derived ownerId — which only
     // happens if they generate the same master keypair, a 1-in-2^256 event — would

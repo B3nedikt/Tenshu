@@ -101,6 +101,8 @@ object StrandApplyTypes {
         // Photos: no delete observer in `:photo-service-proxy`.
         "tenshu/photo/trashedPhoto",
         "tenshu/photo/edit",
+        // The caption the user wrote: a leaf keyed by content id, its own `clearPhotoCaption` tombstone.
+        "tenshu/photo/caption",
         // Health: `WorkoutRollup` drops the workout's own attribution; an import run owns no other row.
         "tenshu/health/workout",
         "tenshu/health/importRun",

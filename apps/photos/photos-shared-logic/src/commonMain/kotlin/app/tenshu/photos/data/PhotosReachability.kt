@@ -47,6 +47,7 @@ fun photosControlReachability(
      * healthy while silently receiving nothing.
      */
     schemaFence: StateFlow<List<String>>? = null,
+    schemaHold: StateFlow<List<String>>? = null,
     proxyHost: StateFlow<ProxyHost?>? = null,
     /**
      * Whether Control's device has a realm (ADR 0025 §Decision 8) — wired on Android/desktop to
@@ -81,6 +82,7 @@ fun photosControlReachability(
     // outage the user cannot fix, instead of the update they can.
     answerUnreadable = client.proxyAnswerUnreadable,
     schemaFence = schemaFence,
+    schemaHold = schemaHold,
     proxyHost = proxyHost,
     // ADR 0025: lets the shell say "Control isn't installed" instead of "open Control and unlock
     // it" — an instruction naming an app that is not on the device. `null` (desktop today, every

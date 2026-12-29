@@ -109,6 +109,15 @@ class SqliteDeviceRegistry(private val db: RelayDatabase) : DeviceRegistry {
         }
     }
 
+    override fun hasRemovals(ownerId: String, count: Int): Boolean =
+        db.withConnection { conn ->
+            conn.prepareStatement("SELECT COUNT(*) FROM (SELECT 1 FROM removed_device WHERE owner_id = ? LIMIT ?)").use { ps ->
+                ps.setString(1, ownerId)
+                ps.setInt(2, count)
+                ps.executeQuery().use { rs -> rs.next(); rs.getInt(1) >= count }
+            }
+        }
+
     override fun wasRemoved(ownerId: String, deviceId: String): Boolean =
         db.withConnection { conn ->
             conn.prepareStatement(

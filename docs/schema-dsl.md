@@ -70,7 +70,7 @@ Fields within a `composite` or `operation` block should use the semantic DSL hel
 
 ### Self-Describing Values
 
-* **`genericData(id, isOptional = false)`**: a field whose concrete runtime `Data` type is **not
+* **`genericData(id, of, isOptional = false)`**: a field whose concrete runtime `Data` type is **not
   known statically from the schema** — chosen at write time. The DB layer stores it as a
   self-describing `ObjectStore.DbValue.GenericValue` (concrete type id + payload) rather than
   inferring value-vs-reference from the field schema, so one field can carry a primitive
@@ -79,6 +79,20 @@ Fields within a `composite` or `operation` block should use the semantic DSL hel
   Reach for it when the *shape* of a value varies per row and the schema genuinely cannot name it —
   the motivating case is `Setting.value` in `:preference-service`, where the type differs per
   preference. It is what lets a preference row be read through the schema with no per-app codec.
+
+  ⚠⚠ **`of` is required and it is enforced.** It is the type a written value may have, as for
+  `list` and `maybe`: one schema (`of = TString.Schema`), or `unionType(…)` when the slot takes
+  several. The field's type is `GenericData<of>`, so the bound is part of the schema.
+  A member admits its subtypes, a constant family admits its members, and a trait admits every
+  type that carries it. That last form is how a slot takes types its module cannot see: it holds
+  a marker it owns and the types' owners opt in (`PreferenceValue`).
+  `SessionContext.saveData`
+  refuses a row whose slot carries anything else (`GenericSlotViolation`), except for a row applied
+  from a peer, which may come from a build whose slot holds more. The bound is what lets the shape
+  baseline tell synced data from API-only types: unbounded, a slot in a synced row would make every
+  registered type synced data. ⚠ Admitting a type is a data change in the **admitted type's**
+  service, so that service's version moves, not the slot's
+  ([`core-schema-fence-relaxation.md`](proposals/core-schema-fence-relaxation.md) §3.2, §3.9).
 
   ⚠ **It cannot hold an array.** A `genericData` slot stores an inline primitive or a composite
   *reference*, and nothing else. List-valued data must be byte-encoded into a `byteArray` instead —

@@ -51,6 +51,7 @@ describe('CheckoutResultPage', () => {
     renderWith('?status=success', client)
     expect(await screen.findByText('Your plan is active')).toBeInTheDocument()
     expect(screen.getByText(/Basic storage is now active/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Continue' })).toHaveAttribute('href', '/add-device?from=plan')
   })
 
   // The redirect and the webhook race: Free first means "not yet".

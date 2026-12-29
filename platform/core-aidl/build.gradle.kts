@@ -4,7 +4,7 @@ plugins {
 
 android {
     namespace = "org.tenshu.core.aidl"
-    compileSdk = 37
+    compileSdk { version = release(37) { minorApiLevel = 2 } }
 
     defaultConfig {
         minSdk = 24

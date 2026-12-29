@@ -68,6 +68,11 @@ abstract class PhotosRepositoryDecorator(protected val inner: PhotosRepository) 
     /** A stream like the feed's: its subscribe is a call, so it runs where [stream] puts it. */
     override fun peopleIndexChanges(): Flow<Unit>? = inner.peopleIndexChanges()?.let { stream("peopleIndexChanges", it) }
 
+    /** A value already in memory: collecting it calls nothing. */
+    override fun mediaRevision(): kotlinx.coroutines.flow.StateFlow<Long>? = inner.mediaRevision()
+
+    override fun libraryChanges(): Flow<Unit>? = inner.libraryChanges()?.let { stream("libraryChanges", it) }
+
     override suspend fun preview(path: String, width: Int, height: Int): PhotoPreview? =
         call("preview") { inner.preview(path, width, height) }
 
@@ -115,8 +120,22 @@ abstract class PhotosRepositoryDecorator(protected val inner: PhotosRepository) 
     override suspend fun photographicSettings(path: String): ExifReadResult =
         call("photographicSettings") { inner.photographicSettings(path) }
     override suspend fun originalBytes(path: String): ByteArray? = call("originalBytes") { inner.originalBytes(path) }
+
+    /** ⚠ The handle's own reads and close are calls too, and go where [call] puts them. */
+    override suspend fun openOriginalStream(path: String): org.tenshu.sync.StreamingContentHandle? =
+        call("openOriginalStream") { inner.openOriginalStream(path) }?.let { opened ->
+            org.tenshu.sync.StreamingContentHandle(
+                handle = opened.handle,
+                totalSize = opened.totalSize,
+                readRangeFn = { _, offset, length -> call("readOriginalRange") { opened.readRange(offset, length) } },
+                closeFn = { call("closeOriginalStream") { opened.close() } },
+            )
+        }
     override suspend fun saveEditedCopy(original: Photo, rendered: ByteArray): Photo? =
         write("saveEditedCopy") { inner.saveEditedCopy(original, rendered) }
+
+    override suspend fun addPhotos(picked: List<PickedPhoto>, onProgress: (done: Int) -> Unit): AddPhotosResult =
+        write("addPhotos") { inner.addPhotos(picked, onProgress) }
     override suspend fun photoEdit(contentId: String): StoredEdit? = call("photoEdit") { inner.photoEdit(contentId) }
     override suspend fun saveEdit(original: Photo, recipe: app.tenshu.photos.edit.EditRecipe, rendered: ByteArray): Photo? =
         write("saveEdit") { inner.saveEdit(original, recipe, rendered) }
@@ -131,8 +150,39 @@ abstract class PhotosRepositoryDecorator(protected val inner: PhotosRepository) 
     override suspend fun searchSemantic(query: String, limit: Int): Pair<List<Photo>, SemanticSearchStatus> =
         call("searchSemantic") { inner.searchSemantic(query, limit) }
 
+    override suspend fun searchText(query: String, limit: Int): Pair<List<Pair<Photo, String>>, app.tenshu.photos.model.TextSearchStatus> =
+        call("searchText") { inner.searchText(query, limit) }
+
+    override suspend fun searchUserCaptions(query: String, limit: Int): List<Pair<Photo, String>>? =
+        call("searchUserCaptions") { inner.searchUserCaptions(query, limit) }
+
+    override suspend fun photosAtPlaces(matched: List<PhotoPlace>, all: List<PhotoPlace>, limit: Int): app.tenshu.photos.model.PlacePhotos? =
+        call("photosAtPlaces") { inner.photosAtPlaces(matched, all, limit) }
+
+    override suspend fun photosInCountries(codes: Set<String>, lookup: org.tenshu.country.CountryLookup, limit: Int): app.tenshu.photos.model.CountryPhotos? =
+        call("photosInCountries") { inner.photosInCountries(codes, lookup, limit) }
+
+    override suspend fun photosInBoxes(areas: List<app.tenshu.photos.model.PlaceArea>, limit: Int): app.tenshu.photos.model.AreaPhotos? =
+        call("photosInBoxes") { inner.photosInBoxes(areas, limit) }
+
+    override suspend fun syncedCaption(path: String): String? = call("syncedCaption") { inner.syncedCaption(path) }
+
+    override suspend fun showsCaptionsInViewer(): Boolean = call("showsCaptionsInViewer") { inner.showsCaptionsInViewer() }
+
+    override suspend fun setShowsCaptionsInViewer(shown: Boolean) =
+        // ⚠ The write lane, not `call`: on/off/on in quick succession must land in that order, or the
+        // stored switch ends opposite to the one on screen.
+        write("setShowsCaptionsInViewer") { inner.setShowsCaptionsInViewer(shown) }
+
+    override suspend fun userCaption(contentId: String): app.tenshu.photos.model.UserCaption =
+        call("userCaption") { inner.userCaption(contentId) }
+
+    override suspend fun setUserCaption(contentId: String, text: String): Boolean =
+        write("setUserCaption") { inner.setUserCaption(contentId, text) }
+
     override suspend fun allPhotos(): List<Photo> = call("allPhotos") { inner.allPhotos() }
     override suspend fun allPhotosRead(): List<Photo>? = call("allPhotosRead") { inner.allPhotosRead() }
+    override suspend fun allMediaRead(): List<Photo>? = call("allMediaRead") { inner.allMediaRead() }
     override suspend fun allLabels(): List<PhotoLabel> = call("allLabels") { inner.allLabels() }
     override suspend fun allLabelsRead(): List<PhotoLabel>? = call("allLabelsRead") { inner.allLabelsRead() }
     override suspend fun faceGroups(limit: Int): Pair<List<FaceGroup>, PeopleStatus> =
@@ -147,6 +197,10 @@ abstract class PhotosRepositoryDecorator(protected val inner: PhotosRepository) 
         call("contactNames") { inner.contactNames() }
     override suspend fun petGroups(limit: Int): Pair<List<FaceGroup>, PeopleStatus>? =
         call("petGroups") { inner.petGroups(limit) }
+    override suspend fun petGroupingCandidates(limit: Int): Pair<List<FaceGroup>, PeopleStatus>? =
+        call("petGroupingCandidates") { inner.petGroupingCandidates(limit) }
+    override suspend fun rejectPetGrouping(pairs: List<Pair<app.tenshu.photos.model.GroupFace, app.tenshu.photos.model.GroupFace>>): Boolean =
+        write("rejectPetGrouping") { inner.rejectPetGrouping(pairs) }
     override suspend fun namePetGroup(filePaths: List<String>, name: String): NamingOutcome =
         write("namePetGroup") { inner.namePetGroup(filePaths, name) }
     override suspend fun faceSuggestionRejections(): List<app.tenshu.photos.model.FaceRejection>? =

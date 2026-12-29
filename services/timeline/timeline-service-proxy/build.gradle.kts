@@ -10,7 +10,7 @@ kotlin {
 
     android {
         namespace = "org.tenshu.timeline.proxy"
-        compileSdk = 37
+        compileSdk { version = release(37) { minorApiLevel = 2 } }
         minSdk = 24
     }
 
@@ -49,6 +49,11 @@ kotlin {
                 // millis); the conversion happens here, at the boundary. `control-shared-proxy` sets
                 // the precedent for a proxy module carrying this.
                 implementation(libs.kotlinx.datetime)
+                // `resolveTransitStops` (timeline-home-load-performance.md §6): the stop and line
+                // lookups are map-region's own ops, dispatched by id, so only the schema module is
+                // needed; `:vector-tile` renders the line label.
+                implementation(project(":map-region-service"))
+                implementation(project(":vector-tile"))
             }
         }
         getByName("commonTest") {

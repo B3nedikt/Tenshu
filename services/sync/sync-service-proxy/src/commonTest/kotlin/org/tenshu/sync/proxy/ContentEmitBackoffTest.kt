@@ -116,6 +116,26 @@ class ContentEmitBackoffTest {
         assertTrue(f.store.attemptedRefs.size > afterFirst, "a wait ends; the entry is retried")
     }
 
+    /** ⚠ Mail asks for its small pieces again with every run: forced like a repair, they would be the storm. */
+    @Test
+    fun smallContentAskedForAgainAndAgain_waitsWithTheRest_whileThePlaneIsWaiting() = runTest {
+        val f = fixture(this)
+        f.store.failPuts = true
+        repeat(20) { f.journal("/m$it.bin") }
+        assertTrue(f.backoff.planeWaiting(), "precondition")
+        f.store.failPuts = false
+        f.files.writeRawByteArray("/mail.bin", ByteArray(64) { it.toByte() })
+        val before = f.store.putCount
+        val id = DataId.StringDataId.create(context = f.proxy.tContext, type = SyntheticTestData.ID, keyValue = "/mail.bin")
+
+        assertEquals(false, f.observer.ensureSmallContentOnRelay(id, "${SyntheticTestData.ID}/data", "/mail.bin", "mail-content"))
+        assertEquals(before, f.store.putCount, "nothing is sent to a plane that refuses")
+
+        f.advance(ContentEmitBackoff.MAX_MS)
+        f.observer.ensureSmallContentOnRelay(id, "${SyntheticTestData.ID}/data", "/mail.bin", "mail-content")
+        assertTrue(f.store.putCount > before, "and it goes once the wait is over")
+    }
+
     /**
      * An early landing must not exempt the rest of the pass from the plane check: against a relay
      * failing most PUTs (one lands, then a run of 503s) the drain would send the whole journal

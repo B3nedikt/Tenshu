@@ -44,12 +44,15 @@ internal object RoutineEngineFactory {
         thisDeviceId: () -> String?,
         roster: () -> List<RosterDevice>,
         hostsDeviceBridge: Boolean,
+        /** ⚠⚠ Only for an engine that evaluates nothing by the clock: a substitute that has never heard never acts. */
+        lastSyncedAtEpochMs: () -> Long? = { null },
     ): RoutineEngine = RoutineEngine(
         sessionContext = sessionContext,
         implementationFactory = implementationFactory,
         nowEpochMs = nowEpochMs,
         thisDeviceId = thisDeviceId,
         roster = roster,
+        lastSyncedAtEpochMs = lastSyncedAtEpochMs,
         hostsDeviceBridge = hostsDeviceBridge,
         safetyGate = processSafetyGate,
     ).also { engine ->

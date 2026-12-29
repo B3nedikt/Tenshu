@@ -27,7 +27,6 @@ import org.tenshu.core.common.util.Bip39
 import org.tenshu.core.common.util.Bip39InvalidMnemonicException
 import org.tenshu.core.common.util.HLCManager
 import org.tenshu.core.common.util.PairingUri
-import org.tenshu.core.common.util.generateId
 import org.tenshu.core.common.util.nextSecureRandomBytes
 import org.tenshu.core.common.util.pbkdf2Sha512
 import org.tenshu.core.core.TContext
@@ -348,9 +347,9 @@ class SyncManagerImpl(
         // unwrapped in `SecureStorage`. Three "loaded" cases, all symmetric:
         //  - Host with plaintext phrase: wraps to
         //    `initialize(phrase)`. Argon2id-stretched on the autoLoadScope.
-        //  - Joiner with plaintext payload: wraps to
-        //    `initializeWithKeys(keys, ownerId)`. Keys are already derived;
-        //    no Argon2.
+        //  - Joiner with plaintext payload: adopts the keys in memory, writing
+        //    nothing back (`initializeWithKeys` only if the slots disagree).
+        //    Keys are already derived; no Argon2.
         //  - Otherwise: stays uninitialised (sealed if a wrapper exists,
         //    first-run if not).
         //
@@ -426,13 +425,32 @@ class SyncManagerImpl(
                         // but if they diverge the `OWNER_ID` slot wins by
                         // construction (it's what `getSyncStatus` already
                         // observed at last session-end).
-                        initializeWithKeys(
-                            joiner.keys,
-                            ownerId,
-                            joiner.realmEncryptionKeyPair,
-                            joiner.admissionKeyPair,
-                            joiner.admissionCertChain,
-                        )
+                        // ⚠ Restoring writes nothing back when the two slots agree: each
+                        // Keystore operation costs ~150 ms on a StrongBox phone, and rewriting
+                        // the two secrets just read held a cold start's main thread ~1.1 s
+                        // (`timeline-home-load-performance.md` §8). A payload naming another
+                        // owner is rewritten, so the slots are reconciled as before.
+                        if (joiner.ownerId == ownerId) {
+                            adoptJoinerKeys(
+                                joiner.keys,
+                                ownerId,
+                                joiner.realmEncryptionKeyPair,
+                                joiner.admissionKeyPair,
+                                joiner.admissionCertChain,
+                            )
+                            // A Keychain write on iOS: only when it is not set already.
+                            if (storageDelegate.getString(Keys.CONTENT_DESCRIBED_FROM_GENESIS) != "true") {
+                                storageDelegate.storeString(Keys.CONTENT_DESCRIBED_FROM_GENESIS, "true")
+                            }
+                        } else {
+                            initializeWithKeys(
+                                joiner.keys,
+                                ownerId,
+                                joiner.realmEncryptionKeyPair,
+                                joiner.admissionKeyPair,
+                                joiner.admissionCertChain,
+                            )
+                        }
                     }
                 }
             }
@@ -584,10 +602,7 @@ class SyncManagerImpl(
         admissionKeyPair: SyncCryptoManager.KeyPair?,
         admissionCertChain: List<AdmissionCapabilityCert>,
     ) {
-        derivedKeys = keys
-        this.realmEncryptionKeyPair = realmEncryptionKeyPair
-        this.admissionKeyPair = admissionKeyPair
-        this.admissionCertChain = admissionCertChain
+        adoptJoinerKeys(keys, ownerId, realmEncryptionKeyPair, admissionKeyPair, admissionCertChain)
         // Persist the joiner payload + ownerId so `init` can
         // rehydrate `derivedKeys` and `currentOwnerId` on the next process
         // launch (the "Skip on SetupUnlock" path). Once `setUpLocalUnlock` or
@@ -606,15 +621,29 @@ class SyncManagerImpl(
                 )
             ),
         )
+        storageDelegate.storeSecret(Keys.OWNER_ID, ownerId)
+        // A join by this build: the realm's content was uploaded, and described, by seam-era
+        // devices, so this device's backfill has nothing to do.
+        storageDelegate.storeString(Keys.CONTENT_DESCRIBED_FROM_GENESIS, "true")
+    }
+
+    /** Puts a joiner identity in memory, persisting nothing: [initializeWithKeys] persists it. */
+    private fun adoptJoinerKeys(
+        keys: SyncCryptoManager.DerivedKeys,
+        ownerId: String,
+        realmEncryptionKeyPair: SyncCryptoManager.KeyPair?,
+        admissionKeyPair: SyncCryptoManager.KeyPair?,
+        admissionCertChain: List<AdmissionCapabilityCert>,
+    ) {
+        derivedKeys = keys
+        this.realmEncryptionKeyPair = realmEncryptionKeyPair
+        this.admissionKeyPair = admissionKeyPair
+        this.admissionCertChain = admissionCertChain
         // The pairing handshake transmits the host realm's ownerId via the URL
         // (the pairing-code's `ownerId=...` query param); `GetPairingStatus` plumbs it
         // through to here so this device can issue JWTs that the relay's existing
         // `KnownDevicesStore` entry for `(ownerId, this.deviceId)` actually matches.
         currentOwnerId = ownerId
-        storageDelegate.storeSecret(Keys.OWNER_ID, ownerId)
-        // A join by this build: the realm's content was uploaded, and described, by seam-era
-        // devices, so this device's backfill has nothing to do.
-        storageDelegate.storeString(Keys.CONTENT_DESCRIBED_FROM_GENESIS, "true")
     }
 
     override var contentDescribedFromGenesis: Boolean
@@ -835,7 +864,7 @@ class SyncManagerImpl(
         val ownerId = currentOwnerId
             ?: error("generatePairingContext requires a configured owner; gate on currentOwnerId before pairing")
         val keyPair = cryptoManager.generateKeyPair()
-        val secret = generateId()
+        val secret = PairingUri.newJoinSecret()
 
         return SyncManager.PairingContext(
             deviceId = currentDeviceId,
@@ -1075,8 +1104,8 @@ class SyncManagerImpl(
             Keys.CUSTODY_SLOTS.forEach { key -> runCatching { storageDelegate.remove(key) } }
         }
         // ⚠⚠ The reset runs on every platform, a store wiped a moment ago included: between the
-        // wipe and here a pull tick can write a non-zero cursor into the fresh store, and this is
-        // what closes that window. Only a handle that no longer serves (the iOS shared store after
+        // wipe and here a pull can write a non-zero cursor into the fresh store wherever no
+        // `SyncScheduler.whileQuiet` holds it off, and this is what closes that window. Only a handle that no longer serves (the iOS shared store after
         // its own wipe, `ios-shared-store-sqlite.md` §5.1 step 4, B.14 (192)) refuses the write;
         // its cursor rows went with the wipe, so the refusal is told, never thrown past the purge.
         // No other store throws `StoreHandleFenced`: off iOS this is the reset as it always was.

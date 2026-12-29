@@ -11293,6 +11293,14 @@ screen holding `unlockViewModel()`, say) keeps the old repository; its calls no 
 they talk to a closed graph until the screen is rebuilt. Whether the Swift screens should rebuild
 their view models at a graph rebuild is open.
 
+⚠ **The lookup door, closed too (2026-12-20).** The fix above covered an op's *result*. A screen
+still mounted under the storage cover keeps *working* on the old graph until `StorageStateRoot`'s
+`.id(generation)` rebuilds it, and its next component lookup (`roProvider()` in a feed's page load,
+the sync pill's heartbeat tick) met the closed Koin's null: two aborts of Photos on a real iPhone
+after a fenced store. `coreCommonModule`'s context now throws `ProxyGraphClosedException` for a
+lookup on a closed graph, so that work ends as a cancellation and the root's re-creation, as
+designed (Q39), takes over. Pinned by `ClosedGraphLookupTest`.
+
 **Tests.** `ClosedGraphResultTest` (`:core-common` commonTest, JVM and the iOS simulator) closes a
 stand-in for the Koin-backed context while an async op is in flight: the op's success and its
 typed failure both reach the caller, and a session with no snapshot ends as

@@ -213,7 +213,9 @@ class DefaultFaceTemplateStore(
     override suspend fun reject(rejections: List<FaceRejection>): Int = lock.withLock {
         inStep { }
         if (stamp == null) return@withLock 0
-        rejected.add(rejections.filter { it.filePath in faces })
+        // ⚠⚠ A PT-5a cannot-link needs BOTH photographs held: its second path is in its key, and a pair
+        // whose other side is already gone would never be dropped by that side's `forget`.
+        rejected.add(rejections.filter { it.filePath in faces && it.pairedPath.let { other -> other == null || other in faces } })
     }
 
     /** ⚠ Under the store's lock, as [reject]: a rename never races a clear that is erasing the file. */

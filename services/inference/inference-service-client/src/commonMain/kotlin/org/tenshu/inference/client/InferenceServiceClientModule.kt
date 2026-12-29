@@ -7,8 +7,10 @@ import org.tenshu.core.common.module.tModule
 import org.tenshu.core.common.module.type
 import org.tenshu.core.schema.CompositeSchema
 import org.tenshu.inference.AvailableModels
+import org.tenshu.inference.CancelModelDownload
 import org.tenshu.inference.DeleteModel
 import org.tenshu.inference.DownloadModel
+import org.tenshu.inference.ModelDownloads
 import org.tenshu.inference.DownloadProgress
 import org.tenshu.inference.FaceGroups
 import org.tenshu.inference.FaceSuggestionRejections
@@ -26,8 +28,12 @@ import org.tenshu.inference.PhotosLike
 import org.tenshu.inference.RejectFaceSuggestion
 import org.tenshu.inference.StartMediaIndexPass
 import org.tenshu.inference.client.impl.AvailableModelsRo
+import org.tenshu.inference.client.impl.CancelModelDownloadRo
 import org.tenshu.inference.client.impl.DeleteModelRo
 import org.tenshu.inference.client.impl.DownloadModelRo
+import org.tenshu.inference.client.impl.ModelDownloadsRo
+import org.tenshu.inference.client.impl.SetUpFeaturesRo
+import org.tenshu.inference.client.impl.FeatureSetupsRo
 import org.tenshu.inference.client.impl.DownloadProgressRo
 import org.tenshu.inference.client.impl.FaceGroupsRo
 import org.tenshu.inference.client.impl.FaceSuggestionRejectionsRo
@@ -40,6 +46,8 @@ import org.tenshu.inference.client.impl.RenamePersonRo
 import org.tenshu.inference.client.impl.NamePetGroupRo
 import org.tenshu.inference.client.impl.PeopleIndexChangesRo
 import org.tenshu.inference.client.impl.PetGroupsRo
+import org.tenshu.inference.client.impl.PetGroupingCandidatesRo
+import org.tenshu.inference.client.impl.RejectPetGroupingRo
 import org.tenshu.inference.client.impl.PetSuggestionRejectionsRo
 import org.tenshu.inference.client.impl.PhotosLikeRo
 import org.tenshu.inference.client.impl.RejectFaceSuggestionRo
@@ -170,6 +178,17 @@ val inferenceServiceClientModule = tModule {
         protocolSchema = org.tenshu.inference.PetSuggestionRejections.Schema,
         roFactory = ::PetSuggestionRejectionsRo,
     )
+    // Pets PT-5a (`photos-pets.md` §11.5).
+    operation(
+        interfaceClass = org.tenshu.inference.PetGroupingCandidates::class,
+        protocolSchema = org.tenshu.inference.PetGroupingCandidates.Schema,
+        roFactory = ::PetGroupingCandidatesRo,
+    )
+    operation(
+        interfaceClass = org.tenshu.inference.RejectPetGrouping::class,
+        protocolSchema = org.tenshu.inference.RejectPetGrouping.Schema,
+        roFactory = ::RejectPetGroupingRo,
+    )
 
     // ⚠ `SimilarPhoto` needs no `roFactory`, unlike `MediaLabel` above: it is only ever READ back
     // out of an op result, never used as the receiver of a chain-DSL predicate lambda. The
@@ -217,6 +236,30 @@ val inferenceServiceClientModule = tModule {
         interfaceClass = DeleteModel::class,
         protocolSchema = DeleteModel.Schema,
         roFactory = ::DeleteModelRo,
+    )
+
+    operation(
+        interfaceClass = CancelModelDownload::class,
+        protocolSchema = CancelModelDownload.Schema,
+        roFactory = ::CancelModelDownloadRo,
+    )
+
+    operation(
+        interfaceClass = ModelDownloads::class,
+        protocolSchema = ModelDownloads.Schema,
+        roFactory = ::ModelDownloadsRo,
+    )
+
+    operation(
+        interfaceClass = org.tenshu.inference.SetUpFeatures::class,
+        protocolSchema = org.tenshu.inference.SetUpFeatures.Schema,
+        roFactory = ::SetUpFeaturesRo,
+    )
+
+    operation(
+        interfaceClass = org.tenshu.inference.FeatureSetups::class,
+        protocolSchema = org.tenshu.inference.FeatureSetups.Schema,
+        roFactory = ::FeatureSetupsRo,
     )
 
     // §34. ⚠ The scheduled `MediaIndexPass` has no RO and must not gain one — it is `HeadlessSafe`,

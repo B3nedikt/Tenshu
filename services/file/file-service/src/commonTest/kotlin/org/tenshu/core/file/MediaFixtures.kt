@@ -89,6 +89,7 @@ internal fun tiffBlock(
     exposureBias: Pair<Int, Int>? = null,
     flash: Int? = null,
     software: String? = null,
+    imageDescription: String? = null,
 ): ByteArray {
     // ⚠ Ascending tag order, as TIFF requires and as the reader's linear scan assumes.
     val exifAscii = listOfNotNull(
@@ -109,7 +110,7 @@ internal fun tiffBlock(
     val exifEntries = listOfNotNull(exifPixelWidth, exifPixelHeight).size +
         exifAscii.size + exifRationals.size + exifShorts.size
     val hasExifIfd = exifEntries > 0
-    val ifd0Entries = listOfNotNull(make, model, orientation, software).size +
+    val ifd0Entries = listOfNotNull(imageDescription, make, model, orientation, software).size +
         (if (hasExifIfd) 1 else 0) + (if (gps != null) 1 else 0)
 
     val ifd0At = 8
@@ -122,6 +123,9 @@ internal fun tiffBlock(
     var valuesAt = gpsIfdAt + gpsIfdSize
     // ⚠ A value of four bytes or fewer lives in the entry itself; only longer ones consume an
     // offset. Getting this wrong in the *fixture* would hide a parser that got it wrong too.
+    val descriptionBytes = imageDescription?.let { it.encodeToByteArray() + byteArrayOf(0) }
+    val descriptionAt =
+        if (descriptionBytes != null && descriptionBytes.size > 4) valuesAt.also { valuesAt += descriptionBytes.size } else -1
     val makeBytes = make?.let { it.encodeToByteArray() + byteArrayOf(0) }
     val modelBytes = model?.let { it.encodeToByteArray() + byteArrayOf(0) }
     val softwareBytes = software?.let { it.encodeToByteArray() + byteArrayOf(0) }
@@ -149,6 +153,7 @@ internal fun tiffBlock(
             for (i in 0 until 4) b.u8(if (i < value.size) value[i].toInt() else 0)
         }
     }
+    descriptionBytes?.let { asciiEntry(0x010E, it, descriptionAt) }
     makeBytes?.let { asciiEntry(0x010F, it, makeAt) }
     modelBytes?.let { asciiEntry(0x0110, it, modelAt) }
     orientation?.let { b.u16(0x0112).u16(3).u32(1).u16(it).u16(0) }
@@ -198,6 +203,7 @@ internal fun tiffBlock(
     }
 
     // ── values ────────────────────────────────────────────────────────────────────────────────
+    if (descriptionAt >= 0) b.bytes(descriptionBytes!!)
     if (makeAt >= 0) b.bytes(makeBytes!!)
     if (modelAt >= 0) b.bytes(modelBytes!!)
     if (softwareAt >= 0) b.bytes(softwareBytes!!)
@@ -308,7 +314,13 @@ internal fun heic(
     return Bytes().bytes(ftyp).apply { mdat?.let { bytes(it) } }.bytes(meta).build()
 }
 
-/** An MP4: `ftyp` then `moov` holding `mvhd` and one `trak`/`tkhd` per track. */
+/**
+ * An MP4: `ftyp` then `moov` holding `mvhd` and one `trak`/`tkhd` per track.
+ *
+ * A location, optionally, the two ways phones write it: [xyz] as Android does (`udta/©xyz`), and
+ * [quickTimeLocation] as an iPhone does (`meta` → `keys` + `ilst`, the location key at
+ * [quickTimeKeyIndex] among filler keys, `meta` a FullBox when [quickTimeMetaIsFullBox]).
+ */
 internal fun mp4(
     durationUnits: Int,
     timescale: Int,
@@ -316,6 +328,12 @@ internal fun mp4(
     mvhdVersion: Int = 0,
     tkhdVersion: Int = 0,
     brand: String = "isom",
+    xyz: String? = null,
+    quickTimeLocation: String? = null,
+    quickTimeKeyIndex: Int = 2,
+    quickTimeMetaIsFullBox: Boolean = false,
+    quickTimeMetaInUdta: Boolean = false,
+    quickTimeKeysFirst: Boolean = false,
 ): ByteArray {
     val ftyp = Bytes().be32(16).ascii("ftyp").ascii(brand).be32(0).build()
 
@@ -346,6 +364,41 @@ internal fun mp4(
         val tkhdBox = Bytes().be32(tkhd.size + 8).ascii("tkhd").bytes(tkhd).build()
         moovChildren.be32(tkhdBox.size + 8).ascii("trak").bytes(tkhdBox)
     }
+
+    val udta = Bytes()
+    if (xyz != null) {
+        val text = xyz.encodeToByteArray()
+        val box = Bytes().be16(text.size).be16(0x15C7).bytes(text).build() // language: "eng"
+        udta.be32(box.size + 8).u8(0xA9).ascii("xyz").bytes(box)
+    }
+    if (quickTimeLocation != null) {
+        val hdlr = Bytes().u8(0).zeros(3).zeros(4).ascii("mdta").zeros(12).u8(0).build()
+        val keyNames = List(quickTimeKeyIndex - 1) { "com.apple.quicktime.make$it" } +
+            "com.apple.quicktime.location.ISO6709"
+        val keys = Bytes().u8(0).zeros(3).be32(keyNames.size).apply {
+            for (k in keyNames) be32(k.length + 8).ascii("mdta").ascii(k)
+        }.build()
+        val ilst = Bytes().apply {
+            keyNames.forEachIndexed { i, k ->
+                val value = if (i == keyNames.lastIndex) quickTimeLocation else "Filler"
+                val data = Bytes().be32(1).be32(0).ascii(value).build()
+                val item = Bytes().be32(data.size + 8).ascii("data").bytes(data).build()
+                be32(item.size + 8).be32(i + 1).bytes(item)
+            }
+        }.build()
+        val hdlrBox = Bytes().be32(hdlr.size + 8).ascii("hdlr").bytes(hdlr).build()
+        val children = Bytes()
+            .apply { if (!quickTimeKeysFirst) bytes(hdlrBox) }
+            .be32(keys.size + 8).ascii("keys").bytes(keys)
+            .be32(ilst.size + 8).ascii("ilst").bytes(ilst)
+            .apply { if (quickTimeKeysFirst) bytes(hdlrBox) }
+            .build()
+        val payload = if (quickTimeMetaIsFullBox) Bytes().u8(0).zeros(3).bytes(children).build() else children
+        val metaBox = Bytes().be32(payload.size + 8).ascii("meta").bytes(payload).build()
+        if (quickTimeMetaInUdta) udta.bytes(metaBox) else moovChildren.bytes(metaBox)
+    }
+    val udtaBytes = udta.build()
+    if (udtaBytes.isNotEmpty()) moovChildren.be32(udtaBytes.size + 8).ascii("udta").bytes(udtaBytes)
 
     val moov = moovChildren.build()
     return Bytes().bytes(ftyp).be32(moov.size + 8).ascii("moov").bytes(moov).build()

@@ -10,6 +10,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.tenshu.ui.layout.LocalWindowWidthSizeClass
+import app.tenshu.ui.layout.LocalWindowHeightSizeClass
+import app.tenshu.ui.layout.WindowHeightSizeClass
 import app.tenshu.ui.layout.WindowWidthSizeClass
 import app.tenshu.ui.theme.TenshuTheme
 
@@ -64,12 +66,15 @@ import app.tenshu.ui.theme.TenshuTheme
 fun PreviewBox(
     useDarkTheme: Boolean = false,
     windowWidthSizeClass: WindowWidthSizeClass = WindowWidthSizeClass.Compact,
+    /** Value for [LocalWindowHeightSizeClass]; a short preview surface must not turn a rail into a bar. */
+    windowHeightSizeClass: WindowHeightSizeClass = WindowHeightSizeClass.Medium,
     padding: PaddingValues = PaddingValues(16.dp),
     content: @Composable () -> Unit,
 ) {
     TenshuTheme(useDarkTheme = useDarkTheme) {
         CompositionLocalProvider(
             LocalWindowWidthSizeClass provides windowWidthSizeClass,
+            LocalWindowHeightSizeClass provides windowHeightSizeClass,
         ) {
             Box(
                 modifier = Modifier

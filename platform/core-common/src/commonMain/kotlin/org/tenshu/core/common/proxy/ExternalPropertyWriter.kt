@@ -81,6 +81,19 @@ interface ExternalPropertyWriter : TComponent {
     ): String? = null
 
     /**
+     * Runs [promote], which puts the fetched [contentId] in place of whatever is at [path]. `false`, with nothing run, when
+     * the bytes there may not be replaced, or the entity names another content or path by now.
+     */
+    suspend fun replacing(
+        sessionContext: SessionContext,
+        targetEntityId: DataId,
+        propertyId: String,
+        contentId: String,
+        path: String,
+        promote: suspend () -> Boolean,
+    ): Boolean = promote()
+
+    /**
      * The stable **content id** the [propertyId] content of the entity at
      * [targetEntityId] is addressed by — the random id a file's ciphertext chunks +
      * manifest bind to, independent of its (mutable) path (content-addressing Phase 1,
@@ -135,7 +148,10 @@ interface ExternalPropertyWriter : TComponent {
     companion object {
         const val ID = "tenshu/core/externalPropertyWriter"
 
-        /** Appended to a byte path to name its [verifiedCopyRecordPath], beside the applier's `.tenshu-partial`. */
+        /** Appended to a byte path while its bytes are being fetched. The next fetch of the same path starts by deleting it. */
+        const val PARTIAL_SUFFIX = ".tenshu-partial"
+
+        /** Appended to a byte path to name its [verifiedCopyRecordPath], beside the [PARTIAL_SUFFIX] one. */
         const val VERIFIED_COPY_RECORD_SUFFIX = ".tenshu-verified"
     }
 }

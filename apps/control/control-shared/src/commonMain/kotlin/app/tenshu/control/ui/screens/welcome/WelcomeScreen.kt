@@ -1,14 +1,11 @@
 package app.tenshu.control.ui.screens.welcome
 
+import app.tenshu.ui.layout.AppScrollingPage
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material.icons.filled.Info
@@ -26,7 +23,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -143,52 +139,43 @@ fun WelcomeScreen(
         )
         return
     }
-    Box(
-        modifier = Modifier.fillMaxSize().padding(24.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(
-            modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            notices.forEach {
-                ForgetNoticeBanner(it)
-                Spacer(modifier = Modifier.height(12.dp))
-            }
-            if (notices.isNotEmpty()) Spacer(modifier = Modifier.height(12.dp))
-            MarkOutline(size = 96.dp)
-            Spacer(modifier = Modifier.height(24.dp))
-            Text(
-                text = stringResource(Res.string.welcome_title),
-                style = MaterialTheme.typography.headlineMedium,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(modifier = Modifier.height(16.dp))
-            Text(
-                text = stringResource(Res.string.welcome_body),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(modifier = Modifier.height(32.dp))
-            OutlinedButton(
-                onClick = onNewUser,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(stringResource(Res.string.welcome_start_fresh))
-            }
+    AppScrollingPage(maxWidth = 480.dp) {
+        notices.forEach {
+            ForgetNoticeBanner(it)
             Spacer(modifier = Modifier.height(12.dp))
-            OutlinedButton(
-                onClick = onExistingDevice,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(stringResource(Res.string.welcome_existing_device))
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-            TextButton(onClick = onRecover) {
-                Text(stringResource(Res.string.welcome_recover_phrase))
-            }
+        }
+        if (notices.isNotEmpty()) Spacer(modifier = Modifier.height(12.dp))
+        MarkOutline(size = 96.dp)
+        Spacer(modifier = Modifier.height(24.dp))
+        Text(
+            text = stringResource(Res.string.welcome_title),
+            style = MaterialTheme.typography.headlineMedium,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(modifier = Modifier.height(16.dp))
+        Text(
+            text = stringResource(Res.string.welcome_body),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(modifier = Modifier.height(32.dp))
+        OutlinedButton(
+            onClick = onNewUser,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(stringResource(Res.string.welcome_start_fresh))
+        }
+        Spacer(modifier = Modifier.height(12.dp))
+        OutlinedButton(
+            onClick = onExistingDevice,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(stringResource(Res.string.welcome_existing_device))
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        TextButton(onClick = onRecover) {
+            Text(stringResource(Res.string.welcome_recover_phrase))
         }
     }
 }
@@ -212,56 +199,47 @@ private fun KeyNotice(
     notStartedOver: DeviceKeyStartOverOutcome?,
     onSetUpAnyway: () -> Unit,
 ) {
-    Box(
-        modifier = Modifier.fillMaxSize().padding(24.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(
-            modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            MarkOutline(size = 96.dp)
-            Spacer(modifier = Modifier.height(24.dp))
-            Text(
-                text = stringResource(
-                    if (keyMissing) Res.string.welcome_key_missing_title else Res.string.device_protection_keyring_locked_title,
-                ),
-                style = MaterialTheme.typography.headlineMedium,
-                textAlign = TextAlign.Center,
-            )
+    AppScrollingPage(maxWidth = 480.dp) {
+        MarkOutline(size = 96.dp)
+        Spacer(modifier = Modifier.height(24.dp))
+        Text(
+            text = stringResource(
+                if (keyMissing) Res.string.welcome_key_missing_title else Res.string.device_protection_keyring_locked_title,
+            ),
+            style = MaterialTheme.typography.headlineMedium,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(modifier = Modifier.height(16.dp))
+        Text(
+            text = stringResource(
+                if (keyMissing) Res.string.welcome_key_missing_body else Res.string.welcome_keyring_locked_body,
+            ),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+        if (notStartedOver != null) {
             Spacer(modifier = Modifier.height(16.dp))
             Text(
                 text = stringResource(
-                    if (keyMissing) Res.string.welcome_key_missing_body else Res.string.welcome_keyring_locked_body,
+                    if (notStartedOver == DeviceKeyStartOverOutcome.KeyFound) {
+                        Res.string.welcome_key_missing_found
+                    } else {
+                        Res.string.welcome_key_missing_not_saved
+                    },
                 ),
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.error,
                 textAlign = TextAlign.Center,
             )
-            if (notStartedOver != null) {
-                Spacer(modifier = Modifier.height(16.dp))
-                Text(
-                    text = stringResource(
-                        if (notStartedOver == DeviceKeyStartOverOutcome.KeyFound) {
-                            Res.string.welcome_key_missing_found
-                        } else {
-                            Res.string.welcome_key_missing_not_saved
-                        },
-                    ),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
-                    textAlign = TextAlign.Center,
-                )
-            }
-            Spacer(modifier = Modifier.height(32.dp))
-            TextButton(onClick = onSetUpAnyway, enabled = enabled) {
-                Text(
-                    stringResource(
-                        if (keyMissing) Res.string.welcome_key_missing_set_up_again else Res.string.welcome_keyring_locked_set_up_anyway,
-                    ),
-                )
-            }
+        }
+        Spacer(modifier = Modifier.height(32.dp))
+        TextButton(onClick = onSetUpAnyway, enabled = enabled) {
+            Text(
+                stringResource(
+                    if (keyMissing) Res.string.welcome_key_missing_set_up_again else Res.string.welcome_keyring_locked_set_up_anyway,
+                ),
+            )
         }
     }
 }

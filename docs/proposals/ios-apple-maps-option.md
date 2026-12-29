@@ -182,6 +182,10 @@ launch.
 - **D1 — MapLibre stays the default, on every platform, forever.** This doc narrows an absolute to
   a default; it does not demote the offline basemap. A user who never opens Settings must be
   unaffected in look and in egress.
+  ⚠ **Narrowed 2026-12-19 for one map:** Photos' places map has its own election, which the setup
+  sheet offers **pre-selected** on iOS and macOS and stores only on the user's *Done*
+  (`photos-feature-onboarding.md` §21, AP-D1). A user who never sees the sheet is still unaffected. The
+  three heroes and this doc's election are unchanged.
 - **D2 — The election is per device, off by default, revocable.** Mirrors `PlaceGeocodingControl`
   in shape and in copy discipline (disclose what the other party learns *before* the toggle, the
   `CalendarsScreen.kt:137` framing). ⚠⚠ **"Per device" is corrected by D9 — it is per *app*.**
@@ -200,6 +204,9 @@ launch.
   the election is revocable, and a user who flips back must not discover their regions were GC'd.
   It also keeps the two paths independently testable.
 - **D6 — MapKit renders the three heroes and the full-screen route they open, and nothing more.**
+  ⚠ **Widened 2026-12-19 by one map, under its own election:** Photos' places map
+  (`photos-feature-onboarding.md` §21, AP-D2), kept device-local per D3. On macOS it is a second map in
+  §8.6's bridge (`PlacesLiveMap`, `photos-feature-onboarding.md` §21.7).
   Place detail, trip/movement route, workout route. ⚠ **Amended 2026-11-23** (`control-settings-topics.md`
   Q4): one choice must mean one map, so an elected user's full-screen route is a live, pannable
   `MKMapView` too (§8.6). It does **not** become the region picker (which is a list on both platforms
@@ -547,8 +554,11 @@ view for its events. Inline heroes keep the snapshot.
 - ⚠ **Same-layer content is not detected.** A Compose element drawn over the map in the main layer, such
   as an in-screen snackbar, stays underneath. Fit's and Timeline's route screens have none: shell banners
   sit in the column above the screen, and a wall replaces it. Adding one there needs its own handling.
-- **Failure is honest.** A view that cannot be created, or a map that never loads in a visible window,
-  leaves the no-map surface with the route. It does not retry against Apple or switch engine.
+- **Failure is honest.** A view that cannot be created leaves the no-map surface with the route, at once.
+  A map that does not load in a visible window is removed and made again after 3 s, 15 s and 60 s
+  (`AppleMapRetry`), because MapKit fails a first load for causes that pass by themselves
+  (`photos-feature-onboarding.md` §21.8); the failure after the last try is final. ⚠⚠ Bounded: never a
+  loop against Apple, and never another engine.
 - **Packaging.** `embedMasNativeLibraries` stages the dylib in `Contents/app/native/mapview`, strips the
   jar copy, and `signDesktopApp` signs it, so library validation passes with no new entitlement.
 

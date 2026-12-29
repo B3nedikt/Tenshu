@@ -118,6 +118,12 @@ class ControlReachability(
      */
     private val schemaFence: StateFlow<List<String>>? = null,
     /**
+     * The services of this app that the device holds (`core-schema-fence-relaxation.md` §4.6),
+     * empty when none. Absent, a hold is never surfaced: the app shows stale rows and refuses
+     * writes with nothing to say why.
+     */
+    private val schemaHold: StateFlow<List<String>>? = null,
+    /**
      * Asks the platform whether **Control is installed on this device** — `true`/`false`, or
      * `null` for *cannot tell*. Consulted only while the app is unreachable, on the probe's own
      * cadence, so it costs nothing on a healthy device.
@@ -475,7 +481,7 @@ class ControlReachability(
             reasonOf(
                 _state.value,
                 SkewSources(schemaSkew?.value, answerUnreadable?.value ?: false),
-                schemaFence?.value ?: emptyList(),
+                Behind(schemaFence?.value ?: emptyList(), schemaHold?.value ?: emptyList()),
                 proxyHost?.value,
                 ControlPresence(_controlInstalled.value, _realmVerdict.value, _bindRefused.value),
             )
@@ -483,7 +489,11 @@ class ControlReachability(
         changes = combine(
             _state,
             skewSources,
-            schemaFence ?: MutableStateFlow(emptyList()),
+            combine(
+                schemaFence ?: MutableStateFlow(emptyList()),
+                schemaHold ?: MutableStateFlow(emptyList()),
+                ::Behind,
+            ),
             proxyHost ?: MutableStateFlow(null),
             presence,
             ::reasonOf,
@@ -493,7 +503,7 @@ class ControlReachability(
     private fun reasonOf(
         reachable: Boolean?,
         skew: SkewSources,
-        fencedServices: List<String>,
+        behind: Behind,
         host: ProxyHost?,
         control: ControlPresence,
     ): UnreachableReason? =
@@ -539,10 +549,17 @@ class ControlReachability(
             // every read; only its pull is stopped. Testing the fence after `reachable !=
             // false -> null` would leave this case no surface: the guard would return null
             // before the fence was ever consulted.
-            fencedServices.isNotEmpty() ->
-                UnreachableReason.Fenced(host?.toUpdateTarget(), fencedServices)
+            behind.fenced.isNotEmpty() ->
+                UnreachableReason.Fenced(host?.toUpdateTarget(), behind.fenced)
+            // Below the fence: a realm that has stopped pulling is the larger statement, and
+            // the one true for every app.
+            behind.held.isNotEmpty() ->
+                UnreachableReason.Held(host?.toUpdateTarget(), behind.held)
             else -> null
         }
+
+    /** What this device is behind the realm on: [fenced] whole, or only the [held] services. */
+    private data class Behind(val fenced: List<String>, val held: List<String>)
 
 
     private val _readEpoch = MutableStateFlow(0)

@@ -66,7 +66,7 @@ object MiaSurface {
     /**
      * Binds the app's speech recogniser, or `null` where this device cannot recognise speech
      * **on-device** (IN-D11). ⚠⚠ The Swift caller decides that (`supportsOnDeviceRecognition`);
-     * `null` is what hides the mic, and Settings says why.
+     * `null` is what switches the mic off; Chat and Settings say why.
      */
     fun installSpeech(engine: SpeechEngine?) {
         voice = engine?.let { EngineVoiceInput(it) }

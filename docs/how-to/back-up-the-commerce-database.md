@@ -80,31 +80,171 @@ needs the source quiesced first, or writes accepted after the dump exist only on
 ⚠ Postgres is **16.14**. A restore target must be **≥ 16** — a 15 refuses the archive.
 
 ```bash
+setopt interactivecomments 2>/dev/null || true   # zsh reads a pasted comment as a command without it
 gunzip commerce-20260914T034200Z.dump.gz
+BOX=root@<box>; DUMP=commerce-20260914T034200Z.dump
 
-# ⚠ stop commerce first: restoring under a running service races its writes, and --clean drops
-#   objects the service may be mid-query on
-# ⚠⚠ The ONLY correct invocation — see move-commerce-to-scaleway.md. One that merely fixes the path
-#    renders cleanly with an EMPTY seed and no db service, and its `up -d` recreates commerce seedless.
-DC='cd /opt/tenshu/repo && docker compose -f servers/commerce-service/docker-compose.yml -f /opt/tenshu/commerce.override.yml --env-file /opt/tenshu/deploy.env'
-# ⚠ pipe INTO the container — the host has no pg_restore. Each step runs only if the one before worked.
+# ⚠ stop commerce first: what it writes while the database is being replaced is lost
+# ⚠⚠ The ONLY correct invocation. One that names only the compose file of the repository, without the override, renders
+#    cleanly with an EMPTY seed and no db service, and starts commerce without a seed.
+# ⚠ The compose files are read off the running container: their path differs between the boxes.
+DC='export COMPOSE_PATH_SEPARATOR=, COMPOSE_FILE="$(docker inspect -f "{{index .Config.Labels \"com.docker.compose.project.config_files\"}}" commerce-service-commerce-1)"; docker compose -p commerce-service --env-file /opt/tenshu/deploy.env'
+PSQL='docker exec -i commerce-service-db-1 psql -U commerce -v ON_ERROR_STOP=1'
+# ⚠⚠ The dump goes into a NEW, empty database, and the old one stays beside it under another name. `pg_restore --clean`
+#    over the old one drops only what the dump knows: a table that a newer version added stays, and commerce does not
+#    start, because it creates that table again. It also destroys the only record of everything since the dump.
+# ⚠ pipe INTO the container: the host has no pg_restore. Each step runs only if the one before worked.
+STOPPED='[ -z "$(docker ps -q --filter name=^commerce-service-commerce-1$ --filter status=running)" ]'
 restored=
-ssh root@<box> "$DC stop commerce" &&
-  ssh root@<box> '[ -z "$(docker ps -q --filter name=^commerce-service-commerce-1$ --filter status=running)" ]' &&
-  ssh root@<box> 'docker exec -i commerce-service-db-1 pg_restore -U commerce -d commerce --clean --if-exists' \
-    < commerce-20260914T034200Z.dump &&
+ssh -n $BOX "$DC stop commerce" &&
+  ssh -n $BOX "$STOPPED" &&
+  ssh -n $BOX "$PSQL -d postgres -c 'ALTER DATABASE commerce RENAME TO commerce_before_restore' -c 'CREATE DATABASE commerce'" &&
+  ssh $BOX 'docker exec -i commerce-service-db-1 pg_restore -U commerce -d commerce --exit-on-error' < $DUMP &&
   restored=1
+```
 
-# ⚠⚠ the start is INSIDE the check, and the check includes the restore: pasted as separate lines, a
-#    failed step does not stop the next one. ⚠ pg_restore exits non-zero on ANY error, even an ignored one.
-if [ "$restored" = 1 ] &&
-   ssh root@<box> "$DC config" | grep -qE '^\s+ISSUER_SEED: .{20,}' &&
-   ssh root@<box> "$DC config --services" | grep -qx db; then
-  ssh root@<box> "$DC up -d commerce"
+The volume needs room for both databases.
+
+**To go back, or to begin again after an attempt that failed half-way**, as long as commerce has not started on the restored
+database. Here `commerce_before_restore` is **the live database of a few minutes ago**, and the only record of everything
+since the dump:
+
+```bash
+restored= numbered= accounts=
+ssh -n $BOX "$STOPPED" &&
+  ssh -n $BOX "$PSQL -d commerce_before_restore -c 'SELECT count(*) AS accounts_of_the_live_database FROM account'" &&
+  ssh -n $BOX "$PSQL -d postgres -c 'DROP DATABASE IF EXISTS commerce' -c 'ALTER DATABASE commerce_before_restore RENAME TO commerce'"
+```
+
+Commerce is still stopped. To begin again, run the restore block. To stay on the old database: `ssh -n $BOX "$DC start commerce"`,
+which starts the container as it was.
+
+⚠⚠ Not once commerce has started on the restored one: it has booked payments and given document numbers that are in no other
+place. Rename it then (`ALTER DATABASE commerce RENAME TO commerce_restored`) instead of dropping it, rename the old one
+back, and run the numbers step with `commerce_restored` in the place of `commerce_before_restore` and `restored=1` set
+before it. Then start the container as above.
+
+⚠⚠ *"database commerce_before_restore already exists"* at the first attempt, when none came before it today: that is the copy
+of an **earlier** restore. Nothing has been changed yet. Look at it, rename it, and begin again. **Do not run the block
+above**: it would put that old copy in the place of the live database.
+
+**Before commerce starts**, no document number may be given twice. The dump sets the two counters back to its own moment:
+
+```bash
+# 1000 is for an old database that cannot be read, or that is behind the dump and so was not the live one.
+# ⚠ Either way there can be a gap in the numbers: note the restore, its date and the first number after it with the
+# accounts. Expect two numbers, neither below the last one ever given.
+numbered=
+{ { [ "$restored" = 1 ] && ssh -n $BOX "$STOPPED"; } || { echo 'STOP: not restored, or commerce is running' >&2; false; }; } && ssh $BOX 'bash -s' <<'SH' && numbered=1
+set -eu
+q() { docker exec -i commerce-service-db-1 psql -U commerce -tAq -v ON_ERROR_STOP=1 -d "$1" -c "$2" </dev/null; }
+plus=0
+for s in invoice_number_seq credit_note_number_seq; do
+  now=$(q commerce "SELECT last_value FROM $s")
+  was=$(q commerce_before_restore "SELECT last_value FROM $s") && [ "$was" -ge "$now" ] || plus=1000
+done
+[ "$plus" = 0 ] || echo "the old database is unreadable or behind the dump: 1000 numbers are left out"
+for s in invoice_number_seq credit_note_number_seq; do
+  now=$(($(q commerce "SELECT last_value FROM $s") + plus))
+  was=$(q commerce_before_restore "SELECT last_value FROM $s") || was=$now
+  new=$(q commerce "SELECT setval('$s', GREATEST($now, $was))")
+  echo "$s: $new"
+done
+SH
+```
+
+**Then bring the accounts up to today.** ⚠⚠ Every payment names its account by an id. Whoever signed up since the dump has
+none in the restored database, and gets another one by signing up again: the payment is then refused, for Stripe and for
+Google Play alike, while both go on charging. This takes over, whole and as they were an hour ago, the accounts (with their
+plan's provider and their data store), the sign-ins, the newsletter consents, and what is reserved, released and due for
+shared folders. So whoever was closed or erased since the dump is closed or erased again:
+
+```bash
+accounts=
+{ { [ "$restored" = 1 ] && ssh -n $BOX "$STOPPED"; } || { echo 'STOP: not restored, or commerce is running' >&2; false; }; } && ssh $BOX 'bash -s' <<'SH' && accounts=1
+set -euo pipefail
+p() { docker exec -i commerce-service-db-1 psql -U commerce -tAq -v ON_ERROR_STOP=1 -d "$1"; }
+cols() { p commerce <<<"SELECT string_agg(column_name, ',' ORDER BY ordinal_position) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = '$1'"; }
+v() { p "$1" <<<"SELECT max(version) FROM schema_version"; }
+[ "$(v commerce)" = "$(v commerce_before_restore)" ] || { echo "STOP: the dump has version $(v commerce) of the tables, the old database $(v commerce_before_restore)." >&2; exit 1; }
+rows() { p commerce_before_restore <<<"COPY (SELECT $2 FROM $1) TO STDOUT"; echo '\.'; }
+{
+  a=$(cols account)
+  echo "BEGIN; CREATE TEMP TABLE was (LIKE account); CREATE TEMP TABLE numbers (kind text, number bigint);"
+  echo "COPY was ($a) FROM STDIN;"; rows account "$a"
+  echo "COPY numbers FROM STDIN;"; rows invoice "'invoice', number"
+  echo "COPY numbers FROM STDIN;"; rows credit_note "'credit note', number"
+  cat <<'SQL'
+-- ⚠⚠ An account that was ever verified keeps its row, and a document is never deleted. A database that lacks one the dump
+-- has was not the live one, and would take people's accounts away.
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM account a WHERE (a.email_verified_at IS NOT NULL OR a.closed_at IS NOT NULL) AND NOT EXISTS (SELECT 1 FROM was w WHERE w.id = a.id))
+    OR EXISTS (SELECT 'invoice', number FROM invoice UNION ALL SELECT 'credit note', number FROM credit_note EXCEPT SELECT kind, number FROM numbers)
+  THEN RAISE EXCEPTION 'STOP: the old database lacks accounts or documents that the dump has. Nothing was taken over.'; END IF;
+END $$;
+-- Sign-ups nobody finished, and that commerce has deleted since. `acceptance` gives rows up only for this.
+SELECT set_config('tenshu.expire_unverified', 'on', true);
+DELETE FROM acceptance x WHERE NOT EXISTS (SELECT 1 FROM was w WHERE w.id = x.account_id);
+SQL
+  for t in account account_owner session marketing_consent realm_allowance realm_closure_due realm_release released_realm; do
+    c=$(cols $t); echo "DELETE FROM $t; COPY $t ($c) FROM STDIN;"; rows $t "$c"
+  done
+  echo "DELETE FROM email_verification;"
+  echo "SELECT 'accounts: ' || count(*) || ', closed: ' || count(closed_at) || ', erased: ' || count(erased_at) FROM account;"
+  echo "COMMIT;"
+} | p commerce
+SH
+```
+
+⚠ *"STOP: the dump has version …"*: the dump is from before a change of the tables. Take a newer one. If there is none, run
+the statements of the missing versions (`MIGRATIONS` in `store/CommerceDatabase.kt`, commerce would do it at its start) on
+`commerce`, add each version to `schema_version`, and run the step again.
+
+⚠⚠ **If `commerce_before_restore` cannot be read, its accounts are what was damaged, the step says that it lacks
+accounts or documents, or the numbers step called it behind the dump**, leave this step out. Do *Re-applying erasures after a restore* (below) by hand, and before any event is resent, create the missing account of everybody who pays
+under the id their purchase names: `account_id` in the metadata of their Stripe subscription, `obfuscatedExternalAccountId` of
+a Google purchase. Then set `accounts=1`.
+
+```sql
+INSERT INTO account (id, email_normalised, created_at, status, rail) VALUES ('<that id>', '<their address, lower case>', <now in ms>, 'Active', 'Free');
+```
+
+Start:
+
+```bash
+# ⚠⚠ the start is INSIDE the check, and the check includes the steps above: pasted as separate lines, a failed step does
+#    not stop the next one. The image must be the one that ran: an older one cannot read a newer database.
+if [ "$restored" = 1 ] && [ "$numbered" = 1 ] && [ "$accounts" = 1 ] &&
+   ssh -n $BOX "$DC config" | grep -qE '^\s+ISSUER_SEED: .{20,}' &&
+   ssh -n $BOX "$DC config --services" | grep -qx db &&
+   ssh -n $BOX "$DC config --images commerce" | grep -qxF "$(ssh -n $BOX 'docker inspect -f "{{.Config.Image}}" commerce-service-commerce-1')"; then
+  ssh -n $BOX "$DC up -d commerce"
 else
-  echo 'STOP: restore not confirmed, or no seed / no db service in the rendered config — commerce NOT started' >&2
+  echo 'STOP: restore, numbers or accounts not confirmed, no seed / no db service, or another image in the rendered config — commerce NOT started' >&2
 fi
 ```
+
+### ⚠⚠ Payments since the dump
+
+A payment, a refund or a cancellation after the dump is missing, and Stripe and Google consider it delivered: neither
+sends it again by itself. Somebody who paid is left without a plan. After the start, and **only with the accounts in
+place** (above): an event that names an account we do not have is answered as done, books nothing, and is not taken a second
+time (its row in `stripe_event` has to be deleted first).
+
+- **Stripe** (plans, invoices, refunds). Send every event since the dump again, **the oldest first**: the
+  Dashboard does it one by one for 15 days back (*Developers → Events*, *Resend*), `stripe events resend <evt_id> --live
+  --webhook-endpoint <we_id>` for 30 days. Of the types that `StripeWebhookRouting` handles. An event that the dump
+  already holds is recognised and changes nothing. ⚠ The booking carries the day of the resend, not of the payment.
+- **Google Play.** A plan bought since comes back by itself: the app hands its purchase over again when it is opened,
+  and Google's next message about it (a renewal at the latest) books it too.
+- **Redeemed codes** are open again, and the plan they gave is gone.
+- **Accepted terms** since the dump are only in `commerce_before_restore`: export `acceptance` and keep it.
+- **Documents numbered since the dump** are there only, too: export `invoice` and `credit_note` of
+  `commerce_before_restore` and keep them with the accounts. A resent payment is booked under a new number, so mark the
+  old one as replaced.
+
+When the restored database is known to be good and nothing is needed from the old one any more, drop
+`commerce_before_restore`: it holds what erasures have deleted since.
 
 **From nl-ams** (fr-par down, or its dumps gone or suspect): the same keys, `commerce-db/<year>/commerce-<stamp>.dump.gz`,
 in `tenshu-commerce-db-backups-ams` at `https://s3.nl-ams.scw.cloud`. Fetch with the **admin** key (the box
@@ -138,9 +278,8 @@ serves traffic**, every account erased or closed after the dump's timestamp must
 again. Otherwise we hold an address we told the person we deleted, and because an older dump also
 forgets the closure, the relay sweep stops posting that owner.
 
-- **Where the list comes from.** If the live database you are replacing is still readable, save
-  `SELECT id, closed_at, erased_at FROM account WHERE closed_at IS NOT NULL` from it **before** the
-  `pg_restore`. Otherwise the only source is the erasure request log
+- **Where the list comes from.** If the database you are replacing is still readable, the accounts step of the restore has
+  done all of this already. Otherwise the only source is the erasure request log
   ([`policy/erasure-request-runbook.md`](../policy/erasure-request-runbook.md) §1), which covers email
   requests only. ⚠ **Self-service deletions made after the dump and lost with the live database
   are not recorded anywhere else**: the app logs name accounts by id prefix and roll over within days.

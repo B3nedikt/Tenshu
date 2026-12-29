@@ -9,10 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import app.tenshu.drive.shared.resources.Res
@@ -28,7 +25,8 @@ import app.tenshu.drive.shared.resources.rename_file_dialog_icon_description
 import app.tenshu.drive.shared.resources.rename_file_dialog_placeholder
 import app.tenshu.drive.shared.resources.rename_file_dialog_title
 import app.tenshu.ui.chrome.AppDialog
-import app.tenshu.ui.input.AppTextField
+import app.tenshu.ui.input.AppTextFieldSelectedOnOpen
+import app.tenshu.ui.input.fileNameStem
 import app.tenshu.ui.theme.TenshuTheme
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.tooling.preview.Preview
@@ -73,8 +71,6 @@ fun RenameFileDialogContent(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val focusRequester = remember { FocusRequester() }
-
     AppDialog(
         title = stringResource(Res.string.rename_file_dialog_title),
         icon = Icons.Default.Edit,
@@ -97,10 +93,9 @@ fun RenameFileDialogContent(
             }
         },
         content = {
-            AppTextField(
-                modifier = Modifier
-                    .focusRequester(focusRequester)
-                    .testTag("rename_field"),
+            AppTextFieldSelectedOnOpen(
+                modifier = Modifier.testTag("rename_field"),
+                selection = ::fileNameStem,
                 value = uiState.newName,
                 onValueChange = onNewNameChanged,
                 placeholder = stringResource(Res.string.rename_file_dialog_placeholder),

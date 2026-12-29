@@ -1,5 +1,12 @@
 package app.tenshu.photos.ui.components
 
+import app.tenshu.photos.ui.LocalDateWords
+import org.jetbrains.compose.resources.stringResource
+import app.tenshu.photos.shared.resources.photos_tile_video
+import app.tenshu.photos.shared.resources.photos_tile_photo
+import app.tenshu.photos.shared.resources.Res
+import app.tenshu.photos.ui.rememberDateWords
+import app.tenshu.photos.time.PhotoDates
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filter
@@ -139,7 +146,8 @@ fun PhotoTile(
     // ⚠ ED-3: [Photo.previewPath] — an edited photo's tile is its rendition, or a placeholder until
     // that arrives; never the original (`photos-editing.md` §12.4).
     val wakes = LocalPreviewWakes.current
-    val bitmap: ImageBitmap? by produceState<ImageBitmap?>(
+    val decoded = LocalDecodedPreviews.current
+    val loaded: LoadedPreview? by produceState<LoadedPreview?>(
         initialValue = null,
         photo.previewPath,
         previewsEnabled,
@@ -161,7 +169,7 @@ fun PhotoTile(
             val seen = wakes.value
             val bytes = loadPreview(photo.previewPath, requestPx)
             if (bytes != null) {
-                value = bytes.decodePreviewBitmap()
+                value = LoadedPreview(bytes.decodePreviewBitmap()?.also { decoded?.hold(photo.previewPath, it) })
                 break
             }
             // ⚠ SS-3: woken early when sync comes back or a catch-up ends — the moments a missing
@@ -173,10 +181,20 @@ fun PhotoTile(
             waitMs = if (woken) PREVIEW_RETRY_FIRST_MS else (waitMs * 2).coerceAtMost(PREVIEW_RETRY_MAX_MS)
         }
     }
+    val bitmap = drawnPreview(photo.previewPath, loaded)
+    // What a screen reader says for the tile: its kind and the day it was taken. The file name
+    // is not a description of the picture, so it is never read.
+    val words = LocalDateWords.current ?: rememberDateWords()
+    val day = remember(photo.capturedAtMs, words) { PhotoDates.dayLabel(photo.capturedAtMs, words) }
+    val tileLabel = stringResource(
+        if (photo.isVideo) Res.string.photos_tile_video else Res.string.photos_tile_photo,
+        day,
+    )
 
     Box(
         modifier = modifier
             .testTag(PHOTO_TILE_TAG)
+            .semantics { contentDescription = tileLabel }
             .aspectRatio(1f)
             // ⚠ Before the selection inset, so selecting a tile never changes what it asks for.
             .onSizeChanged { tileEdgePx = maxOf(it.width, it.height) }
@@ -193,9 +211,7 @@ fun PhotoTile(
         bitmap?.let {
             Image(
                 bitmap = it,
-                // The filename is not a description of the picture, and reading
-                // "IMG_0421.jpg" aloud helps nobody — so the tile is decorative and the
-                // screen reader is pointed at the date header instead.
+                // The tile itself carries the label, so the picture adds none.
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
@@ -244,16 +260,9 @@ fun PhotoTile(
                     // same reasoning as the selection mark above, which is an inset plus a check
                     // rather than a colour wash for exactly this reason.
                     .background(SCRIM_COLOR, RoundedCornerShape(4.dp))
-                    .padding(horizontal = 4.dp, vertical = 2.dp)
-                    // ⚠ Described as one node, unlike the picture. The tile is decorative because
-                    // reading "IMG_0421.jpg" aloud helps nobody — but a duration is information a
-                    // sighted user gets from the badge and a screen-reader user would otherwise
-                    // have no route to at all.
-                    .semantics {
-                        contentDescription = duration
-                            ?.let { "Video, $it" }
-                            ?: "Video"
-                    },
+                    // The duration text is read after the tile's own label, which already says
+                    // it is a video.
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
             ) {
                 if (duration != null) {
                     Text(

@@ -26,6 +26,7 @@ import org.tenshu.core.security.SyncCryptoManager
 import org.tenshu.identity.Device
 import org.tenshu.sync.common.ContentBlobStore
 import org.tenshu.sync.common.HlcWatermarkStore
+import org.tenshu.sync.common.RecordedVersionCap
 import org.tenshu.sync.common.and
 import org.tenshu.sync.common.DataIdMigrator
 import org.tenshu.sync.common.FileContentSyncEmitter
@@ -255,6 +256,12 @@ fun SessionContext.initSyncService(
      */
     pauseGate: SyncGate = SyncGate.AlwaysAllow,
     /**
+     * What holds back the one upload [syncGate]'s network rule does not, a small piece of mail
+     * (`FileContentSyncEmitter.ensureSmallContentOnRelay`), besides [pauseGate]. Desktop passes its pause switch,
+     * which it composes into [syncGate] and so cannot be told from the network rule there.
+     */
+    smallContentGate: SyncGate = SyncGate.AlwaysAllow,
+    /**
      * Local-first storage gate (ADR 0019): gates the **personal** realm's drain/pull only.
      * Production passes a `StorageCapacityHolder`-backed gate so nothing reaches the relay before a
      * storage subscription is bound.
@@ -327,6 +334,11 @@ fun SessionContext.initSyncService(
      * pre-TC-2 behaviour: the published tip is this process's clock and a restart republishes `(0,0)`.
      */
     hlcWatermarkStore: HlcWatermarkStore? = null,
+    /**
+     * Services this runtime records in a realm's epoch below its declared version, for a runtime
+     * that ships ahead of the released apps ([RecordedVersionCap]). The apps pass none.
+     */
+    versionCaps: List<RecordedVersionCap> = emptyList(),
     /**
      * The per-proxy live-task registry (`core-task-composite.md` TS-3). When set, its D9 lease
      * sweep starts here: an expired task fails and its sync lane closes, so staged deltas are
@@ -483,6 +495,7 @@ fun SessionContext.initSyncService(
             mergerRegistry = mergerRegistry,
             tombstoneRegistry = tombstoneRegistry,
             manifestApplier = manifestApplier,
+            schemaHold = installSchemaHold(),
             contentRepair = if (repairDanglingContent) {
                 ContentRepair { entityId, propertyId, contentId ->
                     contentRepairHolder.repair?.repair(entityId, propertyId, contentId) ?: false
@@ -503,6 +516,7 @@ fun SessionContext.initSyncService(
         @Suppress("UNUSED_VALUE")
         val realmRegistry = RealmRegistry(
             syncManager = syncManager,
+            versionCaps = versionCaps,
             processorFactory = { realm, realmClock ->
                 // A shared file's chunks live in the realm's own content store under the realm's keys
                 // (`drive-shared-realm-file-model.md` §6 Phase 3b.2), so this applier uses the realm's
@@ -533,6 +547,7 @@ fun SessionContext.initSyncService(
                     manifestApplier = realmManifestApplier,
                     realmKeys = realm.derivedKeys,
                     realmId = realm.ownerId,
+                    schemaHold = syncProcessor.schemaHold,
                     realmRetiredKeys = realm.retiredKeys,
                     // ⚠⚠ The runtime's clock, the one `SyncObserver` stamps this realm's blocks with
                     // (T-GR-05): one clock per realm, so emit sees what ingest saw.
@@ -562,6 +577,8 @@ fun SessionContext.initSyncService(
             contentBlobStore = contentBlobStore,
             fileDatabase = fileDatabase,
             syncGate = syncGate.and(pauseGate),
+            pauseGate = pauseGate.and(smallContentGate),
+            storageGate = storageGate,
             grantedRelayFactory = grantedRelayFactory,
             nowMs = nowMs,
             // ⚠⚠ The engine's scope, the one its loops run on: the engine part's emit consumer seals
@@ -569,6 +586,7 @@ fun SessionContext.initSyncService(
             // lives exactly as long as they do.
             runtimeScope = runtimeScope,
             engineHolder = engineHolder,
+            versionCaps = versionCaps,
         )
 
         // Now that the emitter exists, give the late-bound repair its body
@@ -731,10 +749,17 @@ fun SessionContext.initSyncService(
             }
         }
 
+        syncProcessor.schemaHold?.let {
+            realmRegistry.onRealmForgotten = it::clear
+            realmRegistry.onDeviceForgotten = it::clearAll
+        }
+
         val scheduler = SyncScheduler(
             sessionContext = this,
             syncManager = syncManager,
             syncProcessor = syncProcessor,
+            schemaHold = syncProcessor.schemaHold,
+            versionCaps = versionCaps,
             cryptoManager = cryptoManager,
             coroutineScope = runtimeScope,
             pollingIntervalMs = pollingIntervalMs,
@@ -764,6 +789,7 @@ fun SessionContext.initSyncService(
             backgroundLiveness = backgroundLiveness,
             // On the locked→enabled edge, replay saves and file-content emits held while the realm had
             // no keys — otherwise a file saved during the lock window is stranded local forever.
+            dropHeldWork = syncObserver::discardHeldWork,
             onEnabled = edge@{
                 // ⚠⚠ Saves first, of EVERY session's part, and sealed before any content goes: an app's
                 // row is held by that app's part and its content by the observer, and a row is in the
@@ -971,11 +997,14 @@ private fun SessionContext.buildEngineObserver(
     contentBlobStore: ContentBlobStore?,
     fileDatabase: FileDatabase?,
     syncGate: SyncGate,
+    pauseGate: SyncGate,
+    storageGate: SyncGate,
     grantedRelayFactory: ((RealmContext) -> SyncRelay?)?,
     nowMs: () -> Long,
     runtimeScope: CoroutineScope,
     /** Where the engine alive when a session's part ends is found, to adopt what the part left. */
     engineHolder: SyncEngineHolder?,
+    versionCaps: List<RecordedVersionCap>,
 ): SyncObserver {
     val syncObserver = SyncObserver(
         sessionContext = this,
@@ -995,6 +1024,10 @@ private fun SessionContext.buildEngineObserver(
         realmRegistry = realmRegistry,
         // The metered policy is enforced here, on the content plane (`sync-metered-plane-split.md` §3).
         contentGate = syncGate,
+        smallContentGate = pauseGate,
+        // The scheduler's own gate, so the inline upload and the scheduler's drain agree (ADR 0019).
+        personalPushGate = storageGate,
+        versionCaps = versionCaps,
     )
     // `sync-runtime-process-owner.md` §3.4: an ended session's staged lanes and every save it was
     // given and did not seal go to the engine alive when it ends, which may be a later one.
@@ -1113,6 +1146,7 @@ internal fun freedContentResolverFor(
         sessionContext = sessionContext,
         rowOf = syncProcessor::rowOfOwnBlock,
         reupload = syncObserver::reuploadForRevive,
+        holdsBytes = syncObserver::holdsBytesFor,
         notifyChangeLost = { holder, row ->
             val path = FreedContentResolver.pathOf(holder, row)
             val fileName = path.substringAfterLast('/').ifEmpty { path }
@@ -1150,3 +1184,29 @@ internal fun sendChangeLostNotification(sessionContext: SessionContext, fileName
 /** Tells two proxies apart in a message: a proxy has no name, so this is its identity hash. */
 private fun proxyName(proxy: org.tenshu.core.common.proxy.ProxyContext): String =
     "proxy@" + proxy.hashCode().toUInt().toString(16)
+
+/**
+ * The one hold of this store: every realm's processor sets blocks aside into it, the scheduler
+ * replays it, and it is the proxy's write gate (`core-schema-fence-relaxation.md` §4.3, §4.11).
+ * What an earlier run set aside, and what the personal realm's epoch row already puts ahead, is
+ * held from the first write on and not from the first tick.
+ *
+ * ⚠ Out of `initSyncService` on purpose: that function is at the size D8 will not dex (`tech-debt.md`).
+ */
+private fun SessionContext.installSchemaHold(): SchemaHold {
+    val hold = SchemaHold(this)
+    proxy.localWriteGate = hold::refuseWriteOf
+    try {
+        hold.start()
+        // The status row too, so an app that asks before the first tick (or while sync is
+        // paused or locked) reads what the gate already refuses.
+        SchemaPullFence(this, hold = hold).apply {
+            primeHold()
+            publishHold()
+        }
+    } catch (e: Exception) {
+        // Not fatal: the hold reads its ledger again on first use, which the first tick is.
+        println("SchemaHold -> reading the ledger at start failed, retried on the first tick: $e")
+    }
+    return hold
+}

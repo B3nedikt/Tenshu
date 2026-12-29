@@ -83,14 +83,14 @@ class ClosedAccountTest {
         val account = assertNotNull(store.findAccountByEmail("closed@example.com"))
         store.closeAccount(account.id, clock.get())
 
-        assertEquals(HttpStatusCode.Forbidden, client.mint(session).status)
-        assertEquals(HttpStatusCode.Forbidden, client.token(session).status)
+        val again = client.signUp("closed@example.com", "owner-closed")
+        assertEquals(HttpStatusCode.Forbidden, client.mint(again).status)
+        assertEquals(HttpStatusCode.Forbidden, client.token(again).status)
     }
 
+    /** T-CB-20: whoever asked for the closure may no longer hold the device that is signed in. */
     @Test
-    fun theSessionItselfStaysValid_onlyMintingIsRefused() = appTest { client ->
-        // Deliberate: closure blocks credentials, not authentication. A future reopen flow has to
-        // be able to identify the user, so burning the session here would paint us into a corner.
+    fun aClosureEndsTheSessions() = appTest { client ->
         val session = client.signUp("session@example.com", "owner-session")
         val account = assertNotNull(store.findAccountByEmail("session@example.com"))
         store.closeAccount(account.id, clock.get())
@@ -99,7 +99,26 @@ class ClosedAccountTest {
             contentType(ContentType.Application.Json)
             setBody("""{"sessionToken":"$session"}""")
         }
-        assertEquals(HttpStatusCode.OK, refresh.status, "the session is still a valid session")
+        assertEquals(HttpStatusCode.Unauthorized, refresh.status)
+        assertEquals(HttpStatusCode.Unauthorized, client.mint(session).status)
+        assertEquals(HttpStatusCode.Unauthorized, client.token(session).status)
+    }
+
+    /**
+     * ⚠⚠ The closure sweep erases the realm the account is bound to. Moved by a sign-in from another realm, the closed
+     * one would be kept for ever and the other one put on the erasure path.
+     */
+    @Test
+    fun signingInToAClosedAccountFromAnotherRealm_movesNoBinding() = appTest { client ->
+        client.signUp("moved@example.com", "owner-closed")
+        val account = assertNotNull(store.findAccountByEmail("moved@example.com"))
+        store.closeAccount(account.id, clock.get())
+
+        val session = client.signUp("moved@example.com", "owner-new")
+
+        assertEquals("owner-closed", store.liveOwner(account.id))
+        assertEquals(listOf("owner-closed"), store.closedAccountsWithOwners().map { it.ownerId })
+        assertEquals(HttpStatusCode.Forbidden, client.mint(session).status, "signed in, and told that it is closed")
     }
 
     @Test
@@ -108,10 +127,13 @@ class ClosedAccountTest {
         val account = assertNotNull(store.findAccountByEmail("reopen@example.com"))
 
         store.closeAccount(account.id, clock.get())
-        assertEquals(HttpStatusCode.Forbidden, client.mint(session).status)
+        val whileClosed = client.signUp("reopen@example.com", "owner-reopen")
+        assertEquals(HttpStatusCode.Forbidden, client.mint(whileClosed).status)
 
         store.reopenAccount(account.id)
-        assertEquals(HttpStatusCode.OK, client.mint(session).status)
+        assertEquals(HttpStatusCode.Unauthorized, client.mint(whileClosed).status)
+        assertEquals(HttpStatusCode.Unauthorized, client.mint(session).status)
+        assertEquals(HttpStatusCode.OK, client.mint(client.signUp("reopen@example.com", "owner-reopen")).status)
     }
 
     @Test
@@ -136,7 +158,7 @@ class ClosedAccountTest {
             )
         }
 
-        val session = client.signUp("stripe@example.com", "owner-stripe")
+        client.signUp("stripe@example.com", "owner-stripe")
         val account = assertNotNull(store.findAccountByEmail("stripe@example.com"))
         store.closeAccount(account.id, clock.get())
 
@@ -162,7 +184,7 @@ class ClosedAccountTest {
             store.listEntitlementHistory(account.id).none { it.source == org.tenshu.commerce.store.EntitlementSource.Stripe },
             "a closed account must not be granted the plan the event paid for",
         )
-        assertEquals(HttpStatusCode.Forbidden, client.mint(session).status)
+        assertEquals(HttpStatusCode.Forbidden, client.mint(client.signUp("stripe@example.com", "owner-stripe")).status)
     }
 
     // --- admin lifecycle routes ----------------------------------------------------------------

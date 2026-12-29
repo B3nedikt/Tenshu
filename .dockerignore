@@ -16,6 +16,8 @@
 # ⚠ …and the commerce fat jar, for the same reason (servers/commerce-service/Dockerfile's
 # `prebuilt` target). Same rule: only present once you have built it.
 !servers/commerce-service/build/libs/commerce-service-all.jar
+# ⚠ …and the mail server's fat jar (servers/mail-server/Dockerfile's `prebuilt` target).
+!servers/mail-server/build/libs/mail-server-all.jar
 **/bin
 **/.cxx
 **/.externalNativeBuild

@@ -6,6 +6,7 @@
 #   scripts/android-release.sh --init-key                 # once: generate the key into the Keychain
 #   scripts/android-release.sh --version-code 2 control   # one app
 #   scripts/android-release.sh --version-code 2           # all ten
+#   scripts/android-release.sh --version-code 2 mail      # Mail: built only when named
 #   scripts/android-release.sh --version-code 3 --upload internal control   # build, check, upload
 #
 #   scripts/android-release.sh --init-key --direct        # once, by the maintainer: the side-channel key
@@ -68,6 +69,8 @@ DIRECT_KEYSTORE_ITEM=android-sidechannel-keystore
 DIRECT_PASSWORD_ITEM=android-sidechannel-keystore-password
 DIRECT_ALIAS=sidechannel
 ALL_APPS="control drive maps timeline calendar contacts fit photos home mia"
+# Apps a release builds only when named: internal ones that no default build ships.
+NAMED_ONLY_APPS="mail"
 
 die() { echo "android-release.sh: $*" >&2; exit 1; }
 keychain() { security find-generic-password -a "$ACCOUNT" -s "$1" -w 2>/dev/null || true; }
@@ -121,7 +124,7 @@ while [[ $# -gt 0 ]]; do
     --upload) TRACK="$2"; shift 2 ;;
     -h|--help) sed -n '2,54p' "$0"; exit 0 ;;
     -*) die "unknown option $1" ;;
-    *) [[ " $ALL_APPS " == *" $1 "* ]] || die "unknown app '$1' (one of: $ALL_APPS)"; APPS="$APPS $1"; shift ;;
+    *) [[ " $ALL_APPS $NAMED_ONLY_APPS " == *" $1 "* ]] || die "unknown app '$1' (one of: $ALL_APPS $NAMED_ONLY_APPS)"; APPS="$APPS $1"; shift ;;
   esac
 done
 if [[ $DIRECT -eq 1 ]]; then

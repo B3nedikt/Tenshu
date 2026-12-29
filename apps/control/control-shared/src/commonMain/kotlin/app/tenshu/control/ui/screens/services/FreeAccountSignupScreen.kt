@@ -1,14 +1,12 @@
 package app.tenshu.control.ui.screens.services
 
+import androidx.compose.foundation.layout.PaddingValues
+import app.tenshu.ui.layout.AppScrollingPage
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -35,7 +33,6 @@ import app.tenshu.ui.legal.rememberPrivacyPolicyOpener
 import app.tenshu.ui.legal.rememberPrivacyPolicyUrl
 import app.tenshu.ui.legal.rememberTermsOfUseOpener
 import app.tenshu.ui.legal.rememberTermsOfUseUrl
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -62,7 +59,6 @@ import app.tenshu.control.shared.resources.free_signup_resend
 import app.tenshu.control.shared.resources.free_signup_resent
 import app.tenshu.control.shared.resources.free_signup_verifying
 import app.tenshu.ui.chrome.AppTopAppBar
-import app.tenshu.ui.layout.appContentWidth
 import org.jetbrains.compose.resources.stringResource
 
 /**
@@ -93,43 +89,36 @@ fun FreeAccountSignupScreen(
 
     val topTitle = if (signIn) Res.string.free_signin_title else Res.string.free_signup_title
     Scaffold(topBar = { AppTopAppBar(title = stringResource(topTitle)) }) { padding ->
-        Box(
-            modifier = Modifier.fillMaxSize().padding(padding),
-            contentAlignment = Alignment.TopCenter,
+        AppScrollingPage(
+            innerPadding = padding,
+            maxWidth = 480.dp,
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Column(
-                modifier = Modifier
-                    .appContentWidth()
-                    .widthIn(max = 480.dp)
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                when (state.step) {
-                    FreeAccountSignupStep.Form -> FormStep(
-                        email = state.email,
-                        displayName = state.displayName,
-                        busy = state.busy,
-                        error = state.error,
-                        signIn = signIn,
-                        onEmailChange = viewModel::onEmailChange,
-                        onDisplayNameChange = viewModel::onDisplayNameChange,
-                        onSubmit = viewModel::onSubmit,
-                        onCancel = onCancel,
-                    )
-                    FreeAccountSignupStep.EnterCode -> EnterCodeStep(
-                        email = state.email,
-                        code = state.code,
-                        busy = state.busy,
-                        error = state.error,
-                        resent = state.resent,
-                        onCodeChange = viewModel::onCodeChange,
-                        onVerify = viewModel::onVerify,
-                        onResend = viewModel::onResend,
-                        onEditEmail = viewModel::onEditEmail,
-                    )
-                    FreeAccountSignupStep.Done -> CircularProgressIndicator()
-                }
+            when (state.step) {
+                FreeAccountSignupStep.Form -> FormStep(
+                    email = state.email,
+                    displayName = state.displayName,
+                    busy = state.busy,
+                    error = state.error,
+                    signIn = signIn,
+                    onEmailChange = viewModel::onEmailChange,
+                    onDisplayNameChange = viewModel::onDisplayNameChange,
+                    onSubmit = viewModel::onSubmit,
+                    onCancel = onCancel,
+                )
+                FreeAccountSignupStep.EnterCode -> EnterCodeStep(
+                    email = state.email,
+                    code = state.code,
+                    busy = state.busy,
+                    error = state.error,
+                    resent = state.resent,
+                    onCodeChange = viewModel::onCodeChange,
+                    onVerify = viewModel::onVerify,
+                    onResend = viewModel::onResend,
+                    onEditEmail = viewModel::onEditEmail,
+                )
+                FreeAccountSignupStep.Done -> CircularProgressIndicator()
             }
         }
     }

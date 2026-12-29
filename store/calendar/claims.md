@@ -59,6 +59,31 @@ under the repo root; a bare file name is in `ios/calendar-ios/Sources/`.
 are event alerts); writing to the system calendar (reading is only *Copy from this iPhone*); Snooze/Dismiss actions on a reminder;
 opening an event from another app or from a notification (the `tenshu-calendar` scheme has no handler).
 
+## Windows (`windows/`)
+
+The Microsoft Store listing (`windows/<lang>/`) is a sibling of the App Store and Play listings, not generated
+from them, and `store-listing.py` does not read it: its privacy sentences are the Play ones above, word for word,
+except that the line on the device's other calendars names the PC. Checked against the desktop code on
+2026-12-18 (`apps/calendar/calendar-desktop`, `calendar-shared-ui`, Control's tray agent).
+
+| Claim | Evidence |
+|---|---|
+| Needs Tenshu Control on the same PC | `apps/calendar/calendar-desktop/.../Main.kt` (no proxy of its own); `calendar-shared-ui` `values/strings.xml` (`calendar_control_wall_title`) |
+| Month, week, day and agenda | `calendar-shared-ui` `CalendarScreen.kt` (`CalendarView`) |
+| Add, change, delete; all-day, location, notes, repeat; one or all occurrences | `calendar-shared-ui` `EventEditorScreen.kt` |
+| Reminders as Windows notifications, even when Calendar is closed, delivered by Control | `apps/control/control-desktop/windows/TrayAgent/Notifier.cs` (scheduled toasts, `ToastNotifier.AddToSchedule`); `docs/proposals/desktop-windows-port.md` §3.7, §3.9 T2 |
+| Title and location hidden in a chosen calendar's reminders | `Notifier.cs` (reminder text arrives redacted by the daemon); `CalendarsScreen.kt` (`calendar_hide_details`) |
+| Several calendars, colours, show/hide on this PC | `CalendarsScreen.kt`, `CalendarSidebar.kt` |
+| Subscribe by web address; updates on its own; pause | `CalendarsScreen.kt`, `CalendarAddActions.kt`; Control's `PlatformProxyModule.kt` (desktop) registers the six-hourly, unmetered-only refresh |
+| .ics import and export | `CalendarInteropSheet.kt`, `CalendarFileAccess.desktop.kt` |
+| Open .ics files with Tenshu Calendar (Open with) | `calendar-desktop/build.gradle.kts` (`tenshu.msix.fileTypes`, the MSIX `windows.fileTypeAssociation`); `IcsDocumentOpens.kt` (the path arrives as an argument) |
+| Calendar does not read the other calendars on your PC | `calendar-shared-ui/src/desktopMain/.../DesktopDeviceCalendars.kt`: the device-calendar reader is bound on macOS only, so Windows offers no *Copy from this …* |
+| Windows 10 1809+ or 11, x64 | `gradle/desktop-msix.gradle.kts` (MinVersion 10.0.17763.0, x64) |
+
+**Left out on purpose, Windows does not do it today:** *Copy from this Mac* and *Keep in sync* (EventKit, macOS
+only); any import from another Windows calendar (Outlook, the Windows Calendar app); snooze or dismiss actions on a
+reminder (a click raises Control, `Notifier.cs`); opening the event from its reminder; a widget.
+
 ## Deutsch (de-DE)
 
 The German listings' privacy sentences: Google Play's (`play/de-DE/`) and the App Store's (`de-DE/`),

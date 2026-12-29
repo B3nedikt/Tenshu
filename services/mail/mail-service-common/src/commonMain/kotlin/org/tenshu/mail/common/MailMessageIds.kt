@@ -73,6 +73,29 @@ fun importedMailMessageId(raw: ByteArray): String =
 private const val IMPORTED_ID_DOMAIN = "tenshu-mail-imported-message-v1\n"
 
 /**
+ * The row key of a message **mirrored from an account at another provider**: where the server keeps
+ * it (`docs/proposals/mail-private-email-service.md` §3.11 *Accounts and the one-way mirror*).
+ *
+ * ⚠⚠ Never its `Message-ID` or its bytes: the same message in two mailboxes is two messages on an
+ * IMAP server, and a sender's `Message-ID` would let one message overwrite another. On Gmail
+ * ([gmailMessageId] given) the id Gmail gives the message, which is the same in every label, so the
+ * message is one row; elsewhere its mailbox, `UIDVALIDITY` and UID. A run that repeats writes the
+ * same row.
+ */
+fun accountMailMessageId(
+    accountId: String,
+    mailbox: String,
+    uidValidity: Long,
+    uid: Long,
+    gmailMessageId: String? = null,
+): String {
+    val place = if (gmailMessageId != null) "gmail\n$gmailMessageId" else "imap\n$mailbox\n$uidValidity\n$uid"
+    return sha256("$ACCOUNT_ID_DOMAIN$accountId\n$place".encodeToByteArray()).toHexLower()
+}
+
+private const val ACCOUNT_ID_DOMAIN = "tenshu-mail-account-message-v1\n"
+
+/**
  * The `contentId` of an imported message's pieces as the reader of version [readerVersion]
  * (`MailMime.READER_VERSION`) reads them: one per message and reader, as its bytes fix them. Version
  * 1 keeps the id every import had before readers were versioned.

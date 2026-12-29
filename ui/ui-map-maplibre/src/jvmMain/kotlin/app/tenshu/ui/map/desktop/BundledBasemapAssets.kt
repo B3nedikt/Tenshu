@@ -3,6 +3,7 @@ package app.tenshu.ui.map.desktop
 import app.tenshu.basemap.BasemapBounds
 import app.tenshu.basemap.basemapBoundsFromPmtilesHeader
 import java.io.File
+import java.nio.file.FileSystemException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
@@ -38,7 +39,20 @@ internal class BundledBasemapAssets(private val root: File) {
             val partial = Files.createTempFile(target.parentFile.toPath(), ".asset", ".part")
             try {
                 Files.write(partial, bytes)
-                Files.move(partial, target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+                try {
+                    Files.move(partial, target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+                } catch (refused: FileSystemException) {
+                    // ⚠ Windows refuses to replace a file another writer has just moved in, or one a reader
+                    // holds open (`AccessDeniedException`). The content is what matters: if it is already right,
+                    // the other writer won.
+                    val alreadyRight = try {
+                        target.isFile && target.readBytes().contentEquals(bytes)
+                    } catch (unreadable: java.io.IOException) {
+                        refused.addSuppressed(unreadable)
+                        false
+                    }
+                    if (!alreadyRight) throw refused
+                }
             } finally {
                 Files.deleteIfExists(partial)
             }

@@ -34,8 +34,8 @@ import org.tenshu.sync.relay.mailbox.ContentRefRegistry
  * (B4 spec §1.5). Such a relay frees logically and never physically.
  *
  * ⚠ Owners whose drain left work (a paused or failed batch, or more than one call's worth) are retried
- * on every later run until their queue is empty. That set is in memory: after a restart, an owner's
- * leftover is drained on its next free, or by the operator route.
+ * on every later run until their queue is empty. That set is in memory, so the first armed run of a
+ * process reads it back from the queue ([ContentReclaimJob.ownersWithFreesQueued]).
  */
 class ContentSweepJob(
     val mode: ContentSweepMode,
@@ -48,6 +48,9 @@ class ContentSweepJob(
     private val drainer: ContentReclaimJob?,
     private val clock: () -> Long = System::currentTimeMillis,
     private val log: (String) -> Unit = {},
+    private val warn: (String) -> Unit = log,
+    /** [RelayDatabase.restoredFromSnapshotAtMs]. Only reported here; [modeFor] is what acts on it. */
+    private val restoredFromSnapshotAtMs: Long? = null,
 ) {
     init {
         require(graceMs > 0) { "graceMs must be positive, was $graceMs" }
@@ -77,6 +80,10 @@ class ContentSweepJob(
         val drainedBytes: Long = 0,
         /** Refs still queued for the owners this run drained, after it. */
         val remainingQueued: Int = 0,
+        /** Owners whose drain threw. They are tried again next run, after everyone else. */
+        val failedDrains: Int = 0,
+        /** Owners whose drain was not tried because the blob store had stopped answering. */
+        val skippedDrains: Int = 0,
         val error: String? = null,
     )
 
@@ -87,6 +94,8 @@ class ContentSweepJob(
         val graceMs: Long,
         val intervalMs: Long,
         val durableDrain: Boolean,
+        /** When the snapshot this relay was restored from was taken. Non-null: [mode] is never `armed`. */
+        val restoredFromSnapshotAtMs: Long?,
         val seededAtMs: Long?,
         /** Clock rows right now, every owner. */
         val unreferenced: Int,
@@ -102,12 +111,16 @@ class ContentSweepJob(
         val drainedBlobs: Long = 0,
         val drainedBytes: Long = 0,
         val failedRuns: Long = 0,
+        val failedDrains: Long = 0,
     )
 
     private val lock = Any()
-    private var lastRun: RunReport? = null
-    private var totals = Totals()
+
+    // ⚠ Read by [status] without [lock]: a run holds that for as long as the blob store takes.
+    @Volatile private var lastRun: RunReport? = null
+    @Volatile private var totals = Totals()
     private val pendingDrain = linkedSetOf<String>()
+    private var leftoversRead = false
 
     /** One sweep, as the scheduled loop runs it. Serialised: a second caller waits for the first. */
     fun runOnce(): RunReport = synchronized(lock) {
@@ -132,23 +145,23 @@ class ContentSweepJob(
             notFreed = totals.notFreed + report.notFreed,
             drainedBlobs = totals.drainedBlobs + report.drainedBlobs,
             drainedBytes = totals.drainedBytes + report.drainedBytes,
+            failedDrains = totals.failedDrains + report.failedDrains,
         )
         lastRun = report
         report
     }
 
-    fun status(): Status = synchronized(lock) {
-        Status(
-            mode = mode.wire,
-            graceMs = graceMs,
-            intervalMs = intervalMs,
-            durableDrain = drainer != null,
-            seededAtMs = freeing.seededAt(),
-            unreferenced = edges.unreferencedCount(),
-            lastRun = lastRun,
-            totals = totals,
-        )
-    }
+    fun status(): Status = Status(
+        mode = mode.wire,
+        graceMs = graceMs,
+        intervalMs = intervalMs,
+        durableDrain = drainer != null,
+        restoredFromSnapshotAtMs = restoredFromSnapshotAtMs,
+        seededAtMs = freeing.seededAt(),
+        unreferenced = edges.unreferencedCount(),
+        lastRun = lastRun,
+        totals = totals,
+    )
 
     private fun expiredByOwner(now: Long): Map<String, List<String>> =
         edges.expiredUnreferenced(cutoffMs = now - graceMs, limit = MAX_CANDIDATES_PER_RUN)
@@ -196,6 +209,8 @@ class ContentSweepJob(
         var drainedBlobs = 0
         var drainedBytes = 0L
         var remaining = 0
+        var failedDrains = 0
+        var skippedDrains = 0
         for ((ownerId, contentIds) in byOwner) {
             var ownerFreed = 0
             var ownerNotFreed = 0
@@ -217,8 +232,34 @@ class ContentSweepJob(
         }
         // Step 4: the drain, for every owner with work left (this run's frees, and earlier leftovers).
         if (drainer != null) {
-            for (ownerId in pendingDrain.toList()) {
-                val result = drainer.drain(ownerId, maxBatches = MAX_DRAIN_BATCHES_PER_OWNER)
+            if (!leftoversRead) {
+                pendingDrain += drainer.ownersWithFreesQueued()
+                leftoversRead = true
+            }
+            var failedInARow = 0
+            val waiting = pendingDrain.toList()
+            for ((index, ownerId) in waiting.withIndex()) {
+                // ⚠⚠ A drain that throws waited for the blob store with the database lock held, and every
+                // request waits with it. One owner may be at fault; two in a row is the store, and asking it
+                // once per owner would stop the relay for as long as the outage lasts.
+                if (failedInARow == MAX_FAILED_DRAINS_IN_A_ROW) {
+                    skippedDrains = waiting.size - index
+                    warn("content-sweep armed the blob store is not answering: $skippedDrains owner(s) left for the next run")
+                    break
+                }
+                // ⚠ Per owner, and the one that failed goes to the back of the line: first in line on every
+                // later run, it would stop everyone behind it for good.
+                val result = try {
+                    drainer.drain(ownerId, maxBatches = MAX_DRAIN_BATCHES_PER_OWNER)
+                } catch (e: Exception) {
+                    failedDrains++
+                    failedInARow++
+                    pendingDrain -= ownerId
+                    pendingDrain += ownerId
+                    warn("content-sweep armed drain FAILED owner=${logId(ownerId)}: ${e::class.simpleName}: ${e.message}")
+                    continue
+                }
+                failedInARow = 0
                 drainedBlobs += result.deletedBlobs
                 drainedBytes += result.freedBytes
                 remaining += result.remaining
@@ -244,10 +285,19 @@ class ContentSweepJob(
             drainedBlobs = drainedBlobs,
             drainedBytes = drainedBytes,
             remainingQueued = remaining,
+            failedDrains = failedDrains,
+            skippedDrains = skippedDrains,
         )
     }
 
     companion object {
+        /**
+         * The mode a relay may run in: never [ContentSweepMode.ARMED] on a restored database, whatever is configured. Its
+         * references are incomplete and stay so, and a freed file cannot come back.
+         */
+        fun modeFor(configured: ContentSweepMode, restoredFromSnapshotAtMs: Long?): ContentSweepMode =
+            if (restoredFromSnapshotAtMs != null && configured == ContentSweepMode.ARMED) ContentSweepMode.OFF else configured
+
         /** Frees per run. Each is its own short transaction; a larger backlog (the seed) spreads over runs. */
         const val MAX_CANDIDATES_PER_RUN = 5_000
 
@@ -255,5 +305,8 @@ class ContentSweepJob(
         const val MAX_DRAIN_BATCHES_PER_OWNER = 50
 
         const val MAX_LOGGED_IDS = 20
+
+        /** Consecutive throwing drains after which a run stops draining. */
+        const val MAX_FAILED_DRAINS_IN_A_ROW = 2
     }
 }

@@ -61,6 +61,7 @@ import org.tenshu.sync.relay.mailbox.HubOfferRegistry
 import org.tenshu.sync.relay.mailbox.PairingOfferRegistry
 import org.tenshu.sync.relay.mailbox.HlcTipRegistry
 import org.tenshu.sync.relay.mailbox.RealmRegistry
+import org.tenshu.sync.relay.storage.DiskFloor
 
 /**
  * **Per-volume retention window (docs/adr/0006-sync-tombstones.md — pending volume-metadata path).**
@@ -122,6 +123,10 @@ fun Route.configureSyncRouting(
     membershipStore: MembershipRegistry,
     /** Stopped shares (§6.2), whose writes are refused ([refuseRealmWrite]). No default: an empty one is no guard. */
     realmEnds: org.tenshu.sync.relay.RealmEnds,
+    /** Refuses pushes while the database volume is nearly full. Null: no floor (in-memory relay, tests). */
+    diskFloor: DiskFloor? = null,
+    /** The relay's clock, which bounds the removals a tombstone's cascade names ([MAX_REMOVAL_CLOCK_SKEW_MS]). */
+    nowMs: () -> Long = System::currentTimeMillis,
 ) {
     val context = object : TContext {
         override var components: Map<String, TComponent> = emptyMap()
@@ -151,6 +156,16 @@ fun Route.configureSyncRouting(
      * `X-Dev-Owner` fixture, which never had a registration to lose.
      */
     data class TipSession(val ownerId: String, val deviceId: String, val registered: Boolean)
+
+    /** [writerLostStanding] for [requireOwnerId]'s caller. ⚠⚠ Call it inside the write's own transaction. */
+    fun lostStanding(call: ApplicationCall, ownerId: String): LostStanding? = writerLostStanding(
+        ownerId = ownerId,
+        deviceId = call.authenticatedDeviceId,
+        registered = !(config.devMode && call.request.headers["X-Dev-Owner"] != null),
+        devices = knownDevices,
+        membership = membershipStore,
+        realmEnds = realmEnds,
+    )
 
     /**
      * F11's late-write guard, run **after** a tip write: a device revoked while its request
@@ -189,6 +204,10 @@ fun Route.configureSyncRouting(
         }
 
         val tip = receiveParsed<SignedHlcTip>(call, parser) ?: return null
+
+        // ⚠ The signature covers the clock's own device id but says nothing about its length, and the tip is stored
+        // and then sent to every other device of the realm on every poll.
+        if (refuseLongClock(call, "tip.hlc", tip.hlc.deviceId.get())) return null
 
         // Self-attribution checks: a device cannot publish a tip claiming to be from
         // someone else. The relay can't verify the HLC value itself (only the device
@@ -243,6 +262,7 @@ fun Route.configureSyncRouting(
             if (!requireEntitlement(call, ownerId, entitlementVerifier, config.entitlementEnforce)) {
                 return@post
             }
+            if (refuseUnderDiskFloor(call, diskFloor)) return@post
             call.respond(HttpStatusCode.NoContent)
         }
 
@@ -267,8 +287,11 @@ fun Route.configureSyncRouting(
             if (!requireEntitlement(call, ownerId, entitlementVerifier, config.entitlementEnforce)) {
                 return@post
             }
+            if (refuseUnderDiskFloor(call, diskFloor)) return@post
 
             val push = receiveParsed<EdgedPush>(call, parser) ?: return@post
+            // ⚠ Again: any number of bodies can have been under way when there was still room.
+            if (refuseUnderDiskFloor(call, diskFloor)) return@post
             if (!relayProtocolSupported(call, push.relayProtocolVersion.get())) return@post
             val block = push.block
 
@@ -282,6 +305,8 @@ fun Route.configureSyncRouting(
                 )
                 return@post
             }
+
+            if (refuseLongClock(call, "block.hlc", block.hlc.deviceId.get())) return@post
 
             val edges = push.edges.toList()
             // ⚠ The serializer can round-trip an absent optional TString as "" (see the Device
@@ -355,7 +380,10 @@ fun Route.configureSyncRouting(
             // stored without its edges is a row whose content the relay believes unreferenced.
             // ⚠⚠ G3 and the revive run INSIDE it, before the append (`content-plane-cr2-b4-spec.md` §1.3),
             // so a push and a `free()` on the same content serialise, and a refusal writes nothing.
+            var lost: LostStanding? = null
             val refusal = contentEdges.atomically {
+                lost = lostStanding(call, ownerId)
+                if (lost != null) return@atomically null
                 if (contentFreeing != null) {
                     val named = edges.map { e -> e.contentId?.get()?.takeIf { it.isNotEmpty() } to e.regenerable.get() }
                     applyFreedRules(contentFreeing, ownerId, named, revive)?.let { return@atomically it }
@@ -366,6 +394,7 @@ fun Route.configureSyncRouting(
                 }
                 null
             }
+            lost?.let { return@post respondLostStanding(call, it) }
             if (refusal != null) {
                 call.respond(HttpStatusCode.Conflict, refusal)
                 return@post
@@ -463,20 +492,14 @@ fun Route.configureSyncRouting(
             // tombstone plus the wire names of every descendant its recursive delete removed. Anything
             // else is a 400.
             // The pushing device is needed too: the `Device` revocation below depends on who sent it.
-            val devOwner = if (config.devMode) call.request.headers["X-Dev-Owner"] else null
-            val ownerId: String
-            val pusherDeviceId: String?
-            if (devOwner != null) {
-                ownerId = devOwner
-                pusherDeviceId = call.request.headers["X-Dev-Device"]
-            } else {
-                val claims = jwtAuthenticator.require(call) ?: return@post
-                ownerId = claims.ownerId
-                pusherDeviceId = claims.deviceId
-            }
+            val ownerId = requireOwnerId(call, config, jwtAuthenticator) ?: return@post
+            val pusherDeviceId = call.authenticatedDeviceId
             // A stopped share takes no tombstones either, from any device (§6.2). The member-device refusal
             // below needs the body; this one does not.
             if (refuseStoppedRealm(call, ownerId, realmEnds)) return@post
+            // ⚠⚠ Asked before the body, whose arrival the sender controls: a member removed while it trickles in has
+            // no admission row left and would read as an owner device. [lostStanding] covers the other order below.
+            val fromMember = pusherDeviceId != null && membershipStore.isMemberDevice(ownerId, pusherDeviceId)
 
             val push = receiveParsed<CascadedTombstonePush>(call, parser) ?: return@post
             if (!relayProtocolSupported(call, push.relayProtocolVersion.get())) return@post
@@ -497,7 +520,10 @@ fun Route.configureSyncRouting(
                 call.respond(HttpStatusCode.BadRequest, "tombstone.authTag missing or not ${EnvelopeAuth.TAG_SIZE} bytes")
                 return@post
             }
-            val cascade = push.cascade.toList().map { it.get() }.filter { it.isNotEmpty() }
+            if (refuseLongClock(call, "tombstone.hlc", block.hlc.deviceId.get())) return@post
+            // ⚠ No refusal past the cap, which the client could never get through. What is cut off is not lost: the
+            // deleter also queued every name as a reap at the same stamp and sends those a thousand at a time.
+            val cascade = push.cascade.toList().take(MAX_CASCADE_HOLDERS).map { it.get() }.filter { it.isNotEmpty() }
             if (cascade.any { !EDGE_ID_PATTERN.matches(it) }) {
                 call.respond(HttpStatusCode.BadRequest, "Malformed cascade holder")
                 return@post
@@ -511,7 +537,7 @@ fun Route.configureSyncRouting(
             // its tag, and its target and HLC are the sender's choice, so a stored one would clear an
             // edge or, through the GC sweep, drop the body of any row in the realm. All a member may do
             // here is the legacy retirement of its own device.
-            if (pusherDeviceId != null && membershipStore.isMemberDevice(ownerId, pusherDeviceId)) {
+            if (fromMember && pusherDeviceId != null) {
                 val retiresItself = tombstoneRevokes && cascade.isEmpty() &&
                     block.targetEntityType.get() == org.tenshu.identity.Device.ID &&
                     block.revokedDeviceId?.get() == pusherDeviceId
@@ -523,7 +549,22 @@ fun Route.configureSyncRouting(
                 call.respond("OK")
                 return@post
             }
-            val removed = (listOf(block.targetEntityIdHash.get()) + cascade).filter { it.isNotEmpty() }
+            if (diskFloor != null && !diskFloor.hasRoom()) {
+                // ⚠ A removal does not wait for an operator to make room: the tombstone stays queued on the client, and
+                // the device it names loses its access now. Not the sender itself, which could then never deliver it.
+                lostStanding(call, ownerId)?.let { return@post respondLostStanding(call, it) }
+                block.revokedDeviceId?.get()?.takeIf(RegistrationInputRules::isWellFormedDeviceId)
+                    ?.takeIf {
+                        tombstoneRevokes && it != pusherDeviceId &&
+                            block.targetEntityType.get() == org.tenshu.identity.Device.ID &&
+                            // Nothing to cut, and the tombstone comes again once there is room to record it.
+                            (diskFloor.hasRoomForNewRows() || deviceRevocation.mayRecordOnAFullDisk(ownerId, it))
+                    }
+                    ?.let { deviceRevocation.applyDeviceTombstone(ownerId, it, block.hlc.toStamp()) }
+                respondUnderDiskFloor(call)
+                return@post
+            }
+            val target = listOf(block.targetEntityIdHash.get()).filter { it.isNotEmpty() }
 
             // RH-1a: the relay has always assigned this and thrown it away. A reclamation
             // candidate is identified by `tombstonedAtMs` — a millisecond — while a peer cursor
@@ -535,11 +576,18 @@ fun Route.configureSyncRouting(
             // ⚠⚠ ONE transaction with rule 2 (wire spec §2) for the target and every cascade name at
             // T = block.hlc: each holder's watermark rises to T and its registers stamped ≤ T become
             // none. A recreate stamped above T survives.
+            var lost: LostStanding? = null
             val assignedSeq = contentEdges.atomically {
+                lost = lostStanding(call, ownerId)
+                if (lost != null) return@atomically null
                 val seq = syncMailbox.pushTombstone(ownerId, block)
-                contentEdges.removeHolders(ownerId, removed, block.hlc.toStamp())
+                contentEdges.removeHolders(ownerId, target, block.hlc.toStamp())
+                // ⚠⚠ Bounded for the cascade alone, whose names are the sender's word and reach no peer. A peer that takes
+                // this tombstone holds the target dead up to its full stamp, so bounding that would keep dead content.
+                contentEdges.removeHolders(ownerId, cascade - target.toSet(), block.hlc.toStamp(), nowMs() + MAX_REMOVAL_CLOCK_SKEW_MS)
                 seq
             }
+            lost?.let { return@post respondLostStanding(call, it) }
 
             // T-K-02 enforcement (docs/adr/0006-sync-tombstones.md): a Device-targeted
             // tombstone carries the revoked deviceId in its `revokedDeviceId` field.
@@ -553,11 +601,8 @@ fun Route.configureSyncRouting(
             // entity tombstones trigger revocation. Other entity-type tombstones flow
             // through unchanged.
             if (tombstoneRevokes && block.targetEntityType.get() == org.tenshu.identity.Device.ID) {
-                // The serializer round-trips an absent optional `TString` as an empty
-                // string rather than null (known quirk in the binary parser). Guard
-                // both: a missing field gives null OR ""; a present field gives a
-                // non-empty deviceId.
-                val namedDeviceId = block.revokedDeviceId?.get()?.takeIf { it.isNotEmpty() }
+                // ⚠ An absent optional `TString` round-trips as "", which the id rule refuses too.
+                val namedDeviceId = block.revokedDeviceId?.get()?.takeIf(RegistrationInputRules::isWellFormedDeviceId)
                 namedDeviceId?.let { revokedDeviceId ->
                     // ⚠⚠ Ordered, not unconditional. The tombstone carries the HLC it was
                     // AUTHORED at (`SyncObserver.emit` → `hlcManager.tick()`), and delivery order
@@ -844,6 +889,11 @@ fun Route.configureSyncRouting(
                         "pairingSecretHash must be 64 lower-case hex characters",
                     )
                 }
+                if (refuseOversizedPairingField(call, "encryptedMasterKey", encryptedMasterKeyBase64) ||
+                    refuseOversizedPairingField(call, "admissionCertChain", admissionCertChainB64)
+                ) {
+                    return@post
+                }
                 val encryptedMasterKey = runCatching {
                     java.util.Base64.getDecoder().decode(encryptedMasterKeyBase64)
                 }.getOrNull() ?: return@post call.respond(
@@ -952,6 +1002,8 @@ fun Route.configureSyncRouting(
                     )
                 }
 
+                if (refuseOwnerDeviceFlood(call, ownerId, newDeviceId, knownDevices, membershipStore, diskFloor)) return@post
+
                 // An acked hash is retired for 24 h (PairingResponseInbox): checked BEFORE any side
                 // effect, so a refused post registers nothing.
                 // ⚠ The body token ([RelayRefusal.PAIRING_RESPONSE_CONSUMED]) is load-bearing: a host
@@ -1038,19 +1090,13 @@ fun Route.configureSyncRouting(
                     }
                     // F2′ re-checked at delivery: the post-time check is up to one TTL old.
                     if (knownDevices.wasRemoved(reg.ownerId, reg.deviceId)) {
-                        return@post call.respond(
-                            HttpStatusCode.Forbidden,
-                            RelayRefusal.body(
-                                RelayRefusal.DEVICE_REMOVED,
-                                "This device was removed from the realm and cannot rejoin under the same identity",
-                            ),
-                        )
+                        return@post call.respond(HttpStatusCode.Forbidden, deviceRemovedBody)
                     }
                     // Also records `admittedAt`, which orders this admission against removals —
                     // ⚠⚠ except for a delegated admission of a device already registered, which
                     // writes nothing (`applyQueuedRegistration`). The joiner peeks once or twice
                     // after the response lands, so the write is rare.
-                    applyQueuedRegistration(knownDevices, reg)
+                    if (!applyQueuedRegistration(knownDevices, reg)) return@post call.respond(HttpStatusCode.Forbidden, deviceRemovedBody)
                 }
                 call.respondBytes(
                     delivery.encryptedKey,
@@ -1086,6 +1132,19 @@ fun Route.configureSyncRouting(
                 if (status != "approved" && status != "denied" && status != "scanned") {
                     return@post call.respond(HttpStatusCode.BadRequest, "status must be approved|denied|scanned")
                 }
+                if (!isPairingSecretHash(pairingSecretHash)) {
+                    return@post call.respond(
+                        HttpStatusCode.BadRequest,
+                        "pairingSecretHash must be 64 lower-case hex characters",
+                    )
+                }
+                if (refuseOversizedPairingField(call, "payload", params["payload"]) ||
+                    refuseOversizedPairingField(call, "admissionCertChain", params["admissionCertChain"])
+                ) {
+                    return@post
+                }
+                // ⚠ Also for a device the relay knows: the sealed key is kept for a day, for every hash the sender makes up.
+                if (status == "approved" && refuseNewRowUnderDiskFloor(call, diskFloor)) return@post
                 val publicKeyA = try {
                     java.util.Base64.getDecoder().decode(
                         params["publicKeyA"]
@@ -1093,6 +1152,9 @@ fun Route.configureSyncRouting(
                     )
                 } catch (e: IllegalArgumentException) {
                     return@post call.respond(HttpStatusCode.BadRequest, "publicKeyA is not valid base64")
+                }
+                if (publicKeyA.size != PAIRING_KEY_SIZE) {
+                    return@post call.respond(HttpStatusCode.BadRequest, "publicKeyA must be exactly $PAIRING_KEY_SIZE bytes")
                 }
                 // Payload present iff approved (§3.4): an approval without key material
                 // is useless to the offerer; a denial carrying ciphertext is malformed.
@@ -1222,6 +1284,8 @@ fun Route.configureSyncRouting(
                                             "under the same identity",
                                     ),
                                 )
+                            } else if (refuseOwnerDeviceFlood(call, ownerId, offererDeviceId, knownDevices, membershipStore, diskFloor)) {
+                                return@post
                             } else {
                                 // The responder's HLC at approval — this is the route a device the
                                 // relay had forgotten comes back through, so ordering it against
@@ -1279,6 +1343,10 @@ fun Route.configureSyncRouting(
                             HttpStatusCode.Conflict,
                             "pairingSecretHash already consumed",
                         )
+                        PairingOfferRegistry.AnnounceResult.TOO_MANY -> call.respond(
+                            HttpStatusCode.TooManyRequests,
+                            "too many offer responses for this realm today",
+                        )
                     }
                 }
 
@@ -1299,6 +1367,10 @@ fun Route.configureSyncRouting(
                     PairingOfferRegistry.PostResult.CONSUMED -> call.respond(
                         HttpStatusCode.Conflict,
                         "pairingSecretHash already consumed"
+                    )
+                    PairingOfferRegistry.PostResult.TOO_MANY -> call.respond(
+                        HttpStatusCode.TooManyRequests,
+                        "too many offer responses for this realm today",
                     )
                 }
             }
@@ -1328,17 +1400,12 @@ fun Route.configureSyncRouting(
                             }
                             // F2′ re-checked at delivery: the post-time check is up to one TTL old.
                             if (knownDevices.wasRemoved(reg.ownerId, reg.deviceId)) {
-                                return@get call.respond(
-                                    HttpStatusCode.Forbidden,
-                                    RelayRefusal.body(
-                                        RelayRefusal.DEVICE_REMOVED,
-                                        "This device was removed from the realm and cannot rejoin " +
-                                            "under the same identity",
-                                    ),
-                                )
+                                return@get call.respond(HttpStatusCode.Forbidden, deviceRemovedBody)
                             }
                             // ⚠⚠ As the join-flow peek: never a stamp refresh for a registered device.
-                            applyQueuedRegistration(knownDevices, reg)
+                            if (!applyQueuedRegistration(knownDevices, reg)) {
+                                return@get call.respond(HttpStatusCode.Forbidden, deviceRemovedBody)
+                            }
                         }
                         call.respond(
                             HttpStatusCode.OK,
@@ -1607,7 +1674,7 @@ internal fun verifyAdmissionDelegation(
         // The binding above made `approverDeviceId` the chain's approver. ⚠ A1-signed admissions are
         // not covered: they carry no approver, and A1's holder can re-admit any device anyway.
         if (newDeviceId == approverDeviceId) return DelegationOutcome.SELF_ADMISSION
-        val revocations = admissionRevocationsOf(admissionRevocationStore, ownerId)
+        val revocations = admissionRevocationsOf(admissionRevocationStore, ownerId, chain.first().deviceId)
         return when (
             AdmissionChainVerifier.verifyAdmission(
                 masterPublicKey = realm.masterPublicKey,
@@ -1645,6 +1712,12 @@ internal fun verifyAdmissionDelegation(
  * register table.
  */
 internal const val MAX_PUSHED_EDGES = 256
+
+/**
+ * How many of a tombstone's cascaded names the relay applies in the tombstone's transaction (threat model T-R-19): each
+ * writes a row with the whole stamp, under the one database lock, and a 64 MiB body has room for millions.
+ */
+internal const val MAX_CASCADE_HOLDERS = 20_000
 
 /**
  * G3 and REVIVE for one push (`content-plane-cr2-b4-spec.md` §1.3 steps 1–4), run inside the
@@ -1733,6 +1806,55 @@ const val MAX_SEALED_DEVICE_NAME_BYTES = org.tenshu.core.common.PairingWireLimit
  */
 private val PAIRING_SECRET_HASH_PATTERN = Regex("^[0-9a-f]{64}$")
 
+/**
+ * Longest sealed blob or admission chain a pairing route stores, decoded. The largest real one is the pairing key
+ * blob with a full-depth chain (`AdmissionChainVerifier.MAX_ADMIT_DEPTH`), under 8 KiB.
+ */
+internal const val MAX_PAIRING_BLOB_BYTES: Int = 16 * 1024
+
+/**
+ * Answers `413` and returns true when [base64] would decode to more than [MAX_PAIRING_BLOB_BYTES]. ⚠ Any registered
+ * device can post these, for any hash it makes up, and each is kept for minutes (join) or a day (offer).
+ */
+private suspend fun refuseOversizedPairingField(call: ApplicationCall, name: String, base64: String?): Boolean {
+    if (base64 == null || base64.length <= (MAX_PAIRING_BLOB_BYTES + 2) / 3 * 4) return false
+    call.respond(HttpStatusCode.PayloadTooLarge, "$name exceeds $MAX_PAIRING_BLOB_BYTES bytes")
+    return true
+}
+
+/** The `error` code of every `507` the [DiskFloor] causes. */
+internal const val DISK_FLOOR_ERROR: String = "relay_disk_floor"
+
+/**
+ * Answers `507` and returns true while the relay's own disk is too full to take more. ⚠ On every route that writes rows in
+ * bulk at a client's word, or the floor only moves the flood to the one without it.
+ */
+internal suspend fun refuseUnderDiskFloor(call: ApplicationCall, diskFloor: DiskFloor?): Boolean {
+    if (diskFloor == null || diskFloor.hasRoom()) return false
+    respondUnderDiskFloor(call)
+    return true
+}
+
+/** The same for a new row of any kind, down to half the floor ([DiskFloor.hasRoomForNewRows]). */
+internal suspend fun refuseNewRowUnderDiskFloor(call: ApplicationCall, diskFloor: DiskFloor?): Boolean {
+    if (diskFloor == null || diskFloor.hasRoomForNewRows()) return false
+    respondUnderDiskFloor(call)
+    return true
+}
+
+internal suspend fun respondUnderDiskFloor(call: ApplicationCall) =
+    call.respond(HttpStatusCode.InsufficientStorage, mapOf("error" to DISK_FLOOR_ERROR))
+
+/**
+ * Answers `400` and returns true when a write clock's own device id is longer than any real one. ⚠ The sender chooses it,
+ * and a removal stores the whole stamp once for every holder it names.
+ */
+internal suspend fun refuseLongClock(call: ApplicationCall, name: String, deviceId: String): Boolean {
+    if (deviceId.length <= MAX_PAIRING_REQUEST_FIELD_LENGTH) return false
+    call.respond(HttpStatusCode.BadRequest, "$name.deviceId is limited to $MAX_PAIRING_REQUEST_FIELD_LENGTH characters")
+    return true
+}
+
 /** `true` when [value] is shaped like a join-flow `pairingSecretHash`. */
 internal fun isPairingSecretHash(value: String): Boolean = PAIRING_SECRET_HASH_PATTERN.matches(value)
 
@@ -1767,12 +1889,16 @@ private fun decodeKeyOrNull(base64: String, expectedSize: Int): ByteArray? =
         .getOrNull()
         ?.takeIf { it.size == expectedSize }
 
-/** The realm's stored admission revocations, in the verifier's shape. */
+/**
+ * The stored revocations that name [approverDeviceId], the only ones the verifier looks at, in its shape. ⚠ Not the
+ * realm's whole list: a fetch of a queued admission takes no credential.
+ */
 private fun admissionRevocationsOf(
     admissionRevocationStore: AdmissionRevocationRegistry,
     ownerId: String,
+    approverDeviceId: String,
 ): List<AdmissionRevocation> =
-    admissionRevocationStore.revocations(ownerId).map {
+    admissionRevocationStore.revocationsOf(ownerId, approverDeviceId).map {
         AdmissionRevocation(
             ownerId = it.ownerId,
             deviceId = it.deviceId,
@@ -1820,7 +1946,7 @@ internal fun queuedChainStillAdmits(
         masterPublicKey = realm.masterPublicKey,
         ownerId = registration.ownerId,
         chain = chain,
-        revocations = admissionRevocationsOf(admissionRevocationStore, registration.ownerId),
+        revocations = admissionRevocationsOf(admissionRevocationStore, registration.ownerId, chain.first().deviceId),
         verify = ed25519::verify,
         isRemovedDevice = isRemovedDevice,
     ) == AdmissionChainVerdict.Admit

@@ -68,16 +68,17 @@ sealed interface SuiteSyncProblem {
  * ⚠ [UnreachableReason.Fenced] ranks **below** locked and device-unrecognised, as Drive's
  * `NeedsUpdate` does, even though it arrives on the Control verdict: a fenced device still reads
  * and its fence is a slower problem than a device the relay refuses outright.
+ * [UnreachableReason.Held] ranks with it, for the same reason.
  */
 fun evaluateSuiteSyncProblem(
     reason: UnreachableReason?,
     connectivity: String?,
     storage: RealmStorageState,
 ): SuiteSyncProblem = when {
-    reason != null && reason !is UnreachableReason.Fenced -> SuiteSyncProblem.Control(reason)
+    reason != null && !reason.isBehindTheRealm() -> SuiteSyncProblem.Control(reason)
     connectivity == SyncHealthStatus.CONNECTIVITY_LOCKED -> SuiteSyncProblem.Locked
     connectivity == SyncHealthStatus.CONNECTIVITY_DEVICE_UNRECOGNIZED -> SuiteSyncProblem.DeviceUnrecognized
-    reason is UnreachableReason.Fenced -> SuiteSyncProblem.Control(reason)
+    reason != null -> SuiteSyncProblem.Control(reason)
     storage is RealmStorageState.NoPlan -> SuiteSyncProblem.NoPlan
     storage is RealmStorageState.Full -> SuiteSyncProblem.StorageFull(storage)
     // The relay's own `507`, reported before the storage row has caught up.
@@ -111,3 +112,7 @@ fun Flow<String?>.withOfflineDelay(delayMs: Long = SUITE_OFFLINE_DELAY_MS): Flow
 
 /** 30 s of continuous `offline` before an app other than Drive says so (SS-D3). */
 const val SUITE_OFFLINE_DELAY_MS: Long = 30_000L
+
+/** A reachable device that is behind the realm, whole or in part: it reads, and waits for an update. */
+private fun UnreachableReason.isBehindTheRealm(): Boolean =
+    this is UnreachableReason.Fenced || this is UnreachableReason.Held

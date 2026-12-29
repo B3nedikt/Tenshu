@@ -2,7 +2,9 @@ package app.tenshu.calendar.data
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.async
@@ -11,6 +13,9 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.LocalDate
+import app.tenshu.calendar.ui.CalendarAction
+import app.tenshu.calendar.ui.CalendarProblem
+import app.tenshu.error.ErrorCopyKey
 import org.tenshu.calendar.CalendarPreferences
 import org.tenshu.calendar.CalendarService
 import org.tenshu.calendar.Reminder
@@ -24,7 +29,9 @@ import org.tenshu.calendar.saveEventOverride
 import org.tenshu.calendar.test.createCalendarProxy
 import org.tenshu.calendar.test.asTenshuClient
 import org.tenshu.calendar.test.environmentFor
+import org.tenshu.core.GenericError
 import org.tenshu.core.TResult
+import org.tenshu.core.TenshuException
 import org.tenshu.core.collection.list.fields
 import org.tenshu.core.collection.list.getAll
 import org.tenshu.core.collection.list.select
@@ -58,10 +65,58 @@ class TenshuCalendarRepositoryTest {
             client = proxy.asTenshuClient(),
             deviceIdentity = CalendarDeviceIdentity { deviceId },
             reachability = null /* test: no reachability engine */,
+            held = { false } /* test: nothing is held */,
         )
 
     private suspend fun preferences(proxy: TestProxy): PreferenceService =
         environmentFor(proxy).getService(PreferenceService.ID)
+
+    /**
+     * A write the device refuses reaches the screen as a failure that still carries its error,
+     * so the screen can say why (`core-schema-fence-relaxation.md` §8.3). The gate stands in for
+     * the one a held service installs; what is pinned is that the repository does not drop the
+     * failed result, which is how adding a calendar on a held device did nothing at all.
+     */
+    @Test
+    fun a_write_the_device_refuses_is_thrown_with_its_error() = runTest {
+        val proxy = createCalendarProxy(backgroundScope)
+        seed(proxy)
+        proxy.sessionContext.proxy.localWriteGate = {
+            throw TenshuException(GenericError.create(proxy.tContext, "held"))
+        }
+        val repository = repo(proxy)
+
+        val lunch = EventDraft(
+            eventId = "standup",
+            title = "Lunch",
+            startLocal = "2026-08-03T12:00",
+            endLocal = "2026-08-03T13:00",
+            calendarId = "work",
+        )
+        val ics = "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:a\nSUMMARY:A\nDTSTART:20260803T090000\n" +
+            "DTEND:20260803T100000\nEND:VEVENT\nEND:VCALENDAR\n"
+        val refused = listOf<suspend () -> Unit>(
+            { repository.saveCalendar(calendarId = "", name = "Trips", colorArgb = 0x4285F4, sensitive = false) },
+            { repository.deleteCalendar("work") },
+            { repository.saveEvent(lunch) },
+            { repository.saveOccurrence(lunch, "2026-08-03T12:00") },
+            { repository.deleteEvent("standup") },
+            { repository.deleteOccurrence("standup", "2026-08-03T12:00") },
+            { repository.setReminders("standup", listOf(10)) },
+            { repository.addSubscription("https://example.org/feed.ics", "Feed") },
+            { repository.removeSubscription("sub") },
+            { repository.importIcs(ics, "work", "file.ics") },
+        ).map { write -> runCatching { write() }.exceptionOrNull() }
+
+        refused.forEach { thrown ->
+            assertEquals(
+                ErrorCopyKey("error_generic"),
+                CalendarProblem.failure(CalendarAction.SAVE, assertIs<TenshuException>(thrown)).errorKey,
+            )
+        }
+        proxy.sessionContext.proxy.localWriteGate = null
+        assertEquals(listOf("Personal", "Work"), repository.calendars().map { it.name }, "nothing was written")
+    }
 
     @Test
     fun calendars_come_back_named_coloured_and_visible_by_default() = runTest {
@@ -151,6 +206,35 @@ class TenshuCalendarRepositoryTest {
         )
 
         assertTrue(renamed.await().any { it.title == "Standup, moved" })
+    }
+
+    /**
+     * ⚠⚠ The window read's lookback (`timeline-home-load-performance.md` §12.1). A one-off can carry
+     * an override (an imported `RECURRENCE-ID` on an `RDATE`-only master stores no rule), and the
+     * expander looks a day back, so one moved in from the day before the window must still be read.
+     * A store bound at `from` exactly drops it.
+     */
+    @Test
+    fun a_one_off_moved_into_the_window_from_the_day_before_is_still_shown() = runTest {
+        val proxy = createCalendarProxy(backgroundScope)
+        val service = seed(proxy)
+        service.saveEvent("dentist", "Dentist", "2026-08-09T09:00", endLocal = "2026-08-09T10:00",
+            calendarId = "work")
+        service.saveEventOverride(
+            eventId = "dentist",
+            recurrenceId = "2026-08-09T09:00",
+            startLocal = "2026-08-10T09:00",
+            endLocal = "2026-08-10T10:00",
+        )
+
+        val repo = repo(proxy)
+        val window = LocalDate(2026, 8, 10) to LocalDate(2026, 8, 16)
+
+        assertEquals(listOf("Dentist"), repo.occurrences(window.first, window.second).map { it.title })
+        assertEquals(
+            listOf("Dentist"),
+            repo.observeOccurrences(window.first, window.second).first { it.isNotEmpty() }.map { it.title },
+        )
     }
 
     @Test
@@ -257,7 +341,55 @@ class TenshuCalendarRepositoryTest {
         assertEquals(listOf("Review"), repo.occurrencesOn(LocalDate(2026, 8, 5)).map { it.title })
     }
 
+    /** The refresh the user asked for says a held Calendar is why it did not run; unheld, it runs. */
+    @Test
+    fun a_refresh_asked_for_on_a_held_calendar_says_so() = runTest {
+        val proxy = createCalendarProxy(backgroundScope)
+        var held = true
+        val repo = TenshuCalendarRepository(
+            client = proxy.asTenshuClient(),
+            deviceIdentity = CalendarDeviceIdentity { deviceId },
+            reachability = null /* test: no reachability engine */,
+            held = { held },
+        )
+
+        assertFailsWith<CalendarHeldException> { repo.refreshSubscriptions() }
+        held = false
+        repo.refreshSubscriptions()
+    }
+
     // --- first-run seeding (closes CA-1's loose end) -------------------------
+
+    /**
+     * A held device has no calendar rows because they are waiting for its update, not because
+     * the realm has none. The seed stands down whole: the default-calendar preference is another
+     * service's row, which the hold would let out (`core-schema-fence-relaxation.md` §8.7).
+     */
+    @Test
+    fun a_held_calendar_is_not_seeded_and_its_default_is_not_written() = runTest {
+        val proxy = createCalendarProxy(backgroundScope)
+        var held = true
+        val repo = TenshuCalendarRepository(
+            client = proxy.asTenshuClient(),
+            deviceIdentity = CalendarDeviceIdentity { deviceId },
+            reachability = null /* test: no reachability engine */,
+            held = { held },
+        )
+
+        repo.ensureDefaultCalendar()
+
+        assertTrue(repo.calendars().isEmpty())
+        assertEquals("", repo.defaultCalendar())
+
+        // Released, and the realm's own calendar has arrived: the seed adds nothing beside it.
+        held = false
+        environmentFor(proxy).getService<CalendarService>(CalendarService.ID)
+            .saveCalendar("home", "Zuhause", 0x0F9D58)
+        repo.ensureDefaultCalendar()
+
+        assertEquals(listOf("Zuhause"), repo.calendars().map { it.name })
+        assertEquals("", repo.defaultCalendar())
+    }
 
     /**
      * ⭐⭐ A fresh realm cannot create an event until something seeds a default —
@@ -301,6 +433,7 @@ class TenshuCalendarRepositoryTest {
             client = proxy.asTenshuClient(),
             deviceIdentity = CalendarDeviceIdentity { deviceId },
             reachability = reachability,
+            held = { false } /* test: nothing is held */,
         )
 
         val seed = async { repo.ensureDefaultCalendar() }

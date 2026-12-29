@@ -53,6 +53,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNotSame
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import org.koin.core.qualifier.named
 
 /**
  * Android Control's **real** proxy graph (`platformProxyModule` + `proxyModule`, the two
@@ -105,6 +106,12 @@ class AndroidProxyInitializationWiringTest {
     fun tearDown() {
         runBlocking { koin.get<ProxyGateway>().shutdownAndJoin() }
         stopKoin()
+    }
+
+    /** The Android half of `NoLiveServerInTestsTest`: this graph builds the real content store on this address. */
+    @Test
+    fun theGraphNamesNoLiveRelay() {
+        assertEquals("http://127.0.0.1:9", koin.get<String>(named("syncRelayUrl")))
     }
 
     private fun runtime(): SyncEngine = assertNotNull(koin.get<SyncEngineHolder>().engine, "no sync engine was built")

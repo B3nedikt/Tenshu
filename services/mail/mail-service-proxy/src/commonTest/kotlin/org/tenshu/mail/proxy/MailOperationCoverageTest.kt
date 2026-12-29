@@ -26,6 +26,7 @@ class MailOperationCoverageTest {
         assertEquals(
             setOf(
                 "tenshu/mail/service/saveMailDraft",
+                "tenshu/mail/service/discoverMailServers",
                 "tenshu/mail/service/moveMailMessage",
                 "tenshu/mail/service/setMailMessageRead",
                 "tenshu/mail/service/deleteMailMessage",
@@ -42,6 +43,13 @@ class MailOperationCoverageTest {
                 "tenshu/mail/service/reorderMailLabel",
                 "tenshu/mail/service/applyMailLabel",
                 "tenshu/mail/service/removeMailLabel",
+                "tenshu/mail/service/registerMailAddress",
+                "tenshu/mail/service/releaseMailAddress",
+                "tenshu/mail/service/rotateMailInboxKey",
+                "tenshu/mail/service/addMailAccount",
+                "tenshu/mail/service/setMailAccountSending",
+                "tenshu/mail/service/removeMailAccount",
+                "tenshu/mail/service/mirrorMailAccounts",
             ),
             declaredOperationIds(),
         )

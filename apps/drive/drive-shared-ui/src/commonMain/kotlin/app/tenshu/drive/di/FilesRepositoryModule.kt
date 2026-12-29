@@ -31,6 +31,11 @@ import app.tenshu.ingest.IngestSettingsStore
 import app.tenshu.ingest.backup.SyncedFolderController
 import app.tenshu.ingest.backup.galleryBackupSource
 import app.tenshu.drive.ui.common.folderupload.FolderUploadController
+import app.tenshu.drive.export.DeviceExportController
+import app.tenshu.drive.export.DeviceExports
+import app.tenshu.drive.export.ExportToDevice
+import app.tenshu.drive.export.NoDeviceExports
+import app.tenshu.drive.export.asExportSource
 import org.koin.core.qualifier.named
 import org.koin.dsl.module
 import app.tenshu.reachability.realmPresence
@@ -97,6 +102,13 @@ fun filesRepositoryModule() = module {
     // Activity (Phase 3a — docs/proposals/drive-folder-upload.md §3a). Its
     // default CoroutineScope is process-lifetime; survives ViewModel teardown.
     single { FolderUploadController(get()) }
+    // App-scoped for the same reason: an export outlives the sheet that starts it. A platform
+    // with no [DeviceExports] bound gets [NoDeviceExports], and its shells then offer no entry.
+    single {
+        DeviceExportController(
+            ExportToDevice(get<FilesRepository>().asExportSource(), getOrNull<DeviceExports>() ?: NoDeviceExports),
+        )
+    }
     // Drive's view of Control's ingest registry — registers the gallery source +
     // reports backup status over IPC (Phase 2a-ii, drive-synced-folders-phase2.md §3).
     // ⚠⚠ ADR 0025 §8.6: `SyncedFolderController.start()` registers every backup source and mirrors

@@ -5,8 +5,8 @@
     "bundleId": "app.tenshu.fit.ios",
     "languages": {"en-US": "en", "de-DE": "de"},
     "screenshots": {
-      "iphone69": {"framed": true, "screens": ["01-home", "03-workout", "04-sleep"]},
-      "ipad13": {"framed": false, "screens": ["01-home", "03-workout", "02-history", "06-sleep", "07-profile"]}
+      "iphone69": {"framed": false, "screens": ["01-home", "03-workout", "02-history", "05-browse"]},
+      "ipad13": {"framed": false, "screens": ["01-home", "03-workout", "02-history", "05-browse"]}
     }
   }
 }

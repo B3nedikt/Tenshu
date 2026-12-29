@@ -84,8 +84,14 @@ class MailSchemaTest {
             ),
             MailMessage.Schema.values.toList().map { it.id.get() },
         )
-        assertTrue(MailMessage.Schema.values.toList().none { it.isOptional.get() }, "no field is optional at version 1")
-        assertEquals(1, MailService.Schema.version)
+        assertTrue(MailMessage.Schema.values.toList().none { it.isOptional.get() }, "no field is optional")
+        // v2 added the thread index's own types and reshaped no stored row (`mail-mailbox-thread-index.md` §5.5).
+        // v3 added accounts at other providers and reshaped no stored row (`mail-private-email-service.md` §3.11).
+        // v4 added the `threadIndexState` relation and reshaped no stored row either (§10.3).
+        // v5 added the changes Mail makes on an account's server and reshaped no stored row (§3.11).
+        // v6 reshaped `MailAccount` (its SMTP server) with a step, and no message row (§3.11 *Sending from an account*).
+        // v7 moved the derived listings into one array per view (§11); only derived rows moved.
+        assertEquals(7, MailService.Schema.version)
     }
 
     /** The same pin for the outbox row. */

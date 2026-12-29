@@ -1,7 +1,10 @@
 package org.tenshu.file.proxy
 
 import kotlinx.coroutines.test.runTest
+import org.tenshu.core.Composite
 import org.tenshu.core.Data
+import org.tenshu.core.InternalError
+import org.tenshu.core.TBoolean
 import org.tenshu.core.TResult
 import org.tenshu.core.TenshuException
 import org.tenshu.core.collection.list.TList
@@ -290,6 +293,57 @@ class ShareLinkOperationTest {
         assertEquals(listOf(shareId), relay.deleted, "revoke must DELETE the relay record")
     }
 
+    /**
+     * ⚠⚠ The relay is what serves the link, so "revoked" is its answer and not this device's wish: a
+     * row flipped while the relay still serves the file tells the user it is private when it is not,
+     * and no screen offers to revoke it again.
+     */
+    @Test
+    fun revokeShareLink_theRelayDoesNotConfirm_failsAndLeavesTheLinkActive() = runTest {
+        val relay = RecordingShareRelayClient()
+        val testProxy = createFileProxy(
+            backgroundScope,
+            deviceId = "device-1",
+            shareRelayClient = relay,
+            cryptoManager = BootstrapSyncCryptoManager(),
+        )
+        relay.context = testProxy.tContext
+        testProxy.fileDatabase.writeRawByteArray("/report.pdf", ByteArray(10))
+        val mint = testProxy.sessionContext.executeAsync<Data>(
+            operationId = ShareLink.ID,
+            caller = null,
+            params = mapOf(
+                ShareLink.Params.PATH to "/report.pdf".toTString(testProxy.tContext),
+                ShareLink.Params.EXPIRES_AT_MILLIS to 0L.toTInteger(testProxy.tContext),
+                ShareLink.Params.MAX_OPENS to 0L.toTInteger(testProxy.tContext),
+            )
+        )
+        val shareId = (mint as ShareLinkResult).shareId.get()
+        suspend fun revoke() = testProxy.sessionContext.executeAsync<Data>(
+            operationId = RevokeShareLink.ID,
+            caller = null,
+            params = mapOf(RevokeShareLink.Params.SHARE_ID to shareId.toTString(testProxy.tContext)),
+        )
+        fun revoked(): Boolean {
+            val row = testProxy.sessionContext.database.getData(
+                DataId.StringDataId.create(context = testProxy.tContext, type = Share.ID, keyValue = shareId)
+            )
+            return when (row) {
+                is Entity<*> -> row.getFieldValue<TBoolean>(Share.Field.REVOKED).get()
+                is Composite -> row.getField<TBoolean>(Share.Field.REVOKED).get()
+                else -> error("no Share row: $row")
+            }
+        }
+
+        relay.onDelete = { TResult.Failure.create(testProxy.tContext, InternalError.create(testProxy.tContext, "offline")) }
+        assertFailsWith<TenshuException> { revoke() }
+        assertEquals(false, revoked(), "the link still opens, so the row still says so")
+
+        relay.onDelete = null
+        revoke()
+        assertEquals(true, revoked(), "a second try works")
+    }
+
     @OptIn(ExperimentalEncodingApi::class)
     private fun decodeBase64Url(s: String): ByteArray =
         Base64.UrlSafe.decode(s + "=".repeat((4 - s.length % 4) % 4))
@@ -305,6 +359,7 @@ class ShareLinkOperationTest {
         val chunks = mutableListOf<Chunk>()
         val deleted = mutableListOf<String>()
         var onCreate: () -> Unit = {}
+        var onDelete: (() -> TResult<Data?>)? = null
 
         override suspend fun createShare(descriptor: ShareRelayClient.ShareDescriptor): TResult<Data?> {
             created += descriptor
@@ -323,7 +378,7 @@ class ShareLinkOperationTest {
 
         override suspend fun deleteShare(shareId: String): TResult<Data?> {
             deleted += shareId
-            return TResult.Success.create(context, null)
+            return onDelete?.invoke() ?: TResult.Success.create(context, null)
         }
     }
 }

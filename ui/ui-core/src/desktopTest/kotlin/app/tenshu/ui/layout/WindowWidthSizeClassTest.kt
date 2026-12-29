@@ -38,6 +38,22 @@ class WindowWidthSizeClassTest {
     }
 
     @Test
+    fun heightBoundaries_matchMaterial3() {
+        val cases = listOf(
+            0.dp to WindowHeightSizeClass.Compact,
+            // A phone held sideways.
+            384.dp to WindowHeightSizeClass.Compact,
+            479.dp to WindowHeightSizeClass.Compact,
+            480.dp to WindowHeightSizeClass.Medium,
+            899.dp to WindowHeightSizeClass.Medium,
+            900.dp to WindowHeightSizeClass.Expanded,
+        )
+        cases.forEach { (height, expected) ->
+            assertEquals(expected, WindowHeightSizeClass.fromHeight(height), "at $height")
+        }
+    }
+
+    @Test
     fun ordering_isAscendingByWidth() {
         assertEquals(
             listOf(

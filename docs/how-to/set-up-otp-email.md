@@ -355,11 +355,12 @@ Check the message lands in the inbox and not in spam, and that the header shows 
 ## 8. Rate limits are already on
 
 `/register` and `/account/delete/request` are budgeted at 20/IP/hour, 5/inbox/hour and
-**200/day across the whole service**; `/verify` at 20/email/hour (CE-2). These exist because
+**200/day across the whole service**; the code checks (`/verify` and
+`/account/delete/confirm`) at 20/email/hour and 100/IP/hour (CE-2). These exist because
 `/register` is unauthenticated **by design** — the verified email is the sybil gate — so without
 them a real sender is an unmetered outbound-mail bill and a way to mail-bomb a third party. Tune
 with `OTP_SEND_PER_IP_PER_HOUR`, `OTP_SEND_PER_EMAIL_PER_HOUR`, `OTP_SEND_GLOBAL_PER_DAY`,
-`OTP_VERIFY_PER_EMAIL_PER_HOUR`; `<= 0` disables one.
+`OTP_VERIFY_PER_EMAIL_PER_HOUR`, `OTP_VERIFY_PER_IP_PER_HOUR`; `<= 0` disables one.
 
 ⚠ **"Per inbox", not per spelling.** Gmail ignores dots and `+tags`, so a per-address budget is no
 budget against `j.o.h.n@gmail.com`-style variants; the key folds them (`AccountRateLimits.inboxKey`).

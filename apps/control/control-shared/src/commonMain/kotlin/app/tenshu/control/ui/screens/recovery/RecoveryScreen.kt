@@ -1,14 +1,13 @@
 package app.tenshu.control.ui.screens.recovery
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -19,7 +18,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -46,6 +44,7 @@ import app.tenshu.control.shared.resources.recovery_title_processing
 import app.tenshu.control.shared.resources.recovery_title_success
 import app.tenshu.ui.error.label
 import app.tenshu.ui.chrome.AppTopAppBar
+import app.tenshu.ui.layout.AppScrollingPage
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
 
@@ -76,6 +75,11 @@ fun RecoveryScreen(
         if (state.step == RecoveryStep.Done) onComplete()
     }
 
+    val scrollState = rememberScrollState()
+    LaunchedEffect(state.error, state.failureCount) {
+        if (state.error != null) scrollState.scrollTo(0)
+    }
+
     Scaffold(
         topBar = {
             AppTopAppBar(
@@ -93,33 +97,21 @@ fun RecoveryScreen(
             )
         }
     ) { padding ->
-        Box(
-            modifier = Modifier.fillMaxSize().padding(padding),
-            contentAlignment = Alignment.Center,
-        ) {
-            Column(
-                modifier = Modifier
-                    .widthIn(max = 560.dp)
-                    .fillMaxWidth()
-                    .padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                when (state.step) {
-                    RecoveryStep.Entry -> EntryStep(
-                        words = state.words,
-                        wordCount = state.wordCount,
-                        error = state.error,
-                        failureCount = state.failureCount,
-                        onWordChange = viewModel::onWordChange,
-                        onRecover = viewModel::onRecover,
-                    )
-                    RecoveryStep.Processing -> ProcessingStep()
-                    RecoveryStep.Success -> SuccessStep(
-                        onContinue = viewModel::onSuccessContinue,
-                    )
-                    RecoveryStep.Done -> CircularProgressIndicator()
-                }
+        AppScrollingPage(innerPadding = padding, scrollState = scrollState) {
+            when (state.step) {
+                RecoveryStep.Entry -> EntryStep(
+                    words = state.words,
+                    wordCount = state.wordCount,
+                    error = state.error,
+                    failureCount = state.failureCount,
+                    onWordChange = viewModel::onWordChange,
+                    onRecover = viewModel::onRecover,
+                )
+                RecoveryStep.Processing -> ProcessingStep()
+                RecoveryStep.Success -> SuccessStep(
+                    onContinue = viewModel::onSuccessContinue,
+                )
+                RecoveryStep.Done -> CircularProgressIndicator()
             }
         }
     }
@@ -134,7 +126,7 @@ private fun recoveryTitleText(step: RecoveryStep): String = when (step) {
 }
 
 @Composable
-private fun EntryStep(
+internal fun EntryStep(
     words: List<String>,
     wordCount: Int,
     error: RecoveryError?,
@@ -161,6 +153,17 @@ private fun EntryStep(
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         textAlign = TextAlign.Center,
     )
+    // Above the fields: the form is taller than a phone, and a failure returns to its top.
+    error?.let {
+        Spacer(modifier = Modifier.height(16.dp))
+        Text(
+            text = errorCopy(it),
+            color = MaterialTheme.colorScheme.error,
+            style = MaterialTheme.typography.bodyMedium,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        )
+    }
     Spacer(modifier = Modifier.height(20.dp))
     Text(
         text = stringResource(Res.string.recovery_entry_word_count, wordCount),
@@ -192,15 +195,6 @@ private fun EntryStep(
         modifier = Modifier.fillMaxWidth(),
     ) {
         Text(stringResource(Res.string.recovery_entry_recover))
-    }
-    error?.let {
-        Spacer(modifier = Modifier.height(16.dp))
-        Text(
-            text = errorCopy(it),
-            color = MaterialTheme.colorScheme.error,
-            style = MaterialTheme.typography.bodyMedium,
-            textAlign = TextAlign.Center,
-        )
     }
     if (failureCount >= 5) {
         Spacer(modifier = Modifier.height(12.dp))

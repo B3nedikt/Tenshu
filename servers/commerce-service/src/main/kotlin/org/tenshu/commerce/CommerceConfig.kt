@@ -170,6 +170,13 @@ data class CommerceConfig(
      */
     val accountClosureContestedMint: Boolean = false,
     /**
+     * Absolute URL of the mail server's `POST /registry/closure` (`MAIL_CLOSURE_URL`): commerce re-posts each closed
+     * account's personal closure record there every sweep, and the mail server tombstones the account's address
+     * (`mail-private-email-service.md` §3.10 *The registry, bound to accounts*). Null: not posted, and a closed
+     * account's address stays registered.
+     */
+    val mailClosureUrl: String? = null,
+    /**
      * Outbound SMTP transport for the OTP email (`commerce-end-to-end-dry-run.md` CE-2 / D3). Null
      * → the dev [LoggingEmailSender], which prints the code to the server log; [validate] refuses
      * that combination when `!devMode`.
@@ -189,6 +196,8 @@ data class CommerceConfig(
     val otpSendGlobalPerDay: Int = DEFAULT_OTP_SEND_GLOBAL_PER_DAY,
     /** Per-email hourly budget on `/verify`, above the per-code [otpMaxAttempts] burn. */
     val otpVerifyPerEmailPerHour: Int = DEFAULT_OTP_VERIFY_PER_EMAIL_PER_HOUR,
+    /** Per-client hourly budget on code checks, sign-in and deletion together; IPv6 per /64. `<= 0` disables. */
+    val otpVerifyPerIpPerHour: Int = DEFAULT_OTP_VERIFY_PER_IP_PER_HOUR,
     /**
      * Per-client hourly budget on **failed** redemptions (`REDEEM_FAILED_PER_IP_PER_HOUR`, T-CB-18),
      * IPv6 per /64. `<= 0` disables.
@@ -232,6 +241,8 @@ data class CommerceConfig(
     val unverifiedAccountExpireSweepMinutes: Long = DEFAULT_UNVERIFIED_ACCOUNT_EXPIRE_SWEEP_MINUTES,
     /** The Google Play rail (`commerce-store-link-out.md` P2); null = off. */
     val googlePlay: GooglePlayConfig? = null,
+    /** The Apple rail (`commerce-store-link-out.md` P4); null = off. */
+    val appleIap: AppleIapConfig? = null,
     /**
      * Store-review sign-in (`commerce-accounts-and-sessions.md` D13, T-CB-12): `REVIEW_SIGNIN_ACCOUNTS`
      * as parsed — one `(address, hex HMAC-SHA256 of that account's 6-digit code)` per entry, the
@@ -349,6 +360,22 @@ data class CommerceConfig(
         // gets the same treatment: a non-dev deployment must supply a real transport (D3).
         // The fake rail mints entitlements from a page anyone can click. It is a dev instrument,
         // and the config gate is the only thing standing between it and a real deployment.
+        appleIap?.products?.values?.filterNot { ProductCatalog.isSold(it, topTierProductId) }?.firstOrNull()?.let { unknown ->
+            throw InvalidCommerceConfigException(
+                "Refusing to start: APPLE_IAP_PRODUCTS names product '$unknown', which is not a tier this deployment sells.",
+            )
+        }
+        // Without both ids Apple refuses every lookup, and every purchase would wait on an answer that never comes.
+        if (appleIap != null && (appleIap.keyId.isNullOrBlank() || appleIap.issuerId.isNullOrBlank())) {
+            throw InvalidCommerceConfigException(
+                "APPLE_IAP_KEY_ID and APPLE_IAP_ISSUER_ID are required when APPLE_IAP_PRIVATE_KEY is set.",
+            )
+        }
+        appleIap?.let {
+            runCatching { org.tenshu.commerce.apple.RealAppStoreClient.parsePrivateKey(it.privateKeyPem) }.getOrElse {
+                throw InvalidCommerceConfigException("APPLE_IAP_PRIVATE_KEY is not a PKCS#8 P-256 key (the .p8 from App Store Connect).")
+            }
+        }
         // Play's notifications are the only way a refund or a lapse reaches us; an endpoint nobody
         // can authenticate to would have to accept anyone, so refuse the half-configured rail.
         if (googlePlay != null && googlePlay.rtdnToken.isNullOrBlank()) {
@@ -488,14 +515,15 @@ data class CommerceConfig(
             "accountClosureRelayUrl=$accountClosureRelayUrl, accountClosureSweepMinutes=$accountClosureSweepMinutes, " +
             "accountClosureDueRoundingMs=$accountClosureDueRoundingMs, " +
             "realmReleaseRelayUrl=$realmReleaseRelayUrl, accountClosureContestedMint=$accountClosureContestedMint, " +
+            "mailClosureUrl=$mailClosureUrl, " +
             "smtp=$smtp, otpSendPerIpPerHour=$otpSendPerIpPerHour, otpSendPerEmailPerHour=$otpSendPerEmailPerHour, " +
             "otpSendGlobalPerDay=$otpSendGlobalPerDay, " +
-            "otpVerifyPerEmailPerHour=$otpVerifyPerEmailPerHour, otpFailedPerEmailPerDay=$otpFailedPerEmailPerDay, " +
+            "otpVerifyPerEmailPerHour=$otpVerifyPerEmailPerHour, otpVerifyPerIpPerHour=$otpVerifyPerIpPerHour, otpFailedPerEmailPerDay=$otpFailedPerEmailPerDay, " +
             "redeemFailedPerIpPerHour=$redeemFailedPerIpPerHour, " +
             "stripeFakeRail=$stripeFakeRail, publicBaseUrl=$publicBaseUrl, " +
             "subscriptionCancelSweepMinutes=$subscriptionCancelSweepMinutes, subscriptionCancelWindowMs=$subscriptionCancelWindowMs, " +
             "unverifiedAccountExpireSweepMinutes=$unverifiedAccountExpireSweepMinutes, " +
-            "googlePlay=$googlePlay, reviewSignInAccounts=${secret(reviewSignInAccounts)}, " +
+            "googlePlay=$googlePlay, appleIap=$appleIap, reviewSignInAccounts=${secret(reviewSignInAccounts)}, " +
             "reviewSignInHmacKey=${secret(reviewSignInHmacKey)}, turnstileSecretKey=${secret(turnstileSecretKey)})"
     }
 
@@ -544,14 +572,17 @@ data class CommerceConfig(
             accountClosureDueRoundingMs == other.accountClosureDueRoundingMs &&
             realmReleaseRelayUrl == other.realmReleaseRelayUrl &&
             accountClosureContestedMint == other.accountClosureContestedMint &&
+            mailClosureUrl == other.mailClosureUrl &&
             smtp == other.smtp &&
             otpSendPerIpPerHour == other.otpSendPerIpPerHour &&
             otpSendPerEmailPerHour == other.otpSendPerEmailPerHour &&
             otpSendGlobalPerDay == other.otpSendGlobalPerDay &&
             otpVerifyPerEmailPerHour == other.otpVerifyPerEmailPerHour &&
+            otpVerifyPerIpPerHour == other.otpVerifyPerIpPerHour &&
             redeemFailedPerIpPerHour == other.redeemFailedPerIpPerHour &&
             stripeFakeRail == other.stripeFakeRail &&
             googlePlay == other.googlePlay &&
+            appleIap == other.appleIap &&
             publicBaseUrl == other.publicBaseUrl &&
             subscriptionCancelSweepMinutes == other.subscriptionCancelSweepMinutes &&
             subscriptionCancelWindowMs == other.subscriptionCancelWindowMs &&
@@ -593,14 +624,17 @@ data class CommerceConfig(
         result = 31 * result + accountClosureDueRoundingMs.hashCode()
         result = 31 * result + (realmReleaseRelayUrl?.hashCode() ?: 0)
         result = 31 * result + accountClosureContestedMint.hashCode()
+        result = 31 * result + (mailClosureUrl?.hashCode() ?: 0)
         result = 31 * result + (smtp?.hashCode() ?: 0)
         result = 31 * result + otpSendPerIpPerHour
         result = 31 * result + otpSendPerEmailPerHour
         result = 31 * result + otpSendGlobalPerDay
         result = 31 * result + otpVerifyPerEmailPerHour
+        result = 31 * result + otpVerifyPerIpPerHour
         result = 31 * result + redeemFailedPerIpPerHour
         result = 31 * result + stripeFakeRail.hashCode()
         result = 31 * result + (googlePlay?.hashCode() ?: 0)
+        result = 31 * result + (appleIap?.hashCode() ?: 0)
         result = 31 * result + publicBaseUrl.hashCode()
         result = 31 * result + subscriptionCancelSweepMinutes.hashCode()
         result = 31 * result + subscriptionCancelWindowMs.hashCode()
@@ -721,6 +755,9 @@ data class CommerceConfig(
          */
         const val DEFAULT_OTP_VERIFY_PER_EMAIL_PER_HOUR = 20
 
+        /** Default per-client hourly budget on code checks: room for an office behind one address. */
+        const val DEFAULT_OTP_VERIFY_PER_IP_PER_HOUR = 100
+
         /**
          * Default per-client hourly budget on failed `/commerce/entitlement/redeem` calls. A person
          * mistypes a code a few times; a guesser is cut to 240 a day per address (or /64).
@@ -805,6 +842,7 @@ data class CommerceConfig(
          * | `ACCOUNT_CLOSURE_SWEEP_MINUTES` | `60`        | Closure re-delivery sweep interval.         |
          * | `REALM_RELEASE_RELAY_URL` | _(derived)_       | Relay `/sync/realm/delete`; derived from the closure URL. |
          * | `ACCOUNT_CLOSURE_CONTESTED_MINT` | `false` | ⚠⚠ Mint contested closure records (§7.4). Only once the relay holds them. |
+         * | `MAIL_CLOSURE_URL`     | _(unset)_            | Mail server `/registry/closure`; unset = a closed account's address stays registered. |
          * | `SMTP_HOST`            | _(unset)_            | SMTP server; with `SMTP_FROM` enables real mail. |
          * | `SMTP_FROM`            | _(unset)_            | Sender address; **required when `SMTP_HOST` is set**. |
          * | `SMTP_PORT`            | `587`                | Submission port (STARTTLS).                 |
@@ -816,6 +854,7 @@ data class CommerceConfig(
          * | `OTP_SEND_PER_EMAIL_PER_HOUR` | `5`           | Per-inbox budget on the same routes.         |
          * | `OTP_SEND_GLOBAL_PER_DAY` | `200`             | Service-wide daily budget on them; `<= 0` disables. |
          * | `OTP_VERIFY_PER_EMAIL_PER_HOUR` | `20`        | Per-email budget on `/verify`.               |
+         * | `OTP_VERIFY_PER_IP_PER_HOUR` | `100`          | Per-client budget on code checks; `<= 0` disables. |
          * | `REDEEM_FAILED_PER_IP_PER_HOUR` | `10`        | Per-client budget on failed redeems; `<= 0` disables. |
          * | `STRIPE_MODE`          | `real`               | `fake` = the dev rail; **illegal when `DEV_MODE=false`**. |
          * | `PUBLIC_BASE_URL`      | `http://127.0.0.1:$PORT` | Origin the fake confirm page + self-webhook use. |
@@ -829,7 +868,11 @@ data class CommerceConfig(
          * [getenv] is injectable so the parsing is unit-testable.
          */
         fun fromEnv(getenv: (String) -> String? = System::getenv): CommerceConfig {
-            val devMode = getenv("DEV_MODE")?.toBooleanStrictOrNull() ?: true
+            // ⚠⚠ A value that is neither is refused: read as "unset" it meant dev mode, on a server whose operator had
+            // just tried to turn it off.
+            val devMode = getenv("DEV_MODE")?.trim()?.takeIf { it.isNotEmpty() }?.let { value ->
+                requireNotNull(value.lowercase().toBooleanStrictOrNull()) { "DEV_MODE must be true or false, not '$value'" }
+            } ?: true
             val seedB64 = getenv("ISSUER_SEED")?.takeIf { it.isNotBlank() }
             val issuerSeed = seedB64?.let { Base64.getDecoder().decode(it.trim()) }
                 ?: DEV_ISSUER_SEED
@@ -878,11 +921,13 @@ data class CommerceConfig(
                     ?: getenv("ACCOUNT_CLOSURE_RELAY_URL")?.takeIf { it.endsWith(CLOSURE_ROUTE) }
                         ?.let { it.removeSuffix(CLOSURE_ROUTE) + REALM_DELETE_ROUTE },
                 accountClosureContestedMint = getenv("ACCOUNT_CLOSURE_CONTESTED_MINT")?.toBooleanStrictOrNull() ?: false,
+                mailClosureUrl = getenv("MAIL_CLOSURE_URL")?.takeIf { it.isNotBlank() },
                 smtp = parseSmtp(
                     getenv,
                     ttlMinutes = getenv("OTP_TTL_MINUTES")?.toLongOrNull() ?: DEFAULT_OTP_TTL_MINUTES,
                 ),
                 googlePlay = GooglePlayConfig.fromEnv(getenv),
+                appleIap = AppleIapConfig.fromEnv(getenv),
                 otpSendPerIpPerHour = getenv("OTP_SEND_PER_IP_PER_HOUR")?.toIntOrNull()
                     ?: DEFAULT_OTP_SEND_PER_IP_PER_HOUR,
                 otpSendPerEmailPerHour = getenv("OTP_SEND_PER_EMAIL_PER_HOUR")?.toIntOrNull()
@@ -891,6 +936,8 @@ data class CommerceConfig(
                     ?: DEFAULT_OTP_SEND_GLOBAL_PER_DAY,
                 otpVerifyPerEmailPerHour = getenv("OTP_VERIFY_PER_EMAIL_PER_HOUR")?.toIntOrNull()
                     ?: DEFAULT_OTP_VERIFY_PER_EMAIL_PER_HOUR,
+                otpVerifyPerIpPerHour = getenv("OTP_VERIFY_PER_IP_PER_HOUR")?.toIntOrNull()
+                    ?: DEFAULT_OTP_VERIFY_PER_IP_PER_HOUR,
                 redeemFailedPerIpPerHour = getenv("REDEEM_FAILED_PER_IP_PER_HOUR")?.toIntOrNull()
                     ?: DEFAULT_REDEEM_FAILED_PER_IP_PER_HOUR,
                 signupLimitPerDay = signupLimit(getenv("SIGNUP_LIMIT_PER_DAY"), "SIGNUP_LIMIT_PER_DAY"),
@@ -1069,6 +1116,57 @@ data class GooglePlayConfig(
                 packageName = getenv("GOOGLE_PLAY_PACKAGE")?.takeIf { it.isNotBlank() } ?: DEFAULT_PACKAGE,
                 products = CommerceConfig.parsePriceIds(getenv("GOOGLE_PLAY_PRODUCTS")).ifEmpty { DEFAULT_PRODUCTS },
                 rtdnToken = getenv("GOOGLE_PLAY_RTDN_TOKEN")?.takeIf { it.isNotBlank() },
+            )
+        }
+    }
+}
+
+/**
+ * The Apple rail's settings (`commerce-store-link-out.md` P4). Present only when the In-App Purchase key is set;
+ * [CommerceConfig.validate] then requires its two ids.
+ *
+ * | Env var | Default | Meaning |
+ * |---|---|---|
+ * | `APPLE_IAP_PRIVATE_KEY` | _(unset)_ | the In-App Purchase key (`.p8`), raw PEM or base64 of it; unset = rail off |
+ * | `APPLE_IAP_KEY_ID` | _(unset)_ | that key's id |
+ * | `APPLE_IAP_ISSUER_ID` | _(unset)_ | the issuer id shown beside the keys in App Store Connect |
+ * | `APPLE_IAP_BUNDLE_ID` | `app.tenshu.control.ios` | the app that sells |
+ * | `APPLE_IAP_PRODUCTS` | `<our id>.monthly` for Basic and Premium | `appStoreProductId=productId,…` |
+ * | `APPLE_IAP_SANDBOX` | `review` | whose sandbox purchases are booked: `review` (the store-review accounts) or `all` |
+ */
+data class AppleIapConfig(
+    val privateKeyPem: String,
+    val keyId: String?,
+    val issuerId: String?,
+    val bundleId: String = DEFAULT_BUNDLE_ID,
+    val products: Map<String, String> = DEFAULT_PRODUCTS,
+    /** ⚠⚠ A sandbox purchase is free. True books them for every account: a test deployment only. */
+    val sandboxForAll: Boolean = false,
+) {
+    /** Redacted: the key must never reach a log. */
+    override fun toString(): String =
+        "AppleIapConfig(keyId=$keyId, bundleId=$bundleId, products=$products, sandboxForAll=$sandboxForAll)"
+
+    companion object {
+        const val DEFAULT_BUNDLE_ID = "app.tenshu.control.ios"
+
+        /** ⚠ Apple's ids are not ours: a product id is permanent there, and these are the ones created (P0). */
+        val DEFAULT_PRODUCTS = mapOf(
+            "${ProductCatalog.BASIC}.monthly" to ProductCatalog.BASIC,
+            "${ProductCatalog.PREMIUM}.monthly" to ProductCatalog.PREMIUM,
+        )
+
+        fun fromEnv(getenv: (String) -> String?): AppleIapConfig? {
+            val raw = getenv("APPLE_IAP_PRIVATE_KEY")?.trim()?.takeIf { it.isNotBlank() } ?: return null
+            // Base64 is accepted because the key is multi-line PEM and a `deploy.env` line is not.
+            val pem = if (raw.startsWith("-----")) raw else String(java.util.Base64.getMimeDecoder().decode(raw))
+            return AppleIapConfig(
+                privateKeyPem = pem,
+                keyId = getenv("APPLE_IAP_KEY_ID")?.takeIf { it.isNotBlank() },
+                issuerId = getenv("APPLE_IAP_ISSUER_ID")?.takeIf { it.isNotBlank() },
+                bundleId = getenv("APPLE_IAP_BUNDLE_ID")?.takeIf { it.isNotBlank() } ?: DEFAULT_BUNDLE_ID,
+                products = CommerceConfig.parsePriceIds(getenv("APPLE_IAP_PRODUCTS")).ifEmpty { DEFAULT_PRODUCTS },
+                sandboxForAll = getenv("APPLE_IAP_SANDBOX")?.trim()?.lowercase() == "all",
             )
         }
     }

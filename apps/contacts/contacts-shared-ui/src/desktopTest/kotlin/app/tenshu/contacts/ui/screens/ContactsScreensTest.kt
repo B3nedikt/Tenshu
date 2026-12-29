@@ -1,5 +1,8 @@
 package app.tenshu.contacts.ui.screens
 
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -242,6 +245,9 @@ class ContactsScreensTest {
         // contact is not the same act as vouching for their key (A24).
         onNodeWithText("418902", useUnmergedTree = true).assertIsDisplayed()
         check(!vm.uiState.value.sasConfirmed) { "the SAS check must start unticked" }
+        // One checkbox, named by its sentence: tapping the words ticks it, as tapping the box does.
+        onNode(isToggleable() and hasText("The codes match")).assertIsOff().performClick()
+        check(vm.uiState.value.sasConfirmed) { "ticking the named row must confirm the code" }
     }
 
     @Test

@@ -10,6 +10,8 @@
 Description=Tenshu Hub (headless Tenshu proxy)
 Wants=network-online.target
 After=network-online.target
+# The encrypted data disk (hub-pi-deploy.md §2.1). Without it the hub would start empty on the card underneath.
+RequiresMountsFor=/var/lib/tenshu-hub
 
 [Service]
 Type=simple
@@ -31,6 +33,8 @@ NoNewPrivileges=true
 ProtectSystem=full
 ProtectHome=true
 ReadWritePaths=/var/lib/tenshu-hub
+# The hub writes the realm key and its database with the process umask: without this, readable by every user of the box.
+UMask=0077
 
 [Install]
 WantedBy=multi-user.target

@@ -1,5 +1,6 @@
 package app.tenshu.calendar.ui
 
+import app.tenshu.calendar.data.CalendarHeldException
 import app.tenshu.error.ErrorCopyKey
 import app.tenshu.error.errorCopyKey
 import org.tenshu.core.TenshuException
@@ -8,8 +9,8 @@ import org.tenshu.core.TenshuException
  * Why a Calendar screen could not do what was asked, as a value rather than words.
  *
  * ⚠ Words are the renderer's: the Compose shell reads `calendar_problem_*` from its string
- * resources, so a German launch says it in German. [english] is the SwiftUI shell's text, kept as
- * the `errorMessage` / `draftError` / `SubscribeDraft.error` it always read.
+ * resources, so a German launch says it in German. [english] is the SwiftUI shell's text, which
+ * `CalendarSurface.problemText` completes with a typed error's sentence.
  *
  * ⚠⚠ Never an error's own message (`docs/agent.md` *Errors: the proxy emits codes, the app writes
  * the copy*): a `TenshuException`'s `message` is its id and `TError.messageOrNull()` is
@@ -39,13 +40,19 @@ sealed interface CalendarProblem {
 
     companion object {
         /** [action] failed with [thrown]. */
-        fun failure(action: CalendarAction, thrown: Throwable): Failed =
-            Failed(action, (thrown as? TenshuException)?.error?.errorCopyKey())
+        fun failure(action: CalendarAction, thrown: Throwable): Failed = Failed(
+            action,
+            if (thrown is CalendarHeldException) {
+                ErrorCopyKey.SERVICE_HELD
+            } else {
+                (thrown as? TenshuException)?.error?.errorCopyKey()
+            },
+        )
     }
 }
 
 /** What was being done when a [CalendarProblem.Failed] happened. */
-enum class CalendarAction { LOAD_CALENDARS, SAVE, DELETE, SUBSCRIBE, UNSUBSCRIBE, STOP_SYNCING }
+enum class CalendarAction { LOAD_CALENDARS, SAVE, DELETE, SUBSCRIBE, UNSUBSCRIBE, REFRESH, STOP_SYNCING }
 
 /**
  * The SwiftUI shell's words for [this].
@@ -60,6 +67,7 @@ fun CalendarProblem.english(): String = when (this) {
         CalendarAction.DELETE -> "Could not delete"
         CalendarAction.SUBSCRIBE -> "Could not subscribe"
         CalendarAction.UNSUBSCRIBE -> "Could not unsubscribe"
+        CalendarAction.REFRESH -> "Could not refresh"
         CalendarAction.STOP_SYNCING -> "Could not stop syncing"
     }
     CalendarProblem.NameMissing -> "Give the calendar a name"

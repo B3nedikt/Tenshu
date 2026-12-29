@@ -37,7 +37,7 @@ import org.tenshu.core.common.util.DesktopViewModelStoreOwner
  *
  * Desktop has no Android `ViewModelStore` / `SavedState` infrastructure, so the
  * same shims as `:contacts-desktop` are provided manually before
- * `TenshuTheme { App(openTargets = GlobalContext.get().get<OpenTargetInbox>().targets) }`.
+ * `TenshuTheme { App(openTargets = GlobalContext.get().get<OpenTargetInbox>().unhandledTargets) }`.
  */
 fun main(args: Array<String>) {
     // ⚠⚠ First, and on this thread: it decides the window class on Linux (LinuxWindowClass).
@@ -88,7 +88,13 @@ fun main(args: Array<String>) {
             ) {
                 TenshuTheme {
                     UpgradedAppNotice(onExit = ::exitApplication) {
-                        App(openedIcsFiles = documentOpens.files)
+                        // ⚠⚠ The whole receiving half (`control-cross-app-open.md` §5n). ⚠ Not `targets`:
+                        // App's collector restarts whenever a Control wall lifts, and a replayed target
+                        // would replace the back stack it kept across the wall.
+                        App(
+                            openedIcsFiles = documentOpens.files,
+                            openTargets = GlobalContext.get().get<OpenTargetInbox>().unhandledTargets,
+                        )
                     }
                 }
             }

@@ -174,7 +174,7 @@ The first paragraph describes the hazard as it was; this is what stands now.
 | **PIO-D2** | Every decision goes into tested `commonMain`; Swift renders and calls Apple APIs. When a PR needs a new judgement in Swift, move it down first. | Nothing iOS compiles in the cloud (CA-8a) |
 | **PIO-D3** | Navigation: `AdaptiveAppShell` with **Library · Collections · Search** tabs; Settings is a toolbar sheet from Library, the way Apple's Photos puts account/settings behind a button, not a tab. Trash and Duplicates open from Collections › Utilities (Apple's placement), and also from Settings. | Look of Apple Photos + our shell (sidebar ≥ 1100 pt on iPad for free) |
 | **PIO-D4** | Posture is the **wall** (`ConnectToControlView`), not the banner. A photo library has nothing legible without data, and "no photos" for an unreachable proxy tells the user their library is gone (`photos-app.md` §10.3). The storage banner stays. | ADR 0022 §Decision 4; Android's wall |
-| **PIO-D5** | The backup **drain stays in Drive** on iOS, as on Android. Photos' Settings writes the same selection rows and shows status. | Two route-1 processes draining one PhotoKit cursor into one replica = double uploads |
+| **PIO-D5** | The backup **drain stays in Drive** on iOS, as on Android. Photos' Settings writes the same selection rows and shows status. | Two route-1 processes draining one PhotoKit cursor into one replica = double uploads. ⚠ [`photos-ios-standalone-library.md`](photos-ios-standalone-library.md) amends this to one drainer per phone, Drive when installed, otherwise Photos. The lease that makes it one is built (§6.4, §6.8 there); Photos' own drain is not yet |
 | **PIO-D6** | The newcomer takes the prefix: every clashing top-level Photos name gets `@ObjCName("Photos…")`, found by a script, not by eye. | Parity doc D12 |
 | **PIO-D7** | The feed uses a **placeholder-aware** presenter mode in `:core-paging`, tested on the JVM. Drive's mode stays as it is. | §1.3 |
 | **PIO-D8** | Hero and tile bytes are decoded Swift-side with ImageIO downsampling (`kCGImageSourceThumbnailMaxPixelSize`) and cached per path in an `NSCache`; the VM never holds bytes. | `photos-app.md` §10.2, §21.3 |
@@ -2148,6 +2148,8 @@ item calls `refresh()` as before. The same rule would be right there — every t
 walk in Control — but their Collections view model is created at the app level and their
 feed's observer is IPC; nobody has checked that the reload hook and the five streams hold up over
 Binder, so it is not switched on by reading the code.
+⚠ What they do have since 2026-12-21 is weaker and cheaper: an OPEN tab follows
+`PhotosRepository.libraryChanges()` (`photos-app.md` §36, the amendment of that date).
 
 **The guards:**
 
@@ -2215,7 +2217,8 @@ backend does not tag), so nothing the watch observes moved.
   - ⚠⚠ **Resolving the runner is itself one emission**, never a silent baseline: the view model's
     first refresh starts before the off-main lookup returns, so a pass ending in that window would
     sit inside the baseline, and later passes over the rows it wrote move nothing — People stale on
-    every clean return. Cost: one extra walk per Collections construction (and per rebuild).
+    every clean return. Cost: one extra refresh per Collections construction (and per rebuild), without a
+    walk (§8.22.4).
     `aPassThatEndedBeforeTheRunnerResolvedIsStillWalkedFor`.
   ⚠ The tab redraws when a pass ENDS, not during it: a first index of hours shows its People at the end.
 - Android/desktop pass `null`: no watch there, every return walks.
@@ -2235,6 +2238,35 @@ backend does not tag), so nothing the watch observes moved.
   `embedFailed`/`rejected` are the vector half's only (`aLatchedFaceDetectorBesideAWorkingEmbedderIsTheFaceHalfsFailure`,
   each of the three guards seen red).
 ⚠ **Not verified on the phone yet** — owed to the next device pass (`ios-face-grouping.md` §17.6).
+
+#### 8.22.4 The covers blanked on every return, and a pass walked the library (2026-12-20)
+
+**Reported on the iPhone:** switching between Library and Collections loads "super slow, like a second
+or so". Measured there with `-photosTabSwitch` over the real library (the probe needs no fixture):
+main-thread CPU 25–90 ms a switch, worst frame 99 ms. **Not the main thread** — content arriving late:
+
+1. **Every cover was dropped and fetched again on every return.** `.task(id:)` runs again each time the
+   tab appears, `CoverImageView` set its image to `nil` first, and it had no cache: 40–90 ms of grey on
+   a quiet store, 155–230 ms beside a walk, whose lock those reads wait for.
+2. **The walk is 1.5–2.8 s**, and one was owed for every index pass (§8.22.3's `indexChanges`), although
+   a pass writes templates and touches no file.
+
+**The rules:** a cover already drawn stays until its photograph changes, and covers share the grid
+tiles' memory cache (`TileImageLoader`, same key), asked while drawing. A face crop stays until its
+photograph or region changes. ⚠⚠ A **stand-in** (a smaller thumbnail while the size asked for cannot
+be fetched) is drawn and asked for again, never kept as the answer, or an offline visit would leave a
+cover blurred until a relaunch. A refresh owed to a pass alone reads People, pets and the other small
+reads again **against the library the last walk read** (`CollectionsViewModel.keptLibraryIfCurrent`):
+⚠⚠ only while the watch vouches for it at the revision that walk began at, and this app has edited
+nothing since. An edit, a sync, *Try Again*, a realm change and a failed walk all still walk.
+The log line now says which and why: `Collections -> why=index pass library=kept reads=…`.
+
+⚠ A probe that relaunches Photos while a model is being loaded counts as an interrupted load, and two
+of those stop the loading (`PreflightPolicy.INTERRUPTED_LOADS_FOR_UNSUITABLE`): let *Settings → Models*
+settle before running one on a phone somebody uses.
+
+**The guards:** `CollectionsWalksOnlyWhenChangedTest` (the `aPass…` cases count walks and People reads
+apart; `aPassBesideAnEditOrASyncStillWalks`, `afterAWalkThatFailedAPassWalks`).
 
 ### 8.23 People name suggestions on the person page (IN-6 F6c-s, 2026-11-11)
 

@@ -4,6 +4,7 @@ import org.tenshu.core.common.proxy.BridgeException
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
+import java.nio.channels.SeekableByteChannel
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.Path
@@ -121,6 +122,15 @@ internal class FileProviderStaging(
             throw BridgeException("invalid_request", "nothing is staged as '$name'")
         }
         return Files.newInputStream(entry, LinkOption.NOFOLLOW_LINKS)
+    }
+
+    /** [openUpload] for reading by position: the same entry, by the same not-followed rule. */
+    fun openUploadChannel(name: String): SeekableByteChannel {
+        val entry = entry(name)
+        if (attributes(entry)?.isRegularFile != true) {
+            throw BridgeException("invalid_request", "nothing is staged as '$name'")
+        }
+        return Files.newByteChannel(entry, setOf(StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS))
     }
 
     /** The size of the staged upload [name], by the same not-followed rule as [openUpload]. */

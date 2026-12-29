@@ -53,20 +53,18 @@ class RelayEntitlementVerifier(
     private val credentialIssuance: CredentialIssuanceRecorder? = null,
 ) {
     /**
-     * Note whose account a verified token belongs to, for a later closure (T-CB-15), and when it was issued (§7.4).
-     * ⚠ The caller has checked that the token names [ownerId] (or no owner).
+     * Note whose account a verified token belongs to, for a later closure (T-CB-15), and when it was issued (§7.4), on a
+     * write and on `GET /sync/usage`. ⚠⚠ Always both: an issue time holds every older closure of the realm, and the
+     * witness is what lets that newer account's own closure erase it later. Recording the time alone would keep a realm
+     * whose accounts are all closed. ⚠ The caller has checked that the token names [ownerId] (or no owner).
      */
     fun observeAccountWitness(call: ApplicationCall, ownerId: String, claims: EntitlementTokenClaims) {
         accountWitnesses?.observe(ownerId, call.authenticatedDeviceId, claims)
         observeTokenIssuance(call, ownerId, claims)
     }
 
-    /**
-     * Only [observeAccountWitness]'s §7.4 half, for `GET /sync/usage`: a read is no evidence of whose account writes
-     * here, but it is of a credential issued to this realm's devices. ⚠⚠ Only a token that names [ownerId]: a blinded
-     * one says nothing about whose account is in use here.
-     */
-    fun observeTokenIssuance(call: ApplicationCall, ownerId: String, claims: EntitlementTokenClaims) {
+    /** ⚠⚠ Only a token that names [ownerId]: a blinded one says nothing about whose account is in use here. */
+    private fun observeTokenIssuance(call: ApplicationCall, ownerId: String, claims: EntitlementTokenClaims) {
         if (claims.ownerId != ownerId) return
         credentialIssuance?.observe(ownerId, call.authenticatedDeviceId, claims.issuedAtSec * 1_000)
     }

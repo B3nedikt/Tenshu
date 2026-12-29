@@ -6,11 +6,15 @@
 // The flow is deliberately short (`docs/proposals/onboarding-low-friction.md`
 // §8.1, web onboarding pass of 2026-11-18):
 //
-//   new account:  chooser → generate → commit → passkey → get the apps
-//                 → plan → /control/services/<choice>
-//   try-mode:     chooser → generate → commit → passkey → get the apps
+//   new account:  chooser → generate → commit → passkey → plan
+//                 → /control/services/<choice> → /add-device
+//   try-mode:     chooser → generate → commit → passkey
 //                 → overview (TryModeBanner nags to convert)
 //   joiner:       chooser → pairing → passkey → overview
+//
+// ⚠ The native apps are offered only after the plan is active, by the
+// add-a-device wizard (`addDevice/AddDevicePage.tsx`): a device paired into a
+// realm without a plan syncs nothing.
 //
 // No step asks for a device name: the browser is named for what it is
 // ("Chrome on macOS", `lib/deviceName.ts`). The recovery phrase is generated
@@ -39,7 +43,6 @@ import {
 } from './screens/PairingScreens'
 import {
   CompletingSessionScreen,
-  GetAppsScreen,
   PasskeySetupScreen,
   PlanScreen,
 } from './screens/TailScreens'
@@ -78,17 +81,16 @@ type Step =
   // the QR; the responder acted.
   | { readonly kind: 'pairing.offerTerminal'; readonly status: OfferTerminalStatus }
   // Shared tail. `intent` is set on the new-user path; it stays undefined for
-  // the joiner path, which already has the apps and an account.
+  // the joiner path, which already has an account.
   | { readonly kind: 'tail.passkey'; readonly isNewUser: boolean; readonly intent?: NewUserIntent }
-  | { readonly kind: 'tail.getApps'; readonly intent: NewUserIntent }
   | { readonly kind: 'tail.plan' }
   | { readonly kind: 'tail.completing'; readonly destination: string }
 
-// A joiner already has the apps and an account, so it goes straight in.
+// Only a new account picks a plan: a joiner has one, and try-mode wants none.
 function afterPasskey(intent: NewUserIntent | undefined): Step {
-  return intent === undefined
-    ? { kind: 'tail.completing', destination: OVERVIEW_PATH }
-    : { kind: 'tail.getApps', intent }
+  return intent === 'signup'
+    ? { kind: 'tail.plan' }
+    : { kind: 'tail.completing', destination: OVERVIEW_PATH }
 }
 
 export function OnboardingFlow() {
@@ -210,17 +212,6 @@ export function OnboardingFlow() {
           isFirstEncounter={step.isNewUser}
           onContinue={() => setStep(afterPasskey(step.intent))}
           onSkip={() => setStep(afterPasskey(step.intent))}
-        />
-      )}
-      {step.kind === 'tail.getApps' && (
-        <GetAppsScreen
-          onContinue={() =>
-            setStep(
-              step.intent === 'signup'
-                ? { kind: 'tail.plan' }
-                : { kind: 'tail.completing', destination: OVERVIEW_PATH },
-            )
-          }
         />
       )}
       {step.kind === 'tail.plan' && (

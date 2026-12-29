@@ -4,6 +4,7 @@
 <resources>
     <string name="basemap_offline_attribution">Platzhalterkarte</string>
     <string name="basemap_not_available">Karte nicht verfügbar</string>
+    <string name="basemap_loading">Karte wird geladen…</string>
     <string name="basemap_osm_attribution">© OpenStreetMap-Mitwirkende</string>
     <string name="basemap_apple_attribution">© Apple Karten · Rechtliches</string>
     <string name="basemap_apple_setting_title">Apple Karten verwenden</string>
@@ -18,4 +19,8 @@
     <string name="map_choice_apple_body">Apple sieht, welche Orte, Fahrten und Trainings du öffnest und wann. Braucht eine Verbindung.</string>
     <string name="map_choice_footer">Du kannst das jederzeit in den Einstellungen ändern. Das gilt nur für diese App.</string>
     <string name="map_choice_later">Später entscheiden</string>
+    <!-- Photo places map (photos-places-map.md PM-1): the one circle on the current photo, and the
+         edge marker that points at it when it is off the map. A tap on the edge marker pans there. -->
+    <string name="photo_map_current_photo">Das aktuelle Foto</string>
+    <string name="photo_map_pan_to_photo">Das aktuelle Foto liegt außerhalb der Karte. Anzeigen</string>
 </resources>

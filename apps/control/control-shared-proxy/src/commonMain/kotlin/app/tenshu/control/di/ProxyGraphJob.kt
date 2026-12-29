@@ -79,6 +79,7 @@ class ProxyGraphJob {
         const val SCHEMA_ANNOUNCER = "schemaAnnouncer"
         const val HOST_PAIRING_MONITOR = "hostPairingMonitor"
         const val PENDING_REQUESTS = "pendingRequests"
+        const val FEATURE_SETUP = "featureSetup"
 
         /**
          * iOS Control's own pending-requests feed (`ControlSurface.installRealRuntime`): not a

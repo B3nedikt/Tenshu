@@ -4,6 +4,7 @@ import org.tenshu.core.Composite
 import org.tenshu.core.Data
 import org.tenshu.core.NotFoundError
 import org.tenshu.core.TBoolean
+import org.tenshu.core.TResult
 import org.tenshu.core.TenshuException
 import org.tenshu.core.TString
 import org.tenshu.core.common.proxy.SessionContext
@@ -23,17 +24,18 @@ import org.tenshu.sync.common.ShareRelayClient
  *
  * **End-to-end (P1b):**
  *  1. Resolves the local [Share] entity by `shareId`.
- *  2. Flips `revoked = true` and re-saves — the entity is `Syncable(Eager)`,
+ *  2. `DELETE /share/{shareId}` on the relay (JWT-scoped to `ownerId`) so the
+ *     recipient-side 410 fires. ⚠⚠ **Before** the local flip, and a failure
+ *     fails the op: the relay is what serves the link, so a row marked revoked
+ *     while the relay still serves the file tells the user it is private when
+ *     it is not — and no screen offers a revoked row for revoking again.
+ *     Repeating a DELETE is safe, so a lost answer costs only a second try.
+ *  3. Flips `revoked = true` and re-saves — the entity is `Syncable(Eager)`,
  *     so the revocation replicates to every other realm device on the next
- *     drain. Each peer's *My shares* list filters revoked rows out. This is
- *     the **local source of truth**: the UI hides the share immediately,
- *     before any relay round-trip.
- *  3. `DELETE /share/{shareId}` on the relay (JWT-scoped to `ownerId`) so the
- *     recipient-side 410 fires. The relay call is best-effort: the local flip
- *     already succeeded, so a transient relay failure does not fail the op
- *     (the chunks age out via the relay's revoked/orphan GC regardless, and a
- *     later re-revoke re-issues the DELETE). [shareRelayClient] is `null` in
- *     local-only mode (test harnesses / pre-sync proxies) — step 3 is skipped.
+ *     drain, and each peer's *My shares* list filters revoked rows out.
+ *
+ * ⚠⚠ [shareRelayClient] is `null` only in test harnesses: without it step 2 is
+ * skipped and the link keeps working.
  */
 internal class RevokeShareLinkImplementation(
     private val shareRelayClient: ShareRelayClient? = null,
@@ -65,6 +67,9 @@ internal class RevokeShareLinkImplementation(
             )
         }
 
+        val deleted = shareRelayClient?.deleteShare(shareId)
+        if (deleted is TResult.Failure) throw TenshuException(deleted.error)
+
         // The DB returns either a typed `Entity<Share>` (saveData-roundtrip)
         // or a `Composite` (DTO roundtrip). Both expose the same field accessors
         // via `getField`/`getFieldValue`; we read through whichever shape
@@ -83,12 +88,6 @@ internal class RevokeShareLinkImplementation(
             )
         )
         sessionContext.saveData(revoked)
-
-        // Propagate to the relay so the recipient-side 410 fires. Best-effort:
-        // the local Eager flip is the source of truth, so a relay failure here
-        // is swallowed (the revoked record/chunks age out via the relay GC and
-        // a later re-revoke re-issues the DELETE).
-        shareRelayClient?.deleteShare(shareId)
 
         return null as T
     }

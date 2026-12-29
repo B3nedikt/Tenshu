@@ -17,7 +17,7 @@ kotlin {
 
     android {
         namespace = "app.tenshu.home.shared"
-        compileSdk = 37
+        compileSdk { version = release(37) { minorApiLevel = 2 } }
         minSdk = 24
         androidResources {
             enable = true
@@ -69,6 +69,8 @@ kotlin {
 
                 implementation(libs.koinMultiplatform)
                 implementation(libs.koinComposeViewmodel)
+                // `viewModel { }` for the retained nav state (`navigation/*NavState.kt`).
+                implementation(libs.lifecycle.viewmodel.compose)
                 implementation(libs.lifecycle.runtime.compose)
                 implementation(libs.kotlinx.coroutines)
                 implementation(libs.kotlinx.datetime)

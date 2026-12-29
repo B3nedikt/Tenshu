@@ -31,7 +31,7 @@ import app.tenshu.drive.data.NoopSyncRulesPreferences
 import app.tenshu.drive.data.OfflinePreferences
 import app.tenshu.drive.data.RepositoryError
 import app.tenshu.drive.data.RepositoryResult
-import app.tenshu.drive.data.StreamingContentHandle
+import org.tenshu.sync.StreamingContentHandle
 import app.tenshu.drive.data.SyncRulesPreferences
 import app.tenshu.drive.data.UploadProgress
 import app.tenshu.drive.ui.common.addfileactions.AddFileActionsViewModel
@@ -192,7 +192,7 @@ class FilesScreenTest {
             ): RepositoryResult<List<app.tenshu.drive.data.SharedFolderEntry>> =
                 error("browseSharedFolder not used in this test")
 
-            override suspend fun openSharedFileStream(realmId: String, fileId: String): RepositoryResult<app.tenshu.drive.data.StreamingContentHandle> =
+            override suspend fun openSharedFileStream(realmId: String, fileId: String): RepositoryResult<org.tenshu.sync.StreamingContentHandle> =
                 error("openSharedFileStream not used in this test")
 
             override suspend fun sharedWithMe(): RepositoryResult<List<app.tenshu.drive.data.InboundSharedRealm>> =

@@ -5,6 +5,7 @@ import org.tenshu.core.common.proxy.FileDatabase
 import org.tenshu.core.common.proxy.SessionContext
 import org.tenshu.mail.MailAttachment
 import org.tenshu.mail.MailMessage
+import org.tenshu.mail.MailSecurity
 import org.tenshu.mail.MailMessageValues
 import org.tenshu.mail.common.importedMailContentId
 import org.tenshu.mail.contentId
@@ -83,14 +84,16 @@ internal suspend fun SessionContext.rereadImportedMail(
 }
 
 /** What reading one message again came to: source bytes read, and whether it is settled. */
-private class Outcome(val spent: Long, val finished: Boolean = true)
+internal class Outcome(val spent: Long, val finished: Boolean = true)
 
 /** Reads [messageId] again if it is due, or finishes a reading an earlier run wrote. */
-private suspend fun SessionContext.rereadOne(
+internal suspend fun SessionContext.rereadOne(
     messageId: String,
     rows: List<MailAttachment>,
     version: Int,
     components: MailProxyComponents,
+    /** Whether its `sentAt` is the same on every device although the file does not say it: a delivered one has the edge's. */
+    isDatedAlike: Boolean = false,
 ): Outcome {
     val store = components.attachments ?: return Outcome(0)
     val message = mailMessageById(messageId) ?: return Outcome(0)
@@ -110,9 +113,11 @@ private suspend fun SessionContext.rereadOne(
     // future-dated, its `sentAt` is the import's clock, which differs between devices, and the
     // merge orders content by `sentAt` before the reader's version: an older reading could win
     // back over this one after its rows were removed.
-    if (mime.dateEpochMs != current.sentAtEpochMs) return Outcome(spent)
+    if (mime.dateEpochMs != current.sentAtEpochMs && !isDatedAlike) return Outcome(spent)
     val reading = ImportedReading.of(mime, raw.size.toLong(), messageId, version) ?: return Outcome(spent)
-    val next = reading.applyTo(current)
+    val read = reading.applyTo(current)
+    // ⚠⚠ A DMARC pass holds for the sender it was stored with, and the row does not say for which domain.
+    val next = if (read.shownSender == current.shownSender) read else read.copy(security = MailSecurity.withoutDmarcPass(read.security))
     val pieces = rows.filter { !it.isSource && it.contentId.get() == current.contentId }
     if (readsTheSame(current, next, pieces, reading, store.fileDatabase)) return Outcome(spent)
 

@@ -110,6 +110,7 @@ class ForgetThisDeviceRetirementWaitTest {
         relayRefusesThisDevice: () -> Boolean = { false },
     ): String {
         val impl = ForgetThisDeviceImplementation(
+            whileSyncIsQuiet = { it() },
             syncManager = syncManager,
             revokeDevice = { onStripFailed -> FakeRevoke(onStripFailed, stripFails, queueTombstone) },
             relayRefusesThisDevice = relayRefusesThisDevice,
@@ -119,6 +120,7 @@ class ForgetThisDeviceRetirementWaitTest {
                 clock.now += 150L
                 clock.now
             },
+            discardHeldWork = { 0 },
         )
         val outcome = impl.execute<TString>(
             sessionContext = testProxy.sessionContext,

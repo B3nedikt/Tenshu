@@ -43,6 +43,12 @@ import org.tenshu.inference.InferenceCapability
 import org.tenshu.inference.ModelProvenance
 import org.tenshu.inference.SemanticSearchUnavailable
 import org.tenshu.inference.client.inferenceService
+import org.tenshu.inference.filesContaining
+import org.tenshu.file.client.fileService
+import org.tenshu.core.file.system.uploadFile
+import platform.UIKit.drawAtPoint
+import kotlinx.cinterop.addressOf
+import kotlinx.cinterop.usePinned
 import org.tenshu.inference.faceGroups
 import org.tenshu.inference.photosLike
 import org.tenshu.core.collection.list.toList
@@ -643,7 +649,9 @@ class PhotosOwnedInferenceStoresTest {
         // place with nothing to write a vector.
         val photos = photos(temp("photos-inference"))
         assertTrue(photos.koin.get<InferenceBackendRegistry>().available.isEmpty())
-        assertNull(photos.koin.getOrNull<IndexingConditions>(named("indexingConditions")))
+        // ⚠ A bar IS bound, for the document pass (`photos-ios-text-search.md` PTS-D4): the words in
+        // photos need no model. The image pass it would also admit has no backend to run.
+        assertNotNull(photos.koin.getOrNull<IndexingConditions>(named("indexingConditions")))
         assertNull(photos.koin.getOrNull<Set<String>>(named("supportedModelRuntimes")))
     }
 
@@ -1154,5 +1162,217 @@ class PhotosOwnedInferenceStoresTest {
         val relaunched = photos(root)
         assertTrue(PhotosLocalRuntime.checkInferenceStores(relaunched))
         assertEquals(0, relaunched.vectors())
+    }
+
+    // ─── Photos: the words in its photos (`photos-ios-text-search.md`) ──────────────────────────
+
+    /** `width × height`, black [line] on white, as a PNG: something Vision can read. */
+    private fun photoSaying(line: String, width: Int = 1200, height: Int = 300): ByteArray {
+        val format = platform.UIKit.UIGraphicsImageRendererFormat().apply {
+            scale = 1.0
+            opaque = true
+        }
+        val renderer = platform.UIKit.UIGraphicsImageRenderer(size = platform.CoreGraphics.CGSizeMake(width.toDouble(), height.toDouble()), format = format)
+        val image = renderer.imageWithActions { _ ->
+            platform.UIKit.UIColor.whiteColor.setFill()
+            platform.UIKit.UIRectFill(platform.CoreGraphics.CGRectMake(0.0, 0.0, width.toDouble(), height.toDouble()))
+            NSString.create(string = line).drawAtPoint(
+                platform.CoreGraphics.CGPointMake(40.0, 100.0),
+                withAttributes = mapOf<Any?, Any?>(platform.UIKit.NSFontAttributeName to platform.UIKit.UIFont.systemFontOfSize(64.0)),
+            )
+        }
+        val data = platform.UIKit.UIImagePNGRepresentation(image)!!
+        return ByteArray(data.length.toInt()).also { out ->
+            out.usePinned { platform.posix.memcpy(it.addressOf(0), data.bytes, data.length) }
+        }
+    }
+
+    /** Both halves of [capability] on, for this realm and this graph's device. */
+    private fun PhotosLocalRuntime.Assembly.consent(capability: InferenceCapability) {
+        val context = context()
+        val device = koin.get<org.tenshu.sync.common.SyncManager>().currentDeviceId
+        context.saveData(
+            Entity.create<RealmSetting>(
+                context = context.context,
+                composite = RealmSetting.create(context.context, capability.realmConsent.id, capability.realmConsent.adapter.toData(true, context.context)),
+            ),
+        )
+        context.saveData(
+            Entity.create<org.tenshu.preference.DeviceSetting>(
+                context = context.context,
+                composite = org.tenshu.preference.DeviceSetting.create(
+                    context.context, device, capability.deviceConsent.id, capability.deviceConsent.adapter.toData(true, context.context),
+                ),
+            ),
+        )
+    }
+
+    private suspend fun PhotosLocalRuntime.Assembly.putText(contentId: String, text: String) {
+        val index = koin.get<org.tenshu.inference.proxy.TextIndex>()
+        val generation = index.generation()
+        assertTrue(index.put(generation, contentId, org.tenshu.inference.proxy.ExtractorStamp("embeddedCaption", 1), text, "textLayer", false))
+        assertTrue(index.link(generation, "/$contentId.jpg", contentId))
+    }
+
+    private suspend fun PhotosLocalRuntime.Assembly.indexFinds(term: String): Boolean =
+        koin.get<org.tenshu.inference.proxy.TextIndex>().search(listOf(term), 10, 0, 160).isNotEmpty()
+
+    /**
+     * PTS-D1/D2: Photos holds its own index, in its own container under the tree a purge removes,
+     * walks photos only, and reads them with Vision alone; never the App Group, never a PDF.
+     */
+    @Test
+    fun photosHoldsItsOwnTextIndex_inItsContainer_forPhotosOnly() = runBlocking {
+        val root = temp("photos-text-index")
+        val photos = photos(root)
+        assertNotNull(photos.koin.getOrNull<org.tenshu.inference.proxy.TextIndex>(), "Photos binds no text index")
+        assertTrue(PhotosLocalRuntime.checkInferenceStores(photos))
+        photos.putText("c1", "marmalade receipt")
+
+        assertTrue(files.fileExistsAtPath("$root/inference/text-index.db"))
+        assertFalse(files.fileExistsAtPath("$sharedInference/text-index.db"), "Photos' index is in the App Group")
+        val scope = photos.koin.get<app.tenshu.control.di.DocumentWalkScope>()
+        for (name in listOf("IMG_0001.HEIC", "receipt.jpg", "screenshot.PNG")) assertTrue(scope.walks(name), name)
+        for (name in listOf("invoice.pdf", "notes.txt", "letter.docx")) assertFalse(scope.walks(name), name)
+        val readers = photos.koin.get<List<org.tenshu.file.proxy.TextExtractor>>(named(app.tenshu.control.di.PLATFORM_OCR_TEXT_EXTRACTORS))
+        assertTrue(readers.any { it.handles("receipt.jpg") }, "no image reader")
+        assertFalse(readers.any { it.handles("scan.pdf") }, "Photos reads scans")
+        // ⚠ The bar the pass reads: bound here, since this test host's build has no on-device AI.
+        assertNotNull(photos.koin.getOrNull<IndexingConditions>(named("indexingConditions")), "Photos' document pass has no bar")
+        // ⚠⚠ The search no longer answers `noIndex` in Photos' graph (it did before PTS).
+        val refusal = (photos.tenshuClient.inferenceService.filesContaining("marmalade", 10) as? TResult.Failure<*>)?.error
+        assertEquals(
+            org.tenshu.inference.ContentSearchUnavailable.Reasons.NO_CONSENT,
+            (refusal as? org.tenshu.inference.ContentSearchUnavailable)?.reason?.get(),
+            "with no consent: $refusal",
+        )
+    }
+
+    /** PTS-D3: the realm's words go with the realm, through the custody Photos' stores share. */
+    @Test
+    fun anotherRealm_clearsPhotosTextIndex_andASignOutErasesIt() = runBlocking {
+        val root = temp("photos-text-index-realm")
+        val photos = photos(root)
+        assertTrue(PhotosLocalRuntime.checkInferenceStores(photos))
+        photos.putText("c1", "marmalade receipt")
+        assertTrue(photos.indexFinds("marmalade"))
+
+        deviceOwner = "owner-b"
+        assertFalse(PhotosLocalRuntime.checkInferenceStores(photos), "a stale runtime still serves")
+        assertFalse(photos.indexFinds("marmalade"), "another realm's photo words answered")
+
+        // A sign-out with no graph (found at launch): the index by path, with the other stores.
+        deviceOwner = "owner-a"
+        val again = photos(root)
+        assertTrue(PhotosLocalRuntime.checkInferenceStores(again))
+        again.putText("c2", "apricot receipt")
+        (again.koin.get<org.tenshu.inference.proxy.TextIndex>() as? org.tenshu.inference.proxy.fts.Fts5TextIndex)?.close()
+        assertTrue(OwnedInferenceStores.relinquish(koin = null, root = root))
+        assertFalse(files.fileExistsAtPath("$root/inference/text-index.db"), "the index survived a sign-out with no graph")
+    }
+
+    /**
+     * ⚠⚠ PTS-D3, with a pass really running: a realm change a check finds stops Photos' document pass
+     * and waits for it before the index is cleared, so the pass leaves none of the old realm's words
+     * behind. The engine holds the pass inside its read until the check is already asking it to stop.
+     */
+    @Test
+    fun aRealmChange_stopsARunningDocumentPass_andItLeavesNoWords() = runBlocking {
+        val root = temp("photos-text-running-pass")
+        // 0: not reading, 1: inside the read. The read parks on [letGo] until the test signals it.
+        val reading = kotlin.concurrent.AtomicInt(0)
+        val letGo = platform.darwin.dispatch_semaphore_create(0)
+        val engine = object : org.tenshu.file.proxy.ios.IosPageOcr {
+            override val id = "held1"
+            override fun read(image: platform.CoreGraphics.CGImageRef): List<org.tenshu.file.proxy.OcrPiece> {
+                reading.compareAndSet(0, 1)
+                platform.darwin.dispatch_semaphore_wait(letGo, platform.darwin.DISPATCH_TIME_FOREVER)
+                return listOf(org.tenshu.file.proxy.OcrPiece("Marmalade 12.50", 0.9f, 10.0, 10.0, 600.0, 40.0))
+            }
+        }
+        val photos = PhotosLocalRuntime.assemble(
+            replicaDirectory = replica,
+            secureStorage = InMemorySecureStorageDelegate(),
+            handedOffMaterial = material("owner-a"),
+            relayBaseUrl = "http://127.0.0.1:1",
+            inferenceRoot = root,
+            deviceRealmOwner = { deviceOwner },
+            textOcr = { engine },
+        )
+        assertTrue(PhotosLocalRuntime.checkInferenceStores(photos))
+        photos.consent(InferenceCapability.TEXT_IN_DOCUMENTS)
+        photos.consent(InferenceCapability.TEXT_IN_IMAGES)
+        assertIs<TResult.Success<*>>(photos.tenshuClient.fileService.defaultFileSystem.uploadFile("/", "receipt.png", photoSaying("Marmalade 12.50")))
+        val runner = photos.koin.get<org.tenshu.inference.proxy.DocumentPassRunner>()
+
+        app.tenshu.control.di.PhotosOnDeviceAi.sceneChanged(koin = null, now = true)
+        try {
+            val context = photos.koin.get<ClientRegistry>().getSessionContext(photos.koin.get<String>(named("platformPackageName")))
+            assertEquals(org.tenshu.inference.proxy.DocumentPassStart.STARTED, runner.start(context))
+            withTimeout(30_000) { while (reading.value != 1) delay(20) }
+
+            deviceOwner = "owner-b"
+            val check = async(Dispatchers.Default) { PhotosLocalRuntime.checkInferenceStores(photos) }
+            // The check is now waiting for the pass it asked to stop; only then is the read let go.
+            delay(500)
+            platform.darwin.dispatch_semaphore_signal(letGo)
+            assertFalse(withTimeout(30_000) { check.await() }, "a stale runtime still serves")
+        } finally {
+            // A failed assertion above must not leave the pass parked.
+            platform.darwin.dispatch_semaphore_signal(letGo)
+            app.tenshu.control.di.PhotosOnDeviceAi.sceneChanged(koin = null, now = false)
+        }
+
+        assertFalse(runner.isRunning(), "the document pass outlived the realm change")
+        assertFalse(photos.indexFinds("marmalade"), "the stopped pass wrote the old realm's words into the cleared index")
+    }
+
+    /**
+     * ⭐ The whole of it through Photos' production graph: a photo whose pixels say a word is read by
+     * Photos' own pass and found by Photos' search by that word. ⚠ The engine is a stand-in: in the
+     * simulator's test runner Vision returns no observations (`IosImageOcrTest`). The app's own run
+     * with Vision is the harness probe (`PhotosTextProbe`, `photos-ios-text-search.md` §5.1).
+     */
+    @Test
+    fun aPhotoIsFoundByAWordInIt() = runBlocking {
+        val root = temp("photos-text-ocr")
+        val engine = object : org.tenshu.file.proxy.ios.IosPageOcr {
+            override val id = "fake1"
+            override fun read(image: platform.CoreGraphics.CGImageRef): List<org.tenshu.file.proxy.OcrPiece> =
+                listOf(org.tenshu.file.proxy.OcrPiece("Marmalade 12.50", 0.9f, 10.0, 10.0, 600.0, 40.0))
+        }
+        val photos = PhotosLocalRuntime.assemble(
+            replicaDirectory = replica,
+            secureStorage = InMemorySecureStorageDelegate(),
+            handedOffMaterial = material("owner-a"),
+            relayBaseUrl = "http://127.0.0.1:1",
+            inferenceRoot = root,
+            deviceRealmOwner = { deviceOwner },
+            textOcr = { engine },
+        )
+        assertTrue(PhotosLocalRuntime.checkInferenceStores(photos))
+        photos.consent(InferenceCapability.TEXT_IN_DOCUMENTS)
+        photos.consent(InferenceCapability.TEXT_IN_IMAGES)
+        val uploaded = photos.tenshuClient.fileService.defaultFileSystem.uploadFile("/", "receipt.png", photoSaying("Marmalade 12.50"))
+        assertIs<TResult.Success<*>>(uploaded, "upload: $uploaded")
+
+        // A press of *Index now*, in front: what the foreground start does, without its throttle.
+        app.tenshu.control.di.PhotosOnDeviceAi.sceneChanged(koin = null, now = true)
+        try {
+            val context = photos.koin.get<ClientRegistry>().getSessionContext(photos.koin.get<String>(named("platformPackageName")))
+            val walk = photos.koin.get<org.tenshu.inference.proxy.DocumentSource>().walk(context)
+            assertEquals(listOf("/receipt.png"), walk.documents.map { it.filePath })
+            val pass = photos.koin.get<org.tenshu.inference.proxy.DocumentIndexer>().index(context, walk, manual = true)
+            assertEquals(1, pass.indexed, pass.summaryLine())
+        } finally {
+            app.tenshu.control.di.PhotosOnDeviceAi.sceneChanged(koin = null, now = false)
+        }
+
+        val answer = photos.tenshuClient.inferenceService.filesContaining("marmalade", 10)
+        val hits = assertIs<TResult.Success<*>>(answer, "filesContaining: $answer").value
+            .let { it as org.tenshu.core.collection.list.TList<*> }.toList()
+            .filterIsInstance<org.tenshu.inference.FileTextMatch>()
+        assertEquals(listOf("/receipt.png"), hits.map { it.filePath.get() })
+        assertEquals(org.tenshu.inference.FileTextMatch.Sources.OCR, hits.single().source.get())
     }
 }

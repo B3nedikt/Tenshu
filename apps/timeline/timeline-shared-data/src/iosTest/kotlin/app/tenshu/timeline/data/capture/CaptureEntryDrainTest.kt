@@ -33,6 +33,18 @@ class CaptureEntryDrainTest {
     }
 
     @Test
+    fun theWorkBeforeTheQueueRunsEvenWhenEveryEntryIsRefused() = runBlocking {
+        // A refused entry (no protected time at launch) never runs its drain, and the task that
+        // asked for it is dropped. What restores the open stay must not go that way.
+        val work = Channel<suspend () -> Unit>(Channel.UNLIMITED)
+        val ran = ArrayList<String>()
+        work.trySend { ran += "queued" }
+        work.close()
+        drainInEntries(work, entry = { }, idleMs = 50, beforeFirst = { ran += "before" })
+        assertEquals(listOf("before"), ran)
+    }
+
+    @Test
     fun aTaskArrivingWithinTheIdleWindowJoinsTheEntryAndOneAfterItStartsAnother() = runBlocking {
         val work = Channel<suspend () -> Unit>(Channel.UNLIMITED)
         val ran = ArrayList<Int>()

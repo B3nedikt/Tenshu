@@ -8,8 +8,24 @@ import app.tenshu.mail.model.MailMessageDetail
 import app.tenshu.mail.model.MailMessageSummary
 import app.tenshu.mail.model.MailPerson
 import app.tenshu.mail.model.MailResult
+import app.tenshu.mail.model.AccountAnswer
+import app.tenshu.mail.model.MailAccountInfo
+import app.tenshu.mail.model.MailAccountSetup
+import app.tenshu.mail.model.MailSendingSetup
 import app.tenshu.mail.model.MailSearchEntry
+import androidx.paging.Pager
+import androidx.paging.PagingConfig
+import androidx.paging.PagingData
+import androidx.paging.PagingSource
+import androidx.paging.PagingState
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.flatMapLatest
+import app.tenshu.mail.model.MailConversation
+import app.tenshu.mail.model.MailThreads
+import app.tenshu.mail.model.MailIndexState
+import app.tenshu.mail.model.MailViewTotal
 import kotlinx.coroutines.flow.Flow
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
@@ -58,6 +74,58 @@ class FakeMailRepository(
 
     override fun messages(): Flow<List<MailMessageSummary>> = stored.map { all -> all.map { it.summary } }
 
+    /**
+     * The rows by the app's own rules, through a real `Pager` per change, as the real read does.
+     * ⚠ Not `PagingData.from(…)`: a static page reports no load state, so `LazyPagingItems` keeps
+     * its first `Loading` and an empty folder never reads as empty.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    override fun conversationsPaged(folder: String, label: String?, readContext: CoroutineContext): Flow<PagingData<MailConversation>> =
+        messages().flatMapLatest { all ->
+            val rows = if (label != null) MailThreads.labelConversations(all, label) else MailThreads.conversations(all, folder)
+            Pager(PagingConfig(pageSize = 20, initialLoadSize = 20, enablePlaceholders = false)) { ListSource(rows) }.flow
+        }
+
+    /** One list, paged by position. */
+    private class ListSource(private val rows: List<MailConversation>) : PagingSource<Int, MailConversation>() {
+        override suspend fun load(params: LoadParams<Int>): LoadResult<Int, MailConversation> {
+            val from = params.key ?: 0
+            val to = (from + params.loadSize).coerceAtMost(rows.size)
+            return LoadResult.Page(rows.subList(from, to), prevKey = null, nextKey = to.takeIf { it < rows.size })
+        }
+
+        override fun getRefreshKey(state: PagingState<Int, MailConversation>): Int? = null
+    }
+
+    /** The thread index's state: built unless a test says the build is under way or has stopped. */
+    val indexState = MutableStateFlow<MailIndexState?>(MailIndexState(generation = 1L, leaseUntilEpochMs = 0L))
+
+    override fun threadIndexState(): Flow<MailIndexState?> = indexState
+
+    /** What the thread index would count, worked out over every message. */
+    override fun viewTotals(): Flow<List<MailViewTotal>> = messages().map { all ->
+        val folders = all.map { it.folder }.distinct().map { folder ->
+            MailViewTotal(label = false, viewId = folder, unread = all.count { it.folder == folder && !it.read }, rows = MailThreads.conversations(all, folder).size)
+        }
+        val labels = all.flatMap { it.labels }.distinct().map { label ->
+            MailViewTotal(
+                label = true, viewId = label,
+                unread = MailActions.unreadInView(all, MailView.Label(label)).size,
+                rows = MailThreads.labelConversations(all, label).size,
+            )
+        }
+        (folders + labels).filter { it.rows > 0 }
+    }
+
+    override suspend fun threadMessages(threadId: String): List<MailMessageSummary>? =
+        stored.value.map { it.summary }.filter { it.threadId == threadId }.sortedBy { it.atEpochMs }
+
+    override suspend fun unreadInView(folder: String, label: String?): List<String>? =
+        MailActions.unreadInView(stored.value.map { it.summary }, label?.let(MailView::Label) ?: MailView.Folder(folder)).map { it.messageId }
+
+    override fun watchMessage(messageId: String): Flow<MailMessageSummary?> =
+        stored.map { all -> all.firstOrNull { it.summary.messageId == messageId }?.summary }
+
     override fun searchable(): Flow<List<MailSearchEntry>> = stored.map { all -> all.map { MailSearchEntry(it.summary, it.body) } }
 
     override fun thread(threadId: String): Flow<List<MailMessageDetail>> =
@@ -71,14 +139,17 @@ class FakeMailRepository(
 
     override suspend fun saveDraft(
         messageId: String,
-        recipientFingerprints: List<String>,
+        recipients: List<String>,
         subject: String,
         body: String,
         threadId: String?,
+        fromAccountId: String?,
+        replyToMessageId: String?,
     ): MailResult<Unit> {
+        draftsFrom[messageId] = fromAccountId
         val draft = message(
             id = messageId, thread = threadId ?: messageId, folder = MailFolder.DRAFTS, own = true, subject = subject, body = body,
-            recipients = recipientFingerprints.map { MailPerson(it, "", "") },
+            recipients = recipients.map { if ('@' in it) MailPerson("", it, "") else MailPerson(it, "", "") },
         )
         stored.update { all -> all.filterNot { it.summary.messageId == messageId } + draft }
         return MailResult.Success(Unit)
@@ -116,6 +187,32 @@ class FakeMailRepository(
         return true
     }
 
+    /** The addresses [registerAddress] registered; each call's address in [registerCalls]. */
+    val receiving = kotlinx.coroutines.flow.MutableStateFlow<Set<String>>(emptySet())
+    val registerCalls = mutableListOf<String>()
+    /** What [registerAddress] answers. */
+    var registration: app.tenshu.mail.model.AddressRegistration = app.tenshu.mail.model.AddressRegistration.REGISTERED
+    override fun receivingAddresses(): Flow<Set<String>> = receiving
+    override suspend fun registerAddress(address: String): app.tenshu.mail.model.AddressAnswer {
+        registerCalls += address
+        if (registration == app.tenshu.mail.model.AddressRegistration.REGISTERED) receiving.value = receiving.value + address.lowercase()
+        return app.tenshu.mail.model.AddressAnswer(registration, "meb@tenshu.me".takeIf { registration == app.tenshu.mail.model.AddressRegistration.LIMIT })
+    }
+
+    val releaseCalls = mutableListOf<String>()
+    /** How many times [rotateInboxKey] was called. */
+    var rotateCalls = 0
+    override suspend fun rotateInboxKey(): app.tenshu.mail.model.AddressRegistration {
+        rotateCalls++
+        return app.tenshu.mail.model.AddressRegistration.ROTATED
+    }
+
+    override suspend fun releaseAddress(address: String): app.tenshu.mail.model.AddressRegistration {
+        releaseCalls += address
+        receiving.value = receiving.value - address.lowercase()
+        return app.tenshu.mail.model.AddressRegistration.RELEASED
+    }
+
     override suspend fun importMessage(bytes: ByteArray, ownAddresses: Set<String>, gmailLabels: Boolean, thunderbirdFlags: Int?): MailResult<Boolean> {
         importedOwn += ownAddresses
         imported += bytes
@@ -148,7 +245,56 @@ class FakeMailRepository(
 
     override suspend fun attachmentData(attachmentId: String): MailResult<ByteArray?> = MailResult.Success(pieces[attachmentId])
 
-    override suspend fun sync() = MailResult.Success(MailSyncSummary(received = 0, delivered = 0, failed = 0, pending = 0, sendOutcome = "complete", collectOutcome = "complete"))
+    /** What [sync] answers. */
+    var syncSummary = MailSyncSummary(received = 0, delivered = 0, failed = 0, pending = 0, sendOutcome = "complete", collectOutcome = "complete")
+    override suspend fun sync() = MailResult.Success(syncSummary)
+
+    val storedAccounts = MutableStateFlow<List<MailAccountInfo>>(emptyList())
+
+    /** How [addAccount] answers; [AccountAnswer.ADDED] also lists the account. */
+    var accountAnswer: AccountAnswer = AccountAnswer.ADDED
+
+    /** What Control finds, by domain; and every address it was asked about. */
+    val discoveries = mutableMapOf<String, app.tenshu.mail.model.MailDiscovery>()
+    val discoveryAsks = mutableListOf<String>()
+
+    override suspend fun discoverServers(address: String): app.tenshu.mail.model.MailDiscovery? {
+        discoveryAsks += address
+        return discoveries[address.substringAfterLast('@').lowercase()]
+    }
+
+    /** Every [addAccount] asked for, with the password it was given. */
+    val accountAdds = mutableListOf<Pair<MailAccountSetup, String>>()
+
+    var mirrors = 0
+
+    override fun accounts(): Flow<List<MailAccountInfo>> = storedAccounts
+
+    override suspend fun addAccount(setup: MailAccountSetup, password: String): AccountAnswer {
+        accountAdds += setup to password
+        if (accountAnswer == AccountAnswer.ADDED) {
+            storedAccounts.update { it + MailAccountInfo("a${it.size}", setup.address, setup.host, setup.port, setup.security, setup.username, setup.sending) }
+        }
+        return accountAnswer
+    }
+
+    /** The account each saved draft goes from, by its id. */
+    val draftsFrom = mutableMapOf<String, String?>()
+
+    override suspend fun setAccountSending(accountId: String, sending: MailSendingSetup): AccountAnswer {
+        storedAccounts.update { all -> all.map { if (it.accountId == accountId) it.copy(sending = sending) else it } }
+        return AccountAnswer.ADDED
+    }
+
+    override suspend fun removeAccount(accountId: String): MailResult<Unit> {
+        storedAccounts.update { all -> all.filterNot { it.accountId == accountId } }
+        return MailResult.Success(Unit)
+    }
+
+    override suspend fun mirrorAccounts(): MailResult<Unit> {
+        mirrors++
+        return MailResult.Success(Unit)
+    }
 
     private fun change(ids: List<String>, change: (MailMessageSummary) -> MailMessageSummary): MailResult<Unit> {
         stored.update { all -> all.map { if (it.summary.messageId in ids) it.copy(summary = change(it.summary)) else it } }

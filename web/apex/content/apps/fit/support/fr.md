@@ -206,9 +206,10 @@ Fit affiche un avertissement sur Google Fit sous **Profile** → **Data sources*
 vos anciens entraînements Google Fit, importez un export Google Takeout.
 :::
 
-Téléchargez vos données Google Fit avec Google Takeout. Allez ensuite dans **Profile** → **Batch
-import** (Import groupé) → **Google Takeout**, touchez **Import again** (Importer à nouveau) et
-choisissez le fichier .zip. Vous pouvez aussi choisir un seul fichier d’entraînement .gpx ou .tcx.
+Téléchargez vos données Google Fit avec Google Takeout. Choisissez ensuite le fichier .zip : sur iPhone et
+iPad dans **Profile** → **Import a file** (Importer un fichier) → **Choose a file** (Choisir un
+fichier), sur Android dans **Profile** → **Batch import** (Import groupé) → **Google Takeout** →
+**Import again** (Importer à nouveau). Vous pouvez aussi choisir un seul fichier d’entraînement .gpx ou .tcx.
 
 ### Mon autre appareil n’affiche pas mes entraînements
 

@@ -51,6 +51,9 @@ struct CalendarMonthScreen: View {
         .navigationTitle(model.monthTitle)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            // ⚠ The title is kept for the back button of a pushed event, but not drawn: the grid's
+            // own header already names the month right beneath the bar, to VoiceOver too.
+            ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
             ToolbarItem(placement: .navigationBarTrailing) {
                 // ⚠ Present even when today is already visible. It is the standard affordance in
                 // every calendar app, and hiding it would make the toolbar shift as you scroll.

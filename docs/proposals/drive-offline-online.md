@@ -183,6 +183,86 @@ Enforcing a sync rule means moving bytes to match it. That work splits cleanly b
   **off** (`0` = unlimited) until its settings screen exists — a default-on limit
   with nowhere to see or change it is exactly the deferral's original objection.
 
+### 3.1. A copy another device replaced
+
+The bytes of a personal file live at its path, and a peer's overwrite changes only the row. `ReplacedCopies` therefore
+looks at the copy after every ingested `File` row and in the offline keeper's pass. When its whole-file hash is not the
+row's `ContentHash`, the copy goes, and the next read fetches the new content.
+
+- ⚠⚠ **Only once the relay has the new content.** A row is sent at once and its content when the sender has Wi-Fi, so until
+  then the old copy may be the last one anywhere. The check is repeated after 30 s, and then less and less often, up to
+  once an hour.
+- ⚠⚠ **What is kept offline is never removed**, by a rule or by the pin of a single file. The keeper fetches the new content over it in one step, so there is a
+  readable version at every moment. On a metered network that is the old one until there is Wi-Fi.
+- ⚠⚠ A copy still owed to the relay stays, and so does one that is being written or whose write was cut off
+  (`LocalFileWrites`, a mark on the disk). A finished download is held to the same rules
+  (`ExternalPropertyWriter.replacing`). On a Mac or a Windows PC that goes for the file, whichever of its names the upload
+  used (`FileDatabase.isSameFile`).
+- ⚠⚠ Versions before this one marked no write. A device's first pass over its copies therefore keeps, and marks, one whose
+  bytes are younger than its row: it may be an edit the app was killed in. Such a copy can also be a late download of the
+  old version, and is then served until the file has another version.
+- ⚠ Between the two versions, a file that is not kept offline cannot be opened without a network. The old version is not
+  shown instead.
+- ⚠ Two devices that replaced the same file apart: the later row wins, and the other device's own copy goes like any other
+  once its upload was sent or given up. The version is kept as a second file all the same (§3.1a).
+- ⚠ "The relay has it" means that every piece is there, not that they are right. Content that an older app sent under the
+  wrong id opens nowhere, and the copy of the version before it goes all the same when it is not kept offline.
+- A browser has no offline keeper, so there the first pass over old copies runs once at the start.
+
+### 3.1a. The version that lost: a conflict copy
+
+Two devices change one file without knowing of each other, for example both offline. Both send their row, the later one
+stays everywhere, and the other version would be gone. It is kept beside the file as `name (conflict, <device>).ext`, the
+name the Windows and Linux file managers give a conflict copy (numbered from the second on; without the device when its
+name is not known).
+
+- ⚠⚠ **Only the device whose edit stays can tell**, and it does not hold the other version's bytes. The other device
+  sees a newer row arrive, as after any edit made in knowledge of its own. Ingest reports a refused row to
+  `LostWriteObserver` when it is another device's, older than the last write made here and newer than anything taken in
+  for the row (`SyncProcessorLostWriteTest`). A device's own older rows come back from the relay and are not reported,
+  and neither is what a bystander refuses, which made no write of its own.
+- `ConflictCopies` notes the version on the disk and saves one row that names its content. No bytes are copied, and
+  the row is the content's only holder at the relay (`ConflictCopySystemTest`).
+- ⚠⚠ **At once, not when the relay has the content.** The relay frees content no row names 15 minutes after its last
+  holder went (`CONTENT_GRACE_MS`, the sweep is armed in production), uploaded or not, and the lost version's holder
+  went when the edit that stays reached the relay. A copy that waited for the upload waited for content that was freed
+  first, and the late upload was then refused. So the copy's row is saved as soon as the version is noted, and holds
+  the content from then on. Until its device has sent it, the copy is a file that cannot be opened yet, like any file
+  whose device is away from Wi-Fi. ⚠ The window that is left: the device whose edit stays goes offline for longer than
+  the grace between pushing its edit and pushing the copy's row, which it saves moments after taking the other row in.
+  The relay then refuses the row (`content_freed`), and this device drops it with a "change lost" notice. When that
+  row was a copy brought up to a later version, the other devices keep the copy of the version before.
+- The device that made the version sends it as it would have anyway: a queued upload goes out for as long as the bytes
+  at its path are the ones it was queued for, whatever the row names by then, and `ReplacedCopies` keeps that copy until
+  it was sent. ⚠⚠ Neither the offline keeper's eviction nor *Remove download* may take it before that, and both ask
+  the upload journal **by the path** as well as through the row, which names the other device's content by then. The
+  keeper reads the journal's paths once for a pass.
+- A copy whose content the relay still does not have after 30 days is removed, if it is still that copy: its device was
+  lost or reset. The relay is asked once the copy is that old, and not before. ⚠ Looked at when the app starts and
+  with every later conflict, not on a timer of its own.
+- ⚠⚠ **One copy for a device, of its last version.** Every save is a block of its own, and each one a device made while
+  the other was away loses in the same way: fifty autosaves would be fifty copies, all but one of versions their own
+  device replaced. The copy names the last written of them, ordered by the time in the block and not by
+  arrival: a later one replaces what the same copy names, an earlier one that arrives late is dropped, for as long as nobody
+  renamed, edited or deleted that copy. What this device had downloaded of the version before is dropped with it.
+  ⚠ "Nobody touched it" goes by the content alone, and the row is written anew. ⚠ When the last version never arrives, an earlier one that did is not kept.
+- Not kept: a version with the same content as the one that stays, and the versions this device's own edits replaced
+  (`ConflictCopies.replaced`, the last 16 per path in a mark on the disk). Those arrive again when the other device
+  changed something else about the row, and they lost against an edit made in knowledge of them.
+- The name leaves out what no file name on Windows may hold, and stays within 255 bytes: a longer one would save as a
+  row whose bytes no disk could take. The file's own name is shortened first, then the device's, then the extension.
+- ⚠ A row is last-writer-wins as a whole, so an edit also loses against a later change that touched nothing of the
+  content. Its version is kept in the same way, while the file stays at the version before it.
+- ⚠ The copy carries the content, its hash, size and dates, and none of the image fields.
+- ⚠ **Not covered:** files in a shared folder (`SharedFile` rows), and a version whose device never sends its content.
+- ⚠ **Not covered either:** an edit saved here whose block is stamped only after a newer row of another device was taken
+  in. The block goes out newer than that row and replaces it everywhere, and no device sees a write lose. The window is
+  the time between a save and its emit.
+- ⚠ Two devices that both kept their edit against a third each add a copy of it, under two names when only one of them
+  knows the third's name. A copy the user deleted comes back if its block is served again while the relay still has the
+  content. On a disk that ignores case a copy can collide with a file whose name differs only in case and whose bytes are
+  not on this device. The marks of replaced versions are never removed: one small file per path that was ever overwritten.
+
 ## 4. v3 — configurable per-device sync rules (proposed)
 
 ### 4.1. Why v1/v2 aren't enough

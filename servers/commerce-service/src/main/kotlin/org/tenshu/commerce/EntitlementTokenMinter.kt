@@ -26,6 +26,8 @@ class EntitlementTokenMinter(
      * Mint a token for [tier] / [quotaBytes], valid from [nowMs] for the configured TTL. [ownerId]
      * binds the token to a relay owner (minimal variant); pass `null` for the blinding-ready
      * unbound form (the relay's owner check simply has nothing to compare, and skips it).
+     * [mailAccountKey] only for a token meant for the mail server's address registry, which lives
+     * [MAIL_ADDRESS_TOKEN_SEC]: a device fetches one per call, and whoever holds it can move the account's address.
      */
     fun mint(
         ownerId: String?,
@@ -33,9 +35,10 @@ class EntitlementTokenMinter(
         quotaBytes: Long,
         nowMs: Long,
         accountWitness: String? = null,
+        mailAccountKey: String? = null,
     ): String {
         val issuedAtSec = nowMs / 1000
-        val expiresAtSec = issuedAtSec + config.tokenTtlHours * SECONDS_PER_HOUR
+        val expiresAtSec = issuedAtSec + if (mailAccountKey != null) MAIL_ADDRESS_TOKEN_SEC else config.tokenTtlHours * SECONDS_PER_HOUR
         val claims = EntitlementTokenClaims(
             ownerId = ownerId,
             tier = tier,
@@ -44,11 +47,14 @@ class EntitlementTokenMinter(
             expiresAtSec = expiresAtSec,
             keyId = config.signingKeyId,
             accountWitness = accountWitness,
+            mailAccountKey = mailAccountKey,
         )
         return encodeEntitlementToken(claims) { message -> issuerKeypair.sign(message) }
     }
 
-    private companion object {
-        const val SECONDS_PER_HOUR = 60L * 60L
+    companion object {
+        /** Enough for one call and for two servers' clocks to disagree a little. */
+        const val MAIL_ADDRESS_TOKEN_SEC: Long = 10L * 60L
+        private const val SECONDS_PER_HOUR = 60L * 60L
     }
 }

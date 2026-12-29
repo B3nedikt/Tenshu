@@ -1,5 +1,18 @@
 package app.tenshu.photos.ui
 
+import app.tenshu.photos.ui.screens.collections.IndexingRemedy
+
+/**
+ * What People's not-indexed line asks the user to do (`peopleStatusLine`): the Control this Photos
+ * talks to indexes on its own schedule, and that schedule is the platform's.
+ *  - **Android = [IndexingRemedy.WAIT_FOR_IDLE_AND_CHARGING]**: WorkManager runs the pass while the
+ *    phone is idle and charging, Control open or not.
+ *  - **Desktop = [IndexingRemedy.INDEX_NOW]**: the scheduled pass runs only inside a running Control,
+ *    on mains power and after five minutes without input, so *Index now* is the remedy to name
+ *    (`inference-service.md` §32.9, §34).
+ */
+expect val indexingRemedyHere: IndexingRemedy
+
 /**
  * Whether the Control this Photos talks to can group faces at all, and so whether the People
  * section may explain itself when it is empty (`photos-people-and-pets.md` §6a).
@@ -36,3 +49,17 @@ expect val faceGroupingRunsHere: Boolean
  * already says on a library with nobody in it.
  */
 expect val petGroupingRunsHere: Boolean
+
+/**
+ * Whether the places map (`photos-places-map.md` PM-2) is offered here, as a tile on the Collections tab.
+ *  - **Desktop = true**: map and list side by side (PM-D4).
+ *  - **Android = true**: the map over the list's sheet on a phone (PM-4).
+ */
+expect val placesMapHere: Boolean
+
+/**
+ * Whether the setup sheet offers *Also use mobile data* (`photos-feature-onboarding.md` OB-D2): on
+ * phones and tablets only. **Android = true**, **desktop = false** (a desktop's network is not metered
+ * in a way the user chooses here).
+ */
+expect val setupOffersMobileData: Boolean

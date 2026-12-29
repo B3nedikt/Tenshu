@@ -5,14 +5,14 @@ package org.tenshu.mail
  * (`docs/proposals/mail-private-email-service.md` §3.6).
  *
  * **Exactly one folder per message**; labels are rows of their own (§3.6). Strings rather than a constant family,
- * so adding a folder (`SPAM`, with the M1 mail edge) reshapes nothing.
+ * so adding a folder reshapes nothing: [SPAM] was added in place at version 1 (D14, §3.10).
  *
  * ⚠⚠ [isAllowed] and [defaultFor] are the **single** statement of the placement rules. The move
  * operation refuses with them and the sync merger repairs with them; a second copy of either rule
  * would let two devices settle on different folders for one message.
  *
  * ⚠⚠ **A folder this version does not know is kept, not repaired.** A newer client may write one
- * (`SPAM`, a user folder, an inbox category) without a version bump; were it repaired to
+ * (a user folder, an inbox category) without a version bump; were it repaired to
  * [defaultFor], a device one version behind would move that mail back to the inbox and sync the
  * move to every device. So an unknown folder is judged only by its form ([isWellFormed]) and
  * placed like [ARCHIVE]. The move operation accepts [ALL] and the user folders that exist (a
@@ -33,7 +33,13 @@ object MailFolder {
     const val ARCHIVE = "ARCHIVE"
     const val TRASH = "TRASH"
 
-    val ALL: Set<String> = setOf(INBOX, SENT, DRAFTS, ARCHIVE, TRASH)
+    /**
+     * Mail the edge suspects is spam, and Gmail's Spam on import (D14, §3.10 *Spam and sender
+     * trust*). Never unread, as Trash's mail is not; takes what [ARCHIVE] takes.
+     */
+    const val SPAM = "SPAM"
+
+    val ALL: Set<String> = setOf(INBOX, SENT, DRAFTS, ARCHIVE, SPAM, TRASH)
 
     /** The longest folder value a row may carry, known or not. */
     const val MAX_FOLDER_LENGTH = 256
@@ -57,7 +63,7 @@ object MailFolder {
      *  - [INBOX] holds only received mail, [SENT] only mail sent from here.
      *  - An unsent draft lives in [DRAFTS] or [TRASH] and nowhere else, and nothing else may be
      *    put in [DRAFTS]: a draft is the one kind of message whose content can still change.
-     *  - [ARCHIVE] and [TRASH] take anything that is not an unsent draft; [TRASH] takes drafts too.
+     *  - [ARCHIVE], [SPAM] and [TRASH] take anything that is not an unsent draft; [TRASH] takes drafts too.
      *  - A folder this version does not know takes what [ARCHIVE] takes, if it [isWellFormed].
      */
     fun isAllowed(origin: String, sentAtEpochMs: Long, folder: String): Boolean {
@@ -67,7 +73,7 @@ object MailFolder {
             INBOX -> received
             SENT -> !received && !unsentDraft
             DRAFTS -> unsentDraft
-            ARCHIVE -> !unsentDraft
+            ARCHIVE, SPAM -> !unsentDraft
             TRASH -> true
             else -> isWellFormed(folder) && !unsentDraft
         }

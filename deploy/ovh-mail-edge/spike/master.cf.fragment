@@ -1,0 +1,11 @@
+# M1b-0 spike: the master.cf services for the edge's public port.
+# run-spike.sh replaces the package's "smtp inet ... smtpd" line with these.
+# postscreen owns port 25 and passes clients that clear it to smtpd, which proxies every
+# command and the message to the filter before any queue file exists.
+smtp      inet  n       -       n       -       1       postscreen
+smtpd     pass  -       -       n       -       -       smtpd
+  -o smtpd_proxy_filter=127.0.0.1:10025
+  -o smtpd_proxy_timeout=300s
+  -o smtpd_proxy_options=
+dnsblog   unix  -       -       n       -       0       dnsblog
+tlsproxy  unix  -       -       n       -       0       tlsproxy

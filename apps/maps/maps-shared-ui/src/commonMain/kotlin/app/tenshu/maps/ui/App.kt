@@ -1,5 +1,9 @@
 package app.tenshu.maps.ui
 
+import androidx.compose.foundation.layout.plus
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
 import app.tenshu.ui.feedback.appControlBlockedLabel
 import app.tenshu.ui.feedback.SyncActivityCapsule
 import app.tenshu.ui.feedback.rememberSyncActivity
@@ -25,7 +29,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import app.tenshu.maps.data.MapsMockData
@@ -41,9 +44,13 @@ import app.tenshu.maps.shared.resources.maps_control_not_set_up
 import app.tenshu.maps.shared.resources.maps_control_open_action
 import app.tenshu.maps.shared.resources.maps_skew_update_both
 import app.tenshu.maps.shared.resources.maps_fenced_update_unknown
+import app.tenshu.maps.shared.resources.maps_held_update_unknown
 import app.tenshu.maps.shared.resources.maps_fenced_update_both
+import app.tenshu.maps.shared.resources.maps_held_update_both
 import app.tenshu.maps.shared.resources.maps_fenced_update_this_app
+import app.tenshu.maps.shared.resources.maps_held_update_this_app
 import app.tenshu.maps.shared.resources.maps_fenced_update_control
+import app.tenshu.maps.shared.resources.maps_held_update_control
 import app.tenshu.maps.shared.resources.maps_skew_update_control
 import app.tenshu.maps.shared.resources.maps_skew_update_this_app
 import app.tenshu.maps.ui.components.rememberRealmStorageState
@@ -52,7 +59,6 @@ import app.tenshu.reachability.UnreachableReason
 import app.tenshu.reachability.UpdateTarget
 import app.tenshu.ui.feedback.ErrorBanner
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import app.tenshu.ui.feedback.AppControlUnavailableWall
 import app.tenshu.ui.feedback.AppControlCheckingGate
@@ -62,6 +68,7 @@ import app.tenshu.ui.feedback.rememberControlBannerAction
 import app.tenshu.ui.storage.ControlInstallRoute
 import app.tenshu.ui.storage.rememberControlInstallRoute
 import app.tenshu.maps.ui.navigation.Destination
+import app.tenshu.maps.ui.navigation.rememberMapsNavState
 import app.tenshu.maps.ui.screens.detail.PlaceDetailScreen
 import app.tenshu.maps.ui.screens.detail.PlaceDetailViewModel
 import app.tenshu.maps.ui.screens.places.PlacesScreen
@@ -69,6 +76,8 @@ import app.tenshu.maps.ui.screens.places.PlacesViewModel
 import app.tenshu.maps.ui.screens.regions.RegionPickerScreen
 import app.tenshu.maps.ui.screens.regions.RegionPickerViewModel
 import app.tenshu.ui.navigation.KmpNavHost
+import app.tenshu.ui.navigation.popOrLeaveApp
+import app.tenshu.ui.navigation.rememberAppExit
 import app.tenshu.ui.navigation.kmpEntryProvider
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
@@ -78,8 +87,8 @@ import app.tenshu.ui.legal.DataAttributions
 import app.tenshu.ui.legal.OpenSourceLicencesScreen
 
 /**
- * Maps app root (docs/proposals/maps-app.md §6). A `KmpNavHost` over a plain back
- * stack (`mutableStateListOf(Places)`); Places is the single top-level surface (the four tabs
+ * Maps app root (docs/proposals/maps-app.md §6). A `KmpNavHost` over a back stack kept across a
+ * rotation (`MapsNavState`); Places is the single top-level surface (the four tabs
  * live inside it, D1), and a tapped place pushes the detail. Both shells call this inside
  * `TenshuTheme { App() }`.
  *
@@ -101,17 +110,24 @@ fun App(
     // client opens the session, and the client module announces on the scope it was wired with.
     AnnounceAtLaunch { GlobalContext.get().get<TenshuClient>() }
     val today = MapsMockData.today
-    val backStack = remember { mutableStateListOf<Destination>(Destination.Places) }
+    val navState = rememberMapsNavState()
+    val backStack = navState.backStack
     fun push(destination: Destination) = backStack.add(destination)
 
     // Cross-app open, receiving half (`control-cross-app-open.md` TT-2b).
     // ⚠ A target of another type is ignored rather than guessed at: Control routes by type, so
     // receiving one is a table bug, and opening a screen anyway would hide it.
+    // ⚠⚠ `receiveOpenTarget` REPLACES the stack (CO-D11): back must leave for the app that sent
+    // the user, not descend into Places.
     LaunchedEffect(openTargets) {
-        openTargets.collect { target -> destinationForTarget(target)?.let(::push) }
+        openTargets.collect(backStack::receiveOpenTarget)
     }
 
-    fun pop() { if (backStack.size > 1) backStack.removeLastOrNull() }
+    // ⚠⚠ Through `popOrLeaveApp`: after a cross-app open the place is the only entry, and popping
+    // it is a `NavDisplay` crash. With a root because Maps has no navigation bar, so on desktop
+    // (no exit) a cross-app place would otherwise be the window's last screen until a restart.
+    val exitApp = rememberAppExit()
+    fun pop() = backStack.popOrLeaveApp(exitApp, root = Destination.Places)
 
     // Control-reachability banner (fit-app.md §9.14 recipe): shell-level, clears itself when
     // the repository's recovery probe sees Control return.
@@ -189,7 +205,10 @@ fun App(
             // as the reachability one.
             .then(
                 if (syncProblem != SuiteSyncProblem.None) {
-                    Modifier.windowInsetsPadding(WindowInsets.statusBars)
+                    // Top and sides: in landscape the camera cutout is beside the banner.
+                    Modifier.windowInsetsPadding(
+                        WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+                    )
                 } else {
                     Modifier
                 }
@@ -220,6 +239,13 @@ fun App(
                         UpdateTarget.BOTH -> stringResource(Res.string.maps_fenced_update_both)
                         // No host declared itself: name nothing rather than guess wrong on a platform.
                         null -> stringResource(Res.string.maps_fenced_update_unknown)
+                    }
+                    is UnreachableReason.Held -> when (r.update) {
+                        UpdateTarget.CONTROL -> stringResource(Res.string.maps_held_update_control)
+                        UpdateTarget.THIS_APP -> stringResource(Res.string.maps_held_update_this_app)
+                        UpdateTarget.BOTH -> stringResource(Res.string.maps_held_update_both)
+                        // No host declared itself: name nothing rather than guess wrong on a platform.
+                        null -> stringResource(Res.string.maps_held_update_unknown)
                     }
                     // ⚠ Normally behind the wall (ADR 0025 §Decision 8); worded anyway, never as an outage.
                     // Never reaches a banner — the root shows AppControlCheckingGate first (ADR 0025 §8.6).

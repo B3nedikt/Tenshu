@@ -1,0 +1,26 @@
+Tenshu Calendar keeps your events and reminders end-to-end encrypted and in sync across your devices. Your events are encrypted on your device before they are uploaded, and only your own devices can read them.
+
+TENSHU CALENDAR NEEDS TENSHU CONTROL
+Tenshu Control holds your keys and connects your devices. Install Tenshu Control from the Microsoft Store and set it up first, then open Calendar. Calendar finds Control on its own.
+
+WHAT YOU CAN DO
+- See your month, week or day, or a list of what is coming up.
+- Add, change and delete events: all-day or timed, with a location, notes and a repeat. Change one occurrence of a repeating event, or all of them.
+- Get reminders before an event as Windows notifications, even when Calendar is closed: Tenshu Control delivers them. Hide an event's title and location in its reminders for a calendar you choose.
+- Keep several calendars, each with its own color. Show or hide each one on this PC.
+- Subscribe to a calendar by its web address, such as public holidays or a team schedule. It updates on its own, and you can pause it.
+- Import an .ics file into a calendar, or export a calendar as an .ics file. Open .ics files with Tenshu Calendar from File Explorer.
+
+HOW CALENDAR KEEPS YOUR EVENTS PRIVATE
+- Your events and calendars are encrypted on your device before they are uploaded. Tenshu's servers store only encrypted data, and they don't have the keys to read it.
+- The server can still see some facts it needs to sync: how much you store, how many devices you have, and when they sync.
+- When you subscribe to a calendar, your device downloads it directly from its publisher, and the publisher sees your IP address. Each of your devices downloads it for itself.
+- Calendar does not read the other calendars on your PC.
+- Without a storage plan, your events stay on this device.
+
+REQUIREMENTS
+- Windows 10 version 1809 or later, or Windows 11, on a 64-bit (x64) PC.
+- Tenshu Control, set up on the same PC.
+- To sync between devices: a storage plan. The free plan has 5 GB.
+
+Help and common problems: tenshu.app/apps/calendar/support/windows/en

@@ -53,8 +53,9 @@ const val MODEL_SETUP_FAILURE_TAG = "model_setup_failure"
  * The button under a status line that has a remedy, and the sentence when the page did not open.
  * Draws nothing when [topic] is `null` or no [ModelSetupOpener] is bound here.
  *
- * ⚠ The tap only opens the page (ST-D4). Photos never downloads or consents; it finds out what the
- * user did by observing the status it already reads.
+ * ⚠ The tap only opens the page (ST-D4); it finds out what the user did by observing the status it
+ * already reads. The one place Photos asks for a download and consent is the first-run sheet's
+ * Continue, through `setUpFeatures` (`photos-feature-onboarding.md` §5).
  */
 @Composable
 fun ModelSetupAction(

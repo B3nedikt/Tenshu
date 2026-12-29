@@ -7,8 +7,11 @@ import app.tenshu.photos.ui.screens.collections.CollectionSection
 import app.tenshu.photos.ui.screens.collections.CollectionsLayout
 import app.tenshu.photos.ui.screens.collections.CollectionsTile
 import app.tenshu.photos.ui.screens.collections.CollectionsUiState
+import app.tenshu.photos.ui.screens.collections.IndexingRemedy
+import app.tenshu.photos.ui.screens.collections.NOT_INDEXED_INDEX_NOW_IN_CONTROL
 import app.tenshu.photos.ui.screens.collections.SectionLoad
 import app.tenshu.photos.ui.screens.collections.SmartAlbum
+import app.tenshu.photos.ui.screens.collections.peopleStatusLine
 import app.tenshu.photos.ui.screens.feed.FeedError
 import app.tenshu.photos.ui.screens.search.ModelsSwitchHome
 import kotlin.test.Test
@@ -124,6 +127,81 @@ class CollectionsLayoutTest {
         listOf(reasons.NO_CONSENT, reasons.NO_BACKEND, reasons.NOT_INDEXED).forEach { reason ->
             assertTrue("Control" !in line(reason, ModelsSwitchHome.THIS_APP)!!, "$reason names Control on iOS")
         }
+    }
+
+    /**
+     * ⚠⚠ People whose names synced from another device are on screen before this one has looked at a
+     * photograph. "People appear after…" above them reads as broken, so every remedy then says what it
+     * ADDS — and still names the same place and button as the line for an empty row.
+     */
+    @Test
+    fun withPeopleAlreadyShownTheLineSaysSomeMayBeMissing_neverThatPeopleAppearLater() {
+        val reasons = org.tenshu.inference.FaceGroupsUnavailable.Reasons
+        for (home in ModelsSwitchHome.entries) for (reason in listOf(reasons.NO_CONSENT, reasons.NO_BACKEND, reasons.NOT_INDEXED, reasons.UNCALIBRATED)) {
+            for (remedy in IndexingRemedy.entries) for (pending in listOf(false, true)) {
+                fun line(hasPeople: Boolean) = peopleStatusLine(
+                    PeopleStatus.Unavailable(reason), hasPeople, groupingRunsHere = true, modelsSwitch = home,
+                    faceModelPending = pending, indexingRemedy = remedy,
+                )!!
+                val shown = line(hasPeople = true)
+                assertTrue(shown.startsWith("Some people may be missing") || shown.startsWith("To see everyone here, "), shown)
+                for (named in listOf("Index now", "Settings → Models", "in Control", "in Photos", "download", "charging")) {
+                    assertEquals(named in line(hasPeople = false), named in shown, "$named: $shown")
+                }
+            }
+        }
+    }
+
+    /**
+     * ⚠⚠ Where Control indexes, the not-indexed line names the remedy of the platform: Android's
+     * idle-and-charging wait (unchanged), and on a desktop *Index now* — whose Control indexes on a
+     * schedule only while it runs, on mains power and after five idle minutes, and has no charger to
+     * name (`inference-service.md` §32.9, §34). Only that line moves; the others are the same.
+     */
+    @Test
+    fun theNotIndexedLineNamesIndexNowOnADesktop_andTheChargerOnAPhone() {
+        val reasons = org.tenshu.inference.FaceGroupsUnavailable.Reasons
+        fun line(reason: String, remedy: IndexingRemedy) = (
+            CollectionsLayout.of(
+                CollectionsUiState(years = listOf(smart("2024")), peopleStatus = PeopleStatus.Unavailable(reason)),
+                groupingRunsHere = true,
+                indexingRemedy = remedy,
+            ) as CollectionsLayout.Content
+            ).people?.statusLine
+        assertEquals(
+            "People appear after this device indexes your photos, while it's idle and charging.",
+            line(reasons.NOT_INDEXED, IndexingRemedy.WAIT_FOR_IDLE_AND_CHARGING),
+        )
+        assertEquals(
+            "People appear after this device looks through your photos. " +
+                "To start now, choose Index now in Control, under Settings → Models.",
+            line(reasons.NOT_INDEXED, IndexingRemedy.INDEX_NOW),
+        )
+        assertEquals(NOT_INDEXED_INDEX_NOW_IN_CONTROL, line(reasons.NOT_INDEXED, IndexingRemedy.INDEX_NOW))
+        assertTrue("charg" !in line(reasons.NOT_INDEXED, IndexingRemedy.INDEX_NOW)!!, "a desktop has no charger to wait on")
+        // ⚠ The default is the phone's: a caller that forgets the fact keeps Android's wording.
+        assertEquals(
+            line(reasons.NOT_INDEXED, IndexingRemedy.WAIT_FOR_IDLE_AND_CHARGING),
+            peopleStatusLine(PeopleStatus.Unavailable(reasons.NOT_INDEXED), hasPeople = false, groupingRunsHere = true),
+        )
+        for (reason in listOf(reasons.NO_CONSENT, reasons.NO_BACKEND, reasons.UNCALIBRATED)) {
+            assertEquals(
+                line(reason, IndexingRemedy.WAIT_FOR_IDLE_AND_CHARGING),
+                line(reason, IndexingRemedy.INDEX_NOW),
+                "$reason does not depend on the schedule",
+            )
+        }
+        // ⚠ Where this app owns the models (iOS), its own *Index now* line stands whatever the fact.
+        assertEquals(
+            "People appear after Photos looks through your photos on this device. Tap Index now, under Settings → Models.",
+            peopleStatusLine(
+                PeopleStatus.Unavailable(reasons.NOT_INDEXED),
+                hasPeople = false,
+                groupingRunsHere = true,
+                modelsSwitch = ModelsSwitchHome.THIS_APP,
+                indexingRemedy = IndexingRemedy.WAIT_FOR_IDLE_AND_CHARGING,
+            ),
+        )
     }
 
     /**

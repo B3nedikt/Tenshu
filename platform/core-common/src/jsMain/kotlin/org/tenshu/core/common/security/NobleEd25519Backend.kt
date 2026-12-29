@@ -3,22 +3,27 @@ package org.tenshu.core.common.security
 import org.khronos.webgl.Uint8Array
 import org.khronos.webgl.get
 
-// JS Ed25519 backend, backed by `@noble/curves/ed25519`. ~30 KB minified
+// JS Ed25519 backend, backed by `@noble/curves/ed25519.js`. ~30 KB minified
 // when tree-shaken, audited, sync API. Mirrors the existing `HashUtil.js.kt`
 // shape — `@JsModule` external + tiny ByteArray ↔ Uint8Array helpers
 // duplicated here because they're file-private in HashUtil.
-@JsModule("@noble/curves/ed25519")
+@JsModule("@noble/curves/ed25519.js")
 private external object NobleEd25519 {
     val ed25519: Ed25519Module
 }
 
 private external interface Ed25519Module {
     fun sign(message: Uint8Array, privateKey: Uint8Array): Uint8Array
-    fun verify(signature: Uint8Array, message: Uint8Array, publicKey: Uint8Array): Boolean
+    fun verify(signature: Uint8Array, message: Uint8Array, publicKey: Uint8Array, options: dynamic): Boolean
     fun getPublicKey(privateKey: Uint8Array): Uint8Array
 }
 
 class NobleEd25519Backend : Ed25519Backend {
+
+    // ⚠ noble's default, `zip215: true`, accepts a small-order public key, under which anybody can write a
+    // signature that verifies for every message. `false` refuses those keys and non-canonical encodings,
+    // as the JVM and iOS libraries do.
+    private val strict: dynamic = js("({ zip215: false })")
 
     override fun sign(privateKeySeed: ByteArray, message: ByteArray): ByteArray {
         require(privateKeySeed.size == Ed25519Backend.ED25519_SEED_SIZE) {
@@ -45,6 +50,7 @@ class NobleEd25519Backend : Ed25519Backend {
                 signature.toUint8Array(),
                 message.toUint8Array(),
                 publicKey.toUint8Array(),
+                strict,
             )
         } catch (t: Throwable) {
             false

@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -54,13 +55,23 @@ internal sealed interface ModelRead {
  */
 internal data class ModelBytes(val modelId: String, val written: Long, val total: Long)
 
-/** The five calls the ledger makes, as plain data, so it runs on the JVM with no client. */
+/** The calls the ledger makes, as plain data, so it runs on the JVM with no client. */
 internal interface ModelCalls {
     suspend fun installed(): ModelRead
     suspend fun available(): ModelRead
 
     /** ⚠ Returns when the download has ended, which is minutes: only the ledger's own scope waits on it. */
-    suspend fun download(modelId: String): ModelDownloadOutcome
+    suspend fun download(modelId: String, allowsCellular: Boolean): ModelDownloadOutcome
+
+    /** Ends [modelId]'s download; `true` when the proxy took the cancel (OB-1). */
+    suspend fun cancel(modelId: String): Boolean = false
+
+    /**
+     * The downloads the proxy has under way, by model id, each with its own mobile-data choice, or
+     * `null` when it could not say (OB-1). ⚠ They outlive the process: this is how a ledger that
+     * started after one learns of it.
+     */
+    suspend fun underWay(): Map<String, Boolean>? = emptyMap()
 
     /** Ticks while a download of [modelId] runs, and completes when none does (within seconds when none did). */
     fun progress(modelId: String): Flow<ModelBytes>
@@ -75,11 +86,12 @@ internal interface ModelCalls {
  *   kept as that failure; it is never an empty list. What is installed is local and is published
  *   as soon as it is read; the catalog is a network fetch and follows.
  * - *Fetching* is a `DownloadModel` call of this ledger that has not ended. ⚠⚠ That is a value in
- *   memory establishing a state, and it is allowed for one reason: nothing else on these
- *   platforms starts a download (the operation has this one caller, and the proxy is in this
- *   process), so a call under way is a download under way. It is removed in a `finally`: it
- *   cannot outlive the call. ⚠ The converse does not hold: a call cancelled by somebody else
- *   ends here while the proxy's job may go on (`tech-debt.md`). The bar is the proxy's stream.
+ *   memory establishing a state, and it is allowed because a download now outlives its call only
+ *   by being **joined** again: every read asks the proxy which downloads it has under way
+ *   ([ModelCalls.underWay], `photos-feature-onboarding.md` OB-1) and joins each one this ledger
+ *   has no call for, with the download's own mobile-data choice. So a download that a killed
+ *   process started is fetching again from the first read. It is removed in a `finally`: it
+ *   cannot outlive the call. The bar is the proxy's stream.
  * - *Queued* is a download pressed while another call ran, in the order pressed. ⚠ Started by
  *   the ledger when the running call ends, in [scope]: with no screen open, and with nobody
  *   waiting for its answer, so how it ends is its row's to say (*last*).
@@ -89,7 +101,7 @@ internal interface ModelCalls {
  *
  * ⚠ Everything a screen asks for runs in [scope], never in the screen's: a screen that is closed
  * mid-removal or mid-read leaves a call that ends and a list that is read again.
- * ⚠ In-process downloads do not survive the process, so neither does any of this.
+ * ⚠ None of this survives the process; the downloads do, and the first read joins them again.
  */
 internal class ModelsLedger(
     private val calls: ModelCalls,
@@ -135,6 +147,14 @@ internal class ModelsLedger(
          * the running call ends. ⚠ Never one in [calling] or in [removing].
          */
         val queued: List<String> = emptyList(),
+        /** The mobile-data choice each call or queued press asked with. ⚠ A joined download's is its own. */
+        val choices: Map<String, Boolean> = emptyMap(),
+        /**
+         * How many times each model's download was cancelled or the model removed. ⚠⚠ What keeps a
+         * proxy's answer that was asked for **before** one of those from starting the model again:
+         * joining goes through `DownloadModel`, which starts a download where none is left.
+         */
+        val stopped: Map<String, Long> = emptyMap(),
         /** The collector of each running call's progress stream. */
         val watched: Map<String, Job> = emptyMap(),
         val bytes: Map<String, ModelBytes> = emptyMap(),
@@ -199,6 +219,76 @@ internal class ModelsLedger(
             }
             served = serving
         }
+        joinUnderWay()
+    }
+
+    /**
+     * Joins each download the proxy has under way that this ledger has no call for (OB-1), with
+     * that download's own choice: a press with the other one would be refused. ⚠ Nobody waits for
+     * a joined call, so how it ends is its row's. ⚠ Not over a store that refused, and not beside
+     * a removal of the same model.
+     */
+    private suspend fun joinUnderWay() {
+        val stoppedBefore = known.value.stopped
+        val running = answeringAnything { calls.underWay() } ?: return
+        var joining: Pair<String, CompletableDeferred<ModelActionResult>>? = null
+        known.update { was ->
+            // ⚠ Cleared on every try: `update` runs again when another step landed first.
+            joining = null
+            if (was.refused != null) return@update was
+            val fresh = running.filterKeys {
+                it !in was.calling && it !in was.removing && it !in was.queued &&
+                    // ⚠⚠ Not one cancelled or removed since the question was asked: see [Known.stopped].
+                    was.stopped[it] == stoppedBefore[it]
+            }
+            if (fresh.isEmpty()) return@update was
+            // ⚠⚠ One call at a time, as a press: the first is joined when nothing runs, the rest
+            // are queued, each with its own choice.
+            val first = fresh.keys.first().takeIf { was.calling.isEmpty() }
+            val answer = CompletableDeferred<ModelActionResult>()
+            joining = first?.let { it to answer }
+            val toQueue = fresh.keys.filter { it != first }
+            was.copy(
+                calling = if (first != null) was.calling + (first to answer) else was.calling,
+                queued = was.queued + toQueue,
+                choices = was.choices + fresh,
+                last = was.last - fresh.keys,
+            )
+        }
+        joining?.let { (modelId, answer) -> call(modelId, answer) }
+    }
+
+    /** [answering] for a read that is not a list: `null` when it did not answer in time or threw. */
+    private suspend fun <T> answeringAnything(read: suspend () -> T?): T? = try {
+        withTimeoutOrNull(readTimeout) { read() }
+    } catch (cancelled: CancellationException) {
+        currentCoroutineContext().ensureActive()
+        null
+    } catch (_: Exception) {
+        null
+    }
+
+    /**
+     * Ends a download (OB-1). A queued press is withdrawn here; a running one is the proxy's to
+     * end, and its call then ends *cancelled*, which its row says nothing of. ⚠ Nothing to cancel
+     * is `Accepted`: nothing downloads, which is what was asked for.
+     */
+    suspend fun cancel(modelId: String): ModelActionResult {
+        var wasQueued = false
+        known.update { was ->
+            wasQueued = modelId in was.queued
+            val stopped = was.stopped + (modelId to (was.stopped[modelId] ?: 0L) + 1L)
+            if (wasQueued) was.copy(queued = was.queued - modelId, choices = was.choices - modelId, stopped = stopped) else was.copy(stopped = stopped)
+        }
+        // ⚠⚠ Asked of the proxy even with no call here, and for a queued model too: a download
+        // this ledger joined and queued (or has not joined yet) is fetching at the proxy all the
+        // same. A model that runs nothing there is simply not cancelled again.
+        if (wasQueued) {
+            answeringAnything { calls.cancel(modelId) }
+            return ModelActionResult.Accepted
+        }
+        val taken = answeringAnything { calls.cancel(modelId) } ?: false
+        return if (taken) ModelActionResult.Accepted else ModelActionResult.Refused(ModelActionResult.Why.Unnamed)
     }
 
     /** What is installed is published before anything waits on the network. */
@@ -241,13 +331,22 @@ internal class ModelsLedger(
      * progress stream cannot tell two downloads apart ([ModelBytes]), and two would only share
      * the bandwidth. It starts when the running call ends, and how it ends is its row's.
      */
-    suspend fun download(modelId: String): ModelActionResult {
+    suspend fun download(modelId: String, allowsCellular: Boolean = false): ModelActionResult {
         val answer = CompletableDeferred<ModelActionResult>()
         var running: CompletableDeferred<ModelActionResult>? = null
         var busy = false
         var queued = false
+        var otherChoice = false
         known.update { was ->
             running = was.calling[modelId]
+            // ⚠ A press with the other choice is not the running call's: it is refused, as the
+            // proxy would refuse it, and never answered with that call's answer.
+            otherChoice = (running != null || modelId in was.queued) && (was.choices[modelId] ?: false) != allowsCellular
+            if (otherChoice) {
+                busy = false
+                queued = false
+                return@update was
+            }
             // ⚠⚠ Not on a model that is being removed: the download would install again what the
             // user removed.
             busy = running == null && modelId in was.removing
@@ -260,10 +359,11 @@ internal class ModelsLedger(
                 busy -> was
                 running != null -> was.copy(waiting = waiting)
                 // ⚠ Nobody is counted as waiting for a queued call: its answer is its row's.
-                queued -> if (modelId in was.queued) was else was.copy(queued = was.queued + modelId, last = was.last - modelId)
-                else -> was.copy(calling = was.calling + (modelId to answer), last = was.last - modelId, waiting = waiting)
+                queued -> if (modelId in was.queued) was else was.copy(queued = was.queued + modelId, choices = was.choices + (modelId to allowsCellular), last = was.last - modelId)
+                else -> was.copy(calling = was.calling + (modelId to answer), choices = was.choices + (modelId to allowsCellular), last = was.last - modelId, waiting = waiting)
             }
         }
+        if (otherChoice) return ModelActionResult.Refused(ModelActionResult.Why.OtherCellularChoice)
         if (busy) return ModelActionResult.Refused(ModelActionResult.Why.Busy)
         if (queued) return ModelActionResult.Accepted
         // ⚠ One call per model: a second press is answered with the first one's answer.
@@ -282,13 +382,14 @@ internal class ModelsLedger(
             val watcher = launch(start = CoroutineStart.LAZY) { watch(modelId, answer) }
             known.update { it.copy(watched = it.watched + (modelId to watcher)) }
             watcher.start()
-            var ended = ModelDownloadOutcome.TransportFailed
+            var ended: ModelDownloadOutcome = ModelDownloadOutcome.TransportFailed
             var answeredNow = true
+            val allowsCellular = known.value.choices[modelId] ?: false
             // A call cancelled by somebody else: the session went, and the proxy's job may go on.
             var interrupted = false
             try {
                 ended = try {
-                    calls.download(modelId)
+                    calls.download(modelId, allowsCellular)
                 } catch (cancelled: CancellationException) {
                     // ⚠ Not the ledger's own: a call cancelled under a live ledger (a session
                     // torn down, a realm locked) is a download that did not finish.
@@ -328,6 +429,7 @@ internal class ModelsLedger(
                     val told = answeredNow && (was.waiting[modelId] ?: 0) > 0
                     val after = was.copy(
                         calling = was.calling - modelId,
+                        choices = was.choices - modelId,
                         watched = was.watched - modelId,
                         bytes = was.bytes - modelId,
                         waiting = was.waiting - modelId,
@@ -337,7 +439,7 @@ internal class ModelsLedger(
                     val first = after.queued.firstOrNull()?.takeIf { live && !drop && after.calling.isEmpty() }
                     nextId = first
                     when {
-                        drop -> after.copy(queued = emptyList())
+                        drop -> after.copy(queued = emptyList(), choices = after.choices - after.queued.toSet())
                         first != null -> after.copy(queued = after.queued - first, calling = after.calling + (first to next), last = after.last - first)
                         else -> after
                     }
@@ -370,17 +472,31 @@ internal class ModelsLedger(
      * fails is the list's to say, and never makes a removal that happened a failed one.
      */
     suspend fun delete(modelId: String): ModelDeleteOutcome {
+        known.update { it.copy(stopped = it.stopped + (modelId to (it.stopped[modelId] ?: 0L) + 1L)) }
+        return delete(modelId, mayEndADownload = true)
+    }
+
+    /**
+     * ⚠⚠ Never under a download of the same model. One that is running is **ended first** (OB-1:
+     * the screen offers a removal during an update only because it can be), and the removal is
+     * claimed once its call has ended; a cancel the proxy did not take, or a download that is
+     * running again by then, is answered *busy*.
+     */
+    private suspend fun delete(modelId: String, mayEndADownload: Boolean): ModelDeleteOutcome {
         val mine = CompletableDeferred<ModelDeleteOutcome>()
         var running: CompletableDeferred<ModelDeleteOutcome>? = null
         var busy = false
         known.update { was ->
             running = was.removing[modelId]
-            // ⚠ Not under a download of the same model: nothing here can end one first.
             busy = running == null && modelId in was.calling
             // ⚠ A queued download of the model is withdrawn: it would install again what is removed.
-            if (running != null || busy) was else was.copy(removing = was.removing + (modelId to mine), queued = was.queued - modelId)
+            if (running != null || busy) was else was.copy(removing = was.removing + (modelId to mine), queued = was.queued - modelId, choices = was.choices - modelId)
         }
-        if (busy) return ModelDeleteOutcome.Busy
+        if (busy) {
+            if (!mayEndADownload || cancel(modelId) != ModelActionResult.Accepted) return ModelDeleteOutcome.Busy
+            withTimeoutOrNull(removalTimeout) { known.first { modelId !in it.calling } } ?: return ModelDeleteOutcome.Busy
+            return delete(modelId, mayEndADownload = false)
+        }
         running?.let { return waitingForRemoval(it) }
         scope.launch {
             var outcome = ModelDeleteOutcome.Failed
@@ -466,6 +582,8 @@ internal class ModelsLedger(
                 available = offered,
                 stale = (catalog as? Catalog.Read)?.stale == true,
                 fetching = calling.keys.associateWith { bytes[it] },
+                // ⚠ A call's choice is recorded with it, a joined download's being its own.
+                wifiOnly = calling.keys.filterTo(mutableSetOf()) { choices[it] == false },
                 last = last,
                 catalogRead = catalog != Catalog.NotRead,
             ),
@@ -491,6 +609,11 @@ private fun ModelDownloadOutcome.asAnswer(): ModelActionResult = when (this) {
     ModelDownloadOutcome.IntegrityFailed -> refusedSaying(ModelSetup.DownloadSaid.Failed(integrity = true))
     ModelDownloadOutcome.StoreNotOwned, ModelDownloadOutcome.StoreLockUnavailable ->
         refusedSaying(ModelSetup.DownloadSaid.StoreRefused)
+    is ModelDownloadOutcome.NeedsSpace -> refusedSaying(ModelSetup.DownloadSaid.NeedsSpace(neededBytes, freeBytes))
+    ModelDownloadOutcome.NotStarted -> refusedSaying(ModelSetup.DownloadSaid.NoTransport)
+    // ⚠ The request's own refusal: never said of the download that is running.
+    ModelDownloadOutcome.OtherCellularChoice -> ModelActionResult.Refused(ModelActionResult.Why.OtherCellularChoice)
+    ModelDownloadOutcome.Cancelled -> refusedSaying(ModelSetup.DownloadSaid.Cancelled)
 }
 
 private fun refusedSaying(said: ModelSetup.DownloadSaid) = ModelActionResult.Refused(ModelActionResult.Why.Said(said))
@@ -502,7 +625,11 @@ private fun refusedSaying(said: ModelSetup.DownloadSaid) = ModelActionResult.Ref
  */
 private fun ModelDownloadOutcome.asLast(asked: Int?): LastDownload? {
     val said = when (this) {
-        ModelDownloadOutcome.Landed, ModelDownloadOutcome.StoreNotOwned, ModelDownloadOutcome.StoreLockUnavailable -> null
+        ModelDownloadOutcome.Landed, ModelDownloadOutcome.StoreNotOwned, ModelDownloadOutcome.StoreLockUnavailable,
+        ModelDownloadOutcome.OtherCellularChoice -> null
+        is ModelDownloadOutcome.NeedsSpace -> ModelSetup.DownloadSaid.NeedsSpace(neededBytes, freeBytes)
+        ModelDownloadOutcome.NotStarted -> ModelSetup.DownloadSaid.NoTransport
+        ModelDownloadOutcome.Cancelled -> ModelSetup.DownloadSaid.Cancelled
         ModelDownloadOutcome.IntegrityFailed -> ModelSetup.DownloadSaid.Failed(integrity = true)
         ModelDownloadOutcome.NoCatalog, ModelDownloadOutcome.UnknownModel, ModelDownloadOutcome.TransportFailed ->
             ModelSetup.DownloadSaid.Failed(integrity = false)
@@ -517,7 +644,11 @@ private fun ModelDownloadOutcome.asStoreRefusal(): StoreReadOnly? = when (this) 
     ModelDownloadOutcome.NoCatalog,
     ModelDownloadOutcome.UnknownModel,
     ModelDownloadOutcome.TransportFailed,
-    ModelDownloadOutcome.IntegrityFailed -> null
+    ModelDownloadOutcome.IntegrityFailed,
+    is ModelDownloadOutcome.NeedsSpace,
+    ModelDownloadOutcome.NotStarted,
+    ModelDownloadOutcome.OtherCellularChoice,
+    ModelDownloadOutcome.Cancelled -> null
 }
 
 private fun ModelDeleteOutcome.asStoreRefusal(): StoreReadOnly? = when (this) {

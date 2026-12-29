@@ -60,6 +60,10 @@ val platformClientModule: Module = module {
         )
     }
     single<BackupPreferences> { TenshuBackupPreferences(get()) }
+    // Save to device (`photos-app.md` §45): the gallery a saved copy lands in.
+    single<app.tenshu.photos.export.DeviceGallery> {
+        app.tenshu.photos.export.AndroidDeviceGallery(GlobalContext.get().get<Application>())
+    }
     // ED-1: an edited copy is uploaded from a cache file, never inline (`AndroidEditedCopyUpload`).
     single<app.tenshu.photos.data.EditedCopyUpload> { app.tenshu.photos.edit.AndroidEditedCopyUpload(get()) }
     // ⚠⚠ What `uploadSourceFile` hands the file to Control with (its descriptor goes over the
@@ -92,8 +96,26 @@ val platformClientModule: Module = module {
         executor
     }
 
+    // The places map's regions (`photos-places-map.md` PM-4) ride Control's map-region proxy, which
+    // Control hosts for every app (there is no per-app service allowlist, as the desktop graph notes).
     single<List<ModuleConfiguration>>(named("platformSchemaConfigs")) {
-        listOf(coreCommonAndroidModule(fileDescriptorCache = get(), sharedMemoryCache = get()))
+        listOf(
+            coreCommonAndroidModule(fileDescriptorCache = get(), sharedMemoryCache = get()),
+            org.tenshu.mapregion.common.mapRegionServiceCommonModule,
+            org.tenshu.mapregion.client.mapRegionServiceClientModule,
+        )
+    }
+
+    // ⚠⚠ The stream half is asked only after the user moves the map (§5); the installed half drains a
+    // region already in Control into Photos' own filesDir, where MapLibre opens it in place.
+    single<app.tenshu.photos.ui.screens.places.PlacesMapTiles> {
+        val application = GlobalContext.get().get<Application>()
+        TerminusPlacesMapTiles(
+            app.tenshu.mapregion.app.RegionTerminus(
+                get<TenshuClient>(),
+                app.tenshu.mapregion.app.JvmRegionBundleStager(application.filesDir.resolve("map-regions")),
+            ),
+        )
     }
 
     // §36 step 2: the last Collections tab drawn, in Photos' own CACHE directory — never read

@@ -79,9 +79,9 @@ data class AppAlert(
     /**
      * The app a tap should open, when it is not the one posting.
      *
-     * ⚠⚠ **Not cosmetic.** On Android the process that owns the alarm is the one
-     * that posts — Control — so without this every Calendar reminder taps through
-     * to *Control*, which has no idea what an occurrence is. A platform with no
+     * ⚠⚠ **Not cosmetic.** On Android Control posts a Calendar reminder that the
+     * Calendar app is not holding, and without this that reminder taps through to
+     * *Control*, which has no idea what an occurrence is. A platform with no
      * notion of separate app processes (macOS, iOS, web) ignores it.
      *
      * ⚠ Blank means "the posting app", so nothing that predates this changes.

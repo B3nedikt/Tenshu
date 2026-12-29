@@ -99,10 +99,10 @@ security add-generic-password -U -a tenshu -s healthchecks-relay-backup-url    -
 ### 3. Install on each box
 
 ```bash
-deploy/box-health/install.sh --dry-run root@51.15.229.94  commerce   # checks + read-only probe; changes nothing
-deploy/box-health/install.sh           root@51.15.229.94  commerce
-deploy/box-health/install.sh           root@212.47.241.176 apex
-deploy/box-health/install.sh           root@51.15.143.24  relay
+deploy/box-health/install.sh --dry-run root@141.94.175.130  commerce   # checks + read-only probe; changes nothing
+deploy/box-health/install.sh           root@141.94.175.130  commerce
+deploy/box-health/install.sh           root@51.255.22.186 apex
+deploy/box-health/install.sh           root@91.134.52.26  relay
 ```
 
 It writes `/opt/tenshu/healthchecks.env` (mode 600), installs the disk check and enables its timer, caps
@@ -122,11 +122,11 @@ either.
 
 ```bash
 # the backup ping, without waiting for 03:xx (commerce shown; relay: tenshu-relay-backup.service)
-ssh root@51.15.229.94 'systemctl start tenshu-commerce-backup.service; tail -3 /var/log/tenshu-commerce-backup.log'
+ssh root@141.94.175.130 'systemctl start tenshu-commerce-backup.service; tail -3 /var/log/tenshu-commerce-backup.log'
 # → the commerce-backup check shows a fresh ping
 
 # the alert path, once: force a /fail, see the e-mail arrive, then clear it with a normal run
-ssh root@51.15.229.94 'DISK_LIMIT_PERCENT=1 /opt/tenshu/tenshu-disk-check.sh; systemctl start tenshu-disk-check.service'
+ssh root@141.94.175.130 'DISK_LIMIT_PERCENT=1 /opt/tenshu/tenshu-disk-check.sh; systemctl start tenshu-disk-check.service'
 ```
 
 Until an alert e-mail has actually arrived once, the alerting is untested.

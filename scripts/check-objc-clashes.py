@@ -72,7 +72,7 @@ def exported_modules(framework):
 
 def app_frameworks():
     """Every `:tenshu-sdk-ios-<app>` module: the ones that build a framework an app links."""
-    libraries = {"tenshu-sdk-ios-core", "tenshu-sdk-ios-region"}
+    libraries = {"tenshu-sdk-ios-core", "tenshu-sdk-ios-region", "tenshu-sdk-ios-backup"}
     return sorted(
         ":" + name for name in os.listdir(os.path.join(ROOT, "ios"))
         if name.startswith("tenshu-sdk-ios-") and name not in libraries

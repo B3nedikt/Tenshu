@@ -42,6 +42,7 @@ export const streams = {
   defaultCalendar: stream<DefaultCalendarResult>(),
   subscriptions: stream<SubscriptionsResult>(),
   occurrences: stream<OccurrencesResult>(),
+  held: stream<boolean>(),
 }
 
 const ok = { ok: true as const }
@@ -80,6 +81,7 @@ function defaults() {
     setCalendarVisible: async (_id: string, _v: boolean) => ({ ok: true as const, changed: true }),
     defaultCalendar: async (): Promise<DefaultCalendarResult> => ({ ok: true, calendarId: 'cal-work' }),
     subscribeDefaultCalendar: streams.defaultCalendar.subscribe,
+    subscribeHeld: streams.held.subscribe,
     setDefaultCalendar: async (_id: string) => ok,
     saveCalendar: async (id: string, _n: string, _c: number, _s: boolean) => ({ ok: true as const, calendarId: id || 'cal-new' }),
     deleteCalendar: async (_id: string) => ok,

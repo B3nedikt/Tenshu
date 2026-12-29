@@ -5,13 +5,15 @@
 # makes there must be carried over here.
 # App labels: the apps have no French translation, so a French device shows them in English. Every
 # label stays in English, in bold, with a French gloss in parentheses on first use.
+# Windows blocks: claims as in en.md's Windows blocks; Windows' own labels (File Explorer's Open with,
+# Settings) are given as a French Windows shows them.
 app: calendar
 name: Tenshu Calendar
 lang: fr
 reviewed: false
 title: Assistance Tenshu Calendar
 description: Aide pour Tenshu Calendar sur {platform} : bien démarrer, comment vos événements restent confidentiels, réponses aux problèmes courants et comment contacter l’assistance.
-platforms: ios, android
+platforms: ios, android, windows
 defaultPlatform: ios
 ---
 
@@ -90,6 +92,40 @@ Configurez d’abord Control.
    notifications, autorisez-le.
 :::
 
+::: windows
+1. **Installez Tenshu Control** depuis le Microsoft Store, puis ouvrez-le. Control se trouve dans
+   la zone de notification, à côté de l’horloge.
+   ![Fenêtre d’accueil de Tenshu Control sous Windows, avec les boutons « Start fresh on this device », « I have Tenshu on another device » et « Recover from a recovery phrase »](shot:control/01-welcome)
+2. **Configurez Control.** Cliquez sur **Start fresh on this device** (Repartir de zéro sur cet
+   appareil). Ouvrez ensuite **Services** et choisissez une offre de stockage, pour que vos
+   événements puissent atteindre vos autres appareils. Sans offre, vos événements restent sur ce
+   PC. Notez votre phrase de récupération quand Control l’affiche, et gardez-la en lieu sûr. Si
+   vous utilisez déjà Tenshu sur un autre appareil, choisissez plutôt **I have Tenshu on another
+   device** (J’ai Tenshu sur un autre appareil), pour que vos événements puissent atteindre ce PC.
+   ![Écran « Services » de Tenshu Control avec les offres Free, Basic et Premium](shot:control/10-services)
+3. **Installez Tenshu Calendar** depuis le Microsoft Store, puis ouvrez-le. Calendar se connecte à
+   Control tout seul. S’il affiche **Set up Tenshu Control** (Configurer Tenshu Control), terminez
+   d’abord l’étape 2. En haut, passez de **Month** (Mois) à **Week** (Semaine), **Day** (Jour) ou
+   **Agenda** ; **Today** (Aujourd’hui) vous ramène à aujourd’hui.
+   ![Le mois dans Tenshu Calendar sous Windows, avec les événements du jour choisi à côté](shot:01-month)
+4. **Ajoutez un événement.** Cliquez sur **+** (**New event**, Nouvel événement) en haut.
+   Donnez-lui un titre, une date et une heure ou **All day** (Toute la journée), et si vous le
+   souhaitez une répétition, des rappels, un calendrier, un lieu et des notes. Cliquez ensuite sur
+   **Save** (Enregistrer). Pour modifier un événement, cliquez dessus. Pour un événement
+   récurrent, vous choisissez de ne modifier que celui-ci ou tous.
+   ![La création d’un événement dans Tenshu Calendar : titre, lieu, calendrier, heure, répétition et rappels](shot:04-new-event)
+5. **Organisez vos calendriers.** Cliquez sur **Manage calendars** (Gérer les calendriers) dans la
+   barre latérale ; dans une fenêtre plus étroite, cliquez plutôt sur l’icône de calendrier en
+   haut (**Calendars**, Calendriers). Cliquez sur **+** et choisissez **New calendar** (Nouveau
+   calendrier) pour en ajouter un avec son nom et sa couleur, ou cliquez sur un calendrier pour le
+   modifier. La case à côté d’un calendrier l’affiche ou le masque sur ce PC. Cliquez sur **⋮** à
+   côté d’un calendrier pour **Make default** (Définir par défaut – le calendrier où vont les
+   nouveaux événements), **Import or export…** (Importer ou exporter) et **Delete** (Supprimer).
+   ![La liste des calendriers de Tenshu Calendar : Personal, Work, Family, Fitness et Travel dans leurs couleurs](shot:05-calendars)
+6. **Recevez les rappels.** Tenshu Control affiche les rappels de vos événements sous forme de
+   notifications Windows, même quand Calendar est fermé. Calendar lui-même n’en affiche aucun.
+:::
+
 ### S’abonner à un calendrier
 
 Vous pouvez suivre un calendrier publié sur le web, comme les jours fériés ou le planning d’une
@@ -113,6 +149,15 @@ menu **⋮** le met à jour immédiatement. **Pause updates** (Suspendre les mis
 mises à jour et garde ses événements. **Unsubscribe** (Se désabonner) le supprime.
 :::
 
+::: windows
+Ouvrez vos calendriers, cliquez sur **+** et choisissez **Subscribe to a calendar** (S’abonner à
+un calendrier). Collez son adresse, puis cliquez sur **Subscribe** (S’abonner). Tenshu Control le
+met à jour environ toutes les 6 heures tant qu’il est en cours d’exécution, mais pas sur une
+connexion limitée, et **Refresh now** (Actualiser maintenant) dans son menu **⋮** le met à jour
+immédiatement. **Pause updates** (Suspendre les mises à jour) arrête ses mises à jour et garde
+ses événements. **Unsubscribe** (Se désabonner) le supprime.
+:::
+
 Seules les adresses commençant par https:// ou webcal:// fonctionnent. Un calendrier abonné est
 une copie de celui de son éditeur : chaque mise à jour remplace les événements qu’il contient.
 
@@ -127,6 +172,12 @@ nouveau le même fichier, ses événements sont mis à jour au lieu d’être aj
 ::: android
 Vous pouvez aussi ouvrir un fichier .ics avec Tenshu Calendar, ou le lui partager, puis choisir
 le calendrier où vont ses événements.
+:::
+
+::: windows
+Vous pouvez aussi ouvrir un fichier .ics directement depuis l’Explorateur de fichiers : faites un
+clic droit dessus, choisissez **Ouvrir avec**, puis **Tenshu Calendar**, et choisissez le
+calendrier où vont ses événements.
 :::
 
 ## Comment Tenshu Calendar protège vos événements {#privacy}
@@ -164,6 +215,14 @@ le calendrier où vont ses événements.
   {source: docs/sync/threat-model.md | Modèle de menace, actif A5, abonnements de calendrier : le téléchargement est fait par Control, jamais par l’app}
 :::
 
+::: windows
+- **Sous Windows, Calendar ne lit pas les autres calendriers de votre PC.** Il ne peut rien copier
+  depuis Outlook ou une autre app de calendrier ; pour reprendre des événements, exportez-les
+  là-bas dans un fichier .ics et importez-le.
+  {source: apps/calendar/calendar-shared-ui/src/desktopMain/kotlin/app/tenshu/calendar/ui/external/DesktopDeviceCalendars.kt | Le lecteur de calendriers du bureau n’est branché que sur macOS : sous Windows, rien ne lit un autre calendrier}
+  {source: store/calendar/windows/en-US/description.txt | Fiche Microsoft Store de Calendar : Calendar ne lit pas les autres calendriers de votre PC}
+:::
+
 ## Problèmes courants {#problems}
 
 ### Calendar vous demande de configurer Tenshu Control
@@ -190,6 +249,12 @@ revenez dans Calendar.
 (« Impossible de joindre Tenshu Control ».) Calendar ne peut pas charger vos événements. Touchez
 **Open Control** (Ouvrir Control) et vérifiez que Tenshu Control est installé et configuré, puis
 revenez dans Calendar.
+:::
+
+::: windows
+(« Impossible de joindre Tenshu Control ».) Vos événements apparaîtront dès que Control
+fonctionnera à nouveau. Ouvrez Tenshu Control depuis le menu Démarrer et vérifiez qu’il est
+configuré, puis revenez dans Calendar.
 :::
 
 ::: ios
@@ -238,6 +303,27 @@ se synchroniser. Mettez les deux à jour depuis Google Play. Tout ce qui se trou
 l’appareil reste en sécurité.
 :::
 
+::: windows
+### Calendar affiche « Not syncing. This device has no storage plan »
+
+(« Pas de synchronisation. Cet appareil n’a pas d’offre de stockage ».) Vos événements sont en
+sécurité sur ce PC, mais ne peuvent pas encore atteindre vos autres appareils. Ouvrez Tenshu
+Control et choisissez une offre de stockage dans **Services**. L’offre gratuite demande une
+adresse e-mail vérifiée. Un code d’activation fonctionne sans.
+
+### Calendar affiche « Storage full »
+
+(« Stockage plein ».) Vos événements restent sur ce PC et rien n’est supprimé, mais les nouvelles
+modifications ne peuvent pas être synchronisées. Libérez de l’espace, ou choisissez une offre plus
+grande dans Tenshu Control, sous **Services**.
+
+### Calendar indique qu’il est plus récent ou plus ancien que Tenshu Control
+
+Calendar et Control doivent avoir des versions compatibles sur le même PC pour continuer à se
+synchroniser. Mettez les deux à jour depuis le Microsoft Store. Tout ce qui se trouve déjà sur le
+PC reste en sécurité.
+:::
+
 ### Je ne reçois pas de rappels
 
 ::: ios
@@ -256,6 +342,17 @@ Les rappels de vos événements sont affichés par Tenshu Control, pas par Calen
 ses notifications sont autorisées.
 :::
 
+::: windows
+Les rappels de vos événements sont affichés par Tenshu Control sous forme de notifications
+Windows, pas par Calendar. Dans les **Paramètres** de Windows, sous **Système**, ouvrez les
+réglages des notifications et vérifiez qu’elles sont activées, en général et pour **Tenshu
+Control**. Le mode Ne pas déranger les retient aussi.
+
+Control programme un rappel pendant qu’il est en cours d’exécution ; Windows l’affiche ensuite
+même si Control a été quitté entre-temps. Le rappel d’un événement ajouté sur un autre appareil
+est programmé une fois que Control a reçu l’événement sur ce PC.
+:::
+
 Vérifiez aussi que l’événement a un rappel : modifiez-le et regardez sous **Reminders**.
 
 ### Un rappel affiche seulement « Reminder »
@@ -271,6 +368,11 @@ Vérifiez qu’il n’est pas suspendu : si son menu propose **Resume updates** 
 jour), touchez-le. Touchez ensuite **Refresh now**. Sur Android, Calendar ne le met à jour de
 lui-même qu’en Wi-Fi. S’il ne se met toujours pas à jour, vérifiez que son adresse s’ouvre encore dans un
 navigateur web : l’éditeur l’a peut-être déplacé ou supprimé.
+
+::: windows
+Sous Windows, Tenshu Control ne le met à jour de lui-même que tant qu’il est en cours
+d’exécution, et pas sur une connexion limitée.
+:::
 
 ### Mon autre appareil n’affiche pas mes événements
 
@@ -301,6 +403,11 @@ indique combien il en a laissé de côté.
 ::: android
 - Android 7.0 ou version ultérieure.
 - Tenshu Control, installé et configuré sur le même appareil.
+:::
+
+::: windows
+- Windows 10 version 1809 ou ultérieure, ou Windows 11, sur un PC 64 bits (x64).
+- Tenshu Control, installé et configuré sur le même PC.
 :::
 
 - Pour synchroniser entre appareils : une offre de stockage. L’offre gratuite comprend 5 Go.

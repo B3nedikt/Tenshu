@@ -57,7 +57,33 @@ fun interface ProxyReverseGeocoderEgress {
      * point of the question is that the nearest thing is usually a shop.
      */
     suspend fun transitStop(lat: Double, lng: Double, withinM: Double): String? = null
+
+    /**
+     * A **forward** lookup: the places [words] may name, best first, at most [limit], each with its
+     * area (`photos-feature-onboarding.md` §19). `null` means the host could not be reached; an empty
+     * list means it answered with nothing.
+     *
+     * ⚠ Defaulted to an empty list so a lambda fake stays a SAM and a tier that cannot search by name
+     * (an offline one) answers "nothing" rather than failing.
+     */
+    suspend fun search(words: String, language: String, limit: Int): List<ForwardPlace>? = emptyList()
 }
+
+/**
+ * One forward-lookup answer, proxy-side, in degrees. The wire shape is `PlaceCandidate`; this is the
+ * plain holder the egress speaks. The box is always present: a geocoder that gave only a point has
+ * had one sized by [kind] already.
+ */
+data class ForwardPlace(
+    val name: String,
+    val kind: String,
+    val countryCode: String,
+    val country: String,
+    val minLat: Double,
+    val minLng: Double,
+    val maxLat: Double,
+    val maxLng: Double,
+)
 
 /**
  * A geocoding tier's answer, proxy-side. The wire shape is `GeocodedPlace`; this is the plain holder
@@ -141,6 +167,27 @@ class PhotonGeocoder(
             .minByOrNull { distanceM(it, lat, lng) }
             ?.properties?.name
     }
+
+    /**
+     * `GET /api?q=…&limit=…&lang=…`: only the words, a limit and a language leave; there is no
+     * location bias parameter, so nothing about where the device or its photos are is sent.
+     */
+    override suspend fun search(words: String, language: String, limit: Int): List<ForwardPlace>? =
+        try {
+            withTimeoutOrNull(timeoutMs) {
+                val response = httpClient.get("$endpoint/api") {
+                    parameter("q", words)
+                    parameter("limit", limit)
+                    photonLanguage(language)?.let { parameter("lang", it) }
+                }
+                if (!response.status.isSuccess()) return@withTimeoutOrNull null
+                forwardPlaces(parseFeatures(response.bodyAsText()))
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
 
     /** One Photon fetch → ranked, de-duplicated labels; `null` only on a failed fetch. */
     private suspend fun rankedLabelsFor(lat: Double, lng: Double): List<String>? =
@@ -253,6 +300,111 @@ class PhotonGeocoder(
         )
 
         private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+
+        /** The languages Photon's public instance answers in; any other is omitted (Photon's default). */
+        internal val PHOTON_LANGUAGES = setOf("en", "de", "fr", "it")
+
+        /** `"de-AT"`, `"de_AT"`, `"DE"` → `"de"`; a language Photon does not speak → `null`. */
+        internal fun photonLanguage(language: String): String? =
+            language.trim().lowercase().substringBefore('-').substringBefore('_')
+                .takeIf { it in PHOTON_LANGUAGES }
+
+        /**
+         * Half the side, in metres, of the box built around a point-only answer, by kind. `country`
+         * is absent on purpose: a country with no extent is dropped, since a point says nothing
+         * useful about where in it a photo was taken.
+         */
+        internal val POINT_HALF_SIDE_M = mapOf(
+            "house" to 300.0,
+            "street" to 300.0,
+            "district" to 2_000.0,
+            "locality" to 2_000.0,
+            "village" to 2_000.0,
+            "town" to 5_000.0,
+            "city" to 15_000.0,
+            "county" to 50_000.0,
+            "state" to 250_000.0,
+            "other" to 1_000.0,
+        )
+
+        private val PHOTON_TYPES = setOf(
+            "house", "street", "locality", "district", "city", "county", "state", "country", "other",
+        )
+
+        /**
+         * The coarse class: Photon's `type`, sharpened by `osm_value` where Photon folds a town or a
+         * village into `city`.
+         */
+        internal fun kindOf(p: PhotonProperties): String {
+            if (p.osmKey == "place") {
+                when (p.osmValue) {
+                    "town" -> return "town"
+                    "village", "hamlet" -> return "village"
+                }
+            }
+            return p.type?.takeIf { it in PHOTON_TYPES } ?: "other"
+        }
+
+        /**
+         * Photon's features as forward-lookup answers, in Photon's order (pure; unit-tested). A
+         * feature with no name, or with neither an extent nor a point, is dropped; so is a country
+         * with no extent.
+         */
+        internal fun forwardPlaces(features: List<PhotonFeature>): List<ForwardPlace> =
+            features.mapNotNull { f ->
+                val p = f.properties
+                val name = p.name?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                val kind = kindOf(p)
+                val box = boxOfExtent(p.extent) ?: run {
+                    val half = POINT_HALF_SIDE_M[kind] ?: return@mapNotNull null
+                    val c = f.geometry?.coordinates?.takeIf { it.size >= 2 } ?: return@mapNotNull null
+                    boxAround(lat = c[1], lng = c[0], halfSideM = half)
+                }
+                ForwardPlace(
+                    name = name,
+                    kind = kind,
+                    countryCode = p.countryCode.orEmpty().uppercase(),
+                    country = p.country.orEmpty(),
+                    minLat = box[0],
+                    minLng = box[1],
+                    maxLat = box[2],
+                    maxLng = box[3],
+                )
+            }
+
+        /** Photon's `extent` is `[west, north, east, south]`; read as min/max so either order works. */
+        private fun boxOfExtent(extent: List<Double>?): DoubleArray? {
+            if (extent == null || extent.size != 4) return null
+            // ⚠ [west, north, east, south]: longitude keeps its order, so a place across the antimeridian
+            // (Fiji: west 177, east -178) stays minLng > maxLng, which the app reads as two boxes.
+            // Sorting it would make a band round the whole world.
+            val west = extent[0]; val latA = extent[1]; val east = extent[2]; val latB = extent[3]
+            return doubleArrayOf(minOf(latA, latB), west, maxOf(latA, latB), east)
+        }
+
+        /**
+         * `[minLat, minLng, maxLat, maxLng]` around a point. Latitude is clamped; longitude wraps, so a box
+         * across the antimeridian comes out minLng > maxLng like an extent does.
+         */
+        private fun boxAround(lat: Double, lng: Double, halfSideM: Double): DoubleArray {
+            val dLat = halfSideM / METRES_PER_DEGREE_LAT
+            val cosLat = cos(lat * PI / 180.0).coerceAtLeast(0.01)
+            val dLng = halfSideM / (METRES_PER_DEGREE_LAT * cosLat)
+            return doubleArrayOf(
+                (lat - dLat).coerceAtLeast(-90.0),
+                wrapLng(lng - dLng),
+                (lat + dLat).coerceAtMost(90.0),
+                wrapLng(lng + dLng),
+            )
+        }
+
+        private fun wrapLng(lng: Double): Double = when {
+            lng < -180.0 -> lng + 360.0
+            lng > 180.0 -> lng - 360.0
+            else -> lng
+        }
+
+        private const val METRES_PER_DEGREE_LAT = 111_320.0
 
         /**
          * Rank Photon's candidate features into labels, best first (pure; unit-tested): named venues
@@ -376,4 +528,10 @@ internal data class PhotonProperties(
     @SerialName("osm_value") val osmValue: String? = null,
     /** ISO country code. Photon spells it lower-case and unhyphenated. */
     @SerialName("countrycode") val countryCode: String? = null,
+    /** Photon's coarse class: `house`, `street`, `locality`, `district`, `city`, `county`, `state`, `country`, `other`. */
+    val type: String? = null,
+    /** The country's name, in the language asked for. */
+    val country: String? = null,
+    /** The feature's area, `[west, north, east, south]`; absent for a point-only feature. */
+    val extent: List<Double>? = null,
 )

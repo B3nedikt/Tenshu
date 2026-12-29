@@ -74,6 +74,9 @@ struct SearchScreen: View {
         .navigationTitle("Search")
         .navigationBarTitleDisplayMode(.inline)
         .modifier(SearchBar(text: $model.query))
+        // ⚠⚠ OB-6b: the keyboard's Search key is the only thing that may look a place up online
+        // (`photos-feature-onboarding.md` §19.8); typing runs the offline search alone.
+        .onSubmit(of: .search) { model.viewModel.submit() }
         // ⚠ A result opens the viewer over THE RESULTS, in the order shown (`PhotoSearchUiState.photos`,
         // Compose's `PhotoCollection.Fixed`) — as a collection does, never over the feed behind them.
         .navigationDestination(isPresented: Binding(get: { viewing != nil }, set: { if !$0 { viewing = nil } })) {
@@ -124,6 +127,42 @@ struct SearchScreen: View {
                     Button(PhotosWords.say(PhotoSearchCopy.shared.RETRY)) { model.viewModel.retry() }
                         .font(.footnote)
                 }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            Divider()
+        }
+        online(layout)
+    }
+
+    /// OB-6b: *Look it up online* and the other places of that name, on a row of their own.
+    /// ⚠ Not inside [notes]: "No place called …" is often the BODY, with no note at all, and the offer
+    /// must show then too (Compose's `OnlineRow` is gated the same way).
+    @ViewBuilder
+    private func online(_ layout: PhotoSearchLayout) -> some View {
+        if layout.lookUpOnline || !layout.onlineChoices.isEmpty {
+            HStack(spacing: 8) {
+                // Turns *Find places by name online* on (if it was off) and looks the name up; only the
+                // place name leaves the device.
+                if layout.lookUpOnline {
+                    Button(String(localized: "Look it up online")) { model.viewModel.lookUpOnline() }
+                        .font(.footnote)
+                        .accessibilityIdentifier("searchLookUpOnline")
+                }
+                // The other places of that name that hold photos ("Paris, United States").
+                if !layout.onlineChoices.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(layout.onlineChoices, id: \.self) { place in
+                                Button(place.label) { model.viewModel.pickOnlinePlace(place: place) }
+                                    .font(.footnote)
+                                    .buttonStyle(.bordered)
+                            }
+                        }
+                    }
+                    .accessibilityIdentifier("searchOnlineChoices")
+                }
+                Spacer(minLength: 0)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 8)

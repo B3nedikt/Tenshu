@@ -167,6 +167,8 @@
     "error_invalid_caller": "Diese App darf das nicht.",
     "error_unannounced_session": "Tenshu muss sich neu verbinden. Bitte versuche es erneut.",
     "error_unsupported_operation": "Diese Version unterstützt das noch nicht.",
+    "error_service_held": "Das lässt sich hier erst ändern, wenn Tenshu aktualisiert wurde. Ein anderes deiner Geräte hat es mit einer neueren Version gespeichert. Lade die Seite neu, das kann helfen.",
+    "error_read_needs_update": "Das wurde mit einer neueren Version von Tenshu gespeichert. Lade die Seite neu, das kann helfen.",
     "bridge": "Tenshu ist nicht erreichbar. Stelle sicher, dass es geöffnet und entsperrt ist, und versuche es erneut.",
     "bridge_timeout": "Tenshu hat zu lange nicht geantwortet. Versuche es erneut.",
     "bridge_not_permitted": "Kalender darf das nicht.",
@@ -182,7 +184,10 @@
     "offline": "Du bist offline. Änderungen bleiben auf diesem Gerät und werden synchronisiert, sobald du wieder verbunden bist.",
     "needsAttention": "Tenshu kann gerade nicht synchronisieren – dein Speicher braucht Aufmerksamkeit. Änderungen bleiben auf diesem Gerät.",
     "locked": "Tenshu ist auf diesem Gerät gesperrt, daher wird nichts synchronisiert. Entsperre es, um fortzufahren.",
-    "deviceUnrecognized": "Dieser Browser wird nicht mehr als eines deiner Geräte erkannt und kann daher nicht synchronisieren."
+    "deviceUnrecognized": "Dieser Browser wird nicht mehr als eines deiner Geräte erkannt und kann daher nicht synchronisieren.",
+    "heldTitle": "Lade diesen Tab neu, um alles anzuzeigen und zu speichern",
+    "heldBody": "Ein anderes deiner Geräte hat Kalenderdaten mit einer neueren Version von Tenshu gespeichert. Bis dieser Browser-Tab neu geladen ist, lassen sich hier keine Änderungen speichern, und manches kann veraltet sein.",
+    "reload": "Neu laden"
   },
   "stream": {
     "stopped": "Live-Aktualisierungen wurden beendet. Was du siehst, ist möglicherweise veraltet.",

@@ -127,6 +127,12 @@ fun inferenceServiceProxyImplementationFactory(
      * text index: there is then no `documentIndexPass` implementation, and nothing schedules one.
      */
     documentPass: DocumentPassComponents? = null,
+    /**
+     * OB-2 (`photos-feature-onboarding.md` §5): the one [FeatureSetup] of this proxy graph. ⚠ A
+     * single the DI site builds once over the SAME [delivery], because it holds every setup this
+     * process started; `null` has no `setUpFeatures` op, and a caller falls back to the topic route.
+     */
+    featureSetup: FeatureSetup? = null,
 ): OperationImplementation? {
     return when (id) {
         PhotosLike.ID -> PhotosLikeImplementation(registry, embeddings, deviceId, livePaths, storeGate)
@@ -187,6 +193,14 @@ fun inferenceServiceProxyImplementationFactory(
         org.tenshu.inference.PetSuggestionRejections.ID -> petGrouping?.let {
             FaceSuggestionRejectionsImplementation(it.store, deviceId, storeGate, capability = InferenceCapability.PET_RECOGNITION)
         }
+        // Pets PT-5a (`photos-pets.md` §11.5): *"Are these the same pet?"* — `petGroups`' gates and refusals
+        // serving the candidate rule, and the device-local "Not the same" in the same store's rejections.
+        org.tenshu.inference.PetGroupingCandidates.ID -> petGrouping?.let {
+            petGroupingCandidatesImplementation(registry, it, deviceId, storeGate, petBackend)
+        }
+        org.tenshu.inference.RejectPetGrouping.ID -> petGrouping?.let {
+            RejectPetGroupingImplementation(it.store, deviceId, storeGate)
+        }
         // MQ-5. ⚠ No `embeddings`: choosing which question was asked reads no vectors and no
         // library — the only user content it sees is the sentence itself.
         ClassifyIntent.ID -> ClassifyIntentImplementation(registry, deviceId)
@@ -197,6 +211,11 @@ fun inferenceServiceProxyImplementationFactory(
         InstalledModels.ID -> delivery?.let { InstalledModelsImplementation(it.store) }
         DownloadModel.ID -> delivery?.let { DownloadModelImplementation(it.downloader) }
         DeleteModel.ID -> delivery?.let { DeleteModelImplementation(it.store, it.storeChanges, it.downloader) }
+        // OB-1 (`photos-feature-onboarding.md`): downloads that outlive their call can be ended and listed.
+        org.tenshu.inference.CancelModelDownload.ID -> delivery?.let { CancelModelDownloadImplementation(it.downloader) }
+        org.tenshu.inference.ModelDownloads.ID -> delivery?.let { ModelDownloadsImplementation(it.downloader, it.progress) }
+        org.tenshu.inference.SetUpFeatures.ID -> featureSetup?.let(::SetUpFeaturesImplementation)
+        org.tenshu.inference.FeatureSetups.ID -> featureSetup?.let(::FeatureSetupsImplementation)
         // 1c-3. ⚠ Needs BOTH the holder and the downloader: the holder carries the ticks, and
         // `isDownloading` is what tells "the entry has not been registered YET" from "it never
         // will" — the two look identical (an absent entry) and need opposite handling.

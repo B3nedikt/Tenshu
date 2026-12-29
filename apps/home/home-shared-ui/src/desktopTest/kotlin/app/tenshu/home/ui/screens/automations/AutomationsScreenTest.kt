@@ -1,5 +1,7 @@
 package app.tenshu.home.ui.screens.automations
 
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onAllNodesWithText
@@ -32,6 +34,9 @@ class AutomationsScreenTest {
             onAllNodesWithText("Welcome home", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
         }
         onNodeWithText("Lights out", useUnmergedTree = true).assertIsDisplayed()
+        // Each automation's switch is named by the automation, not left as a bare "switch".
+        onNode(isToggleable() and hasContentDescription("Welcome home")).assertExists()
+        onNode(isToggleable() and hasContentDescription("Lights out")).assertExists()
         // The summary resolves the device id to its household name.
         assertTrue(
             onAllNodesWithText("Turn on Sofa lamp", substring = true, useUnmergedTree = true)

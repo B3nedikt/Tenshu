@@ -92,6 +92,22 @@ class ModuleConfigurationImpl : ModuleConfiguration {
     override val schemaMigrations: List<org.tenshu.core.common.schema.migration.SchemaMigration>
         get() = _schemaMigrations
 
+    private val _peerPayloads = mutableListOf<String>()
+    override val peerPayloads: List<String>
+        get() = _peerPayloads
+
+    override fun registerPeerPayload(typeId: String) {
+        if (typeId !in _peerPayloads) _peerPayloads += typeId
+    }
+
+    private val _deviceLocalTypes = mutableListOf<String>()
+    override val deviceLocalTypes: List<String>
+        get() = _deviceLocalTypes
+
+    override fun registerDeviceLocal(typeId: String) {
+        if (typeId !in _deviceLocalTypes) _deviceLocalTypes += typeId
+    }
+
     private val _relationSpecs = mutableListOf<org.tenshu.core.common.relation.RelationSpec>()
     override val relationSpecs: List<org.tenshu.core.common.relation.RelationSpec>
         get() = _relationSpecs

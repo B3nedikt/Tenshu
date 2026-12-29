@@ -12,6 +12,7 @@ import app.tenshu.contacts.model.OwnProfile
 import app.tenshu.contacts.model.OwnProfileRead
 import app.tenshu.liststate.ListLoadState
 import app.tenshu.contacts.ui.screens.detail.ContactDetailViewModel
+import app.tenshu.contacts.ui.screens.importing.ContactImportViewModel
 import app.tenshu.contacts.ui.screens.list.ContactListViewModel
 import app.tenshu.contacts.ui.screens.merge.MergeViewModel
 import app.tenshu.contacts.ui.screens.profile.ProfileViewModel
@@ -92,6 +93,9 @@ object ContactsSurface {
     fun profileViewModel(): ProfileViewModel = ProfileViewModel(repository)
 
     fun mergeViewModel(): MergeViewModel = MergeViewModel(repository)
+
+    /** The `.vcf` import behind the list's *Import a .vcf file*; the file picker is the Swift shell's. */
+    fun contactImportViewModel(): ContactImportViewModel = ContactImportViewModel(repository)
 }
 
 /**

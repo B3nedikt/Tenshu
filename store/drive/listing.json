@@ -5,8 +5,8 @@
     "bundleId": "app.tenshu.drive.ios",
     "languages": {"en-US": "en", "de-DE": "de"},
     "screenshots": {
-      "iphone69": {"framed": true, "screens": ["01-files", "03-backup", "04-share-link", "06-share-folder", "05-viewer"]},
-      "ipad13": {"framed": false, "screens": ["01-files", "02-photos", "03-preview", "06-share-link", "04-file-actions", "05-add"]}
+      "iphone69": {"framed": false, "screens": ["01-files", "02-photos", "03-preview", "04-file-actions", "05-add"]},
+      "ipad13": {"framed": false, "screens": ["01-files", "02-photos", "03-preview", "04-file-actions", "05-add"]}
     }
   }
 }

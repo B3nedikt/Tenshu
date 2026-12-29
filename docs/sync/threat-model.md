@@ -9,7 +9,9 @@ native-bridge surface backing the Drive File Provider).
 **iOS shared-custody sub-amendment (2026-12-10, [`ios-standalone-first-launch.md`](../proposals/ios-standalone-first-launch.md) §4.2/§6, S1):** amends **A4** and **A9** custody on iOS. Control's whole custody bucket (`ControlCustodyKeychain`: device id, the A4 pair, `REALM_DEVICE_KEYS`, the A9 recovery phrase and its unlock/biometric wrappers, owner id, relay latches, the bucket's wrap key, and the commerce/mock-account items under the same service) moves from Control's **private** Keychain group into the shared first-party group (`app.tenshu.shared`, team-prefixed on device), by copy, verify, then delete; anything short of a finished move leaves it where it was. ⚠⚠ **New device-exposure delta: every first-party app's process can now read A9 with no prompt** while it sits in its own slot — the default, headless onboarding — because the wrap key is not gated (`AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY`), and A9 derives A1. (Once a passphrase or Face ID lock is set up, `setUpLocalUnlock`/`setUpBiometricUnlock` delete that slot and A9 is only in the credential-wrapped one.) The Face ID unlock key is a separate service (`app.tenshu.control.ios.biometric-unlock`) and stays in Control's private group, so the biometric wrapper stays Control-only. So beyond what Decision C (A4) already grants them (all realm content and metadata via `RealmKeyMaterial`, plus A4), a compromised first-party app can now perform A1 operations: sign revocations and admissions, act as the realm's genesis device. Accepted under Decision C (one team, one signing identity; a compromised first-party binary already reads every byte). Gating the shared wrap key instead would break headless genesis and background autoload (`onboarding-low-friction.md` §4). Unchanged: `ThisDeviceOnly` (never iCloud Keychain or device transfer), the relay sees ciphertext only (House Rule #1), no key leaves the device, no sync-protocol or stored-shape change. Purpose: a later phase lets any first-party app run genesis, so App Review's standalone rule (4.2.3(i)) is met without a second device identity per phone.
 **iOS in-app genesis sub-amendment (2026-12-10, [`ios-standalone-first-launch.md`](../proposals/ios-standalone-first-launch.md) §9.3, S2b):** amends **A1**, **A4** and **A9** custody on iOS. Any first-party app can now run genesis (`StandaloneCustodian.mint`) or republish the bridge (`republish`) itself when Control is absent: **A9 is generated, A1 derived, and the A4 pair minted in that app's process**, written into the shared custody bucket of the sub-amendment above, then the app's graph is closed and A1 dropped from memory. A9 never leaves custody into the app (§4.4 v0.10, §9.10: the outcome carries no phrase, nothing shows it, its words are never logged); Tenshu Control shows it as the first step of turning on sync, behind its re-auth. A purge waits while any app holds a live claim, so a genesis's store is never wiped under it. No new exposure beyond the shared-custody sub-amendment (every first-party app could already read A9 there and derive A1); what is new is that an app *writes* custody. Guarded so that no phone gets two identities: an add-only claim item in the shared group (one minter at a time; the bridge is never published after a takeover), refusal over present custody or a forget under way, and custody written only in the shared group (a refused grouped write throws; never app-local). Control's own genesis, recovery and joining by pairing obey the same rule (§9.9): refused while custody holds an identity Control's own manager has not loaded, and a genesis or recovery holds the claim (none when no shared group resolved, where custody is Control's own); the window left is an app minting during a wait that outlasts the claim (pairing, or a relay step before custody is written). A realm locked in Control (a passphrase or Face ID wrapper) is never opened by an app. Unchanged: `ThisDeviceOnly`, House Rule #1, no key leaves the device, no sync-protocol or stored-shape change; genesis is the same local-first `CreateRealm` as Control's.
 
+**A4-lifecycle sub-amendment (2026-12-21, [`core-local-store-orphan-gc.md`](../proposals/core-local-store-orphan-gc.md) §9.9):** amends **A4**: Forget this device wipes the store and replaces the identity with no sync cycle in flight, and purges the outbound queues again once the identity is replaced. Before, a cycle running across the wipe could sign deletes for live files with the identity being forgotten, and every device applied them. No relay, wire or stored-shape change (House Rule #1).
 **A4-lifecycle sub-amendment (2026-11-12, [`admission-revocation-names-the-capability.md`](../proposals/admission-revocation-names-the-capability.md) §7i.5):** amends **A4** — Forget this device replaces the A4 pair in the running process (new key ⇒ new id, old pair dropped and zeroed), persists the new key before using it (a failed persist is reported, never held in memory alone), and tears down the pairing sessions and shared-realm runtimes of the forgotten identity. No relay, wire or stored-shape change (House Rule #1).
+**Whole-world map sub-amendment (2026-12-19, [`maps-region-delivery.md`](../proposals/maps-region-delivery.md) §6.1):** amends **T-MR-03** (§8.18) — the `global` region (the planet at z14) lets the tile host observe the coarse streamed viewport pattern anywhere in the world, not only inside the six published regions. No asset, relay or wire change; `global` is streamed and never downloaded.
 **Admission-stamp sub-amendment (2026-11-25):** amends **T-K-02** and adds **T-DA-07** (§8.17) — a delegated (A33) admission can no longer move, or stand in for, the admission stamp of a device that is already registered, and an admission whose new device is its own approver is refused. Corrects the 2026-08-18 claim that a pairing joiner cannot refresh its own stamp, which delegated admission made false. Relay only; no wire or stored-shape change.
 **Web-disconnect sub-amendment (2026-11-16, [`web-control-plane.md`](../proposals/web-control-plane.md) §3.2):** amends **A1/A4** on web — a disconnect persists a purge marker first and clears the session record last; an interrupted disconnect is resumed at the next boot, and a failed resume keeps the marker and reads `locked`. No relay, wire or stored-shape change.
 **v0.3 amendment ([`tenshu-rei.md`](../proposals/tenshu-rei.md)):** introduces six new assets
@@ -52,6 +54,14 @@ Play"):** amends **T-C-20**. The signer rule gains a third accepted certificate,
 `FirstPartySigning.SIDE_CHANNEL_SIGNING_CERT_SHA256` so a Play-installed app and a downloaded one
 admit each other. The slot was empty until the key existed (an empty slot admits nothing new); it is pinned since 2026-11-06. No
 asset (A1–A4 / A9), relay surface or sync-protocol change; device-local only (House Rule #1).
+**Unlisted first-party package sub-amendment (2026-12-14, [`mail-private-email-service.md`](../proposals/mail-private-email-service.md) §3.9):**
+amends **T-C-20**. The first-party names gain a second table, `FirstPartySigning.UNLISTED_PACKAGES`:
+apps built here with no Play listing and so no Play key to pin (`app.tenshu.mail.android`, the
+internal Mail app). Such a package is admitted only by the two rules every listed app already has
+besides its Play pin (the side-channel key, or the same certificate as Control), so it widens no
+signer rule: a Play Control admits it only if it carries the side-channel key, and a debug build
+only beside a debug Control from the same machine. No asset (A1–A4 / A9), relay surface or
+sync-protocol change; device-local only (House Rule #1).
 **Direct-release distribution sub-amendment (2026-11-04, [`android-direct-apk-distribution.md`](../proposals/android-direct-apk-distribution.md)
 Phase 1 items 3/4/9):** adds assets **A43** (the side-channel signing key, a trust anchor under ops
 custody) and **A44** (the release bucket, its publish key and the committed release manifest — an
@@ -70,6 +80,8 @@ custody) and **A44** (the release bucket, its publish key and the committed rele
 
 **iOS OCR note (2026-12-06, [`drive-content-search.md`](../proposals/drive-content-search.md) §23):** no new asset and no change to A1–A4, A9 or the sync protocol. The §18/§19 note now holds on iOS too: while `TEXT_IN_IMAGES` is on for the realm and the device, Drive's process reads a scanned PDF's pages and the images in Drive with Vision, in-process and on-device (no network, no model download), into the A47 index at rest in Drive's container, and writes A48 rows under the same rules. A new parser of untrusted bytes runs in **Drive's** process: ImageIO. It is given an image only after the file is under 32 MiB and its header declares at most 60 megapixels, and it hands back at most 3000 pixels on the long edge; a PNG is decoded whole first, so its peak is bounded by the pixel cap alone (about 240 MB). PDFKit (above) now also draws scanned pages, capped at 3000 pixels on the long edge, 30 pages and 60 s per document.
 
+**Photos iOS text index note (2026-12-19, [`photos-ios-text-search.md`](../proposals/photos-ios-text-search.md)):** no new asset and no change to A1–A4, A9 or the sync protocol. A47 gains a **second** copy at rest on iOS: an FTS5 database in **Photos'** private container (`Application Support/photos-private/inference/text-index.db`, never the App Group), holding the words of the realm's **photos only** (their file captions, and while `TEXT_IN_IMAGES` is on their pixels read by Vision); Photos' walk never lists a document. It sits under Photos' existing inference root and joins that root's `InferenceStoreCustody` (the stamp that already guards A40 and the image vectors): excluded from backup (nothing is stored if the exclusion fails), cleared before any pass or query of another realm reads it, erased at sign-out, by path when no graph is up. A realm change found by a search stops the running document pass before the clear. A48 rows are written from Photos' process too, under the same rules, the same rows another device or Drive writes for that content. So is **A49**: Photos' pass publishes the text Vision read to the synced OCR slot, and indexes a slot another device or Drive already filled, exactly as Drive's pass does (T-C-25 unchanged). ⚠ Option (b), Drive's index moved to the App Group so both apps read one, was weighed and **not** built (that doc §2.3): it would put A47 in the container every first-party process and extension reads. A new path to a parser of untrusted bytes in **Photos'** process: ImageIO through Vision, with Drive's caps (32 MiB, 60 megapixels declared, 3000 pixels on the long edge); Photos already decodes the photos it shows.
+
 **Android PDF note (2026-12-04, [`drive-content-search.md`](../proposals/drive-content-search.md) §20):** no new asset and no change to A1–A4, A9 or the sync protocol. On Android 15 and later, A47's text and A48's mentions may now come from PDFs read on the phone, under the same `TEXT_IN_DOCUMENTS` consent as on desktop. A new parser of untrusted bytes runs in Control's process: the framework's PDF engine, behind `PdfRenderer`, with the same CS-D3 budgets and the same lack of per-page interruption. The decrypted bytes are handed to it through an anonymous in-memory file, never a file on disk.
 
 **Synced-text sub-amendment (2026-12-07, [`drive-content-search.md`](../proposals/drive-content-search.md) §24):** adds asset **A49** (a document's extracted text, synced as derived content on the content plane) and threat **T-C-25** (§8.4). ⚠⚠ This is the CS-D6 surface the content-search sub-amendment below excluded: **the relay now stores one more per-file ciphertext** (once published), under an id derived from the file's content id, with one more edge register per `File` row from the day the slot exists. No change to A1–A4, A9 or the sync protocol's envelope; `RELAY_PROTOCOL_VERSION` does not move. Built in slices: the first adds the slot and its address; the second has the document pass publish a text layer's text and index marked contents from it (`ExtractedTextMark`, inference-service v9). The third adds the realm-wide withdrawal (CS3-D6) and drops local copies on any off. CS-3b adds the OCR slot (`File.TextOcr`, file-service v4) behind `TEXT_IN_IMAGES`, withdrawn alone under a realm-wide off of that switch (§24.10): one more edge register per `File` row.
@@ -87,6 +99,35 @@ custody) and **A44** (the release bucket, its publish key and the committed rele
 
 **Mail content-plane sub-amendment (2026-12-07, [`mail-private-email-service.md`](../proposals/mail-private-email-service.md) §3.6 *Toward parity* item 1, §3.8):** amends **A46**, **T-ML-09** and **T-ML-10**, and adds **T-ML-11**. ⚠⚠ **The relay's content plane now durably stores mail.** A long or HTML message body and every attachment's bytes are `OnDemand` content of the user's realm (`MailAttachment.Bytes`): CEK-sealed chunks, exactly as Drive file content (A5), kept **until every row naming them is deleted, plus the grace period T**, not 30 days. No relay route, table or protocol change: it is the existing content plane and the existing refcount by declared content edge. A received message's bytes enter the recipient's realm the same way, once one of the recipient's devices has fetched them from the share. The envelope gains one pointer for an off-row body (version 3), validated like an attachment pointer.
 
+**Mail inbox key sub-amendment (2026-12-13, [`mail-private-email-service.md`](../proposals/mail-private-email-service.md) §3.10 *The inbox*, M1a):** adds asset **A51** (the user's inbox keys), amends surface **#21** (the address registry routes and the edge credential) and adds **T-ML-12** and **T-ML-13** (§8.27). The inbox key is a new X25519 keypair per user, the key internet mail is sealed to; its private half is realm data (`MailInboxKey` rows, sealed like every row, A2), never sent anywhere else. The inbox id it is registered with is a random capability, never the `ownerId`. No change to A1–A4, A9, the relay or the sync protocol: the registry lives on `:mail-server`, which stays separate from the relay. Nothing is deployed.
+
+**Mail address rules sub-amendment (2026-12-15, [`mail-private-email-service.md`](../proposals/mail-private-email-service.md) §3.10 *The address rules, per account*):** amends **A29** (a token asked for with the purpose `mail_address` also names the account, by a value that is the same across its realms; it goes to the mail server alone, and the relay's token never has it), surface **#21** and **T-ML-12** (the registry holds an address under the account, not under (account, owner); the account can take a released address back for 30 days; three new addresses a year). No change to A1–A4, A9, the relay or the sync protocol. Nothing is deployed.
+**Mail address registry sub-amendment (2026-12-14, [`mail-private-email-service.md`](../proposals/mail-private-email-service.md) §3.10 *The registry, bound to accounts*, M1b-3):** amends surface **#21** (`POST /registry/closure`, the claim rules and tombstones) and **T-ML-12**. An address is claimed only on the configured domain, by the local-part rules, never a reserved name, one per account, keyed by one canonical form; released or closed, it is tombstoned and never another account's. Closure is told by a commerce-signed closure record of a new scope, `mail_address`, which the relay treats as a record that erases nothing, verified against the issuer key the mail server already holds. No change to A1–A4, A9, the relay or the sync protocol. Nothing is deployed.
+
+**Mail inbox queue sub-amendment (2026-12-13, [`mail-private-email-service.md`](../proposals/mail-private-email-service.md) §3.10 *What the edge stores*, M1a):** adds asset **A52** (the inbox queue and its chunk store on `:mail-server`), amends surface **#21** (the inbox routes) and adds **T-ML-14** (§8.27). The server stores sealed headers and sealed chunks of raw internet mail, keyed by inbox id, and can open neither. No change to A1–A4, A9, the relay or the sync protocol. Nothing is deployed.
+
+**Mail inbox key rotation sub-amendment (2026-12-14, [`mail-private-email-service.md`](../proposals/mail-private-email-service.md) §3.10 *Rotating the inbox key*, M1a):** amends **A51** and adds **T-ML-15** (§8.27). `RotateMailInboxKey` makes a new current inbox key (a fresh X25519 pair, a random key id, a random inbox id) and re-registers each of the user's receiving addresses under it. Old keys stay, and their inboxes are still drained; none is retired. ⚠⚠ Rotation protects **mail sealed after it** from a leaked old private half; it does not protect mail already sealed to the old key, and it does not unlink the old inbox from the new one in the mail server's view. No change to A1–A4, A9, the relay, the registry routes or the sync protocol. Nothing is deployed.
+
+**Mail server deployment sub-amendment (2026-12-14, [`mail-private-email-service.md`](../proposals/mail-private-email-service.md) §3.10 *M1b-1 as built*):** amends surface **#21** with the deployment's own controls: the server sits behind Caddy on a box of its own (`deploy/ovh-mail`), Caddy's logs carry no URI at all (every path holds an address or an inbox id), the anonymous read and ack routes are budgeted per client address (IPv6 per /64), and a nightly backup copies the registry only, never A46 or A52. No change to A1–A4, A9, the relay or the sync protocol. The deployment code is built and proved locally; no box exists yet. The rest of M1b's amendment (A53, T-ML-12 re-rated, the edge's port) comes with M1b-2 and M1b-4.
+
+**Apple rail sub-amendment (2026-12-28, [`commerce-store-link-out.md`](../proposals/commerce-store-link-out.md) §0.9):** adds threat **T-CB-24** (§8.15): commerce books an App Store purchase on Apple's signature and Apple's own answer about its state. No asset changes: an Apple grant is an A29 entitlement like any other, and A28 already holds the `iap_original_txn_id`.
+
+**Stale closure and late body sub-amendment (2026-12-15, adversarial review):** amends **T-CB-15** (a credential issued after a closure now holds **every** personal closure record, not only a contested one, and a Stripe renewal no longer moves an account to another realm) and **T-GR-10**/**T-GR-08** (`/sync/push` and `/sync/push-tombstone` check the sender again inside the transaction that commits the write). No asset (A1–A4 / A9), route, envelope or stored shape changes, and no `RELAY_PROTOCOL_VERSION` bump: the refusals are the `401` and `402` installed clients already handle.
+
+**Server low-severity sub-amendment (2026-12-16, second adversarial review):** amends the CR-2 B3 binding amendment (a
+reap's or cascade name's stamp from the future is bounded), **T-GR-10** (the reap checks the sender again as it commits),
+**T-R-16** (which brake covers the delivery log: a correction), **T-CB-15** (a closed account's realm never moves),
+**T-CB-20** (a closure ends the account's sessions, as this document already said), **T-CB-22** (one Stripe customer per
+account; a budget on checkout and portal) and surface **#21** (the mail server's own body limits). No asset (A1–A4 / A9),
+route, envelope or stored shape changes, and no `RELAY_PROTOCOL_VERSION` bump: `401`, `413` and `429` are answers
+clients already handle, and an over-dated reap is applied, not refused.
+
+**Mail edge sub-amendment (2026-12-15, [`mail-private-email-service.md`](../proposals/mail-private-email-service.md) §3.10 *M1b-2 as built*):** adds asset **A53** (the edge's plaintext, in memory during an SMTP session, and the edge credential) and threat **T-ML-16** (inbox flooding from the internet); amends surface **#21** (the edge's port and the batch commit `POST /inbox/batch`), **A51** (the sealed header now also carries the registered address), **T-ML-12** (re-rated: the mail box reads future mail as surely as the edge), **T-ML-13** (recipient checks tell a prober which addresses exist) and **T-ML-14** (a batch commit is all or nothing, with the registry checked inside its transaction). The mail server stores nothing new: the batch route writes the same A52 rows the single commit writes. No change to A1–A4, A9, the relay or the sync protocol. Built and tested over Postfix and rspamd in containers on one machine; no edge box exists yet, and the edge box's own configuration (rspamd keeping nothing, Postfix's log filter, TLS, no swap, no core) is M1b-4's and is not covered here.
+
+**Mail sender check sub-amendment (2026-12-17, [`mail-private-email-service.md`](../proposals/mail-private-email-service.md) §3.10 *The sender check is shown* and *M1b-2 as built*):** adds threat **T-ML-17** (a forged sender shown as verified); amends **A51** (the sealed header also carries the domain a DMARC pass is for), **T-ML-12** (the registry refuses a key nothing can be sealed to) and **T-ML-16** (one sender and the edge's memory). No change to A1–A4, A9, the relay or the sync protocol, and the header stays version 1: an older app ignores the new field.
+
+**Mail accounts sub-amendment (2026-12-17, [`mail-private-email-service.md`](../proposals/mail-private-email-service.md) §3.11 *The IMAP client* and *Accounts and the one-way mirror*):** adds asset **A54** (a login to the user's account at another provider, on the device that was given it) and threats **T-ML-18** (that login taken) and **T-ML-19** (a hostile or impersonated provider server; amended 2026-12-18, the server's deletions now reach that account's rows), and on 2026-12-18 **T-ML-20** (Mail's own changes made on the provider's server: a queued `MailAccountChange` row, §3.11 *Mail's changes on the server*) and **T-ML-21** (mail sent from the account through its SMTP server: an outbox entry, §3.11 *Sending from an account*). The `MailAccount` row is realm data like any other, end to end; no change to A1–A4, A9, the relay or the sync protocol.
+
 **Shared-realm write-scope sub-amendment (2026-11-22):** adds **T-GR-09**, the client ingest rule that confines what a shared realm's stream may write on a device. Client-only: no asset (A1–A4 / A9), wire shape, stored shape or relay change (House Rule #1).
 
 **Member write guard sub-amendment (2026-11-23):** adds **T-GR-10**: the relay refuses every write into a shared realm from a member device, whatever credential it presents. Amends **T-GR-06** and **T-GR-08**, and closes T-GR-08's admit/revoke race. No asset (A1–A4 / A9), envelope or stored shape changes, and no `RELAY_PROTOCOL_VERSION` bump: the refusal is the `402` installed clients already handle.
@@ -96,8 +137,21 @@ custody) and **A44** (the release bucket, its publish key and the committed rele
 **Rotation re-seal sub-amendment (2026-11-24, [`shared-realm-lifecycle.md`](../proposals/shared-realm-lifecycle.md) SL-3):** amends **T-GR-02**: after a removal's rotation an owner device re-emits the realm's live rows under the new key and writes a **key-scoped** copy of each live manifest, so a member invited after a removal reads the current folder, and nobody is handed a retired key. Amends **T-R-09** with a third derived-ref prefix and states what the relay learns from the new refs. No asset (A1–A4 / A9), envelope or stored shape changes, no service version moves (one new personal type, `RealmRewrap`), and no `RELAY_PROTOCOL_VERSION` bump.
 **Leave and stop sub-amendment (2026-11-25, [`shared-realm-lifecycle.md`](../proposals/shared-realm-lifecycle.md) SL-6):** adds **T-GR-12**: a share ends only on a record its own realm master signed (*Stop sharing*) or on a notice its own member signed (*Leave*). Adds the master-signed `POST /sync/realm/delete` and `/sync/realm/delete/cancel`, the relay's `realm_end_record` (kept after erasure, with `erased_realm`), the share-evidence rule and the 7-day hold, and three tags (`tenshu-realm-delete-v1`, `tenshu-realm-delete-cancel-v1`, `tenshu-member-leave-v1`) under **T-GR-07**'s rule. Amends **A6** (the relay learns that and when a realm was stopped) and commerce's `released_realm`. No asset (A1–A4 / A9) or envelope change, no service version moves (new personal types `RealmStop`, `OutboundLeave`, `ReceivedLeave` only), and no `RELAY_PROTOCOL_VERSION` bump: the routes are additive, and a write into a stopped realm is refused with the `402` an installed drain already stops on. ⚠⚠ Deploy order: relay, then commerce, then clients.
 **Share lifecycle final review sub-amendment (2026-11-26, [`shared-realm-lifecycle.md`](../proposals/shared-realm-lifecycle.md) §13):** amends **T-CB-14** (a stranger who binds an account to a share's id no longer freezes its renewals or its owner's way back: commerce's personal-realm refusal applies only before it knows the realm as a share), **T-GR-12** (an undo restores on the one owner device whose cancel lifted the hold, told by the relay's new `cancelledNow`; a held stop whose realm a closure erased is `erased` to the stop and the cancel, a cancelled record staying cancelled; an owner device ends a share erased by closure on `realmErased`, and acts on the cancel's `410` only once the stop route confirms; `standing` serves the closure notice to current members only), **T-GR-05** (a re-invitation is never spent as a re-key on a device holding a membership row without its member key) and **T-GR-02** (rows an owner device queued across another device's rotation are re-sealed under the new key). A save keyed to a shared realm with no runtime is no longer sealed into the personal stream. No asset (A1–A4 / A9), envelope or stored shape changes, no service version moves (one new read op, `GetEndedSharedRealms`), and no `RELAY_PROTOCOL_VERSION` bump: `cancelledNow` is an additive response field. ⚠⚠ Deploy order: relay, then commerce, then clients.
+**Photos viewer video sub-amendment (2026-12-23, [`photos-video-support.md`](../proposals/photos-video-support.md) §18.4):** amends **A5**. On macOS, Photos' viewer plays a video from a transient private file: the original's decrypted bytes, copied from the content stream after the user presses Play, in a directory of its own under the temp dir that is closed to other local users before the file is written, deleted when the video stops and swept after an hour if the process was killed. This is the same exposure, with the same controls, as Drive's preview file (the entry below); Photos did not write a decrypted original to disk before. On Android the player reads the stream through a non-exported `content://` provider and nothing is written. Device-local only: no asset (A1–A4 / A9), wire, relay or sync-protocol change, and the three content-stream operations are the ones Drive already dispatches.
+**macOS streamed video sub-amendment (2026-12-25, [`drive-streaming-preview.md`](../proposals/drive-streaming-preview.md) §9):** amends **A5**, as a reduction. On macOS, Photos' viewer and Drive's preview no longer write a video's decrypted bytes to a private file to play it: AVFoundation asks for byte ranges through a resource-loader delegate, each answered by a `ReadContentRange` on the open content stream, as on Android and iOS. Per open request the app holds one read (at most 256 KiB) in memory, briefly in three copies (the read, its native copy, the `NSData` handed over), and AVFoundation buffers what it was handed in the app's own process. ⚠ Whether AVFoundation spills that buffer to a cache file was not instrumented; none is configured. A private file is still written on a Mac in two cases: Drive's fallback when a personal file's stream cannot be opened, and a member's *Save a copy* or *Open in another app* on a shared file, which copy the whole file as before. Photos writes none on a Mac any more, and now sweeps the leftovers of a killed earlier build when a viewer opens rather than when a file is made. Control's stream session takes one read at a time (`StreamingContentSession`), since a Mac is the first reader with several requests open on one stream. Device-local only: no asset (A1–A4 / A9), wire, relay or sync-protocol change, and the three content-stream operations are the ones both apps already declare.
+
+**Windows video playback sub-amendment (2026-12-25, [`photos-video-support.md`](../proposals/photos-video-support.md) §19.3):** amends **A5**. Photos' viewer and Drive's preview now play a video on Windows, from the same transient private file as on macOS (the entry above, and Drive's preview file): a directory of its own under the user's `%TEMP%`, which on Windows takes that folder's ACL (the user, SYSTEM, Administrators) since there are no POSIX permissions to set; deleted when the video stops and swept after an hour if the process was killed. ⚠ The delete runs while Media Foundation's media engine may still hold the file; it succeeds because the engine opens it share-delete, which `MfVideoPlayerTest.theFileCanBeDeletedWhileTheEngineStillHasItOpen` pins — were that to change, the plaintext would remain until the sweep. The engine reads the file in-process and writes no other copy. Before this, Windows wrote a decrypted video to disk only for *Open in another app*. Device-local only: no asset (A1–A4 / A9), wire, relay or sync-protocol change.
+
+**Calendar holds its reminders sub-amendment (2026-12-26, [`calendar-reminders-fire-in-calendar.md`](../proposals/calendar-reminders-fire-in-calendar.md) §4.2, §6):** amends **A5**, the calendar-reminder amendment. On Android the Calendar app now holds the next reminders (at most 64, seven days ahead) as its own alarms and posts them, where Control did both. New at rest: each held reminder's finished text, in Calendar's private storage, until it fires or leaves the plan. No new party sees it: Calendar can already read every event. ⚠ The text was redacted where the reminder was composed, as before, but a held copy can be **stale**: a calendar marked sensitive after the handoff keeps its old title in Calendar's record, and can reach the lock screen, until Calendar's next refresh. Control signals a changed plan on every run until Calendar has fetched it, and stops leaving reminders to a Calendar whose copy differs, so the window is one lost signal, bounded by the 26-hour lease. Apple platforms have the same window between re-arms. The signal is an explicit broadcast with no content and no permission (each first-party app has its own Play signing key, so none can be shared); a forged one costs one fetch over Calendar's own authenticated session. Nothing checks which first-party app calls the three handoff operations, as with every other operation today. No change to A1 to A4, A9, the relay or the sync protocol.
+
+**Mail recent searches note (2026-12-27, [`mail-private-email-service.md`](../proposals/mail-private-email-service.md) §3.9 *Search*):** no new asset and no change to A1–A4, A9, the relay or the sync protocol. New at rest: the Mail app's last eight search queries, which can name people or subjects, in **Mail's own** storage on the device (Android: its private preferences; desktop: the user's Java preferences, a plain file readable by that OS user; iOS: `NSUserDefaults` in Mail's own container, never the App Group, so no other first-party app reads them). They are never written to the realm, so they are not synced and not encrypted beyond what the platform does for an app's own files; the user can remove one or all from the search view. Search itself is unchanged: device-local, nothing sent.
+
 **Member verified copy sub-amendment (2026-11-24, [`drive-streaming-preview.md`](../proposals/drive-streaming-preview.md) §3.6):** amends **T-GR-11** and **A5**. A member's Control now keeps the shared file it streamed whole, under `/.shared/<realmId>/`, with a record naming the content id its whole-file hash matched, and serves the next open from it, so a member opens a file offline. Device-local only: no asset (A1–A4 / A9), wire or relay change. ⚠⚠ A copy is served only through its realm's own runtime and only while the row still names that content; it goes with the realm's byte directory when access ends. ⚠ **A5, personal files ([`drive-content-preview.md`](../proposals/drive-content-preview.md) §2.1):** the one viewer renders a personal image or PDF from the same transient private file as a shared one (`SharedFileStore`, app-private, deleted when the viewer goes and swept after an hour). An image used to be decoded in memory only.
 **Background grant poll sub-amendment (2026-11-23, [`shared-realm-lifecycle.md`](../proposals/shared-realm-lifecycle.md) SL-1):** amends **T-GR-05**'s timing residual. Every runtime with a grantable contact now reads its grant mailbox from the sync cycle. No asset (A1–A4 / A9), route, envelope or stored shape changes.
+**Faces offered at first run sub-amendment (2026-12-18, [`photos-feature-onboarding.md`](../proposals/photos-feature-onboarding.md) OB-D4, OB-3):** amends **A40**: face clustering is offered in Photos' first-run sheet, unticked, with *Face data stays on this device; only names sync. Off deletes it.* in the row. Both consent halves still default to no and nothing is turned on without the tick; T-C-26 bounds the op that writes them. No asset (A1–A4 / A9), relay surface, stored shape or sync-protocol change (House Rule #1).
+**Linux and Windows setup notices sub-amendment (2026-12-18, [`photos-feature-onboarding.md`](../proposals/photos-feature-onboarding.md) §25, OB-7b):** amends **T-C-26** (a): Linux posts a desktop notification and Windows a toast for each accepted setup, closing the residual the OB-7 amendment stated. No asset (A1–A4 / A9), relay surface, stored shape or sync-protocol change (House Rule #1).
+**Feature setup notices sub-amendment (2026-12-18, [`photos-feature-onboarding.md`](../proposals/photos-feature-onboarding.md) §20, OB-7):** amends **T-C-26** (a) and (c): macOS now posts a notice for each accepted setup, through the menu-bar agent, as Android does; Android's download notification gains progress and *Stop*. Corrects (a): Linux and Windows attest first-party apps and accept the op, with no notice there (a residual stated, not new). No asset (A1–A4 / A9), relay surface, stored shape or sync-protocol change (House Rule #1).
+**Feature setup sub-amendment (2026-12-18, [`photos-feature-onboarding.md`](../proposals/photos-feature-onboarding.md) §5, §14, OB-2):** adds threat **T-C-26** (§8.4): `setUpFeatures`, with which an app other than Control writes the two consents for a feature and starts its download. The op guards itself (offerable features only, a caller the transport attests, failing closed, the frontmost app on macOS) and Android posts a notice for each setup. No asset (A1–A4 / A9), relay surface or sync-protocol change; the consent rows are the preference service's existing ones (House Rule #1).
 **Settings-topic sub-amendment (2026-11-24, [`control-settings-topics.md`](../proposals/control-settings-topics.md) ST-1):** adds **T-C-22**, the `openTarget` channel, which `control-cross-app-open.md` §4 owed since TT-1, with its new settings topics: a closed allowlist of setup pages, opened only for the app in front. No asset (A1–A4 / A9), relay surface or sync-protocol change; device-local only (House Rule #1).
 **Faces on Windows and Linux sub-amendment (2026-12-12, [`photos-ai-windows.md`](../proposals/photos-ai-windows.md) §3):**
 amends **A40** (*Faces on Windows and Linux*): every desktop without Vision runs People with YuNet on ONNX Runtime in
@@ -504,6 +558,23 @@ declared same-at-rest-class as the H3 replica (LUKS), and the local broker binds
 AD1/AD2 within a few tens of metres gain capabilities they did not have; no new adversary
 class is introduced (§9's AD1–AD5 coverage is unchanged).
 
+**Smart-home Matter sub-amendment (2026-12-27, [`home-device-matter.md`](../proposals/home-device-matter.md)
+MT-1, decision MT-D2):** the hub node gains a second sidecar, a **matter.js server**, and with it the first
+process on the node that **listens on the home network**: Matter devices report to their controller and are
+found by mDNS, so the controller binds a Matter port and mDNS on the LAN. ⚠ This narrows two earlier
+statements: the RF sub-amendment's "no new *network* surface" and T-HD-07's "adds no listener" remain true of
+**the hub process**, which still opens no socket, and are no longer true of **the node**. The hub proposal's
+§11.1 rule (no listener on a device) is kept for the hub and for anything of ours; the exception is a
+LAN-only protocol endpoint that holds no realm key and offers no way to issue a `DeviceCommand`. Still no
+relay change (House Rule #1 untouched) and no asset A1–A4/A9 touched. Adds surface **#17c** and threat group
+**§8.29 (T-HD-08..13)**: the controller is confined to the wired interface and the home network's address
+ranges by its systemd unit (it has no route to or from the internet), runs unprivileged in a strict sandbox,
+keeps the fabric's root key and the household's Wi-Fi passphrase on the encrypted sidecar volume, and is
+reached by the hub over **loopback**; devices are admitted only at the node's own terminal
+(`tenshu-hub matter pair`), so no setup code or passphrase enters the realm. Adversary note: this is the
+first place where **being on the home network** (AD2 as a guest, or a compromised appliance) reaches a
+process on the node directly; no new adversary class is introduced.
+
 **Desktop store-signature sub-amendment (2026-11-05,
 [`desktop-ipc-client-identity.md`](../proposals/desktop-ipc-client-identity.md) §10):** A14 gains a
 second admission route for our own apps when Apple has re-signed them for the Mac App Store or
@@ -580,6 +651,19 @@ Also in the re-cut, with no change to this contract:
   and the relay stores the same ciphertext and metadata as before.
 
 No new asset, threat or surface.
+
+**Restored relay sub-amendment (2026-12-15, adversarial review):** adds **T-R-20**. No asset (A1–A4 / A9), wire shape or
+protocol change; the one new table exists only in a backup's copy of `relay.db`.
+
+**Relay limits sub-amendment (2026-12-15, adversarial review):** adds **T-R-19** (what one realm, or one member of a
+shared realm, can make the relay store and every other device read), amends **T-R-16** with the database disk's floor
+and **T-R-18** with the cap on uncharged held bytes. No new asset or wire field; new refusals only.
+
+**Post-quantum sub-amendment (2026-12-15, [`sync-post-quantum-key-exchange.md`](../proposals/sync-post-quantum-key-exchange.md)):**
+adds accepted risk **T-PQ-01** (§10) and qualifies **TA3**: for X25519 and Ed25519 the assumption
+has a known expiry, a cryptographically relevant quantum computer, and ciphertext sealed with
+X25519 that outlives it is exposed. Documentation only: no code, wire, relay or stored-row change
+(House Rule #1 unaffected). The public How it works page states this risk and cites T-PQ-01.
 
 ## 1. Purpose
 
@@ -674,6 +758,9 @@ Trusted:
   Secret Service) resist attackers who do not have root on the device.
 - **TA3.** Chosen cryptographic primitives (X25519, HKDF-SHA-256, XChaCha20-Poly1305, Ed25519,
   SHA-256, BIP-39 or equivalent for mnemonics) are not broken during the lifetime of encrypted data.
+  ⚠ *Qualified 2026-12-15:* for **X25519 and Ed25519** this has a known expiry, a quantum computer
+  running Shor's algorithm, and data sealed with X25519 can outlive it. The symmetric primitives
+  under 256-bit keys are not affected the same way. Accepted for now as **T-PQ-01** (§10).
 - **TA4.** Code-signing and app distribution (App Store review, signed installers) prevent an
   attacker from silently swapping a trusted Tenshu client binary for a malicious one.
   ⚠ **Qualified for the direct Android channel (2026-11-04, §8.23):** an *update* of a downloaded
@@ -873,13 +960,13 @@ Explicitly not trusted:
   it, and a process signed in on its own never takes the bridged token. **New device-exposure delta:**
   a compromise of **any** first-party app now also exposes a bearer credential for the user's commerce
   account. With it an attacker can open the billing portal, start a checkout, mint a plan record and
-  *request* an account deletion (confirming one still needs the emailed code). Sign-out is local only:
-  commerce has no revoke route, so a token already copied out stays valid until its server-side expiry
-  (`SESSION_TTL_HOURS`, 30 days). Within Decision C's first-party custody boundary this sits beside
+  *request* an account deletion (confirming one still needs the emailed code). Signing out in Control
+  ends the session on commerce too (T-CB-20); without that, a token already copied out stays valid
+  until 30 days after its last use by anyone (`SESSION_TTL_HOURS`), 180 days from sign-in at most. Within Decision C's first-party custody boundary this sits beside
   what those apps already hold (the realm's content keys and A4); no relay or protocol change.
   Lifecycle: reconciled at every Control start (published for a signed-in device, cleared when Control
-  has none); cleared on sign-out, account deletion, an unreadable stored session, and with the rest of
-  the bridge by `clearDriveSession()` on every identity-destroying event — "Forget this device" also
+  has none); cleared on sign-out, account deletion, a sign-in commerce refuses, an unreadable stored session, and
+  with the rest of the bridge by `clearDriveSession()` on every identity-destroying event — "Forget this device" also
   removes Control's own session, so the next start cannot republish it. ⚠ Residual: uninstalling
   Control leaves the item in the shared group (Keychain items outlive an uninstall) until the token
   expires; the other apps keep using it for allowance renewals only.
@@ -912,9 +999,12 @@ Explicitly not trusted:
   `sharedIdentityKey`, `sharedVolumeKey`, the A4 device signing key with its device id, `ownerId`
   and the A13 keypair — and keeps the standard second at-rest copy (`JOINER_PAYLOAD` /
   `DEVICE_SIGNING_KEY`) in its own Keychain bucket, `app.tenshu.home.ios.secure-storage`. It never
-  holds A1. ⚠ Home's screens are read-only in this slice (devices, hub status, routines, run
-  history), and that is a UI and repository restriction, **not** a custody one: the process can
-  decrypt, and sign as the device, for the whole realm exactly as Drive can. Same revocation duty:
+  holds A1. ⚠ Home's device screens are read-only (devices, hub status, run history), and that is
+  a UI and repository restriction, **not** a custody one: the process can decrypt, and sign as the
+  device, for the whole realm exactly as Drive can. Since 2026-12-21 it also writes: the Automations
+  tab saves, enables and deletes `Routine` rows through the in-process proxy
+  (`automationAuthoringHomeRepositories`), the same three operations RE-D13 already gave the iOS
+  proxy. It issues no device command and executes no routine. No new asset, key or wire shape. Same revocation duty:
   Home's shipping gate detects vanished bridge material and runs `HomeLocalRuntime.deprovision()`.
   No relay or protocol change.
 
@@ -1958,8 +2048,8 @@ Explicitly not trusted:
   only `shareId` (everything before the `#`) is not. Lifecycle: generated client-side at share
   creation (CSPRNG), **never sent to the relay** (only the share's ciphertext chunks, its sealed
   metadata blob — name, MIME type and size AEAD-sealed under `K_share`, §8.10 — and the opaque
-  `shareId` reach it), invalidated by `RevokeShareLink` (which Eager-flips `Share.revoked` and
-  issues `DELETE /share/{shareId}`, scheduling relay-side chunk GC). Distinct from A2 (volume
+  `shareId` reach it), invalidated by `RevokeShareLink` (which issues `DELETE /share/{shareId}`,
+  scheduling relay-side chunk GC, and Eager-flips `Share.revoked` only once the relay confirmed). Distinct from A2 (volume
   keys) and A12 (shared-realm master key): A17 is a single-file, single-share read capability
   with no authorship dimension. Compromise (anyone who learns the URL) = read access to that one
   shared file until revocation — see T-S-01.
@@ -2253,6 +2343,12 @@ Explicitly not trusted:
   problem, **not** a confidentiality break: a forged token still decrypts nothing (it only asserts
   a tier the relay would honour for *writes*). Rotation is `keyId`-tagged (the token `kid`); the
   relay holds current + previous public keys during a rollover.
+  ⚠⚠ **A token can also name the account to the mail server (2026-12-15).** Asked for with
+  `purpose: "mail_address"`, it carries `MailAccountKey`, a hash of the account id that is the same
+  whatever realm the account is bound to. Shown to the relay it would link an account's old and new
+  realm, which the per-owner witness is built to prevent. So commerce puts it in no other token, and a
+  device fetches it for one call, keeps no copy and sends it to the address registry only (`MailWiringTest`, `MailProxyWiringTest`). The
+  relay takes such a token as any other: the rule rests on the device.
   ⚠ **A build may carry one more issuer (2026-10-12, `entitlement-trust-anchor-distribution.md`
   D3a).** `TENSHU_EXTRA_ISSUER=<publisherId>:<public key>` at *compile* time adds a single issuer
   to a client's trust set, for a non-production plane whose commerce signs with its own seed (the
@@ -2422,8 +2518,11 @@ Explicitly not trusted:
   Android, so T-MR-03's viewport pattern at our own tile host applies. ⚠⚠ The engine has a working
   HTTP stack and a remote default style: offline is a property of **our style**, so every call site
   passes it and the no-egress style guard stays load-bearing. Fetched tiles are a coarse record of where
-  the user looked, so they live in each app's own Caches directory, **never** the shared App Group. On Windows there is no renderer yet,
-  and the surface says no map is available. An elected device discloses viewport and IP **to Apple at
+  the user looked, so they live in each app's own Caches directory, **never** the shared App Group. On Windows x64
+  (since 2026-12-24, `desktop-basemap-renderer.md` §11) the default renderer is the same MapLibre engine over the
+  same proxy range stream and the same style guard; its fetched tiles live in the app's own
+  `%LOCALAPPDATA%\Tenshu\app.tenshu.<app>` folder, which MSIX redirects into that package, never a shared one, and a
+  PC with no Vulkan device says no map is available. An elected device discloses viewport and IP **to Apple at
   view time**, and unlike our own plane that is **not reducible to zero** — there is no offline
   variant of it. ⚠ The election governs the three detail heroes and the full-screen route they open
   (its D6, amended 2026-11-23), where each pan or zoom discloses the area moved to; never the region
@@ -2466,7 +2565,10 @@ Explicitly not trusted:
 
 - **A37. The realm schema epoch vector (which apps the user runs).** The
   `RealmSchemaEpoch` row (`core-schema-evolution.md` §7.1, E2d): per service that has ever written
-  data in this realm, the highest schema version any of the realm's devices has emitted under. It is
+  data in this realm, the highest **data** version any of the realm's devices has emitted under (a
+  service's separate API version gates only the app↔Control session, is never stored or synced,
+  and reaches the relay only inside the sealed session of a remote proxy:
+  `core-schema-fence-relaxation.md` §3.3). It is
   what lets a lagging device discover it must stop pulling before it garbles blocks it cannot parse
   (§7.3's pull-fence). **Custody: ordinary sealed sync plane** — it is a `Syncable` row like any
   other, so it rides an encrypted `SyncBlock` and the relay never sees it (House Rule #1). That
@@ -2483,6 +2585,21 @@ Explicitly not trusted:
   Control's store and therefore the realm-key custody of A21/A32 — a device compromise that already
   yields the realm keys also yields the epoch vector, which is strictly less interesting than the
   data it describes. No new relay surface; no new key material.
+  **Per-block scope** (`core-schema-fence-relaxation.md` §4.12): each block's version stamp names
+  only the services whose types that block holds. It is inside the block's ciphertext for the
+  reason the epoch vector is, so the relay reads no service id from it. What the relay can see is
+  a block count and a few bytes of length: T-SE-01's residual.
+  **Blocks kept at rest** (`core-schema-fence-relaxation.md` §4.13): a pulled block this build
+  cannot read yet is kept in a device-local ledger until an update reads it. It is kept as
+  received, ciphertext under the realm key, in Control's store, so it has the custody of the
+  outbound block queue and never leaves the device. Each row also records, in the clear within
+  that store, which services made the block wait. That is per-service information at rest on
+  the device, as the epoch row already is; a compromise that reads it already reads the realm
+  keys. A shared realm's rows are deleted when the realm is left.
+  **What a kept block can do:** one authentic block stamped ahead of this build stops its realm
+  on this device until an update, where before only the epoch row did. Both need a realm key, so
+  this is a member's power as the epoch write is. A removed member does not keep it: a block
+  under a retired key, dated past the key's cutoff, is rejected before its stamp is read.
 
 - **A40. Face templates and person labels (GDPR Article 9 special-category).** Two artifacts with
   two custodies, and **the split is the protection** (`photos-people-and-pets.md` §3.1, IN-D5).
@@ -2530,6 +2647,22 @@ Explicitly not trusted:
   explicit `PET_RECOGNITION` switch-off deletes `pets.log` (and its rejections) and never `faces.log`,
   and a face switch-off never touches `pets.log` (`MediaIndexerPetsTest`, `PetOperationsTest`).
 
+  **Same pet? (`photos-pets.md` PT-5a §11, 2026-12-17).** `petGroupingCandidates` asks the user about
+  lookalike animals the automatic cut left alone; it is `petGroups`' implementation with another
+  grouping, so it has the same consent, store gate, withdrawal-first deletion and refusals, and it returns
+  the same shape (paths, an ephemeral card id, boxes, counts). No vector crosses IPC. To leave out
+  photographs a person already named, it reads the realm's `petRecognition` labels inside the proxy,
+  but only after the consent check. *Not the same* (`rejectPetGrouping`) records a **cannot-link** for
+  each pair of animals. ⚠ These records link two photographs as "not the same animal", so they are
+  **derived, identity-adjacent data**. They are **device-local** and are held in the pet store's existing
+  rejections file under a reserved key (two paths and two boxes, no vector, no name), so they have
+  `pets.log`'s custody: they are never synced and never visible to the relay. They are erased with
+  `pets.log` on withdrawal, a realm change or a reset, and a pair is dropped when **either**
+  photograph leaves the store (`PetGroupingCandidatesTest`). ⚠⚠ The reserved key is refused from a
+  caller by `rejectPetSuggestion` and never served by `petSuggestionRejections`. **No new realm write
+  exists**: a *Same pet* answer is an ordinary `namePetGroup` call over the photographs the user left
+  ticked. House Rule #1 is unchanged.
+
   **Label edits (IN-6 F6c-1, 2026-11-29; `photos-people-and-pets.md` §6a F6c.4).** `renamePerson` is
   the second operation that writes face realm data, and the first that **deletes** it. It carries two
   typed names and nothing else (the proxy finds the rows itself), writes only rows stamped
@@ -2551,7 +2684,9 @@ Explicitly not trusted:
   be a change to this entry and to A24.
 
   **Acquisition is gated twice** (IN-D3): a realm switch and a per-device switch, both defaulting
-  to *no*, offered in Settings only and never during onboarding, with consent re-read per file so a
+  to *no*, offered in Settings and, since OB-3 (`photos-feature-onboarding.md` OB-D4), in Photos'
+  first-run sheet **unticked**, with its custody and deletion stated in the row; ticking it is the
+  user's yes, which the proxy writes (T-C-26). Consent is re-read per file so a
   withdrawal stops a running pass rather than taking effect at the next one. With no consent the
   photograph's bytes are never read. ⚠⚠ Consent also gates **reading stored templates** and
   **writing a name**, not merely producing new ones: a withdrawal while a screen full of faces is
@@ -3139,6 +3274,73 @@ Explicitly not trusted:
   plus A44's write key lets an attacker offer other packages, or older APKs, to every client of the
   repository (T-FR-01); **loss** means every user removes the repository and adds it again under a
   new fingerprint (T-FR-02).
+- **A51. The user's inbox keys.** One X25519 keypair per user, more after a rotation, each with a
+  random key id and the random **inbox id** it was made for
+  ([`mail-private-email-service.md`](../proposals/mail-private-email-service.md) §3.4, §3.10).
+  The public half and the two ids are registered with the edge's address registry for each of the
+  user's addresses; the edge seals every internet message for the user to the current key. The
+  private half is a `MailInboxKey` row in the user's own realm, `Syncable(Eager)`: sealed under the
+  realm keys like every row (A2), held by every device of the user, never sent to the mail server
+  or the edge. ⚠⚠ **A key row is never deleted**: mail sealed to a rotated-out key must still open,
+  so losing a key loses every message still queued for it, and, since received mail exists
+  nowhere else once acked, recovery of the realm (A1) is what keeps a user's internet mail
+  (§3.4). The inbox id is a capability: whoever knows it may read and ack the inbox (anonymous by
+  design, §3.5), so it is held like a mailbox address (T-ML-01). ⚠ Readable by any app session
+  bound to the mail service, as every mail row is (A4). **Rotation** (`RotateMailInboxKey`,
+  2026-12-14) adds a key row with a new random key id and a new random inbox id, never derived
+  from the old ones, and registers each receiving address under it; the old rows stay and their
+  inboxes are still drained, so mail the edge sealed to an old key before the registry changed
+  still opens. ⚠⚠ No inbox is ever retired: a device that has not yet synced the new key
+  registers under the old one, and the registry gives devices no way to read which key an
+  address names (only the edge may look up), so no device can know an old inbox will never be
+  written again. Since M1b-2 (2026-12-15) the header sealed to the key holds, beside `RCPT TO` as
+  the sender wrote it, the registered (canonical) address the edge looked up, so a device can
+  tell which of its addresses the mail was for; older readers ignore the field. Since 2026-12-17 it
+  carries the domain a DMARC pass was given for, which the device compares with the sender it shows
+  (T-ML-17). Threats: T-ML-12, T-ML-13, T-ML-15, T-ML-17.
+- **A52. The inbox queue and its chunk store.** On `:mail-server`, per inbox id: an ordered
+  queue of **headers**, each sealed to an inbox key (A51), and beside each the **chunks** of the
+  raw internet message (up to 25 MiB), sealed under a fresh content key the header alone carries
+  ([`mail-private-email-service.md`](../proposals/mail-private-email-service.md) §3.10 *What the
+  edge stores*). The server holds the inbox id, the seq, sizes, chunk counts and times, and
+  nothing it can open: no address, sender, recipient or account. ⚠⚠ It is a delivery log, not
+  storage (`retention-quota-model.md` §2): a device writes the message into the realm before it
+  acks, and an ack deletes the header and its chunks; unacked mail expires after 30 days, as M0's
+  does. Appending needs the edge's credential; staged chunks stay invisible until one transaction
+  commits them with their header (`synchronous=FULL`), so the edge's `250` never precedes a
+  durable copy. Since M1b-2 the edge commits one message's headers for every recipient in one
+  transaction (`POST /inbox/batch`), all of them or none. Threats: T-ML-13, T-ML-14.
+- **A53. The edge's plaintext, and the edge credential.** On `:mail-edge`
+  (`servers/mail-edge`, the proxy filter Postfix's `smtpd_proxy_filter` hands each session to),
+  for the length of one SMTP transaction: the envelope (`MAIL FROM`, every `RCPT TO`, the client's
+  address and HELO name from Postfix's `XFORWARD`), the whole raw message, up to 25 MiB, in the
+  JVM's heap, and rspamd's verdict on it. ⚠⚠ This is internet mail **in the clear**, before it is
+  sealed to an inbox key (A51): the one place in the mail plane that can read a message, as every
+  receiving mail host can. Defense: the bytes are never written to disk by the edge (no spool, no
+  temp file; M1b-0 showed Postfix's before-queue proxy writes none either), they are dropped when
+  the transaction ends, whatever its answer, and the edge logs only a client address and a reply
+  code per transaction and per recipient, never an address, subject, message id or inbox id (its
+  log pattern also masks any address or 32-hex id a library might print). The message is handed to
+  rspamd over localhost, which is in the same position. Also on the edge box: **the edge
+  credential** (`X-Edge-Credential`; the mail server holds only its SHA-256), which lets its holder
+  look any address up and append to any inbox (T-ML-13), and an in-memory count per client network
+  and inbox id for the flood cap (T-ML-16), lost on restart. ⚠ Not covered by M1b-2: a JVM crash
+  dump or swap would put the heap on disk (the edge runs with `-XX:-CreateCoredumpOnCrash`; no swap
+  is M1b-4's exit), and rspamd's own default log names the `Message-ID` and the addresses on disk
+  (its keep-nothing configuration is M1b-4's). Threats: T-ML-12, T-ML-13, T-ML-16.
+
+- **A54. A login to the user's account at another provider.** A password or app password for an
+  IMAP server the user added in Mail (`AddMailAccount`, `mail-private-email-service.md` §3.11):
+  Gmail, a company's server, Proton Mail Bridge on this machine. ⚠⚠ It opens the **whole
+  mailbox** at that provider, and often more (the same password may sign in to the provider's
+  web mail). Held in **Control's secret store on the one device it was given on**
+  (`SecureStorageDelegate`, under `MailAccountLogins.keyOf`; on the desktop wrapped by a key in the
+  Keychain), and nowhere else: never in the realm, never on a Tenshu server, never in the file
+  store or a log. It crosses the Mail app's IPC to Control once, as the operation's parameter,
+  and goes to the provider's server only over TLS that checks the host's name (§3.11 *The IMAP
+  client*). The `MailAccount` row beside it (host, user name, address, which device holds the
+  login) is realm data, end to end like the rest. Forgotten when the account is removed, on any
+  device. Threats: T-ML-18, T-ML-19.
 
 ## 6. Adversaries
 
@@ -3250,6 +3452,14 @@ invariants even if it is true. It is not a subset of AD4; it is the assumed defa
     Zigbee network key on the node's disk, and the local broker itself. Still no *network*
     surface (loopback only, hub is a client), and still nothing the relay can see (§8.20).
 
+17c. Smart-home **Matter controller** (MT-1): a matter.js server sidecar on the hub node. ⚠ The
+    one surface of the node that is a **listener on the home network** — the controller's Matter
+    port (UDP and TCP, chosen at random) and mDNS — plus its unauthenticated WebSocket on
+    **loopback** as consumed by the hub, device-supplied names and attributes arriving from the
+    LAN and becoming realm rows, the fabric's root key and the Wi-Fi passphrase on the node's
+    disk, and commissioning at the node's terminal. The hub process itself still listens for
+    nothing, and nothing here is visible to the relay (§8.29).
+
 18. **Elected third-party map rendering (iOS and macOS).** The requests an *elected* MapKit
     renderer makes to Apple while drawing a place, trip or workout hero, or a full-screen route the
     user pans and zooms — a **viewing-behaviour** channel on A35, opened by explicit per-app consent
@@ -3257,6 +3467,8 @@ invariants even if it is true. It is not a subset of AD4; it is the assumed defa
     path that is the **app's** egress rather than the proxy's (on macOS through the OS `geod` service
     for a live view), and the only one whose observer is a party we cannot audit.
     Absent the election it does not exist: the default renderer reaches no third party at all.
+    ⚠ Photos' places map has its own election (2026-12-19, T-MR-05's amendment), which the setup sheet
+    offers pre-selected on iOS and macOS; it too is stored only on the user's yes.
 
 19. **Operational health surface (unauthenticated).** `GET /` and `GET /health` on the relay, and
     `GET /health` on commerce. Deliberately outside auth — a monitor holds no device JWT and no
@@ -3274,6 +3486,44 @@ invariants even if it is true. It is not a subset of AD4; it is the assumed defa
     `POST /mail/{address}`, and an anonymous capability-addressed read `GET /mail/{address}` and
     ack `POST /mail/{address}/ack`). Sealed blobs and routing metadata only (A46). It holds the
     commerce issuer's **public** key and nothing of the relay's. See §8.27.
+    **Address registry (M1a, 2026-12-13):** `POST /registry` (entitlement token) points one of
+    the user's addresses at their inbox id and inbox public key (A51); `POST /registry/lookup`
+    answers it to **the edge alone**, which proves itself with a service credential of its own
+    (`X-Edge-Credential`, held by the server only as a SHA-256 hash). The address travels in the
+    body, never the path. `POST /registry/release` (entitlement token, added 2026-12-14) removes an
+    address only for the account that holds it, and answers 204 whoever holds it or nobody, so it
+    is no oracle for who has an address. See T-ML-12, T-ML-13.
+    **Bound to accounts (M1b-3, 2026-12-14):** every address is keyed by `canonicalMailAddress`
+    (lower-cased, `+tag` dropped, `.`, `_` and `-` removed), so a lookalike is the same address.
+    A claim must be on the configured domain (`MAIL_DOMAIN`, `tenshu.me`), pass the local-part
+    rules and avoid the reserved names; an account holds one address. A released address, or one
+    whose account closed, is tombstoned: the same account can register it again for 30 days, nobody
+    else ever; a claim of it answers `taken`, nothing more. An account registers at most three new
+    addresses a year. Claim and release take only a token that names the account (A29). `POST /registry/closure` takes a closure record commerce signs for the mail server
+    alone (scope `mail_address`, which the relay acts on as nothing; verified strictly against the
+    issuer key), one per closed account, contested ones included, and tombstones the address held
+    under the account key it names.
+    **Inbox (M1a, 2026-12-13):** `PUT /inbox/{inboxId}/stage/{stageId}/{index}` and
+    `POST /inbox/{inboxId}` (edge credential only) stage sealed chunks and commit a sealed header
+    with them; `GET /inbox/{inboxId}`, `GET /inbox/{inboxId}/{seq}/{index}` and
+    `POST /inbox/{inboxId}/ack` are anonymous by inbox id, as M0's mailbox reads are (A52).
+    See T-ML-13, T-ML-14.
+    **Deployment (M1b-1, 2026-12-14):** behind Caddy (TLS), which logs no URI; the mail container
+    publishes no port, so Caddy is the only way in and its `X-Forwarded-For` is the client address the
+    budgets key on: 600 anonymous reads and 120 acks per client per minute by default, then `429`.
+    The budgets bound load, not discovery: an inbox id or address is 128 random bits. Backups hold
+    the registry (addresses, inbox ids, inbox public keys) and never a queued message. Every route
+    bounds its own request body (`RequestBodyLimits`, 2026-12-16: 64 KiB unless named as larger, at
+    most 3 MiB for a batch commit) and refuses a longer one; Caddy's cap is one number for all of them.
+    **The edge (M1b-2, 2026-12-15):** `:mail-edge` answers SMTP on port 10025 of the edge box,
+    bound to localhost, for Postfix's `smtpd_proxy_filter` alone; Postfix (and `postscreen`) is
+    the public port 25, M1b-4. It speaks to the mail server with the edge credential only:
+    `POST /registry/lookup` at `RCPT`, then `PUT .../stage/...` and one `POST /inbox/batch`
+    (edge credential; the body names each recipient's canonical address, inbox id, key id, stage
+    id and sealed header) that commits every recipient's header or none, re-reading each address's
+    registry row inside the same transaction, so a release or a rotation between `RCPT` and the end
+    of `DATA` refuses the batch (`409 registry_changed`, a `451` to the sender), and a full inbox
+    refuses it whole (`429`, a `452`). See A53, T-ML-13, T-ML-14, T-ML-16.
 
 ## 8. Threats
 
@@ -3439,8 +3689,9 @@ The offer-response slot is single-use: a spurious-but-validly-signed post consum
 post → 409), forcing the offerer to regenerate its QR.
 Defense: producing an accepted post requires an *already-authorized* device of some realm
 (T-P-05-adjacent — an insider or stolen-device problem, not an anonymous one); regeneration is
-cheap; the single-use marker outlives the 5-minute serving TTL (24 h retention) so a late replay
-cannot swap the stored response either.
+cheap; the single-use marker outlives the 5-minute serving TTL (24 h retention, or less while the realm is at its cap
+of 256 offers, T-R-19 (d)) so a late replay cannot swap the stored response either; one that comes after the marker is
+gone stores an answer nobody polls for.
 Residual risk: **Partial / Accepted** — DoS-only, same class as T-P-04. The optional offerer
 pre-registration hardening is deliberately deferred (proposal §7 Q1).
 
@@ -3855,10 +4106,18 @@ hold. Metadata (A6) is exposed; see T-T-07.
 **capability** in a path segment — share id, grant-mailbox address, EPC session id, invite id,
 content ref — and a leaked or subpoenaed log would hand each one over. The relay's call log and
 error lines name the matched **route template** (`/share/{shareId}`), never the path; Ktor's own
-engine failure line is masked to `<path>` by the logback pattern; and the Caddy access and error
-logs rewrite the same segments before writing, with a backstop for any 20+-character segment
+engine failure line is masked to `<path>` by the logback pattern; and the Caddy access, error and
+default logs rewrite the same segments before writing (the default one since 2026-12-15: a dropped
+response's WARN carries the whole request), with a backstop for any 20+-character segment
 (`CaddyLogFilterTest` checks every real route against them). Secrets and query strings were
 already never logged. Policy and the route list: [`server-logging.md`](../how-to/server-logging.md).
+*Client addresses* (amended 2026-12-15): no log of the relay, commerce, apex or mail stack holds one, full or truncated. Caddy deletes
+`remote_ip`, `client_ip`, the source port and every header (so `X-Forwarded-For`) from its access,
+error and default logs, and the relay, commerce and mail servers' per-IP budgets keep their counters
+in memory only (an hour at most). A seized or subpoenaed log therefore ties no request to a network.
+The exception is an operator act: the incident switch logs the client's /24 or /48 for at most 48
+hours during an attack in progress, and a timer set with it turns it off; the policy describes it. The relay's
+database held no address before and holds none now.
 ⚠ Not covered: a library's exception message or stack trace that quotes a path.
 Residual risk: **Low** for confidentiality of A5. **Accepted** for metadata.
 
@@ -4473,7 +4732,17 @@ wire spec [`content-plane-cr2-b3-wire-spec.md`](../proposals/content-plane-cr2-b
   delete the file outright, so the register writes add no capability.
 - **Abuse surface.** A push may carry at most 256 edges and a reap at most 1,000 removals; a cascade
   is unbounded in count, but every name is shape-checked (length and charset) and the body is one
-  authenticated request. ⚠ The per-owner register count is still bounded only by the owner's own row
+  authenticated request. ⚠⚠ *Amended 2026-12-16:* a removal at T makes every write of that holder up to T a no-op, and T
+  was the sender's word. A reap, or a cascade name, stamped a century ahead therefore left every later write of a live
+  file without an edge, and the sweep frees what has none. Both now act no later than the relay's clock plus 5 minutes
+  (`MAX_REMOVAL_CLOCK_SKEW_MS`), or than the holder's newest own register if that is later, so a realm whose clock a
+  device once dragged ahead still clears the edges the relay holds. Bounded, never refused: a client sends a refused
+  batch again for ever. Residuals: (1) in such a realm a push authored before the removal and arriving after it can
+  land above the bound and leave an edge, so dead content is kept and charged until a device reaps that name again.
+  (2) A pushed block's stamp and a tombstone's **target** are not bounded: a peer that accepts the envelope takes them
+  at that stamp too. The relay cannot check an `authTag`, so a device JWT **without** the realm key can still send one
+  no peer accepts; as above, it could delete the content outright. (3) A bounded removal sent twice also clears what was
+  written in between, up to the bound of the second one; for a genuine tombstone's stamp that is dead to every peer. ⚠ The per-owner register count is still bounded only by the owner's own row
   count, as for the CR-3 table below.
 - **Residual: Low.** Unchanged from the candidate B contract above: no new confidentiality class, and
   three small linkage increments over what block timing already disclosed. Deletion authority does
@@ -4670,6 +4939,28 @@ dictionary-attackable routing key (if anything it removes the mailbox's per-enti
 key for shared files). Crypto is unchanged from the 3-1 CEK amendment above (still a fresh CEK
 wrapped under the realm's `sharedVolumeKey`); slice 3-2a is manifest *placement*, not a key
 change. The cross-realm CEK **re-wrap** lands with slice **3-2b** (below).
+
+*Large-file segments (2026-12-24, [`file-large-file-segments.md`](../proposals/file-large-file-segments.md)).*
+Content over a fixed cut is stored as several content objects ("segments"), each with chunks and a
+manifest as any content has, plus one small **index** blob at the file's own manifest ref, sealed
+under the realm's `sharedIdentityKey` like a manifest. No endpoint, envelope or blob format changes.
+**Confidentiality is unchanged** (HR #1 intact): the index is opaque AEAD output. A segment's
+content id is an unkeyed hash of the file's content id and the segment's number: it tells the
+relay nothing beyond what that row's edges already do.
+**Relay-visible residual (A6, metadata, Low, accepted):** a row over the cut pushes one extra edge
+per segment, so the relay learns that a holder's content is segmented and into how many segments,
+which bounds its size to within one cut; it already learned a content's size to within one chunk
+from its described refs. **Integrity:** a reader accepts a segment only if its manifest matches the
+index (size, hash, property), and verifies each segment's bytes; ⚠ the whole-file hash the index
+states is not re-verified on a streamed read, and the index, like a manifest, is sealed under a
+key every member holds (T-R-09 applies to it as to a manifest). Copied into a shared realm, each segment goes by the
+re-wrap below, after it was held to the personal index, and the index is **rebuilt** by the owner
+under the realm's key, never copied. Like a realm's manifest (SL-3), one sealed under a retired
+key stays and the current key gets its own copy. After a rotation the owner re-seals each
+segment's manifest and then the index for the current key, so a member holding only the current
+key opens the file and is handed no retired key (T-GR-02's re-seal, unchanged). ⚠ That re-seal
+copies the realm's own index as a retired key opened it, so an index forged by a former member is
+carried to the new key, as a manifest is (T-R-09).
 
 *Mode-B cross-realm content re-wrap (content-addressing §3.4 slice 3-2b, co-lands per House Rule
 #2, 2026-07-17).* Sharing a personal file into a shared realm no longer decrypts the host's
@@ -5041,7 +5332,8 @@ lines:
   share descriptors and chunks, invites, grants, EPC sessions, pairing offers and the realm row itself
   survived closure **indefinitely**. The "content is deleted after grace" promise held for bytes and
   not for the metadata this document spends most of A6 bounding. `AccountErasure` now runs every
-  owner-scoped store's `eraseOwner` as **one SQLite transaction**, then deletes bytes from a durable
+  owner-scoped store's `eraseOwner` as **one SQLite transaction**, then deletes the ordered log in batches (since
+  2026-12-17: in that transaction it needed as much free disk as the log is large) and bytes from a durable
   ledger (`content_free_queue` for content, the revoked `share_record` rows for share chunks), so a
   crash or a failed object-store delete is finished by the next closure post rather than leaking
   bytes nothing names. Re-running on an erased owner is a no-op.
@@ -5716,12 +6008,85 @@ target's winning envelope (`tombstoneIndex`), and tombstones still have neither 
 nor a count or quota bound (T-R-15 residual 1). *Decided 2026-12-09:* not bounded on their own. A refused
 tombstone is a delete that never reaches the other devices, and a large folder's cascade is legitimately large;
 the tombstone log is part of the delivery log (tier 1), which has no per-owner budget at all, so a bound belongs
-to the log as a whole (`retention-quota-model.md`), with the relay-wide storage ceiling covering exhaustion meanwhile. (3) The in-memory mailbox cuts pages by rows only;
+to the log as a whole (`retention-quota-model.md`), with the free-disk floor below covering exhaustion meanwhile: the relay-wide
+storage ceiling counts stored content and shares, never the log or its tombstones. (3) The in-memory mailbox cuts pages by rows only;
 it is not a production backend. (4) An entity history past 128 MiB is refused outright: the failure is visible, but that entity
 cannot be fetched by this call at all. (5) A forger replaying bad signatures against a known device costs the relay one Ed25519
 verification per request, bounded only by its request rate, like any other authenticated work; an
 unknown-device claim costs a registry lookup under the database lock. Route-level `401`s outside the
 authenticator are not charged.
+**Amended 2026-12-15 (second adversarial review): five more ways to the same end.**
+- (f) **Blob I/O ran on the threads that answer requests.** Ktor's Netty engine runs handlers on a pool the size
+  of the CPU count, and the blob store blocks: on S3 every call is a round trip. A few slow reads of
+  `GET /share/{id}/chunk/{i}`, which needs no credential, left no thread for anyone's sync. Now every blob read,
+  write and delete a route makes, and the scheduled sweeps, run on `BlobIo`: one pool for authenticated and
+  operator work, a smaller one for anonymous readers, so those can exhaust only their own, and a thread of its own
+  for `/health`, which would otherwise report an outage whenever the share readers are busy.
+- (g) **The two anonymous share reads had no limit at all**, though T-S-02 named one as its defence. They now share
+  one budget per address (IPv6 per /64), `SHARE_READ_RATE_LIMIT_PER_MINUTE` (default 1 200), spent before anything is
+  looked up. ⚠ Generous on purpose: both readers fetch 2 MiB chunks in order and give up on a `429`.
+- (h) **`GET /health` wrote to and deleted from the object store on every call**, uncredentialed and billed. One
+  verdict is served for 5 s, and one probe runs at a time.
+- (i) **The content drain asked the object store about each of 200 refs under the database lock** after deleting
+  them. The delete's own answer names the keys it kept; nothing is asked per key. ⚠⚠ The delete itself still holds
+  the lock, as does the existence check a `PUT` may end with, so both give up after 20 s, and a run stops draining after two owners in a row whose drain threw: during an
+  outage of the store it would otherwise wait once per owner with something queued, every run.
+- (j) **The share GC held the database lock across a delete of every chunk of a share** (up to 131 072 keys), and one
+  share it could not delete stopped every other. It now closes the share first, deletes the bytes outside the lock,
+  then drops the row, per share. ⚠ That order is what keeps a late chunk `PUT` from leaving bytes no row names. An
+  account's erasure steps over an undeletable object too, where it ended there and kept everything behind it, and it
+  still reports the failure, so the next closure post tries again.
+- (k) **The content sweep took the oldest deletions relay-wide, 5 000 a run**, so one owner dropping more than that
+  kept everyone else's storage from being freed, and an owner whose drain failed stopped the owners behind it. It now
+  takes each owner's deletions in turn (an index step per owner, never a ranking of the whole backlog), and a failed
+  drain is counted (`failedDrains`), retried next run after everyone else's, and read back from the queue after a
+  restart.
+- (l) **The end of a stopped share deleted its bytes under the lock every stop and cancel takes**, on the threads that
+  answer requests, and a cancel takes it before any signature is checked. Only the rows go under it now. ⚠ A stop
+  re-posted over an erased realm no longer marks the record done: that had ended the retries for its bytes. Two
+  erasures in a row that fail end the pass, and a failed one goes to the end of the queue.
+- (m) **A slow reader kept every share chunk it asked for in memory**, whatever the rate limit. A chunk body now holds
+  a slot from before it is read until the engine has handed all of it on or the connection is gone: 8 per address, 32 in all, at most 256 MiB
+  of chunks, and up to 2 MiB more for each in the engine. One more waits up to 20 s and is then refused with `503`.
+Pinned by `AnonymousShareReadTest`, `HealthRoutingTest`, `S3BlobStoreContractTest`, `SqliteShareStoreTest`,
+`ContentPutOutsideTheLockTest`, `RealmEndRoutingTest` and `ContentSweepJobTest`. Residuals added to the Medium above: (6) one `DeleteObjects` call per drain batch still runs
+under the database lock, because the drain's answer must not change before its rows go (the existence check of (a));
+it is one round trip per 200 refs, and up to 20 s when the store does not answer: twice a run, twice a pass over ended shares, and once for each
+closure commerce posts that has content left to delete. (7) Slow readers on four
+or more addresses can hold every chunk slot, and other share readers then wait or are refused. ⚠ Ordinary slow viewers
+count too: a 2 MiB chunk over 1 Mbit/s holds its slot for about 17 s, and neither viewer retries the `503`, so with some
+70 such viewers at once downloads start to fail (`tech-debt.md`). Sync is not affected.
+(8) The share-read budget is per address: a reader with many /64s is bounded only by the anonymous pool and the slots,
+which protect sync but not other share readers. (9) An authenticated content `GET` holds its chunk in memory the same
+way, with no slot: only a registered device can ask.
+*Amendment (2026-12-15): the disk under `relay.db`.* The sync log has no per-owner budget (`retention-quota-model.md`),
+and neither a quota nor `STORAGE_CEILING_GIB` counts it: both measure object storage. One realm could therefore fill the
+database volume, and a full volume fails **every** write of every realm, the deletions, erasures and compactions that
+would free space included. Under `MIN_FREE_DISK_MIB` free (default 512; `DiskFloor`) the relay refuses what a client can
+make it store in bulk with `507 relay_disk_floor`: pushes, tombstones, content declarations, reaps, uploads, new
+shares, and the sessions and frames of `/sync/epc`, of which one realm may keep as much as the whole default floor. `/health` fails; reads, admissions and revocations go on (below), and clients keep a refused block queued. ⚠ A client
+below protocol 2 revokes a device with a tombstone: the tombstone waits, the revocation is applied at once. Pages freed
+inside `relay.db` count as free, or no deletion could ever lift the floor, but 128 MiB must be free on the volume
+itself, because a write reaches the WAL first, and the WAL is cut back to 64 MiB after a burst. The answer is at most
+250 ms old and asked again once a push, an upload or a reap has arrived, since the sender decides how long that takes; what is
+under way at that moment can still land. ⚠⚠ That figure is asked of SQLite on the relay's own connection and never
+read from the file: closing any descriptor of `relay.db` drops the relay's lock on it, and another process that opens
+it for writing could then delete the live WAL. ⚠⚠ **The small rows have a floor of their own, at half of it.** The caps of
+T-R-19 hold per realm and a realm is free, so a few dozen realms could have written the whole reserve full; admitting a
+device and removing it again leaves a ledger row each time as well. Under half the floor the relay therefore takes no
+new device or realm, no invitation, answer to one or grant, and no sealed key for a device being paired by QR code. A registered device is
+still re-admitted, and a recovery claim still passes: its challenge has a budget per address. ⚠⚠ Removals go on: a device
+the relay knows and a member with a device always, any other removal or revocation while the realm has fewer than 256 of
+its kind on record (`MAX_REVOCATIONS_UNDER_HALF_THE_FLOOR`), then refused, never dropped. Refusing all of those was wrong:
+an installed app stops at the first removal that is refused, so a pairing nobody finished held up a stolen phone behind
+it, and it sends the revocation of an admission key only once. Two levels, because an installed app that is refused while it accepts a shared folder keeps a
+membership its owner never hears of, so ordinary joins go on while an operator can still react. Residual (10): whoever
+fills the volume to the floor stops everyone's sync until an operator acts; between the two levels small rows still go
+in; under the lower one nobody can pair a device, create a realm, share, or pass on the new key of a share (the app
+retries), and a realm with 256 removals on record waits with the next one the relay does not know and whatever its app has
+queued behind it. A device that forgets itself under either level may keep its registration until another device removes it:
+its self-removal waits behind a tombstone that is refused, and its app says so. ⚠ A realm's log is still unbounded; a per-owner
+budget is open (`tech-debt.md`). Pinned by `DiskFloorTest`, `PushEdgesRoutingTest` and `DeviceTombstoneIsDataTest`.
 ⚠ Operationally: **no `RELAY_PROTOCOL_VERSION` bump.** A forward or backward log page already
 reports a cut through `hasMore`; the legacy `/sync/tombstones` reader infers a cut from the row count,
 so a byte-cut page there only delays the rest to its next pull.
@@ -5769,6 +6134,104 @@ from is not "maybe live"; and a read of a freed ref whose byte delete failed nev
 Residual: **Low.** (1) Queue rows from before migration 6 behave as before until drained or read. (2) An
 edge-only content still pauses the operator's reclamation, which is a supervised one-off. (3) Held bytes are
 uncharged until the next sweep run drains them, so an owner can exceed the quota by what one sweep period frees.
+*Amended 2026-12-15:* (3) was wrong. Content is held for the whole grace, and it comes back whole when a push names it
+again, so an owner could upload a quota, drop the edges, upload another, push all the edges back, and repeat: one more
+quota stored **and live** per round. At most one quota's worth of held bytes is uncharged now (`creditedHeld`, for the
+`PUT` check and `/sync/usage` alike), which bounds an owner at twice the quota. ⚠ Accepted cost: an owner who holds more
+than a quota (a downgrade, then deleting everything) can upload again only once the sweep has freed the excess.
+Pinned by `ContentSweepRoutingTest`.
+
+**T-R-19. One realm, or one member of a shared one, makes the relay store and everyone read without end (found and fixed
+2026-12-15, adversarial review).**
+Actors: AD2–AD4: any registered device (realm creation is open), a member of a shared realm against its other members.
+Assets: A5 (availability). Surfaces: 3.
+Several rows were bounded by nothing but the caller's good will, though the caller mints the ids:
+- (a) **Registered devices.** Each adds a signed tip to every other device's poll and is one more acknowledgement the
+  tombstone GC waits for, so a member could slow every other member and stop the realm's tombstones from ever being
+  collected. Now about 1 000 owner devices per realm and 100 per member authority (`RealmDeviceCap`; checked before the
+  write, so requests at once can pass it by a few), `429 too_many_devices`.
+  ⚠⚠ Members' devices do not count towards the owner's figure, or a member could lock the owner out of adding a phone.
+  ⚠ A device already registered always passes: re-admission is how one recovers. ⚠⚠ A recovery claim is not capped at all:
+  one stolen device can fill the realm through its own admissions, and the claim, signed with the master key, is then the
+  owner's way back to a device that can revoke the rest.
+- (b) **The clock in a tip** carries its own device id, of any length, stored and sent to every device: at most 256
+  characters, as in an admission stamp. So is the clock of a block, a tombstone and a reap, whose stamp is stored once
+  for every holder a removal names.
+- (c) **Signed revocations** could be posted again and again by anyone who had seen one, each a new row, and every
+  admission read and verified them all; `/sync/realm-member/standing` did so with no credential. One row per key is
+  kept now, the newest, and a route that names a key looks up that key alone (migration 8, which also drops the older
+  rows already there). ⚠⚠ Whoever holds a realm's master key makes the keys up, and anybody may create a realm: a
+  revoked authority is exactly 32 bytes, a named device id is one a device could have, and a realm keeps 10 000
+  revocations of each kind (`429 too_many_revocations`). One already on record can always be renewed, and a member with
+  a device admitted is always revoked, or a stolen owner device could fill the list and nobody could be removed again.
+- (g) **The removal ledger** keeps an id for ever and took any, of any length, from every old client's `Device`
+  tombstone and from `/sync/device-access/revoke`. The id must be one a device could have, and past 10 000 removals in a
+  realm one that names a device the relay does not know is applied but not recorded. ⚠ A device that is registered, or
+  whose admission waits to be fetched, stamped or not, is always recorded (T-K-08), so the ledger as a whole has no end.
+- (h) **A tombstone's cascade** writes a row per name, each with the whole stamp, in one transaction under the database
+  lock: 500 000 names took 7 s and 300 MB of disk. The first 20 000 are applied. The rest follow: the deleting device
+  also queued every name as a reap at the same stamp, 1 000 at a time. ⚠ Unless it leaves the realm first, which empties
+  that queue: the bytes then stay until another device reaps the same folder.
+- (d) **Pairing responses and offers**: sealed blobs and chains of any size, for a hash the poster makes up. At most
+  16 KiB each, 32 live join responses per realm (the oldest goes), 256 stored offers and 256 announces per realm
+  (`429`); the offer's hash and key are checked for shape. At the cap the oldest offer that is no longer served makes
+  room, so a device that filled the table blocks pairing by offer for minutes and not for the day the rows are kept.
+- (e) **Contact invites**: revoking one freed its place but kept its row, so register-and-revoke had no end. At most
+  ten stored, in any state, for each that may be open.
+- (f) **A JSON body that is none** answered `500` with a stack trace per request, on routes that take no credential. It
+  is a `400` now, logged at debug only.
+Pinned by `AdmitDeviceRoutingTest`, `RecoveryRoutingTest`, `PairingResponseMasterDelegationTest`,
+`PairingOfferRoutingTest`, `MembershipGrantRoutingTest`, `SyncChangesPiggybackTest`, `RevocationLedgerErasureContractTest`,
+`PairingResponseInboxTest`, `SqlitePairingOfferStoreTest`, `SqliteInviteStoreTest`, `CallerNamedRowsTest`,
+`AdmissionRevokeRoutingTest`, `DeviceTombstoneIsDataTest`, `PushEdgesRoutingTest` and `MalformedBodyTest`.
+Residual: **Low.** (1) The caps hold per realm, and realms are limited only by the genesis budget per address. (2) A
+member can still add 100 devices the GC waits for; the owner's revocation of the member removes them. (3) A realm at
+1 000 devices must remove one before it can add another, other than by recovery. (4) A member authority past its 100 is
+refused, so someone holding a member's key can keep that member from adding a device until the owner re-grants. (5) A device that
+admits itself under ever new ids and removes itself again leaves an admission row each time; a closure or an erasure
+takes them. (6) A registered device can keep offer pairing blocked while it goes on posting; removing it ends that. (7) An owner device
+on an old client, or the master key, can fill the removal ledger; a later removal of a device the relay does not know is then
+forgotten, and that device could be admitted again. (8) A full revocation list refuses to withdraw an invitation nobody
+has accepted yet; once its member admits a device, the revocation passes. ⚠ A member who also holds such a second
+invitation cannot be removed in the app then (or under half the disk floor with 256 on record), because the client
+withdraws that one first.
+
+**T-R-20. A relay restored from a backup deletes files in use (found and fixed 2026-12-15, adversarial review).**
+Actors: none; an operator in a hurry. Assets: A5 (the only copy of a file's bytes outside its devices).
+A restored database has forgotten every reference made after the snapshot, and a client sends a reference once, with the
+push that made it. Content in use then reads as unused, and an armed sweep frees it, at once or whenever a second, known
+reference goes. Only the runbook stood between a restore and that, against a default of `armed`.
+Defense: the backup writes a table (`snapshot_mark`) into the copy it uploads, never into the live database. A relay that
+finds it at start runs the sweep `off` whatever is configured (`ContentSweepJob.modeFor`), the operator's reclaim queues
+nothing, and a drain deletes only what an erased owner left. The same holds for a share its owner stopped: the hold can
+have been undone after the snapshot, and nobody says so twice, so a stop from before the snapshot erases nothing until an
+operator confirms it or the owner signs a newer one (`RealmEnds.mayHaveBeenCancelled`). The mark is part of the database, so it outlives a redeploy,
+a move and the next backup.
+Pinned by `RestoredSnapshotTest`, which runs the backup script's own SQL.
+Residual: **Low.** (1) ⚠ An account's closure that the snapshot makes look due is the runbook's to hold back, by putting the
+credential times back before the start. (2) A stopped share waits past its seven days, and takes no writes, until the owner or the operator acts. ⚠ A stop made after
+the snapshot and undone within the hour before the failure is still posted by commerce, and a relay restored without the old
+file takes it as new and erases the share after its hold: only the old file, or the owner, can say it was undone (`tech-debt.md`).
+(3) ⚠ A snapshot taken before the mark existed, and a database copied by any other means, carries none:
+the runbook marks it by hand. (4) Deleted content stays stored and counts towards the quota on such a relay, until the
+references can be rebuilt (`tech-debt.md`). (5) Whoever can write the database can drop the table; they could delete the
+bytes as well.
+
+**T-R-21. A restored relay hides new changes and lets removed devices back in (found and fixed 2026-12-17, adversarial review).**
+Actors: AD2 (a removed device), otherwise none. Assets: A6 and what the realm writes after the restore. Invariants: I1.
+(1) The relay numbers changes, and a client asks only for what lies above the last number it saw. A restored database
+goes on counting from the snapshot, below the clients' cursors, so every change until the count caught up reached no
+device, without an error anywhere: edits, deletions and the removal of a device alike. (2) The snapshot still holds the
+key of a device removed after it was taken, and not the record that the device may never return. The same is true of a
+member removed from a share, of a removed device's power to admit others, and of a share link revoked or used up since.
+Defense: (1) a relay that finds the backup's mark (T-R-20) moves its counter once per restore past every number the lost
+database can have given out: to the clock, so the same snapshot restored a second time does not repeat the first one's
+numbers (`RelayDatabase.moveSequencePastARestore`). (2) The runbook takes the removals
+from the old database and applies them before the relay starts; the key goes, not just the record.
+Pinned by `RestoredSnapshotTest`, which runs the SQL of the backup script and of the runbook.
+Residual: **Medium while the old database cannot be read**: nothing then says which devices were removed since the
+snapshot, and the owner's apps, which no longer show such a device, cannot remove it again (`tech-debt.md`). **Low**
+otherwise. ⚠ What was pushed after the snapshot and not yet pulled by a device is lost to that device either way.
 
 ### 8.4 Client device
 
@@ -6228,6 +6691,45 @@ large file that is seconds to minutes rather than an instant, and a crash can ex
 sweep. The obligations stay checklist items: the final materialisation must remain inside the
 sandbox container (never a world-readable global temp) and be cleaned on eviction (per-platform I8
 client-hardening checklist, §9).
+**Amended 2026-12-24 — a staged upload is read by the proxy, by name
+([`file-streaming-upload.md`](../proposals/file-streaming-upload.md) §6e).** The daemon's bridge no
+longer reads a staged upload into memory and passes bytes: it names the file to the file service's
+`UploadSourceFile` / `ReplaceSourceFile`, which read it by range. Those two ops are reachable by every
+app the proxy admits, where the bridge's own methods are held to T-C-15's gate.
+Defense: the op takes a **name, never a path**, and a name resolves only while the bridge offers it
+(`OfferedSourceFiles`): for the length of the one upload it started, through the same no-follow open
+as before. A name that is not offered, a path, a download's name, or an upload's name before or after
+its upload opens nothing, so an app cannot have the proxy read a file by guessing or observing a
+staging name. An app that named an offered upload during that window would at most store a second
+copy of what the user is uploading, wherever its own write permissions reach.
+Residual risk: unchanged.
+**Amended 2026-12-24 — a second staging directory, for uploads from the desktop apps
+([`file-streaming-upload.md`](../proposals/file-streaming-upload.md) §6f).** Drive on the desktop no
+longer sends a file's bytes to the daemon in a request: it copies the file into
+`<data root>/upload-staging/` (`AppUploadStaging`) and names the copy to the same two ops. So the
+plaintext of a file being uploaded exists, for the length of its upload, in a directory **every process
+of the user** can reach, where before it existed only in the two processes' memory.
+⚠ That is wider than the original's own protection where macOS guards the folder it was picked from
+(Documents, Desktop, Downloads, iCloud Drive): a process with no consent to that folder can read the
+copy while it is there.
+Unlike a bridge upload, **a staged name resolves for as long as the file is there**: the app is
+another process and cannot offer it to the proxy for a window.
+Defense: the directory is `0700` (other users are kept out; no process of this one is) and holds nothing
+but uploads an app asked for (it is not the Finder directory, so no download is ever nameable); a name is
+a random 122-bit token the app generates, checked against a fixed pattern and never used as a path; the
+entry behind it is opened only if it is a regular file, not followed; the directory's own path is checked
+on every use to be a real directory and not a link (not, as above, the same directory as at start: two
+processes share it, and one of them may remake it); the proxy removes the copy when the upload that
+named it ends, whatever its outcome, and the app removes it too, a copy it abandoned at a timeout or a
+cancel included; what a crash leaves is removed by a sweep once it is 24 hours old, and the sweep runs
+when a process first uses the directory and then at most hourly as the proxy opens uploads, so on an
+idle machine a leftover can outlast the 24 hours. An admitted app that learned another upload's token
+could have the proxy store that file a second time, where its own write permissions reach; learning it
+takes reading the directory, and a process that can do that can read the copy.
+⚠ The same check-then-use race as above. ⚠ On Windows there are no POSIX modes: the directory inherits
+the user profile's access control.
+Residual risk: **Low**, and wider by one more place plaintext rests during an upload. The folder
+watcher adds nothing here: it runs in the daemon and offers the watched file where it lies.
 **A member's placements (PL3, 2026-12-07, `drive-shared-placements.md` §13).** A shared folder the account added to
 Files is a folder of the File Provider domain, so T-C-15 and this entry extend to it: a peer the bridge admits can read
 any file of that shared realm through `fetchContents`, which is what the member's own Drive can already open, and its
@@ -6249,6 +6751,17 @@ off by default; every file starts online-only and is downloaded only when someth
 deletes every placeholder, downloaded copies included. Disk encryption is BitLocker's job and out of scope.
 Residual risk while the switch is on: **Medium** (same-user and offline read of whatever has been opened); none
 while it is off.
+**Amended 2026-12-25 — an Explorer upload is a staged copy, uploaded by name
+([`file-streaming-upload.md`](../proposals/file-streaming-upload.md) §6m).** "No staging hand-off" no longer holds
+for uploads: Control copies a file the user put in the folder into `<data root>/explorer-upload-staging/` and names the
+copy to `UploadSourceFile` / `ReplaceSourceFile`, offered (`OfferedSourceFiles`) for the length of that one upload, as
+the Finder bridge does (the 2026-12-24 amendment above). A not-yet-synced file larger than an array is copied there out
+of the store too, checked against its content hash, then served from the copy. Both copies are plaintext the user's
+folder or this device's store already holds in the clear; the copy adds one more place it rests, for the length of an
+upload or one fetch. Defense: the directory is Control's alone (no app stages there); a name is a random token, offered
+only while its upload runs; each copy is deleted when its upload or fetch ends, whatever the outcome, and the directory
+is emptied at each start of the integration. ⚠ No POSIX modes on Windows: it inherits the user profile's access
+control. No asset (A1–A4 / A9), relay surface, stored shape or sync-protocol change. Residual risk unchanged.
 
 **T-C-17. Desktop at-rest master-key store exposure.**
 Actors: AD1 (offline disk theft) and AD3 (same-user malware). Assets: A21 (and the A1/A2/A9
@@ -6376,7 +6889,8 @@ holds **every file's plaintext**, durably, on an always-on living-room box, wher
 laptop holds a partial, evictable subset behind OS full-disk encryption that ships on by default.
 Against AD1 (disk/box theft) the application layer offers **no mitigation on Linux** (the wrapping
 key sits beside the data, per the H1 note above); the mandated mitigation is **operational
-full-disk encryption — LUKS on the NVMe** (`docs/how-to/hub-pi-deploy.md` §"Full-disk encryption"),
+full-disk encryption — LUKS on the NVMe, set up before the hub is paired** (`docs/how-to/hub-pi-deploy.md` §2.1; a card that
+held the keys once keeps them, so one paired earlier counts as lost, §6),
 which reduces box theft to the desktop T-C-17 baseline. A product-grade alternative worth one
 line, **noted, not built**: a "retain **ciphertext**, decrypt on demand" mode for the hub's copy
 (store the AEAD chunks instead of reassembled plaintext), which would shrink the at-rest plaintext
@@ -6470,9 +6984,11 @@ The Android twin of T-C-11. Two directions:
   into a package name and nothing checked it, so any app could bind, announce, and run every
   operation: read and write the realm. *Mitigated:* every `IProxyInterface` method takes its client
   id from `ProxyService.admittedCallerPackage`, which refuses with a `SecurityException` unless the
-  kernel-supplied `Binder.getCallingUid()` holds one of the ten first-party package names **and**
+  kernel-supplied `Binder.getCallingUid()` holds one of the first-party package names **and**
   that package is signed by its pinned Play app-signing certificate, by the pinned side-channel
   certificate, or by the same certificate as Control (`BinderCallerAdmission`, `FirstPartySigning`).
+  A first-party app with no Play listing (`UNLISTED_PACKAGES`, the internal Mail app) has no Play
+  pin, so only the last two admit it.
   The side-channel pin is what lets a Play-installed app and a downloaded one admit each other; it is
   empty until the key exists (as of 2026-10-31), and while empty admits nothing extra. The same-certificate rule
   covers debug builds and two downloaded copies; in a Play build no other app holds Control's key.
@@ -6657,7 +7173,8 @@ is recorded here with the topic amendment.
   unknown row type.
 - **(b) Acting or consenting for the user.** *Mitigated:* a topic only opens a page (ST-D4). Nothing is
   downloaded, enabled or consented to on arrival, so IN-D3's two consents and IN-D10's single route to a
-  model are unchanged.
+  model are unchanged. ⚠ A separate operation, `setUpFeatures`, does consent and download for an app
+  since OB-2; it is bounded by T-C-26, not by this entry.
 - **(c) Raising a page without a user gesture** (CO-D6). *Mitigated for topics:* on Android the OS refuses
   the launch ticket unless the caller fires it from the foreground, so a background caller cannot
   bring Control up. On macOS Control honours a topic only when the caller's attested identifier is the
@@ -6837,6 +7354,52 @@ by derivation. Invariants: I1 (the relay sees ciphertext only).
   could already do by uploading the file. ⚠ *Accepted:* this is (d) with the browser as the realm
   device whose text is believed.
 Residual risk: **Low–Medium**, driven by (b). House Rule #1 unaffected.
+
+**T-C-26. An app turns features on and has their models downloaded (`setUpFeatures`).**
+Actors: a compromised or buggy app that reaches the inference service (on desktop only first-party apps
+pass the A14 gate, T-C-11; on Android, T-C-20 bounds who reaches Control). Assets: the user's consent
+(IN-D3's two halves), A5 by extension, since a consented feature reads the library on this device; the
+user's mobile data and storage. Invariants: none of I1–I9 (consent rows sync sealed like every row; the
+relay is not involved).
+`setUpFeatures` (`photos-feature-onboarding.md` §5, OB-2) is the first operation with which an app other
+than Control **writes consent** and **starts a download**: for each feature asked, the proxy writes the
+prerequisite's realm and device rows, then the feature's, queues the models this device lacks on the
+durable downloader with the caller's mobile-data choice, and starts one *Index now* pass once they are
+installed. T-C-22 (b)'s "a topic only opens a page" is unchanged: this is a separate operation, not a topic.
+- **(a) Consent the user did not give.** *Mitigated, not prevented* (OB-D6): app permissions are declared
+  but not enforced (`core-semantic-permissions.md`), so the op guards itself. Only features marked
+  `offerableInOnboarding` are accepted (every capability today: OB-3 and OB-4 flipped faces and pets), and only
+  where a model, a built-in backend or the document index serves them here. ⚠⚠ The caller must be
+  **attested by the transport**, failing closed: on Android the Binder uid, on desktop the socket's
+  peer gate (code signature on macOS, MSIX package on Windows, install path on Linux), which admits a
+  peer it could not check under an `unattested-…` id that this op refuses; on iOS route 1 only the app
+  the proxy runs in. On macOS a caller that is not the frontmost
+  app is also refused (T-C-22 (c)'s check); Android cannot tell and accepts. ⚠ **Android posts a notice for every setup it accepts**,
+  naming the app by its installed label and opening Settings → Models, where both halves can be turned
+  off. ⚠ **macOS posts one too** (OB-7, `photos-feature-onboarding.md` §20): the daemon keeps each app's
+  latest setup for ten minutes, named from its attested caller id through the bundled catalogue, and the
+  menu-bar agent posts it; a tap raises Control. ⚠ **Residual:** the macOS notice needs the menu-bar agent
+  running with notification permission, and is posted within one poll (ten seconds). **Linux and
+  Windows post one too** (OB-7b, §25): both attest first-party apps (install path, MSIX package) and
+  accept the op, and neither can tell which app is in front, so there as on Android an attested app can
+  turn an offerable feature on without a press; the notice (a desktop notification over D-Bus, a toast
+  from the Windows tray agent) is the user's way to see it. ⚠ A Linux session with no notification
+  server shows nothing, nor does Windows where the tray agent is not running as the packaged tray.
+- **(b) Consent half-written.** *Mitigated:* the prerequisite's rows are written before the feature's and,
+  in each pair, the realm's before the device's, the order Control's own switches use, so a failure leaves
+  at most a feature that is off for this device. A feature whose rows failed is answered
+  `consentNotSaved` and nothing is downloaded for it.
+- **(c) Cost to the user.** An accepted call with `allowsCellular` downloads over mobile data. Bounded by
+  the size of the offerable models (a few hundred MB), shown before the user's yes in the asking app's
+  sheet (OB-D7), and the download can be stopped from Control, and on Android 14+ from the download
+  notification's *Stop* (OB-7). The first pass runs under *Index now*'s
+  own refusals (paused, not ready, no consent).
+- **(d) Disclosure.** The op answers a feature's phase, byte and file counts. `featureSetups` answers every
+  setup this process follows to any caller of the service; the counts say how large the library is,
+  which the same caller can already learn from `indexProgress`. Held in memory only.
+Residual risk: **Low–Medium**, driven by (a)'s unenforced permissions: a compromised first-party app
+the transport attests could turn on text recognition or photo search without the user's press, which it
+could not do before. House Rule #1 unaffected.
 
 ### 8.5 Key management and revocation
 
@@ -7768,8 +8331,9 @@ User-Agent), timing, and by chunk-fetch count the approximate file size (exact, 
 chunk's length — F10); an active relay can correlate by IP across shares. It does **not** learn
 the file's name or MIME type, which reach it only sealed under `K_share` (amended 2026-10-27; see
 the reaffirmations below).
-Defense: rate-limit-by-IP at the relay (administrative, not protocol); the sharer-visible opens
-count helps detect unexpected traffic. No further mitigation in v1 — anonymous-by-design.
+Defense: rate-limit-by-IP at the relay (administrative, not protocol): `SHARE_READ_RATE_LIMIT_PER_MINUTE`,
+one budget for the descriptor and its chunks (built 2026-12-15, T-R-16 (g); this entry named it long before it
+existed); the sharer-visible opens count helps detect unexpected traffic. No further mitigation in v1 — anonymous-by-design.
 Residual risk: **Accepted, documented.** Extension of the T-R-09 P3 access-pattern residual to
 *unauthenticated* opens where the request source is whatever IP the recipient is on.
 
@@ -7927,7 +8491,9 @@ final placement is a maintainer call when the feature graduates from Phase 1.
   **Mitigation:** the feature is **opt-in** — the master switch defaults OFF (proposal §3.7); the
   source selection is **device-local and user-revocable** (a `PreferenceScope.DEVICE` preference,
   §3.1); uploads honour the **storage gate** (§3.6) and the **Wi-Fi / charging constraints** (§3.8);
-  video is a **separate explicit opt-in** (§3.7 / open-Q4). Disabling the master switch stops the
+  video is a **separate explicit opt-in** (§3.7 / open-Q4; on iPhone the opt-in is the *Include
+  videos* switch in Drive and Photos, added 2026-12-23: before it no iPhone backed up a video,
+  while both screens said "photos and videos"). Disabling the master switch stops the
   in-process loop immediately, and a **device revocation** must stop any scheduled ingest (the
   `PlatformScheduler.cancelAll` / WorkManager `cancelAllWork` lever, `core-background-processing.md`
   §6.2). **Residual:** the per-bucket selection roams to no other device, so a user managing many
@@ -7974,6 +8540,27 @@ final placement is a maintainer call when the feature graduates from Phase 1.
   wake, so a mis-configured always-on background photo scan is structurally impossible (no scan
   without an app wake). Actual enumeration / consent / upload against a real library is the P7
   on-device pass.
+
+  **Amended 2026-12-22: Tenshu Photos is a second app that can ask
+  ([`photos-ios-standalone-library.md`](../proposals/photos-ios-standalone-library.md) §6).** While
+  Tenshu Drive is not installed, Photos runs the same backup over the same PhotoKit source, so it
+  declares `NSPhotoLibraryUsageDescription` and can raise the same prompt. **Mitigation, the same
+  one:** Photos asks only at the tap that turns its opt-in *Back up my photos* switch on. It builds
+  no backup engine, and so runs no PhotoKit fetch, while Drive is installed or before the user has
+  answered (`PhotosBackup`, `PhotosBackupRunnerTest`); with Drive installed Photos does not read the
+  library at all. **No new cryptographic / relay / protocol surface:** Photos uploads through the
+  same per-file op and the same sealed-chunk staging, from a background `URLSession` of its own
+  (`app.tenshu.photos.content-upload`). Two things are new on the device, neither with user data in
+  the clear: (1) a **drain lease file** in the App-Group container (two app names, a random token,
+  timestamps) that lets one app drain at a time; an app that could write it could stall the backup
+  or let two apps drain, and the engine's content check then decides what is uploaded, so the
+  worst case is a duplicate upload of the user's own photo, never a disclosure; (2) **staged
+  chunks change hands**: when Drive is removed with uploads unfinished, Photos (whether or not its
+  own backup is on, and with no photo access needed) moves Drive's sealed
+  chunks (opaque ciphertext under a content-addressed ref, A5) into its own staging directory and
+  sends them with a freshly minted device JWT. Both apps already hold the device key (A4, Decision
+  C) and read the same container, so no principal gains access it did not have. A1–A4 / A9
+  untouched. ⚠ None of it has run on a phone.
 
 
 ### 8.13 Contact invitation handshake
@@ -8660,6 +9247,16 @@ deleted file it had opened, until access ends (T-SR-05).
 The storage layer holds a second line under this one. Every `FileDatabase` on a real filesystem
 (`JvmFileDatabase`, `AndroidFileDatabaseImpl`, `IosFileDatabase`) keeps each logical path, once
 normalised, inside its content root, and refuses anything else. That bounds where a path can land.
+A streamed upload is written **outside** that root first, in a directory beside it that no logical
+path resolves into (`IncomingFiles`: `<root>.incoming` on desktop and the hub, `files.incoming/` in
+the iOS App Group container), under a name the proxy generates, and is renamed into the root only
+once its row is about to name it ([`file-streaming-upload.md`](../proposals/file-streaming-upload.md)
+§6b). It is plaintext at rest with the content cache's posture: on iOS the same data-protection
+class and backup exclusion as `files/`, set at every open.
+On iPhone it also holds a photo-library original exported for the backup's duplicate check, which
+no row names yet and, for an item the realm already holds, none ever will: removed when the upload
+takes it or a later export replaces it, after ten minutes unclaimed, or by the day-old sweep after
+a process that died (§6d).
 It does not decide which file inside the root a path may name, which stays the job of the rules above.
 Sync ingest drops a write the store refuses and moves on, so one such row cannot stall a page.
 Pinned on mobile by `AndroidFileDatabaseConfinementTest` and `IosFileDatabaseConfinementTest`.
@@ -8690,15 +9287,26 @@ revoke routes.
 - ⚠⚠ It answers **`402`**, never `403`. An installed client's realm drain stops on `402`, while a `403` is a
   per-block failure retried for every queued block on every tick. An honest member already gets `402` here.
 - It rests on the member/owner split, which T-GR-08's `/admit` rules and its closed race protect.
+- ⚠⚠ *Found and fixed 2026-12-15 (adversarial review): a removed member's late body.* The sender decides how long a
+  body takes to arrive, and `/sync/push-tombstone` asked whether the sender was a member only **after** reading it.
+  `/sync/realm-member/revoke` ends by clearing the member's admission rows, so a member who held a tombstone's body
+  back until it had been removed no longer read as one, and the tombstone committed as an **owner** device's: it put
+  live content on the sweep's clock and unregistered the owner's device. Reproduced. Now the question is asked before
+  the body, and `/sync/push` and `/sync/push-tombstone` ask again inside the transaction that commits the write
+  (`writerLostStanding`): still registered, not a member, share not stopped; `/sync/content/reap` does too since
+  2026-12-16. A revocation deletes the registration
+  before the admission row, so no order of the two lets a removed device through.
 - Reads, the signed tip on `/sync/changes`, grant pickup and `/sync/device-access/revoke` (`self`) stay open.
 
 Pinned by `MemberDeviceTombstoneGuardTest` (every route) and
 `withEnforcement_aMemberHoldingATokenNamingTheRealm_cannotWriteIntoIt` (the attack, with a token from the real
-commerce service).
+commerce service). The late body: `aMemberRemovedWhileItsTombstoneArrives_isNotTakenForAnOwnerDevice`.
 Residual: **Low against an honest relay.** (1) A member **working with the relay** can still inject blocks and
 manifests under a key it holds, until RO-3 and manifest anchoring. (2) Commerce still binds a realm id to any
 account that names it, which remains T-CB-15's residual 2. (3) A member device can still open invites and EPC
-sessions under the realm's id: neither writes realm data or content.
+sessions under the realm's id: neither writes realm data or content. (4) The other write routes check the sender only
+before the body, so an **owner** device removed while its content `PUT`, `declare` or share request is arriving
+still completes that one request, with the rights it held when it sent it. A member never passes that first check.
 
 **T-GR-11. A forged or stale "you were removed".**
 *Added 2026-11-24.* Actors: a misbehaving relay (AD4), a removed member's other device. Assets: the member's local
@@ -9470,8 +10078,30 @@ deletes nothing.
   that is more than a minute after `closedAt` (commerce issues nothing to a closed account, and both times are commerce's), otherwise until
   `heldUntil`. ⚠⚠ That mint is behind `ACCOUNT_CLOSURE_CONTESTED_MINT`, off by default: a relay without the hold
   ignores the claim and would erase on it.
-Residual: **Low for deletion; two retention costs.** (1) ⚠⚠ A closure with no witness **keeps the data**: an
-account closed before this shipped, or whose admitted devices never wrote with a new token. This can overrun
+- ⚠⚠ *Signing in to the closed account from another realm (found and fixed 2026-12-16, adversarial review).* A sign-in
+  binds the account to the realm it names, a closed account too. The sweep then minted the closure for the new realm, and
+  the closed one was never erased. Now a closed account's binding does not move (`CommerceStore.bindOwner`) until it is
+  reopened. Pinned by `signingInToAClosedAccountFromAnotherRealm_movesNoBinding` and `AccountLifecycleStoreTest`.
+- ⚠⚠ *The owner's own old closure (found and fixed 2026-12-15, adversarial review).* Commerce leaves a closure out of
+  its sweep only while an open account is bound to the realm **now**. Someone who deleted their account, came back on a
+  new one and kept using the realm stopped being bound to it once the new account signed in from a fresh install, or
+  was deleted too. The first closure was then minted again as an ordinary record, its grace long over, and the realm
+  was erased within the hour. Reproduced. Now `latest_credential_issued_at` holds **every** unscoped record, contested
+  or not. It holds only closures older than the credential: the newer account's own closure has a later `closedAt` and
+  erases after its own full grace, if a still-admitted device named that account. So a token on `GET /sync/usage` now
+  records its account as a write does (it raised only the issue time before, which would have held the old closure and
+  left the new one unwitnessed); a member's never does, since it would mark a share as someone's personal realm, which
+  its owner could then never stop. ⚠⚠ So both recorders ask for an *own* device (`OwnDevices`): not a member, **and**
+  still registered, in that order, or a member whose removal overtakes its own request would pass as the owner's.
+  ⚠⚠ Rejected: letting the latest closure of **any** account bound to the realm lift the hold. Commerce takes the realm
+  on the client's word, so a stranger could open and close an account to have a realm in use erased. An invoice also no longer moves an account to another realm: it names the realm of
+  the original checkout for the life of the subscription, so each renewal took a recovered customer back to the realm
+  they had left, which unbound the one in use. Of the Stripe events only a completed checkout session moves a binding (a sign-in does too), and only one started
+  after the account came to its present realm: a delayed payment, or a redelivery, reports days after the buyer may have moved on. Pinned by
+  `anOwnerWhoCameBack_keepsTheirRealm_whenTheNewAccountMovesToAnotherOne`, `OwnerClosureByProofTest` and
+  `aRenewalDoesNotMoveTheAccountBackToTheRealmItWasBoughtOn`.
+Residual: **Low for deletion; three retention costs.** (1) ⚠⚠ A closure with no witness **keeps the data**: an
+account closed before this shipped, or whose admitted devices never wrote, or asked for usage, with a new token. This can overrun
 the privacy notice's 30 days, so an operator releases reviewed owners one by one
 (`ACCOUNT_CLOSURE_RELEASED_OWNERS`, `erasure-request-runbook.md`). (2) ✅ *Closed by SL-7 once its flag is on* (open
 until then): a stranger's **open** account naming a realm used to suppress that realm's closure record for as long
@@ -9482,7 +10112,13 @@ that realm, and a person's own second account no longer keeps a realm whose devi
 (`shared-realm-lifecycle.md` §10.2). (3) A device currently
 admitted to a personal realm can still close it: it already holds the realm's keys. (4) *Narrowed by SL-7:* a shared
 realm is erased on its owner's closure only when commerce holds its master proof; one whose allowance row never gained
-a proof (its account closed before an SL-7 renewal) is still kept for ever.
+a proof (its account closed before an SL-7 renewal) is still kept for ever. (5) A realm its owner came back to and
+later left for another one, without closing the account bound to it at the time, is kept, like any realm an account has
+moved away from: the old closure is held, and the newer account's closure names the newer realm. The same holds where every account on
+the realm is closed but no still-admitted device named the newest one: its only device was removed, or what it presented
+was a synced record or a code no account stands behind. The relay logs each such hold and commerce's sweep counts it
+(`202 contested_held`); `ACCOUNT_CLOSURE_RELEASED_OWNERS` releases a reviewed one, except while an open account is bound
+to the realm or the realm has had members.
 
 **T-CB-16. Paying under someone else's email rewrites their account (found and fixed 2026-11-25).**
 Actors: anyone who knows an account's email address. Assets: A28's account row (its owner binding, its
@@ -9509,6 +10145,10 @@ Defense, both halves in commerce:
   one looked up by address.
 - *The billing portal lets a customer change their email to a victim's.* The renewal still carries the
   customer, which is attached to the attacker's own account, and the address decides nothing.
+- *A modified app names somebody else's account id in a Google purchase.* Play's notification books it without a session
+  of that account (`bookGooglePurchase`), because the app may have been closed while Play charged. The account gets what the
+  attacker pays for; a smaller Stripe plan it had is refunded for its unused time and ends. The id is a random UUID
+  that commerce gives to its own account only. **Accepted, Low.**
 Pinned by `StripeWebhookRoutingTest` (the five ties), `GooglePlayRoutingTest` (no revoke under another
 account's address), `CheckoutRoutingTest` (no session, no Stripe call) and `FakeStripeRailTest` (end to end).
 Residual: **Low once deployed with the two steps below; do not skip them.**
@@ -9636,8 +10276,26 @@ Pinned by `SessionLifecycleTest` (which deletes the session between the refresh'
 `PostgresSessionExtendTest`.
 Control's *Disconnect* now calls the route after dropping the token locally (best effort: offline, the device
 is still signed out, and the server's session ends at its TTL).
-Residual: **Low.** No UI offers *everywhere* yet, so a lost device's session is ended only by its lifetime, by
-an erasure or closure, or by a sign-in code rotation on a review account.
+*Amended 2026-12-16: use renews a session.* Installed apps never called the refresh, so every sign-in ended 30 days
+after it was given and the plan with it. The gate in front of minting (`gateBySession`: the plan record, the relay and
+mail-address tokens, a shared realm's allowance, a code redemption) now slides the expiry itself, under the same two
+rules: UPDATE-only, so a renewal never brings back a session a sign-out or an erasure deleted (the request is refused
+instead), and never past 180 days from sign-in. ⚠ A request with nothing to renew yet writes nothing, so one already past
+the gate when the sign-out lands is still answered, like one that finished just before it. Only a request it lets through renews: the gate renews no closed account's session. On the device, a `401` from
+those routes ends the sign-in (`PublisherClient.onSessionRefused`) and Control's home asks for a new one. Only a `401`,
+and only for the token it was sent with, so neither an outage nor a late answer signs anyone out; on the redemption
+route, where a closed account gets one too, only once `/account/session` confirms it.
+**What this changes for a thief:** nothing with the token in use, which could always refresh itself. But a copy that was
+only *kept* used to die 30 days after sign-in, and now lives as long as the owner's own device goes on using the session,
+up to the same 180 days. Signing out on that device ends both.
+*Amended 2026-12-16: a closure really ends the sessions.* This entry said so and the code did not: an operator's close left
+every session valid, though none could mint. `closeAccount` now deletes them in the transaction that closes, on a repeated
+close too, and `reopenAccount` deletes those opened in between, whose sign-in bound no realm (T-CB-15). Signing in to a
+closed account still works and mints nothing. And a sign-in that an erasure overtakes gets `401`: neither the verified
+stamp nor a session is written for an erased account. Pinned by `AccountLifecycleStoreTest` (both stores),
+`ClosedAccountTest` and `anErasureDuringASignInWins_andLeavesNoSession`.
+Residual: **Low.** No UI offers *everywhere* yet, so a lost device's session is ended only by its lifetime, by 30 days
+without use, by an erasure or closure, or by a sign-in code rotation on a review account.
 
 **T-CB-21. Fail-open defaults in commerce (found and fixed 2026-12-09, adversarial review).**
 Actors: an operator's typo. Assets: A29 (entitlements beyond what was sold), and every commerce record.
@@ -9646,9 +10304,88 @@ allowance was minted, so a mistyped redemption-code product or price mapping iss
 unknown id is credentialed at **Free's** quota, the floor the relay applies to a tier it does not know
 (`ProductCatalog.credentialQuotaBytes`). The configured top tier keeps its configured quota, and a
 `REDEMPTION_CODES`, `STRIPE_PRICE_IDS` or `GOOGLE_PLAY_PRODUCTS` entry naming a product this deployment does
-not sell is **refused at startup**, in dev too. (2) `DEV_MODE=false` without `DATABASE_URL` ran on the **in-memory store**, losing every
+not sell is **refused at startup**, in dev too. (2, 2026-12-15) A `DEV_MODE` that is neither `true` nor `false` was read
+as unset, so a typo while turning development mode off left it on; it is refused at startup now. (3) `DEV_MODE=false` without `DATABASE_URL` ran on the **in-memory store**, losing every
 account, invoice and erasure record at the next restart. Now it refuses to start. Pinned by `CommerceConfigTest`.
 Residual: none known.
+
+**T-CB-22. A plan that bills for nothing, and a plan taken away by an old bill (found and fixed 2026-12-15, adversarial
+review).**
+Actors: no attacker needed; a person with two tabs, a person who closes their account, a person who moved to Google.
+Assets: the buyer's money, and A29 in the last case.
+A hosted Checkout page stays payable for a day, and the checks before selling (T-CB-16, the never-pay-twice rules) see a
+subscription only once it exists:
+- **Two open pages were two subscriptions**, both billing. An account has one payable page now: a new checkout ends the
+  earlier one (`StripeClient.endCheckoutSession`), and if that one was paid already, its customer is asked about
+  before selling again, webhook or no webhook. A failure to end it refuses the sale. The session id is replaced on the
+  account row in one step, so a page made while the account closed, or while another instance sold one, is ended too.
+  A buyer refused over a purchase that is not paid yet (a bank debit) has its customer put on the account, or the portal
+  they are sent to would have nothing for them. *Amended 2026-12-16:* the sale that follows, once nothing of the earlier
+  one bills, is made under that customer too. It was made under none, so Stripe made a second, and only one of the two
+  is on the account for the checks, the portal and a closure to find. And `/commerce/checkout` and `/commerce/portal`
+  take 30 requests an hour each from one account, then `429`: each costs calls on the one Stripe key everybody shares. *Amended 2026-12-17:* `/commerce/iap/google/verify`
+  takes 30 too, for the Play quota everybody shares, and answers `503` past them: a `4xx` there ends the app's retries,
+  and Play refunds a purchase nobody acknowledges.
+- **A page paid after its account was closed** started a subscription that nobody cancelled: the closure ran before it
+  existed, and a first-time buyer has no Stripe customer the sweep could look for. A closure ends the open page, or stops
+  what was bought on it; the sweep retries that; and a purchase event that reaches a closed account cancels the
+  customer's subscriptions before it is acknowledged. ⚠⚠ The customer decides whose it is. The account id in the metadata
+  counts only where no account has that customer, so it can never cancel another person's plan.
+  **What was paid after the closure goes back by itself.** The invoice is booked, its payment is refunded in full, and the
+  credit note corrects that sale once the refund has succeeded, which `refund.updated` reports when it was pending at first. The time of payment is the invoice's own (`status_transitions.paid_at`):
+  what was paid before the closure is booked and kept (policy §5.2), however late its event arrives. A refund Stripe does
+  not take on asks for redelivery.
+- **An invoice of an earlier Stripe plan, paid late, revoked the person's Google plan**, because every `invoice.paid` was
+  taken for a purchase. Only an event that starts a plan does that now (a checkout, or `subscription_create`).
+- **A lost chargeback changed nothing** when the payment's reference could not be read at invoice time: a Dispute names no
+  customer. The charge is asked for it, and the event is sent again if Stripe does not answer.
+And **one host could end everybody's sign-in**: code checks were budgeted per address only, an address costs nothing to
+make up, and the table of budgets refuses newcomers once 100 000 are in it. A source has a budget of its own now
+(`OTP_VERIFY_PER_IP_PER_HOUR`, IPv6 per /64, sign-in and deletion together), spent first.
+Pinned by `CheckoutRoutingTest`, `StripeClientTest`, `SubscriptionCancellerTest`, `StripeReversalWebhookTest`,
+`GooglePlayRoutingTest`, `AccountRateLimitRoutingTest` and `PostgresAccountErasureTest`.
+A28 gains one value: the id of the last Checkout session on the account row, kept until the next checkout replaces it or
+a closure has ended the page, through an erasure too if Stripe could not be reached.
+Residual: **Low.** (1) ⚠ Stripe redelivers for about three days. A refund it refuses for longer (a disputed charge),
+one that fails after it was accepted, and an invoice that does not say when it was paid are left for a refund by hand; an
+error in the log names the invoice or the payment. A refund can also fail
+weeks after it succeeded, when the customer's bank sends it back: its credit note is right once they are paid another way and
+has to be corrected by hand if they are not, which the log says. A refund made by hand before its renewal was booked has a
+credit note without its sale, and so without VAT. A card refund our balance does not cover stays pending at Stripe; one of
+a bank debit fails. An invoice
+marked paid by hand after the closure, with no Stripe payment behind it, is never booked. ⚠ A payer by bank debit can have
+the refund and then reverse the debit at their bank as well; only the dispute shows it. (2) Two accounts
+bound to one realm can still each hold an open page. (3) A page handed out before this
+was deployed is not on record and can be paid for its day. (4) The shape of an expired, completed or still open session is
+Stripe's documented one, not captured live. (5) Many sources can still fill the budget table, and one host with an ordinary IPv6 /48 has 65 536 of them; it fails closed.
+
+**T-CB-23. A paid plan that is off at every renewal, and books that miss a payment (found and fixed 2026-12-17, adversarial
+review).**
+Actors: none. Assets: the buyer's money, A29, and the statutory books.
+- A plan ended with its paid period, and Stripe charges the renewal about an hour later. A token minted in between said
+  Free and was kept for its three days. A Stripe grant runs one day longer than its period now (`RENEWAL_GRACE_MS`), and
+  ends without that day when the subscription is reported gone with its period and the customer has no other one billing.
+- An invoice for a period long over granted a week of the plan when it was paid. It is booked, grants nothing, and stops
+  no Google plan.
+- An invoice whose payment Stripe could not name at that moment was booked without it, for ever, and no refund or lost
+  chargeback found it. The booking waits for the redelivery; the plan does not. ⚠⚠ That an event has granted is
+  remembered, so its redelivery only books: by then a lost dispute or a switch to Google can have ended the plan, and
+  granting again would bring it back and revoke the Google one.
+- Tax was booked on the whole invoice when credit on the customer's balance had paid a part of it.
+- A switch from Stripe to Google whose Stripe half failed left both billing until the person opened the plan page. The
+  hourly sweep finishes it. ⚠⚠ It asks Play first that the Google plan is alive, and acknowledges it: Play refunds an
+  unacknowledged purchase after three days, and the person would have neither. A Google plan they cancelled since does
+  not count. The sweep leaves a Stripe period alone that was paid after its subscription was cancelled, because ending it
+  would refund nothing.
+Pinned by `StripeRenewalTest`, `GooglePlayRoutingTest`, `StripeReversalWebhookTest` and `PostgresAccountErasureTest`.
+Residual: **Low.** (1) A person whose payment fails has the plan for a day that is never paid. (2) An invoice whose payment
+cannot be read for two days is booked without it, with an error in the log; on a closed account its refund is then owed by
+hand. (3) A payment that succeeds after the day of
+grace can meet a token that says Free for up to three more days, unless the app renewed its record in between. (4) During
+that day a person whose card was declined cannot move to the same or a lower plan on Google. (5) A refund made while a
+booking waits is credited without its sale, so without VAT, as one made by hand before its invoice (T-CB-22). (6) Opening the app's plan page asks for the Google
+purchase again, and that ends such a late Stripe period without a refund if the Google plan is the higher one, and stops
+Stripe for a Google plan that is cancelled and still running. It cannot tell the first from a switch whose answer was lost.
 
 House Rule #1 audit: the relay's entitlement surface reads **one signed credential** (a token, or a
 proof on the separate header) and a configured **public** key — no account data, no commerce callback, no decrypt code
@@ -9657,6 +10394,30 @@ key and A28's PII never cross into the data plane. Invariants I1–I9 are unchan
 **I1 in particular is independent of the bridge** — an entitlement asserts write-quota, never
 decryption capability. The new invariant is **I-CB-1**, whose minimal-variant carve-out (A30) is the
 one documented residual, closed by the blinded-token upgrade.
+
+**T-CB-24. A plan for an Apple purchase that was not made, not paid, or not yours (2026-12-28).**
+Actors: anyone with an account; anyone who can reach the notification URL. Assets: A29 (a paid entitlement issued for
+no money), a paying user's plan.
+- **A forged transaction or notification.** Both are a JWS whose header carries its own certificate chain, so "the
+  signature verifies" means nothing by itself. `AppleSignedData` trusts one root alone, Apple Root CA - G3, shipped
+  with commerce and pinned by a test, never the root the JWS carries; it requires Apple's marker extensions on the
+  leaf and the intermediate, and ES256. The notification route has no other credential and needs none.
+- **A real transaction, replayed.** By another account: the transaction names its account (`appAccountToken`), and
+  one that names another is refused. After a refund: the signed transaction is only used to learn which subscription
+  it is; whether it pays for anything is asked of the App Store, whose answer is checked the same way.
+- **A free purchase.** The sandbox signs with the same chain and charges nothing, and a TestFlight build buys there.
+  Production books a sandbox purchase for the store-review accounts only (T-CB-12); `APPLE_IAP_SANDBOX=all` is a
+  test deployment's setting, and no check stops a production deployment from setting it.
+- **A notification sent to make us act.** It decides nothing: commerce reads which subscription it names and asks
+  Apple. A replayed old one therefore ends or grants only what Apple says is true now.
+- **Another app's purchases**, signed by the same chain, are refused by bundle id, in the transaction and in Apple's
+  answer.
+- Residual: no revocation check on the chain, so a leaf Apple revoked is believed until it expires; the chain is
+  judged as of the `signedDate` inside the payload, which the same leaf signed. A purchase that names no account goes
+  to the first account presenting it. A user can pay Apple beside another plan commerce cannot or may not stop
+  (§0.9), and commerce cannot stop Apple billing a closed account.
+- The verify route takes 30 requests an hour from one account, then `503`, for the App Store API limit everybody
+  shares.
 
 ### 8.16 App↔proxy EPC rendezvous
 
@@ -9695,12 +10456,20 @@ EPC opens the relay to posts/polls from clients that are **not** realm devices; 
 the mailbox surface to exhaust storage or starve legitimate sessions.
 Defense: a rendezvous *session* can only be provisioned by a realm device under its **device-key
 JWT** (binding it to an `ownerId`), with a per-owner open-session cap
-([`RelayConfig.maxOpenRendezvousSessionsPerOwner`]); per-direction frame caps, a short (15-minute)
-TTL, and rate limiting bound anonymous app-side traffic; session ids are high-entropy so an attacker
+([`RelayConfig.maxOpenRendezvousSessionsPerOwner`]); per-direction frame caps and a short (15-minute)
+TTL bound what anonymous app-side traffic can store; session ids are high-entropy so an attacker
 cannot target a live session without the out-of-band seed.
+*Amended 2026-12-17 (third adversarial review).* ⚠⚠ The caps bounded what is stored, not what is read: a fetch answered
+with the whole direction, up to 16 MiB of frames and about 22 MiB of JSON, to anyone who knew an id of their own making,
+and some 60 to 300 at once took the heap (reproduced), and with it every realm's sync. A fetch now answers with a page of
+at most 256 KiB of frames and one more frame (the readers always asked again from the last `seq`), and holds a slot until
+its answer has left the relay's memory, as a share chunk does (T-R-16 (m)): 16 per address, 64 in all. One more is
+answered at once with no frames, as if there were none yet: an error would end a pairing for good. ⚠ There is no rate limit, though this entry claimed one: a connected app asks
+several times a second. Pinned by `AnonymousFrameReadTest`.
 Residual: **Medium** — DoS only (never content). Per O2 (resolved 2026-06-16: **no** edge App
 Attest, to keep the relay vendor-neutral with no Apple dependency) this is the accepted residual,
-mitigated by JWT-gated provisioning + caps + rate-limit. Cheap to drop to Low later (a one-line
+mitigated by JWT-gated provisioning + caps + pages. Slow readers on four or more addresses (an IPv6 /64 is one) can
+hold every slot, and apps connected to another device's Control then get no frames until a slot is free; sync is not affected. Cheap to drop to Low later (a one-line
 edge-attest add) if abuse is observed.
 
 **T-RDV-04. Session-id guessing / capability leak.**
@@ -9963,6 +10732,37 @@ unchanged — the CDN, by the device's own IP — and so is the relay's absence.
 carries `Origin: https://tenshu.app`, so the CDN can tell a web reader from a native one. Requests
 send no cookies and no referrer. The web has **no** low-zoom prefetch, only a 16 MiB in-memory cache,
 and no offline mode, so a web viewer's stream is finer than a native one's (§Web scope W.3/W.5).
+**Consented library extent (2026-12-18, `photos-feature-onboarding.md` OB-D8, §18):** Photos' places
+map may stream its **opening view** where no installed region covers it, but only after the user turned
+on *Load the map online where none is downloaded* (the first-run sheet's *Places* page, the blank map's
+*Load it online*, or Settings). **Delta:** the host then sees, with no gesture, the catalog region
+covering the **centre of the library's extent** and the tiles of that view: roughly where the library
+was taken, the signal §8.18's Photos amendment otherwise withholds. The row names that cost in its own
+words (*The map server learns roughly where your photos were taken*). The switch is per device,
+**off by default and absent means no**; off, nothing changes. An installed region still opens the map
+unstreamed, and the opening asks once, through the same one-stream-per-opening gate. The relay is
+uninvolved; A1–A4/A9 are untouched.
+**Whole-world region (2026-12-19, `maps-region-delivery.md` §6.1):** the catalog gains `global`, the
+planet capped at **z14**, so every streamed map (place heroes, trip and workout routes, Photos' places
+map) now streams **anywhere in the world**, not only inside the downloadable regions. **Delta:** the
+tile host can observe the same coarse viewport pattern by IP over time, at up to z14 (a z14 tile is
+about 2.4 km across at the equator and about 1.6 km at 50°N; a request is a byte range of the archive,
+which names a run of tiles rather than one), **everywhere a user looks**, where before a view outside
+the six regions fetched nothing and showed the bundled demo or a sketch. Inside the regions the request
+pattern is the same kind, read from `global` in place of the regional archive unless that region is
+downloaded (§6.2): same host, no new observer, and no finer than before (`global` stops at z14, the
+regional archives at z15). The proxy's transit-stop tier (`TileTransitStopSource`, behind Timeline's
+place-geocoding consent gate, `PlaceGeocodingEgress`) resolves the smallest catalog box, so outside
+the regions it now range-reads `global` from the tile host for a dwell's position before the Photon
+fallback: with that opt-in on, the tile host learns those positions at z14-tile granularity too, where
+before only Photon did.
+Photos' consented library-extent case widens with it: a library no one downloaded region holds anchors
+on `global`, so with *Load the map online* on, the opening stream covers the whole library's places,
+not one region's. **Unchanged:** the switch is still per device, off by default, and absence is no;
+an installed region still draws without a request; the relay is uninvolved and A1–A4/A9 are untouched.
+`global` is **never offered for download** (~70 GB; the apps and the proxy refuse it), so the
+zero-egress escape hatch outside the regions is not having a region at all, as before: streaming is
+the only way to see the world.
 
 **T-MR-04. Streamed tiles are not sha-verified (D10 integrity delta, new).**
 Actors: a tampering CDN/origin. Assets: integrity of a rendered tile in **streamed** mode. Invariants:
@@ -10003,13 +10803,91 @@ has **no offline reduction**: holding a region changes nothing for an elected us
 the cost of the feature and is stated rather than softened.
 ⚠ Nothing here is default behaviour: a user who never opens Settings is unaffected in look and in
 egress (`ios-apple-maps-option.md` D1).
+**Amended 2026-12-19 — Photos' places map (`photos-feature-onboarding.md` §21, AP-1).** A second,
+separate election draws Photos' places map on Apple Maps, on iOS (and macOS, AP-2). **What leaves
+beyond the heroes:** when the screen opens the camera fits the library, so Apple serves tiles for the
+**extent of every located photo** (the same signal T-MR-03's consented library-extent case gives our own
+tile host, here to a third party), then every area the user pans or zooms to. No coordinate list, photo or
+thumbnail is sent: the pins are drawn on the device from local thumbnails. **Defense:** off until the user
+answers yes (*Done* on the setup sheet with the pre-selected row still on, or Settings); the sheet's
+starting answer is never stored, so a user who skips it or never sees it is unaffected. ⚠ This is the one
+Apple Maps surface whose consent screen **starts on yes** (the maintainer's call, AP-D1): the row's words
+say what Apple sees before *Done*. Kept on the device in `UserDefaults`, never in a synced setting, so no
+other device can turn it on (`ios-apple-maps-option.md` D3). With it off no `MKMapView` is created.
+**Residual (accepted):** as above, plus the library's extent at every opening.
+**Amended 2026-12-19 — macOS (`photos-feature-onboarding.md` §21.7, AP-2).** The same election and the
+same disclosure, through an in-process `MKMapView` (the OS `geod` service, as the full-screen route).
+Kept in the app's own `Preferences` node under its own key (`placesAppleMaps`), which the hero election
+never reads, never a synced setting; bound only on macOS with the bridge built in, so Windows and Linux
+have no path to Apple. ⚠ As for the route map, the gate is on **creating the view**
+(`ApplePlacesMapController`): with the switch off none is made and Tenshu's own map draws. Thumbnails
+are handed to the view from the device's own previews; none leaves it.
+
+**T-MR-06. Place-name lookup words to the geocoding host (2026-12-18, `photos-feature-onboarding.md` §19, OB-6).**
+Actors: the geocoding host (Photon; komoot's public instance by default, `PhotonGeocoder.DEFAULT_ENDPOINT`)
+and a network observer. Assets: a **search-interest** signal (a place name the user typed), not
+A1–A4/A9 and not A35: no coordinate, photo or library extent is in the request. Invariants: House
+Rule #1 is untouched (the relay is uninvolved; nothing rides sync), and the egress is Control's
+(R1): Photos keeps no `INTERNET` and asks through the map-region proxy's `forwardGeocode` op.
+**What leaves:** only the **place words** of a Photos search that the offline sources (the device's
+own places, the bundled countries) could not answer, plus a result limit and, where Photon speaks it,
+the UI language (`GET /api?q=…&limit=…&lang=…`). The place words are the name after the last
+"in/at/near/around" anywhere in the query, cut at a joining word ("with", "and", …), or a whole query of
+no such word; at most three words, else nothing is sent (`onlinePlaceWords`). Never the rest of the query, never a coordinate:
+the op takes words and returns places and **has no coordinate parameter**, so it cannot become a
+reverse lookup of the library. Photos sends on submit only, never per keystroke, and once per distinct
+query per app run (an in-app cache). The answer (names and boxes) is matched against the photos on
+the device; nothing about the match goes back.
+**Consent:** Photos' *Find places by name online*, a **device** switch, off by default, absence is no.
+⚠⚠ **Enforced in the proxy, where the words leave**, not only where they are typed: Control answers
+the op only for a caller that resolves to Photos through the app-identity allowlist **and** whose
+device row (`photos.places.searchOnline` for this device's id) holds `true`; otherwise it fails with
+`PlaceSearchUnavailableError` without calling the host (a failure, not an empty list, so Photos says it
+could not look rather than that the place does not exist). A platform that wires no gate (the web SDK, Maps'
+in-process proxy) refuses every caller. On iOS (OB-6b) the gate is wired in the route-1 proxy Photos runs
+in-process, keyed on `app.tenshu.photos.ios`; no other route-1 app or third-party caller passes it. ⚠ It is **never Timeline's geocoding consent**: Timeline's
+reverse lookups have their own app-side gate and this op neither reads nor grants it.
+**Residual (accepted, stated):** the host sees the words and the device's IP, and can correlate
+lookups by IP over time, the same IP posture as T-MR-03; with the public instance that host is a third
+party we do not run (D2 of §19.6: move both lookups to a Tenshu-run Photon when one exists). On
+desktop the caller id is as trustworthy as the socket's peer attestation (an unattested peer resolves
+to no app and is refused), the same residual as Photos' `setUpFeatures`.
 
 **No new relay exposure.** The relay is uninvolved; A1–A4/A9 untouched. The only new infra egress is
 the proxy → `tiles.service.tenshu.app` (a single whole-region GET for offline, a stream of `Range`
 GETs for the D10 default) — never the map app's, **except** under an explicit MapKit election
-(T-MR-05), which is the one path on which a map app talks to a tile host itself. All three `:ui-map` consumer apps (Maps, Timeline,
-Fit) strip `INTERNET` at the manifest boundary; the Ph7b `INTERNET`-stripped render check (folded into
+(T-MR-05), which is the one path on which a map app talks to a tile host itself. All four Android `:ui-map` consumer apps (Maps, Timeline,
+Fit, and since `photos-places-map.md` PM-4 Photos) strip `INTERNET` at the manifest boundary; Photos and Maps also strip the location permissions defensively (maplibre-compose 0.20.0's AARs declare none).
+*Amended 2026-12-15 (PM-4, the places map on Android phones):* Photos' Android map streams through
+Control like the heroes, but **not** by their first-camera prefetch (`buildStreamedPartial`, which
+would fetch the library's extent before the map is drawn). It opens on an installed region or the
+bundled demo only, and attaches a stream only after the user has moved the map (a drag or pinch past
+the touch slop, a double tap, or a tap on the edge marker, whose settled camera differs from the one
+before it by more than float error), where the opening archive has no
+data at the centre of the view, at most one per opening and after three empty attempts none. The
+engine then reads `pmtiles://tenshu-region://…` ranges through an in-process resource provider that
+calls Control's `streamRegionRange` over Binder. **The real guarantee:** opening the map tells
+Control's tile host nothing; once the user moves it, the host sees the catalog region covering the
+centre the user moved to, then the tiles the user views, which is the T-MR-03 cost every hero
+already carries. ⚠ **Residual, stated:** the first move can be small, so the first streamed view can
+sit near the opening camera, which is the library's extent; this applies only where no installed
+region covers that view. ⚠ The **edge-marker tap** is the one trigger that moves the map to a library
+place by construction (the current photograph's location): if no installed region covers it, the host
+sees that region. It is the user's tap on that photograph (PM-D5), and it is named here because it
+targets a library location directly. The relay is uninvolved, and A1–A4/A9 are untouched.
+*Amended 2026-12-18 (`photos-feature-onboarding.md` OB-D8):* **"opening the map tells the tile host
+nothing" holds only while this device's *Load the map online* switch is off**, which is the default.
+On, an opening with no installed region streams the library's view (T-MR-03, consented library
+extent). *Download maps for where your photos are* tells the host which whole regions were fetched,
+T-MR-01's region-level pattern; the regions are chosen on the device from the photos' coordinates,
+and no coordinate is sent.
+⚠ Photos' desktop places map is a consumer this manifest boundary does **not** cover: MapLibre desktop has its own HTTP stack, so its guarantee is that the style names only `pmtiles://file://`, `tenshu-region://` and `file://` glyph URLs, and that its stream attaches only after a user moves the map, never for the opening view (`photos-places-map.md` §5, §6.3) unless the user turned the map online (T-MR-03's consented library-extent case, both platforms). *Amended 2026-12-24 (`maps-region-delivery.md` §7.2):* on the desktop an **installed** region is no longer copied into the app; it is read in place through the same `tenshu-region://` scheme, so a `tenshu-region://` URL may now open the map. That URL is backed by Control's `readRegionRange`, which reads only Control's store and fails for a region that is not there, never `streamRegionRange`, which would fall back to the tile host: opening the map still tells the tile host nothing. No new egress, asset or wire shape, and one fewer copy of the same public, sha-verified bytes on the device; the Ph7b `INTERNET`-stripped render check (folded into
 `scripts/android-smoke.sh`) is the standing regression proving map apps gain no egress.
+*Amended 2026-12-18 (`photos-feature-onboarding.md` §19, OB-6):* Photos gains one more egress, and it
+is not a map one: with this device's *Find places by name online* switch on, the words of a place
+search the offline data could not answer go through Control's `forwardGeocode` to the geocoding host
+(T-MR-06). No coordinate, tile or region rides it, so the guarantees above are unchanged; the switch
+is per device, off by default, and checked by Control before the words leave.
 
 ### 8.19 Smart-home device actuation (HD-1)
 
@@ -10034,9 +10912,12 @@ deliberately much tighter than hub management's 15 min because the consequence i
 actuation, not a restart). The window is part of the service contract, pinned by
 `DeviceCommandSerializationTest.deviceCommand_stalenessWindowIsTwoMinutes` and the boundary
 table in `DeviceCommandGateTest`; the end-to-end never-actuates path is pinned by
-`HomeDeviceSystemTest.staleCommand_neverActuates`. Residual: an issuer clock skewed > 2 min
-makes fresh commands stale (fail-safe direction — nothing actuates); a *hub* clock skewed
-backwards widens the window by the skew — bounded by NTP on the node, accepted (§10).
+`HomeDeviceSystemTest.staleCommand_neverActuates`. Since 2026-12-15 the window has two sides: a command issued more than
+2 min **after** the hub's own time is refused and consumed too, so a hub whose clock is behind (a Pi has none of its own
+until NTP answers) no longer runs a backlog as fresh. Residual: an issuer or hub clock off by more than 2 min loses every
+command (fail-safe direction — nothing actuates; the hub logs it, and Home times the command out), and a command sent
+while the hub has no time yet must be sent again. ⚠ A Pi starts with about the time it stopped at, so after a power cut a
+command sent in the last two minutes before it can still run, however much later the power returns, until NTP answers.
 Severity: Low after mitigation.
 
 **T-HD-02. Command re-delivery double-actuates.**
@@ -10049,9 +10930,12 @@ Defense: rows are keyed by the caller-minted `commandId` (a re-synced row is the
 command), and the hub persists consumed ids in a durable append-only journal
 (`ConsumedCommandJournal`, `consumed-device-commands.log`) written **before** execution —
 at-MOST-once by construction: a crash between journal and radio loses the command (the
-issuer re-issues off the stale state row), never doubles it. Pinned by
-`DeviceCommandGateTest.journalMakesRedeliveryANoOp_acrossReloads` and the re-delivery leg of
-`HomeDeviceSystemTest`. An AD1-replayed ciphertext block is additionally inert: same row key,
+issuer re-issues off the stale state row), never doubles it. Since 2026-12-17 that holds for a power cut too: the id is
+synced to the disk before the command runs (it was left to the page cache, and a Pi comes back with a clock that still
+calls the command fresh), and a command whose id cannot be written is not run. Pinned by
+`DeviceCommandGateTest.journalMakesRedeliveryANoOp_acrossReloads`, `ConsumedCommandJournalTest` and the re-delivery leg of
+`HomeDeviceSystemTest`. ⚠ The journal is on the disk that also takes the H3 replica, so the replica leaves the free-space
+floor (1 GiB) alone: a full disk would refuse every command. An AD1-replayed ciphertext block is additionally inert: same row key,
 already journaled. Severity: Low after mitigation.
 
 **T-HD-03. A compromised realm device runs the home.**
@@ -10124,7 +11008,7 @@ Actors: AD1–AD2 with physical access to the node or its disk. Assets: the Zigb
 zigbee2mqtt stores the network key in plaintext in its data dir (`data/configuration.yaml`).
 Whoever reads it can join the household's Zigbee network from within radio range.
 Defense: **same at-rest class as the H3 replica, same answer** — the z2m data dir belongs on
-the LUKS volume (`hub-pi-deploy.md` §6/§7.3), plus POSIX ownership by a dedicated
+an encrypted disk before z2m first starts (`hub-pi-deploy.md` §7.3), plus POSIX ownership by a dedicated
 `zigbee2mqtt` user and a `ProtectSystem`/`ReadWritePaths`-confined unit. The key is
 `GENERATE`d per install and never committed. Residual: on a node without LUKS the key is
 readable by anyone who takes the disk — identical to the hub's own `wrap.key` exposure
@@ -10141,6 +11025,8 @@ with `ss -ltnp` in the how-to), so its reachability set is "processes on this no
 the same trust boundary the hub's own data dir already sits inside; persistence is off, so the
 broker writes nothing about the household to disk. This also keeps the hub's posture intact —
 it is an MQTT *client*, outbound-only, and adds no listener (the §11 no-listener decision).
+⚠ Since §8.29 another sidecar shares this loopback: a compromised Matter controller reaches the
+broker (T-HD-09's residual), which is the case broker credentials exist for.
 The hub supports `TENSHU_MQTT_USERNAME`/`TENSHU_MQTT_PASSWORD` (environment, never argv, since
 `/proc/<pid>/cmdline` is world-readable) for the day a LAN listener becomes genuinely
 necessary; the how-to states that credentials are then the minimum and TLS the real answer.
@@ -10207,7 +11093,15 @@ and E2e re-keyed it onto `RELAY_PROTOCOL_VERSION` — the relay's *own* wire con
 storage-format number in any form. Client-side fencing is
 also strictly *better* than a relay-side check: per service, self-scoping (a realm with no Fit data
 never grows a Fit entry, §7.2), and it never sees the app list at all.
-Residual: **availability only.** A relay that withholds or delays the block carrying an epoch bump can
+Residual: **a block count, a few bytes of length, and availability.** A lane checkpoint seals one
+block per run of a service group (`core-schema-fence-relaxation.md` §4.12), so a checkpoint whose
+deltas hold several groups reaches the relay as several blocks where it was one. A relay that counts
+the blocks of one push learns a weak bound on how often a bulk task switched between kinds of data.
+And a block's stamp, inside the ciphertext, is now as long as the ids of the services it names,
+where it was one length per build: ciphertext length carries that, under the far larger variation of
+the payload itself. The relay learns no service id and no stamp, and a task that writes one service's rows, which is every bulk
+producer today, still sends one. Likelihood Low, impact Low. Padding every checkpoint to a fixed
+number of blocks would remove it and is not done. A relay that withholds or delays the block carrying an epoch bump can
 delay a peer's fencing — but withholding blocks is a power it already has (§8.1), and the failure mode
 degrades to today's behaviour (an unparseable block is dropped, now logged by decision — §8.2/E2c)
 rather than to silent corruption. A relay cannot *forge* a bump: the row is authenticated by the same
@@ -10804,6 +11698,400 @@ device holds (the gap above is the exception).
 Residual: **Low** for content. **Accepted** for the metadata: it is the same exposure as any
 realm content (A5, T-T-07), now applied to mail.
 
+**T-ML-12. Someone else's key is registered for the user's address.**
+Actors: AD2 holding any entitlement token; a compromised mail server; a compromised edge. Assets:
+A51; the confidentiality of internet mail at rest. Invariants: I1.
+Whoever writes the registry entry for `ana@…` decides which key the edge seals Ana's mail to.
+Defense (M1a): an address belongs to the first account that registers it (keyed by the
+account key in its token, `SenderAuth.requireAccount`); another account gets `409` and changes nothing
+(`RegistryRoutingTest`, `MailInboxEndToEndTest`). Registering needs a valid commerce-signed token.
+Defense (M1b-3, 2026-12-14): the first claim still wins, but only of an address the registry hands
+out (its domain, the local-part rules, no reserved name, one per account), in one canonical form,
+so `ana.b@` cannot be claimed beside `anab@`. ⚠⚠ An address is never handed to another account: a release or an
+account closure tombstones it, so nobody else can ever receive the mail, password resets
+included, that was meant for its former holder (`RegistryRoutingTest`,
+`MailInboxEndToEndTest.theRegistrysRefusalsReachTheDevice`).
+Defense (2026-12-15): the key is the account's own, the same after it starts fresh on a new `ownerId`
+(A29), so such an account keeps its one address, and closing the account reaches it. Asked for a second one, the
+registry names the first and the app tells the user, who can register it on this device; ⚠⚠ the device never moves it
+unasked, or one that has not synced the newest key would undo a rotation. A key rotation claims and takes back
+nothing, so it cannot undo another device's *Remove*. The account that gave an address up can register it again for 30 days, so neither a
+mistaken release nor an account the operator reopened loses it at once. After that, nothing in the registry says
+whose it was.
+Residual: **Medium**. The mail server, which holds the entries, can swap a key; the edge seals to
+whatever the registry answers. A device can detect a swap only by reading the registry back (not
+built). A stolen registry token lets its holder learn the account's address, claim the one free address of that account, release the
+account's address (denial, until the user takes it back, within 30 days; a name claimed in its place is shown to the
+user, who removes it first), use up the account's new addresses for the year, or ⚠⚠ point the address at an inbox of
+their own, as its holder may. The registry names the address to whoever holds the token, so the token alone is
+enough for all of it, and a repoint outlives the token and shows the user nothing until they register or rotate. The
+token is fetched per call and lives ten minutes (`MAIL_ADDRESS_TOKEN_SEC`). The ordinary token, which the relay sees on every write, no longer does any of it. One account
+tries at most 30 names at once and then one more every 48 minutes (`CLAIMS_PER_ACCOUNT_PER_DAY`, `429`, counted in
+memory), so it learns slowly which are held, and it uses up at most three a year (`MAX_NEW_ADDRESSES_PER_YEAR`, kept in
+the database). ⚠ Accounts are free: whoever makes many can still use up names, at the pace commerce mails
+sign-in codes. A closure record is only ever minted for a closed account, but it lives for the token TTL: one posted
+after the account reopened tombstones its address again, and a token from before the closure can take the address back
+until the next sweep, which ends when that token expires (both accepted).
+Re-rated with M1b-2 (2026-12-15): the edge seals to whatever key the registry answers at `RCPT`,
+and the batch commit checks the row is unchanged when it commits, so whoever controls the mail
+box's registry decides who can read every message sealed from then on. ⚠⚠ **The mail box reads
+future mail as surely as the edge does** (A53): compromising either one is compromising receipt.
+Mail already queued stays sealed to the key it was sealed to. Residual unchanged (**Medium**)
+until a device reads its registry rows back and warns on a key it does not hold (not built).
+Amended 2026-12-17: the registry takes only a key a message can be sealed to (`isUsableInboxKey`). ⚠⚠ A low-order
+key made sealing throw for the whole message, so an account that registered one could hold up, until it bounced, any
+message that named its address beside other users'. The edge checks again at `RCPT` and defers that recipient alone.
+
+**T-ML-13. Who may write to, and read, an inbox.**
+Actors: AD2; AD4 (another user); a compromised device. Assets: A51; the inbox queue. Invariants:
+I2, I6.
+- **Writing.** Only the edge may append to an inbox, with its own credential, compared in
+  constant time against a hash. A device's token opens neither the edge's routes nor the
+  registry lookup (`RegistryRoutingTest.onlyTheEdgeMayLookAnAddressUp`). So a header no key of a
+  device opens is mail for a key that has not synced there yet, never junk anyone could have
+  queued, and is kept, not deleted (§3.10's failure table).
+- **Looking up.** Only the edge can turn an address into an inbox id. Without that, the inbox id
+  is a random 128-bit capability, never derived from the `ownerId` or anything the relay knows.
+- **Reading and acking** stay anonymous by inbox id, as for M0's mailboxes (T-ML-01): a leaked
+  inbox id lets a third party delete queued mail (denial), never read it.
+- **The registry links** a real address, an inbox id and an account key in one table on the
+  mail server. It names no `ownerId`, device or realm, so joining an address to a sync identity
+  still needs the relay's side too (T-ML-04).
+Residual: **Low** for content. **Medium** for the edge credential: a leaked one lets its holder
+queue mail into any inbox it can name and look up any address. It is a server secret, kept like
+the issuer key's private half is kept by commerce, and rotated by changing the hash.
+Amended with M1b-2 (2026-12-15):
+- **Probing for addresses.** The edge answers each `RCPT TO` in the session: `550 5.1.1` for an
+  address with no registry row or a tombstone, `250` for a registered one. A prober learns which
+  addresses exist, as from every mail host that refuses unknown recipients (the alternative,
+  accept and bounce later, is backscatter). It learns no inbox id, key or account. Bounded by
+  `postscreen` in front, the edge's per-transaction recipient cap (100), and its session cap;
+  the registry lookup itself needs the edge credential. Residual **Low**: addresses are not
+  secrets.
+- **The edge credential now sits on an internet-facing box** (A53), beside Postfix, rspamd and
+  the JVM parsing untrusted SMTP. Its leak is the Medium above. The edge's SMTP parser is small
+  and its own (commands capped at 4096 bytes, `DATA` capped at the size limit, then drained and
+  refused), and no message byte reaches it except through Postfix.
+
+**T-ML-14. The inbox chunk store fills, leaks or loses mail.**
+Actors: AD2 holding the edge credential; AD4 knowing an inbox id; AD5 (the mail server's operator
+or a compromise of it). Assets: A52. Invariants: I1, I6.
+- **Content.** Every header is sealed to the inbox key and every chunk under a content key only
+  the header carries, each chunk bound to its delivery id, index and count, so the server can
+  neither read a message nor move, reorder or drop a chunk unseen: a device that finds a chunk
+  missing or a wrong hash keeps the header and writes nothing (`MailInboxWire`; §3.10's failure
+  table).
+- **Loss.** A commit checks every chunk is staged and queues the header in one transaction, so a
+  header is never visible without its chunks (`SqliteInboxStoreTest.aCommitMissingAChunkChangesNothing`).
+  An ack deletes the header with its chunks; a device acks only after the row is durable.
+- **Filling.** Per inbox, at most `MAX_INBOX_MESSAGES` queued messages and `MAX_INBOX_MIB` of them (default 1 GiB,
+  2026-12-15), else `429`, and a cap on uncommitted staged bytes; a chunk past 1 MiB plus framing is refused; stages nobody commits are
+  swept after a day, queued mail after 30. ⚠ Some 45 full inboxes still fill the 50 GB volume. Under
+  `MIN_FREE_DISK_MIB` free (default 512; `DiskFloor`, 2026-12-15) the server takes no new message bytes (`507`, which the
+  edge turns into a `4xx`, so the sender keeps the mail) and `/health` fails, while acks, the sweep, commits and the
+  registry go on: a full volume would stop those too, and then nothing could empty it. It looks again once a body has
+  arrived. ⚠⚠ A commit must therefore write no message bytes: they have a table of their own (`inbox_blob`), because
+  SQLite rewrites a row whose column changes size, and one message to 100 recipients would put 2.5 GB in the WAL. The WAL
+  is cut back to 64 MiB after a burst, or a drained server would stay under its floor. ⚠⚠ The free pages inside `mail.db`
+  are asked of SQLite on the server's own connection and never read from the file (T-R-16 says why).
+- **Size.** The server sees each message's size and arrival time per inbox id: the same metadata
+  M0's mailbox shows (A46), now for internet mail.
+Residual: **Low** for content. **Medium** for denial: whoever knows an inbox id can ack its mail
+away unread, and the edge credential's holder can fill an inbox to its cap.
+Amended with M1b-2 (2026-12-15), the batch commit (`POST /inbox/batch`):
+- **No partial delivery, no `250` before durability.** One SMTP message to several recipients
+  is one transaction: every recipient's header is queued, or none is (a missing chunk, a full
+  inbox, counting the batch's own items, or a changed registry row refuses all). The edge answers
+  `250` only after the mail server answered the commit, and any failure before it is a `4xx`, so
+  the sender keeps the message (`SqliteInboxStoreTest`, `InboxBatchRoutingTest`,
+  `MailEdgeCrashTest`: the edge killed mid-`DATA`, during rspamd, during staging and after the
+  commit; no case gives a `250` and loses the mail).
+- **The known duplicate.** The edge killed after the commit and before its reply leaves the mail
+  queued and the sender with no `250`; its retry delivers a second copy under a new delivery id.
+  Accepted: duplication, never loss.
+- **Staged but never committed** chunks (a refused or crashed batch) stay invisible and are swept
+  after a day, as before.
+
+**T-ML-15. A leaked inbox key, and what rotating it does.**
+Actors: AD5 (the mail server's operator, or a compromise of it, holding queued headers); a
+leak of the private half outside the realm, or a device already removed from it; AD4 knowing an
+old inbox id. Assets: A51, A52. Invariants: I1, I6.
+A leaked private half opens every header sealed to that key, and so every message's content key.
+Defense: `RotateMailInboxKey` makes a new current key with a fresh X25519 pair, a new random key
+id and a **new random inbox id** (CSPRNG, never derived from the old key, the old inbox id, the
+`ownerId` or anything the relay knows), and re-registers each receiving address under it; from
+then on the edge seals new mail to the new key, into an inbox the leaked key's holder does not
+know. A rotation the registry interrupts leaves the new key current and some addresses on the
+old one; the next call registers the rest under the same new key, never a further one
+(`MailInboxKeyRotationTest`). A device whose clock is behind still makes the newest key.
+Residual:
+- ⚠⚠ **Mail already sealed to the old key stays readable** by whoever holds the leaked half, for
+  as long as it is queued (up to 30 days) and wherever it was copied. Rotation is forward-only.
+- **Old inboxes are never retired.** Every device drains every key's inbox on every poll, so one
+  anonymous list request per old key per run; mail an edge sealed to an old key (one that looked
+  the address up before the rotation, or an address a not-yet-synced device registered under
+  the old key) still arrives. The cost is a request per rotation per poll, accepted.
+- **No unlinking.** The mail server sees the same device poll the old and the new inbox in one
+  run, and the registry row of each address change from one inbox id to the other under the
+  same account witness (T-ML-13): rotation is for key compromise, never for hiding that the two
+  inboxes are one user's.
+- A **not-yet-synced device** that registers an address after a rotation points it back at the
+  old key until that device syncs and the user rotates again; nothing is lost, the old inbox is
+  still drained. The app's list (`mail.addresses.receiving`) is what is re-registered: an address
+  registered but missing from it stays on the old key.
+- A leaked **old inbox id** still lets its holder ack mail queued there away unread (T-ML-13);
+  rotation does not revoke it.
+- ⚠⚠ **A device still in the realm is not shut out.** The new `MailInboxKey` row, private half and
+  inbox id included, syncs to every device of the realm (A51, A4). Against a lost or compromised
+  device, remove it from the realm first, then rotate.
+- ⚠ **The new key starts on one device.** The addresses are re-registered at once, before the key
+  row reaches the relay; a device lost or wiped in that window takes the only copy, and mail
+  sealed to it until another device rotates again cannot be opened. The same window exists at
+  first registration. Accepted for M1a; owed before a release.
+- A registry answer other than taken, not entitled, not signed in or throttled reads as offline,
+  so an address the registry rejects for good would stop every later try at that address, and the
+  addresses after it would stay on the old key. M1b-3's refusals (one address per account, a
+  reserved name, a name outside the rules) are skipped as taken is: the registry gives them only
+  for an address the account does not hold, and its rules never bind a holder re-registering.
+Overall: **Low** for mail sealed after a rotation; **accepted** for mail sealed before it.
+
+**T-ML-16. Inbox flooding from the internet.**
+Actors: AD2 (any host on the internet that can reach port 25). Assets: A52; the availability of a
+user's internet mail. Invariants: I6.
+An inbox holds at most `MAX_INBOX_MESSAGES` unacked messages and `MAX_INBOX_MIB` of them (T-ML-14). A sender that fills it
+makes the edge answer `452 4.2.2` to everyone else, and real senders give up after their retry
+window (days), so mail is lost to the user without anyone reading it. Defense (M1b-2,
+2026-12-15): the edge caps how many messages one client network (an IPv4 /24, an IPv6 /48, taken
+from Postfix's `XFORWARD`) may queue in one inbox per hour (`FLOOD_CAP_PER_HOUR`, 200 by default)
+and how many bytes of them (`FLOOD_CAP_MIB_PER_HOUR`, 256 by default, a quarter of an inbox),
+answering `451 4.7.1` past either, at `RCPT` (or after `DATA` for a sender that declared no size), so the sender retries later and nothing is accepted. The
+count is in memory only, never logged, and a restart forgets it, which errs towards accepting mail.
+⚠ **Not keyed by the sender's domain**: `MAIL FROM` is the sender's own claim, and a cap on a
+domain anyone can name would let a stranger block that domain's mail to the user. Devices drain an
+inbox every few minutes (D15), which empties it faster than one network can fill it.
+⚠ A message is acked once the relay has its pieces, so its upload must not wait for Wi-Fi on a phone that never sees any: a
+message of up to 1 MiB is uploaded on mobile data too (mail §3.10, *Mobile data*). ⚠ A larger one still waits, and stays in the
+inbox until then: for a user whose only device stays on mobile data such messages fill it, and one network can send them.
+⚠⚠ A device never acks a message with more attachments than it takes in (100), so a few dozen such would keep an inbox full for
+30 days however often it is drained. The edge counts the attachments of a message that may have that many with the device's own reader and
+refuses it, `552 5.3.4` (`AttachmentCheck`). ⚠ It decodes none of them: a crafted message decoded takes twenty times its size.
+⚠⚠ A refused message for a full inbox is charged to that inbox alone (`429` names it): charged to every recipient, a stranger
+could name its own full inbox beside a user's and use up what a shared provider's network may send the user, who would see nothing
+(`SmtpReplyMappingTest.theFloodCap_chargesAFullInbox_andNotTheOthersOfTheMessage`).
+Residual: **Medium**. ⚠ An inbox nobody drains is full after about four hours of one network's budget, and a network that does
+so to 45 inboxes fills the 50 GB volume to the floor of T-ML-14; then no inbox receives until devices have drained theirs. ⚠ A full inbox also defers a message for its other recipients (mail §3.10 *Known limits*). Many networks together (a botnet) are not bounded per network;
+`postscreen` and rspamd's reputation are the answer there, and both are M1b-4's to configure.
+Amended 2026-12-17, **one sender stopping all mail**: every session charges what it reads to one budget, so the budget must
+equal what is held, and must come back however a session ends. It is charged by the block (a message of empty lines, kept a line
+at a time, took the heap with two connections) and given back on a timeout (a few stalled messages would otherwise use it up until a
+restart) (`MessageBufferTest`, `MailEdgeCrashTest.aMessageOfEmptyLines_fitsTheDocumentedHeap`,
+`SmtpReplyMappingTest.aMessageThatStalls_isDroppedWithItsMemory`). Residual: several connections that keep sending hold
+the budget while they do, and others are deferred (`452`), not refused.
+Also answered at the session level, outside this entry: spoofing `tenshu.me` before M2 (SPF
+`-all`, DMARC `p=reject`, M1b-4), lookalike claims (the canonical form, T-ML-12), reissue of an
+address (tombstones, T-ML-12), and lawful intercept at the edge, which reaches live mail from an
+order onward and nothing stored (A53).
+
+**T-ML-17. A forged sender shown as verified.**
+Actors: AD2 with any domain that passes DMARC. Assets: the user's trust in who wrote to them. Invariants: none of §3's;
+the rule is §3.10's, a sender shows as verified only on an aligned DMARC pass.
+Three parsers read one `From` header: rspamd's, the edge's and the device's. A sender who writes one they read differently gets a
+real pass for its own domain while the device shows another (two addresses without a comma; a bare CR that ends a line for rspamd
+alone; an address inside a comment). A verdict that travels without its domain can therefore be shown for anyone.
+Defense: the sealed header carries the domain the pass is for, and the device keeps the pass only for a shown sender at that domain
+or below it (`dmarcResultFor`, `MailInboxDrainTest.aDmarcPassForAnotherDomain_showsNothingAsVerified`). ⚠⚠ That holds for tricks
+nobody has found yet. The edge compares too, and seals no pass for a `From` that is not plainly one mailbox (`FromHeaderCheck`): the
+only line for an app that ignores the field, whose row would also win the merge over an updated device's. A pass for another domain
+than the sender shown is sealed as a `fail`, or the trick would still buy the neutral line in place of the warning. What the app says names the
+address's domain and never the display name, in every app (`senderCheckLine`). A second message smuggled into the first by its line ends, which would carry the provider's own pass, is stopped in
+Postfix (`smtpd_forbid_bare_newline`, `PostfixContainerTest.oneDataIsOneMessage_whateverItsLineEnds`).
+Residual: **Low**. A pass says which domain sent the mail and nothing about the display name shown above it; a lookalike
+domain passes as itself. The trick header also escapes the spam points a failed policy scores. The edge and the mail host are trusted for the verdict (A53, T-ML-12).
+
+**T-ML-18. A provider's login taken from the device.**
+Actors: AD3 (a local process or person on the device), AD2 on the path to the provider. Assets: A54. Invariants: none of §3's;
+the rule is §3.11's, the login stays on the device it was given on.
+The login opens the user's mailbox at another provider, outside anything the realm protects.
+Defense: kept only in Control's secret store on that device, never in the realm, so neither the relay nor the user's other devices
+hold it (`MailAccountMirrorTest.anAddedAccountKeepsItsPasswordOnlyOnTheDevice`); sent to the provider only over TLS that checks the
+certificate names the host, `STARTTLS` never continued without TLS, and no TLS at all only to this machine (`JvmImapConnectorTlsTest`,
+`ImapClientTest`); a value with a line break is never sent. Saved only after a sign-in worked, so a mistyped password is not kept.
+Removing the account forgets it on the device it is removed on, and on the device holding it at its next run; a device holding a
+login whose row names another device (the account added again there) forgets it at its next run too
+(`MailAccountMirrorTest.aLoginLeavesTheDeviceWhenTheAccountIsAddedOnAnother`), as does one whose own device id changed.
+Residual: **Medium**. Anything that can read Control's secret store on that device reads the login, as for any mail app; it crosses
+the Mail-to-Control IPC once (A14). An app password is as strong as the provider makes it, and the user may give their real password.
+
+**T-ML-19. A hostile or impersonated provider server.**
+Actors: the provider, or AD2 holding a certificate for its name. Assets: the user's realm (its storage, its rows), the device.
+Invariants: none of §3's.
+The server sends whatever it likes: huge or endless replies, mail that claims any sender, and ids meant to collide with other rows.
+Defense: every reply is bounded (`ImapLimits`: one message-sized literal, 16 MiB besides, 10,000 values, 64 MiB per command), any
+failure mid-reply ends the session, a UID outside 32 bits is refused, and a message whose fetch ends the session is skipped from then on,
+so one message or one account cannot stop the others; a message goes through the same bounded `MailMime` reader as imported mail. A row's id is a hash
+of the account and where the server keeps the message (`accountMailMessageId`), in its own domain, so it cannot name a Tenshu, imported
+or other account's row; `X-GM-THRID` from the bytes is dropped. Each run fetches at most a set number of messages and bytes
+(`MailAccountComponents.Limits`). Rows are marked `ACCOUNT;<id>` and never shown as verified or end to end. Since 2026-12-18 the
+mirror also takes out a row whose message the server no longer has (§3.11 *Changes on the server*), and moves a Gmail row its labels
+moved: only rows of that account (the id is the account's own), only after a run that reached every mailbox's new mail, never a
+row any mailbox still holds (on Gmail, by the message id any mailbox's state keeps), never in a mailbox whose server gave no count,
+and at most `deletionsPerRun` (500) a run. It never touches Tenshu, imported or another account's mail.
+Residual: **Low**. The server decides what the account's mail says and can fill the realm with it, a budget per run at a time, as the
+user's mail at that provider. ⚠ It can also empty that account's mail from the realm, 500 messages a run: the server is the truth for
+that account (§3.11), as for any IMAP client, and removing the account (D16) is what keeps a copy. The provider reads this mail as before: it is not end to end (§3.11), and the app must say so.
+
+**T-ML-20. A change written in the realm is made on the provider's server.**
+Actors: AD1 or AD2 with one of the user's unlocked devices, or an app holding Mail's move or delete permission. Assets: the user's
+mail at the provider, which until 2026-12-18 nothing in the realm could change. Invariants: none of §3's.
+Since 2026-12-18 the device holding an account's login makes on its server what Mail's operations queue in the realm
+(`MailAccountChange`, §3.11 *Mail's changes on the server*): read, starred, moved, and deleted for good, which deletes there too. A
+row written by any device of the realm is acted on; the login device does not ask who wrote it.
+Defense: the rows are realm data, sealed end to end like every other, so only the user's own devices write them, and the relay
+cannot (A1–A4 unchanged). Only Mail's own operations write one, behind their existing permissions (`MailOperationCoverageTest`,
+the bundled manifest), never the mirror, so a server's changes are not written back to it
+(`MailAccountWriteBackTest.whatTheMirrorCopiesFromTheServer_isNeverSentBack`). A row names messages only by their row ids, which the
+login device resolves through its own state to that account's messages: it cannot reach another account's or a Tenshu message. A
+delete for good deletes one message alone (`UIDPLUS`), never a plain `EXPUNGE`; and the folder a move goes to is one the account's
+own mirror reads from. At most `writesPerRun` (1000) messages a run.
+Residual: **Medium**. Whoever can delete the account's mail in Mail can now delete it at the provider too, beyond the reach of
+removing the account (D16), at 1000 messages a run; before, it was gone from the realm only. A provider that keeps deleted mail for
+a while (Gmail's Trash empties after 30 days; the delete here skips it) is the user's only way back.
+
+**T-ML-21. A message written in the realm is sent from the user's account at another provider.**
+Actors: AD1 or AD2 with one of the user's unlocked devices, or an app holding Mail's send permission; a hostile or impersonated
+SMTP server (as T-ML-19). Assets: the user's name at that provider (A54's account), and the message, which leaves end-to-end
+protection. Invariants: none of §3's.
+Since 2026-12-18 the device holding an account's login sends what the outbox owes from that account (`MailOutboxEntry` with the
+recipient `ACCOUNT;<id>`, §3.11 *Sending from an account*) through the SMTP server on the account's row, signed in with A54. An
+entry written by any device of the realm is sent; the login device does not ask who wrote it.
+Defense: the entries and the server on the row are realm data, sealed end to end, so only the user's own devices write them, and
+the relay cannot (A1–A4 unchanged). The server is set only on the login device and only after signing in to it with A54, so a
+row synced from elsewhere cannot point the login at a server of someone else's choosing without that device's user setting it;
+the password goes only to that server, over TLS that checks the certificate and its name (as T-ML-19), never in the clear but to
+this machine. Only `SendMailMessage` writes an entry, behind Mail's send permission (`MailOperationCoverageTest`, the bundled
+manifest), and only for an account that can send. All recipients or none (`RSET` on any refusal); a message is noted before its
+entry goes, so a run that stops is never a second send (`MailAccountSendTest`). The `EHLO` name is `[127.0.0.1]`, not the
+machine's. The composer says the message is not end-to-end.
+Residual: **Medium**. Whoever can send in Mail can now send as the user from their other accounts, which reaches people outside
+Tenshu in the user's name; the provider reads the message, as it does all that account's mail.
+
+### 8.28 Timed routines (RE-1, RE-D5)
+
+A `Routine` is realm data that makes one of the user's devices act on the home at a time, with nobody present
+(`docs/proposals/routines-engine.md`). It is authored by a device of the realm and travels sealed like every other row; the
+relay sees neither the routine nor that one ran.
+
+**T-RE-01. A late or repeated firing actuates the home.**
+Actors: none required, or AD5 by holding blocks back. Assets: physical actuation (surface #17). Invariants: none.
+A device that was off decides hours later that something was due, or two devices both decide it. `DeviceCommand.STALE_WINDOW_MS`
+(T-HD-01) does not cover this, because a late routine issues a *fresh* command. Defense: a firing older than the catch-up
+window is recorded as missed and not run; every firing has one id on all devices, and its receipt stops the others; a device
+that is late or stands in for another one acts only once it holds everything the others sent until after the firing, so it
+knows the receipt and also that the routine was deleted or switched off. Residual: the device whose turn it is waits only
+20 s for that when it is on time, so without internet it runs a routine that was deleted elsewhere since. A relay that holds blocks back while still answering can make a
+substitute act although the executor did. The commands are absolute ("on", not "toggle"), so doing it twice ends in the same
+state. Severity: **Low**.
+
+**T-RE-02. A routine outlives the device that wrote it.**
+Actors: AD1, AD2 (a stolen device that was unlocked). Assets: physical actuation. Revocation removes a device, not what it wrote
+(ADR 0007), so a routine planted on a stolen phone keeps acting on the home. ⚠ **Not defended yet:** moving the routines of a
+revoked device to `SUSPENDED` until the user has looked at them is designed (§7 of the routines doc) and not built.
+`Routine.authorDeviceId` is recorded for it. Until then the user finds such a routine only in Home's list. Severity: **Medium**.
+
+**T-RE-03. A loop or a flood of firings.**
+Actors: none required. Assets: physical actuation, relay storage (every firing writes a row). Defense: a routine does not react
+to what it caused itself, a chain ends at a fixed depth, and the throttle suspends a routine that fires too often. A routine
+that the user switches on again after that starts with a clean record. Severity: **Low**.
+
+**T-RE-06. A member of a shared realm plants a routine.**
+Actors: a person the user shares a folder with. Assets: physical actuation. A member may write rows into the shared realm, and
+every device of the user takes them in. Defense: such rows carry the realm's id in their key, and the engine skips every
+routine, device, hub and presence row with one, so a member can neither add a routine, nor take the turn of the user's own
+devices, nor decide whether somebody is at home.
+Severity: **Low** with the rule.
+
+### 8.29 Smart-home Matter controller (MT-1, matter.js server)
+
+MT-1 puts a **Matter controller** on the hub node as a second sidecar (`home-device-matter.md` MT-D1): the
+matter.js server, under its own user, with the hub as a WebSocket client of it on loopback. Surface **#17c**.
+Nothing here touches the relay, and the hub process still opens no socket. What is new is that **a process
+on the node listens on the home network** (decision MT-D2, accepted with bounds), that it holds two
+household credentials, and that device-supplied text now also arrives from the LAN.
+
+**T-HD-08. LAN-sourced device metadata becomes hostile realm content.**
+Actors: AD2 on the home network, a compromised or hostile commissioned device. Assets: realm integrity, every
+app that renders a device row.
+A Matter device chooses its vendor name, product name and label, and reports arbitrary attribute values; all
+of it becomes synced rows. Defense: T-HD-04's, from one shared implementation (`BridgeText.sanitise`: control
+characters replaced, 64-char fields); the inventory is capped at 512 rows, the attribute cache at 4096 entries
+per node and one controller message at 32 M characters, so neither the realm nor the hub's memory grows with
+what is announced; a row's identity is the node id the **controller** minted plus the endpoint number, so no
+label can take over another row. Only a device that was commissioned with its setup code is listed at all.
+Severity: **Low**.
+
+**T-HD-09. The controller's listeners on the home network.**
+Actors: AD2 on the home network (a guest, a compromised appliance or phone). Assets: every Matter device, the
+fabric key, the Wi-Fi passphrase.
+The controller binds a Matter port and mDNS on the LAN and parses what arrives there in a large Node
+dependency tree. Reaching the port is not reaching a device: an operational session needs a certificate of
+this fabric (CASE) and commissioning needs a device's passcode (PASE). Defense: the listener is **not the
+hub** — the controller holds no realm key and can neither read a realm row nor issue a `DeviceCommand`; its
+unit confines it to the wired interface (`RestrictNetworkInterfaces=`) and to loopback, link-local, multicast
+and the private address ranges in both directions (`IPAddressDeny=any` + allow-list), so nothing reaches it
+from the internet even with a forwarded port, and it reaches nothing there (⚠ systemd enforces both with BPF
+and starts the unit without them where it cannot — the how-to's §8.3 has the check; on the one node this has
+run on, both applied, and the Matter port did not answer on the node's global address); it runs as its own user with no
+capabilities, `ProtectSystem=strict`, and write access to its storage path only; the install is pinned by
+lockfile and runs no install scripts, which also keeps the privileged raw-Bluetooth backend absent.
+Residual: a flaw in the controller that is reachable from the LAN yields the `matter` user — the fabric key,
+the Wi-Fi passphrase, control of every Matter device, and the node's **loopback**, where the MQTT broker of
+T-HD-07 is unauthenticated (so the Zigbee devices too). It does not yield the hub's data dir or any realm
+key. The server offers no switch for its TCP listener and picks its port at random, so the limit is on
+addresses, not ports. Severity: **Medium**.
+
+**T-HD-10. The fabric root key and the Wi-Fi passphrase at rest.**
+Actors: AD1–AD2 with physical access to the node or its disk. Assets: the Matter fabric, the home network.
+The controller's storage holds the fabric's root key and operational credentials (whoever has them controls
+every commissioned device from the home network) and the Wi-Fi passphrase it hands to each new device —
+which is worth more than the lights: it is the home network. Defense: **T-HD-06's class and answer** — the
+storage path is on the encrypted sidecar volume, mounted before first start (`hub-pi-deploy.md` §8.2), owned
+by the `matter` user, mode 700, and required by the unit. Neither secret is ever written to a realm row, to
+the hub's data dir, or to a log. Residual: on a node without LUKS both are readable by whoever takes the
+disk. Losing the path loses the fabric: every device needs a factory reset. Severity: **Medium** without
+LUKS, **Low** with.
+
+**T-HD-11. The local WebSocket as a control surface.**
+Actors: any local process on the node. Assets: every Matter device; the stored Wi-Fi details.
+The controller's WebSocket is unauthenticated: whoever reaches it can command every device, commission new
+ones and replace the stored network. Defense: T-HD-07's — it **binds 127.0.0.1 only**, with the dashboard
+off, so its reachability set is "processes on this node". The API returns the network *name* but not the
+passphrase. Residual: a local unprivileged process controls the home's Matter devices. The server can listen
+on a unix socket instead, which file permissions would close; the JDK's WebSocket client cannot reach one,
+so it is not used yet. Severity: **Low**.
+
+**T-HD-12. Admission: the setup code and who may use it.**
+Actors: AD2; anyone who can read a device's label. Assets: the fabric's membership.
+A Matter device is admitted by a secret printed on it, and a Wi-Fi device also needs the passphrase.
+Defense: in this slice a device is admitted **only at the node's terminal** (`tenshu-hub matter pair`): the
+code and the passphrase are typed there, are not arguments (`/proc/<pid>/cmdline` is world-readable), are
+read without echo from a terminal or not at all, are not logged, and go to the controller on loopback. The bridge's row advertises no admission
+capability, so no realm device can start one and no command row ever carries either secret; a replayed or
+forged `DeviceCommand` cannot commission anything. Residual: a shell on the node is the admission gate, and
+whoever has one can pair a device. Admission from Home (sealed command rows) is designed and not built.
+Severity: **Low**.
+
+**T-HD-13. What the node and the devices fetch.**
+Actors: AD3 as a network observer; device vendors. Assets: household metadata.
+A Matter controller normally fetches attestation certificates and vendor data from the CSA's ledger and can
+fetch firmware for devices. Defense: both are off (`--dcl-offline`, `--disable-ota`) and the unit's address
+allow-list makes that structural: the controller has no route to the internet, so the hub node's only
+destination remains the relay. Attestation is checked against the certificates the pinned package ships.
+Residual: a device whose attestation root is newer than the package does not pair (fails closed);
+revocations published after the package are not seen (fails open, for a device the user holds and chose to
+pair). ⚠ A Matter-over-Wi-Fi device has its **own** route to the internet and may report to its maker
+whatever controls it; that is outside the node's reach, and nothing in this document claims otherwise.
+Severity: **Low**.
+
 ## 9. Security Invariants Revisited
 
 Re-checking §3 against §8. All eight hold under the full adversary set (AD1–AD5), with the following
@@ -10839,6 +12127,25 @@ explicit carve-outs:
   the file is in active use.
 
 ## 10. Out of Scope / Accepted Risk
+
+- **T-PQ-01. Record now, decrypt later (quantum).** *(Added 2026-12-15,
+  [`sync-post-quantum-key-exchange.md`](../proposals/sync-post-quantum-key-exchange.md).)*
+  Actors: AD4 (the patient, well-resourced recorder) and AD5 (the relay). *Threat:* a
+  party that keeps ciphertext sealed with X25519 opens it once a cryptographically relevant quantum
+  computer (CRQC) exists. That covers the **pairing blob** (join, offer, hub, EPC: the realm's
+  volume and identity keys, so the realm itself, past and future, since the volume key never
+  rotates, T-K-01), **A12 wraps to A13**, **grant and contact seals**, and **mail sealed to A51**.
+  ⚠⚠ For the static keys (A13, A51) no recorded handshake is needed: Shor recovers the private
+  key from the published public key, and every ciphertext ever sealed to it opens. A13 is derived
+  from the phrase and cannot be rotated without a new realm.
+  *Not exposed:* realm data and content (XChaCha20-Poly1305 under phrase-derived symmetric keys
+  that never travel under public-key encryption outside the rows above), share links (a
+  symmetric key in the URL fragment), Ed25519 signatures (a forgery needs a CRQC at the time of
+  forging, so there is nothing to record).
+  *Accepted because* no CRQC exists today, and the fix is designed: hybrid X25519 + ML-KEM-768
+  for every seal above (proposal §3), pairing first (PQ-1). ⚠ *Residual after the fix:* a
+  classical ciphertext someone already copied stays exposed; re-wrapping protects only what is
+  sealed afterwards.
 
 - **T-OB-01. Onboarding deferral window.** Per
   [`onboarding-low-friction.md`](../proposals/onboarding-low-friction.md) §9.2, the redesigned

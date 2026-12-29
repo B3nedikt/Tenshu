@@ -202,7 +202,108 @@ The 24-word phrase exists from this point on; it is simply not displayed. The wr
 key for the secure-element-backed daily unlock is derived per
 [`docs/sync/threat-model.md`](../sync/threat-model.md) §5 A1 — no change to that derivation.
 
+### Screen 4.1b — Choose a plan
+
+> **Added 2026-12-28.** New users asked why nothing in the first run offered them an account;
+> others valued never being asked. The step answers both: it shows what is free and what costs
+> money, and it can be passed with one tap.
+
+> **Reordered 2026-12-28, the same day: the account comes first.** The first version showed all
+> three plans to somebody whose account was not known yet, then chained sign-in and purchase
+> behind one tap. On a phone that could offer a plan the account already paid for, and a purchase
+> started behind the sign-in failed with nothing on screen to say so (the first iOS sandbox run).
+> Only an account has a plan, so the step asks for the account and shapes the plans to it.
+
+Shown after the realm is created and before *You're set up*, on Android and desktop
+(`NewUserStep.ChoosePlan`, drawn by `ChoosePlanStep` from what `PlanStepViewModel` says).
+
+**Signed out: the account.**
+
+- **Title**: *"Create your free account"*. **Body**: *"A Tenshu account gives you 5 GB of
+  encrypted storage for free, so your devices can sync. More storage starts at €2.99 / month."*
+  The price is there so nobody gives an email before knowing what more costs.
+- *Sign in or create account* → the email sign-up, pushed over the step.
+- *Have a code?* → the redemption screen.
+- *Not now* → *You're set up*, under a caption that says what skipping means: *"Without an
+  account, everything stays on this device. You can add one later."*
+
+**Signed in: the plans that account may buy.** Commerce is asked (`billing` on the rail the build
+has: Play Billing in a Play build, Stripe elsewhere) for the plan the account holds and what it
+may buy.
+
+- **Title**: *"Choose a plan"*, with the body of before.
+- The plan held is drawn marked *Your plan*, without a button. Each plan commerce offers gets a
+  card with *Subscribe* → checkout. A plan that is neither is not drawn: an account on Basic sees
+  Basic marked and Premium offered, never Basic again.
+- *Continue with Free* (or the plan held) → *You're set up*.
+- **Nothing to offer passes the step**: an account on the highest plan, or one whose plan cannot
+  be changed on this device, goes straight to *You're set up*.
+
+Rules:
+
+- ⚠⚠ **It is a step, never a gate** (§3.1). There is always a way past that buys nothing.
+- ⚠⚠ **The step never strands.** A commerce that cannot be asked passes it
+  (`PlanStepState.Settled`); Home's *Set up sync* card and the Services screen remain.
+- **A changed plan passes it.** Checkout and redemption are screens pushed over this one; coming
+  back with a different plan than the one the offers were shown beside means the user has
+  chosen. Coming back unchanged (a cancel) shows the same offers.
+- ⚠ **Storage arriving no longer leaves the step.** Signing in grants Free, which funds the
+  realm, and that is exactly when the plans are shown.
+- **A realm that already has storage is not asked.**
+- ⚠⚠ **The view model offers the step only to a surface that says it can draw it**
+  (`offerPlans`, off by default). `NewUserViewModel` is shared with iOS, whose SwiftUI flow
+  switches on a string key: a step it does not draw would strand the user on a blank page.
+- *You're set up* no longer carries *Turn on sync*: this step asked already, and Home's
+  *Set up sync* card remains for anyone who skipped.
+
+Tests: `PlanStepViewModelTest`, `NewUserViewModelTest` (the plan-step group),
+`YoureSetUpStepTest`.
+
+⚠ **Not walked on a device in this order.** The plan-first version was walked on an Android
+emulator; the reordered step is covered by the tests above only, and no sign-up, checkout or
+redemption has been completed from it.
+
+**iOS** (`OnboardingPlanStep.swift`, step key `"plan"`; iOS passes `offerPlans` too). The same
+step in the same order, in SwiftUI:
+
+- Signed out: the account page. Its price line is the App Store's own lowest price, and is left
+  out until the App Store has answered.
+- Signed in: the plan held, marked, and what commerce offers on the Apple rail, each bought
+  through the App Store (`commerce-store-link-out.md` §0.10) with the App Store's price.
+- ⚠⚠ **A purchase is a tap on this page, and its result is said on this page.** The first
+  version remembered the plan, opened the sign-in and bought when it verified
+  (`buyWanted`). On the phone that purchase failed twice with nothing shown, because by then the
+  page that could say so was no longer the one in front.
+- ⚠ Commerce refusing what the App Store still lists (an expired sandbox subscription) is
+  silent and harmless; a store that returns no products is said on the page.
+- ⚠⚠ **Returning to the foreground must not end the flow.** The root view asks on every
+  foreground what to show, and a realm that exists answers "Home". Apple's purchase sheet takes
+  the app out of the foreground, so closing it dropped the user from the plan step onto Home
+  (found on the phone). Start fresh now holds the screen from the plan step until its own
+  completion (`OnboardingFlow.holdsTheScreen`); checked in the simulator by leaving the app on
+  the account page and coming back.
+- ⚠ **The first tap on Subscribe did nothing** (found on the phone, sandbox, after a
+  reinstall): the App Store answered the purchase with the old, expired transaction of that
+  product and showed no sheet; commerce refused it and the second tap worked. A purchase now
+  finishes a transaction that has already expired and asks the App Store once more
+  (`StorePlansModel.buy`).
+- No code link: iOS redeems no codes (`commerce-store-link-out.md` D7).
+- ⚠ The view model gets no `syncFunded` on iOS: the storage status is readable only once the
+  realm exists, so the step itself watches the plan and passes when it changes.
+- The recovery phrase stays on *You're set up*, which lost *Turn on sync* as on Android.
+- DEBUG: `-onboardingRoute plan` draws the account page, `planFree` and `planBasic` the plans
+  for such an account, over fixed prices.
+
+**Bought from this step on the iPhone (2026-12-28, sandbox, production commerce):** Start fresh,
+sign in, one tap on Subscribe, Apple's sheet, and commerce verified the purchase with no refusal
+before it. **Not verified:** the Premium upgrade from a Basic account, and an account that
+arrives with nothing to buy.
+
 ### Screen 4.2 — You're in
+
+> **Amended 2026-12-28.** The *Turn on sync* link described below moved into the plan step
+> (4.1b), which precedes this screen. The local-first wording stays.
+
 
 > ⚠⚠ **Amended 2026-08-24 (S2-pre P4, `ios-services-status-and-purchase.md` §3.11).** The body
 > below promised readiness the realm could not deliver: `StorageSyncGate` (shipped since this was
@@ -403,7 +504,7 @@ hardcode the assumption that there is a single provider.
   - Storage: *"34 MB of 1 GB used"* with a progress bar.
   - Identity: *"Verified with mail@example.com"* or *"Lifetime purchase via Google Play"*
     or *"Linked via Rei Key"*.
-  - CTAs: `[Get more storage]`, `[Change identity method]`, `[Disconnect]`.
+  - CTAs: `[Get more storage]`, `[Disconnect]`. (`[Change identity method]` was removed 2026-12-29, §6.3.)
 
 A bottom row offers `[+ Add a service]` for the future Rei case.
 
@@ -414,6 +515,10 @@ paths foregrounded. A free-tier user sees lifetime and Rei Key as options. A lif
 user sees additional storage packs (not in v1; sized when concrete).
 
 ### 6.3 Change identity method
+
+> **Removed 2026-12-29.** The button went with the lifetime purchase: once email was the only way to hold an
+> account there was nothing to convert between, and it opened the same plan sheet as *Get more storage*. A Rei
+> key is still redeemed from that sheet.
 
 This is the conversion path described in §5.3. A one-time-purchase user can add an email,
 or vice versa, or paste a Rei Key. Each conversion is Publisher-side and never touches
@@ -614,9 +719,9 @@ already made the encryption and sync pitch, and repeating it here read as filler
 
 | Path | Steps |
 |---|---|
-| Create an account | generate → commit → passkey → *Get Tenshu on your devices* → **Choose a plan** → the chosen plan's page |
-| Use without an account | generate → commit → passkey → *Get Tenshu on your devices* → control home |
-| I already use Tenshu | pairing → passkey → control home |
+| Create an account | generate → commit → passkey → **Choose a plan** → the chosen plan's page → **Add a device** (§8.4) |
+| Use without an account | generate → commit → passkey → overview |
+| I already use Tenshu | pairing → passkey → overview |
 | Recovery (§6) | phrase → passkey → control home |
 
 Screens removed in this pass and why:
@@ -636,14 +741,14 @@ Screens removed in this pass and why:
   mostly raised the question it answered. ⚠ Not verified with a two-machine test
   (threat model §10).
 - **"How you can use Tenshu" (web / extension / PWA)**: two of its three cards
-  were "coming soon" or a placeholder alert. It is replaced by *Get Tenshu on your
-  devices*, which lists the native store pages (`web/apex/src/lib/storeLinks.ts`).
-  Only Google Play has a listing today; iPhone and Mac show "Coming soon" until
-  they get one.
+  were "coming soon" or a placeholder alert. A
+  *Get Tenshu on your devices* screen took its place and is gone too: it came
+  before the plan, so whoever followed it ended up with a device in a realm that
+  could not sync. The wizard in §8.4 does that job after the plan.
 - **"About storage"**: it repeated the plan picker. The picker itself is now an
   onboarding step (*Choose a plan*) that reuses the control plane's `TierCard`s,
-  so tiers and their routing cannot drift apart. *Not now* lands on the control
-  home. The standalone `/control/services/picker` is still there for the
+  so tiers and their routing cannot drift apart. *Not now* lands on the
+  overview. The standalone `/control/services/picker` is still there for the
   Services tab and the Try-mode banner. ⚠ Its Cancel used to call
   `navigate(-1)`, which, after onboarding's `replace` navigation, left the app for
   the public landing page; it now goes to `/control/services`.
@@ -679,6 +784,34 @@ flow lets a desktop or mobile install pick up the same purchase via the Publishe
 The web account picker does not need an `[Enter a key]` placeholder in v1 — it can be
 introduced when Rei does. (No harm including it for parity if implementation cost is
 trivial.)
+
+### 8.4 Adding a device (`/add-device`)
+
+`web/apex/src/addDevice/AddDevicePage.tsx`: choose a device → install Tenshu Control → connect →
+compare the digits → done (and get Drive). It is the one place the web adds a device from: every way
+of getting a plan ends in it (`AFTER_PLAN_PATH`), and the Devices page and the overview's card open it.
+
+- ⚠⚠ **No plan, no wizard.** A device paired into a realm without a plan receives nothing and tells
+  its user *"Nothing will sync yet"*, so the page asks for a plan before it shows anything else.
+- ⚠⚠ **`hasStorage` alone does not mean there is a plan.** A new web realm signs itself a stand-in
+  Free record that reads as storage and that the relay refuses (`402 entitlement_invalid`).
+  `Storage.status()` marks it `provisional`; ask `realmHasPlan`, never `hasStorage`.
+- A relay that does not enforce plans (a bare `:sync-relay-server:run`) would sync a device without
+  one, but the wizard still asks. Use `scripts/local-commerce-stack.sh` to add a device locally.
+- **The step is in the URL**, so a reload, Back and the trip through `/lock` return to it. *Done* also
+  needs the device's name from the history entry: a typed address must not claim a pairing.
+- **The code is made on the connect step**, never while the app downloads.
+- **A phone scans, a computer copies.** When this page is itself open on a phone, the store opens
+  directly and the code is offered as text.
+- ⚠ **A realm that already has other devices skips it after a plan** (an upgrade) and goes to Services.
+- ⚠⚠ **"They don't match" must retire the code.** Cancelling a pairing session whose poll had dropped
+  does not end the runtime's pairing context, and the next `show()` reuses it; `useHostPairing.ts`
+  therefore cancels a live session before it shows a new code.
+- The button names it quotes are Control's own strings, and the store links are the product pages'
+  table; a test holds each pair together (`AddDevicePage.test.tsx`, `storeLinks.test.ts`).
+
+The plan pages (`/control/services/{signup,checkout,checkout-result,redeem}`) and the wizard share
+onboarding's chrome instead of Control's side rail.
 
 ---
 

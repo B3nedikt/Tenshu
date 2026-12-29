@@ -121,9 +121,11 @@ class ForgetThisDeviceUnfinishedWipeTest {
         assertNotNull(delegate.getString(SyncManagerImpl.Keys.DEVICE_ID), "precondition: an identity at rest")
         var ticks = 0L
         val impl = ForgetThisDeviceImplementation(
+            whileSyncIsQuiet = { it() },
             syncManager = syncManager,
             revokeDevice = { _ -> Revoke() },
             nowMs = { ticks += 150L; ticks },
+            discardHeldWork = { 0 },
         )
         val outcome = impl.execute<TString>(
             sessionContext = testProxy.sessionContext,

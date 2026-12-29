@@ -78,6 +78,15 @@ class FloatingNavBarTest {
     }
 
     @Test
+    fun aPhoneInLandscape_keepsThePillAndItsClearance() {
+        // Photos' style on a short window: the pill, not the rail, so screens still clear it.
+        assertEquals(
+            FloatingNavBarHeight + FloatingNavBarBottomMargin,
+            capture("13-landscape-floating-pill", CompactNavStyle.Floating, width = 845, height = 384),
+        )
+    }
+
+    @Test
     fun floatingIsIgnoredAboveCompact() {
         assertEquals(0.dp, capture("12-medium-floating-is-rail", CompactNavStyle.Floating, width = 800))
     }

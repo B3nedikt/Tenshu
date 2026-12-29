@@ -3,7 +3,7 @@
 // principle from UX §9. Screens compose the shell; layout-level
 // concerns (max width, vertical centring, logo strip) live here so each
 // screen file stays focused on copy + interaction.
-import type { ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { BrandLockup } from '../components/BrandLockup'
 
@@ -30,8 +30,27 @@ export function OnboardingCard({ children }: { readonly children: ReactNode }) {
   )
 }
 
-export function OnboardingTitle({ children }: { readonly children: ReactNode }) {
-  return <h1 className="text-2xl font-semibold tracking-tight">{children}</h1>
+export function OnboardingTitle({
+  children,
+  focusOnMount = false,
+}: {
+  readonly children: ReactNode
+  /** For a screen that appears without the user asking: moves a screen reader to it. */
+  readonly focusOnMount?: boolean
+}) {
+  const heading = useRef<HTMLHeadingElement>(null)
+  useEffect(() => {
+    if (focusOnMount) heading.current?.focus()
+  }, [focusOnMount])
+  return (
+    <h1
+      ref={heading}
+      tabIndex={focusOnMount ? -1 : undefined}
+      className="text-2xl font-semibold tracking-tight outline-none"
+    >
+      {children}
+    </h1>
+  )
 }
 
 export function OnboardingProse({ children }: { readonly children: ReactNode }) {

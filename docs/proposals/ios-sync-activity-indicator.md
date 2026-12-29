@@ -292,6 +292,9 @@ or *"Uploading 124 of 310"*. One shared view, `SyncActivityCapsule`, in `ios/ios
   plus diffed updates), and the capsule appears exactly when that code is busiest. So never
   `.safeAreaInset`, never a `contentInset` change, never a stack sibling. It may cover a few
   points of the last visible row.
+- ⚠ **A host that floats something at the same bottom edge passes `bottomClearance`**, its measured
+  height, and the capsule stands over it. Photos does, for the setup strip: both are up together
+  through a first sync. Guard: `SyncCapsuleUITests.testTheCapsuleStandsOverTheSetupStrip_alsoAfterAPushedScreen`.
 - Fades in and out; not tappable (`allowsHitTesting(false)`); hidden while Photos' selection bar
   is up.
 - **Accessibility:** one element, trait `.updatesFrequently`, no per-count announcements, a static
@@ -310,7 +313,9 @@ Swift root from its own reachability model [C20], which a centrally installed su
 sees. So the mount is `.syncActivityCapsule(hostProblem: Bool, hidden: Bool)` and `hostProblem`
 has **no default**: a root passes the expression that decides its banner (Photos, which takes the
 wall, passes whether its root is connected). The storage half the capsule observes itself, from
-`RealmStorageSurface.observeBannerText()`. Both are applied in Swift after the Kotlin flow, so a
+`RealmStorageSurface.observeStrip(controlInstalled:)`, the decision the banner itself renders, so
+a standalone notice the owner closed (`ios-standalone-first-launch.md` §9.14) does not hold the
+capsule back. Both are applied in Swift after the Kotlin flow, so a
 problem hides the capsule at once. ⚠ **A problem suppresses the capsule only in a host that
 renders that problem's bar** (Codex, round 11), or the host shows neither. The mount therefore
 also takes `showsStorageBar: Bool`, again with no default, and ignores the storage half when it

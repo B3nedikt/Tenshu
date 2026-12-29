@@ -439,4 +439,64 @@ class SqliteSyncMailboxTest {
             hlc = HybridLogicalClock.create(ctx, hlc, 0, deviceId),
             signature = byteArrayOf(0x01),
         )
+
+    /**
+     * ⚠⚠ A device's cursor comes from the database that was lost. A restored relay numbers on past it, or the device is
+     * never told of anything new. The same snapshot restored a second time must not repeat the first one's numbers.
+     */
+    @Test
+    fun aRestoredRelay_numbersPastEveryCursor_onceForEachRestore() {
+        val ctx = ctx()
+        val first = File("${dbFile.absolutePath}.first")
+        val second = File("${dbFile.absolutePath}.second")
+        fun SqliteSyncMailbox.after(cursor: Long) = getSyncLog("alice", cursor, 100)
+        try {
+            var cursor = RelayDatabase(url).use { db ->
+                val mb = SqliteSyncMailbox(db, RelayBinaryCodec())
+                mb.pushBlock("alice", block(ctx, "alice", "kept", 100L, "H"))
+                listOf(first, second).forEach { file -> RelayDatabase(db.snapshotTo(file), nowMs = { 0 }).use { it.markAsTheBackupDoes() } }
+                mb.pushBlock("alice", block(ctx, "alice", "lost", 200L, "H"))
+                mb.after(0).nextCursor
+            }
+            for ((n, file) in listOf(first, second).withIndex()) {
+                val started = 1_800_000_000_000 + n * 3_600_000L
+                fun restored(atMs: Long = started) = RelayDatabase("jdbc:sqlite:${file.absolutePath}", nowMs = { atMs })
+                cursor = restored().use { db ->
+                    val mb = SqliteSyncMailbox(db, RelayBinaryCodec())
+                    mb.pushBlock("alice", block(ctx, "alice", "new$n", 300L, "H"))
+                    val page = mb.after(cursor)
+                    assertEquals(listOf("new$n"), page.blocks.map { it.blockId.get() })
+                    assertEquals(started + 1, page.nextCursor)
+                    page.nextCursor
+                }
+                // A restart is not a restore, and neither is a relay that never was one.
+                restored().use { db ->
+                    val mb = SqliteSyncMailbox(db, RelayBinaryCodec())
+                    mb.pushBlock("alice", block(ctx, "alice", "next$n", 400L, "H"))
+                    assertEquals(cursor + 1, mb.after(cursor).nextCursor)
+                    // The next night's backup of this relay is a new snapshot, and restoring it a new restore.
+                    db.markAsTheBackupDoes()
+                }
+                cursor = restored(started + 60_000).use { db ->
+                    val mb = SqliteSyncMailbox(db, RelayBinaryCodec())
+                    mb.pushBlock("alice", block(ctx, "alice", "again$n", 500L, "H"))
+                    mb.after(cursor + 1).nextCursor.also { assertEquals(started + 60_001, it) }
+                }
+                // A clock that is behind must not number below what was given out.
+                RelayDatabase("jdbc:sqlite:${file.absolutePath}").use { it.markAsTheBackupDoes() }
+                restored(atMs = 1).use { db ->
+                    val mb = SqliteSyncMailbox(db, RelayBinaryCodec())
+                    mb.pushBlock("alice", block(ctx, "alice", "behind$n", 600L, "H"))
+                    assertEquals(cursor + RelayDatabase.RESTORE_SEQUENCE_JUMP + 1, mb.after(cursor).nextCursor)
+                }
+            }
+            RelayDatabase(url).use { db ->
+                val mb = SqliteSyncMailbox(db, RelayBinaryCodec())
+                mb.pushBlock("alice", block(ctx, "alice", "b3", 300L, "H"))
+                assertEquals(3, mb.after(0).nextCursor)
+            }
+        } finally {
+            for (file in listOf(first, second)) listOf("", "-wal", "-shm").forEach { File(file.absolutePath + it).delete() }
+        }
+    }
 }

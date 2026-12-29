@@ -3,10 +3,10 @@ package org.tenshu.core.common.security
 import org.khronos.webgl.Uint8Array
 import org.khronos.webgl.get
 
-// JS Argon2id backend, backed by `@noble/hashes/argon2`'s sync
+// JS Argon2id backend, backed by `@noble/hashes/argon2.js`'s sync
 // `argon2id` (RFC 9106 v0x13). Pure JS — slower than a wasm impl but
 // portable, no extra build step, and sufficient for the recovery-flow
-// derivation (rare, off-thread). The `@noble/hashes` 1.4+ package
+// derivation (rare, off-thread). The `@noble/hashes` package
 // already declared in `platform/core-common/build.gradle.kts` ships the argon2
 // export — no new npm dependency.
 //
@@ -14,7 +14,7 @@ import org.khronos.webgl.get
 // already used by Ed25519 / X25519 / AEAD backends. RFC 9106 v0x13 is
 // the noble default; matches BouncyCastle's `ARGON2_VERSION_13` so the
 // two backends are byte-for-byte interoperable for the same parameters.
-@JsModule("@noble/hashes/argon2")
+@JsModule("@noble/hashes/argon2.js")
 private external object NobleArgon2 {
     fun argon2id(password: Uint8Array, salt: Uint8Array, opts: dynamic): Uint8Array
 }

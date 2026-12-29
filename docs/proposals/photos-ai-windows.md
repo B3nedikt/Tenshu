@@ -62,6 +62,11 @@ to this decoder and to the search embedding's (`AwtImageDecoder.withFallback`). 
 HEIC's `irot`, and the EXIF inside an iPhone HEIC would turn it twice. Needs the Store's HEIF/HEVC extensions;
 without them a HEIC is still `null`, as it is on Linux, where no codec is wired.
 
+**Camera raw (2026-12-18).** ⚠⚠ A raw never reaches these decoders: `javax.imageio` *can* read most raws, as
+their small IFD 0 thumbnail (160 × 120 in a NEF), and would index faces and search from that stamp. So
+`controlMediaSource` hands the pass no original for a raw, and it is indexed from its preview rung — which a
+Windows PC with the *Raw Image Extension* mints (`desktop-windows-port.md` §3.13) — or waits unindexed.
+
 ### 2.2 A2 — wiring and the switch (built)
 
 - ⚠⚠ **Split on capability, not the OS** (`DesktopPets`). Where the Vision face pair runs
@@ -360,6 +365,16 @@ The library was the public set (Vec2Face's grid, sha256 `99b83a9b…`, cut into 
   investigate the alignment's scale and the landmark definition: YuNet's five points against the points
   MediaPipe and Vision feed `alignFace` (eye centres taken as eye-corner midpoints). A change
   there is a new pipeline number and owes its own calibration.
+- **People's not-indexed line names *Index now* on a desktop (2026-12-18).** It used to say Android's
+  *"… while it's idle and charging"* there too. Desktop Control's scheduled pass runs only inside a
+  running Control, on mains power (a PC with no battery counts) and after five minutes without input
+  (`DesktopIndexingConditions`, `inference-service.md` §32.9), and never on a Linux desktop whose idle
+  time cannot be read; *Index now* asks only that the battery is not low (§34.2). So the desktop line is
+  `NOT_INDEXED_INDEX_NOW_IN_CONTROL`, chosen by photos-shared-ui's `indexingRemedyHere` build fact
+  through `peopleStatusLine(…, indexingRemedy)`. ⚠ The parameter defaults to Android's wording, so a new
+  desktop caller must pass the fact. ⚠ Control's own Models screen still says *"Runs when this device is
+  idle and charging"* on a desktop: loose for a PC with no battery, but its *Index now* button is beside
+  it.
 - Not done, by choice: sharing one helper between `yunetDetectorStoreLocator` and
   `animalDetectorStoreLocator`; caching locator results keyed on the index's change stamp; a proxy-side
   refusal reason in place of `ControlModelOffer`.

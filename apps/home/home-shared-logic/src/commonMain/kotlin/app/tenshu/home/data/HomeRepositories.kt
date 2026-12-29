@@ -4,6 +4,8 @@ import app.tenshu.home.model.ActivityEvent
 import app.tenshu.home.model.Automation
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.datetime.TimeZone
+import org.tenshu.core.common.util.generateId
 
 /**
  * The three repositories Home's screens read, as one value — so a shell that swaps them swaps all
@@ -50,8 +52,10 @@ fun notConnectedHomeRepositories(): HomeRepositories = HomeRepositories(
 )
 
 /**
- * The **read-only** Home over the synced rows — the first iOS slice (2026-10-02): devices with
- * their last-synced state, the hub/storage tile, the automation list, and run history.
+ * The **read-only** Home over the synced rows: devices with their last-synced state, the
+ * hub/storage tile, the automation list, and run history. The iPhone binds
+ * [automationAuthoringHomeRepositories] instead; this stays the composition for a shell that must
+ * not write.
  *
  * ⚠⚠ Read-only is **enforced here, not left to the screen**. The automations repository is the
  * real [SyncedAutomationsRepository] over a [ReadOnlyRoutineControlSource], so a toggle a later
@@ -74,6 +78,39 @@ fun readOnlySyncedHomeRepositories(
         // plausible value a write could carry.
         timeZoneId = { throw HomeReadOnlyException() },
         newId = { throw HomeReadOnlyException() },
+    ),
+    activity = SyncedHomeActivityRepository(routines),
+)
+
+/**
+ * Home that reads the synced rows and **authors automations** — the iPhone's composition.
+ *
+ * Automations are created, edited, switched on or off and deleted through [routineControl]; they
+ * are `Routine` rows, so the realm's other devices pick them up and one of those runs them.
+ *
+ * ⚠⚠ Devices stay as [readOnlySyncedHomeRepositories] has them: no [DeviceControlSource] and no
+ * [DevicePairingSource] exist here, so `DevicesViewModel` built over [HomeRepositories.devices]
+ * alone has no controls and no pairing bridge.
+ *
+ * ⚠ "Run now" is not part of [AutomationsRepository], and an iPhone's proxy refuses it
+ * (`RoutineExecution.NEVER`, `routines-engine.md` RE-D13): a routine saved here runs on the Hub, a
+ * computer or an Android phone, never on the phone that wrote it.
+ */
+fun automationAuthoringHomeRepositories(
+    hubStatus: HubStatusSource,
+    devices: DeviceSource,
+    routines: RoutineSource,
+    routineControl: RoutineControlSource,
+    /** The authoring device's zone (RE-D3) — see [SyncedAutomationsRepository]. */
+    timeZoneId: () -> String = { TimeZone.currentSystemDefault().id },
+    newId: () -> String = { generateId() },
+): HomeRepositories = HomeRepositories(
+    devices = syncedHomeDevicesRepository(hubStatus, devices),
+    automations = SyncedAutomationsRepository(
+        source = routines,
+        control = routineControl,
+        timeZoneId = timeZoneId,
+        newId = newId,
     ),
     activity = SyncedHomeActivityRepository(routines),
 )

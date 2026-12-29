@@ -1,0 +1,1 @@
+smart home,hub,zigbee,automation,zeitplan,lampen,sensoren,verschlüsselt,privat,e2ee

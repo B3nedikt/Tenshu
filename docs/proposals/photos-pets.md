@@ -4,7 +4,7 @@
 Android, §10–§10.1) are built; PT-2c turned the veto ON for Android (§10.3)**, effective on a device once it
 downloads the *cat and dog filter* row. iOS stays off by measurement (§10.4: Vision reports no animal faces). ⚖️ The COCO call was
 accepted 2026-11-17 (§5.3). Decisions PT-D1…PT-D9 are proposed (§8), and
-⚖️ the embedder is decided: **DINOv2-S zero-shot**, after the audit failed the candidate's training data (§5.3, PT-D10, 2026-11-18). ⚠⚠ **Its first M2 run fails (§10.6, 2026-11-19): it merges two littermate tabbies, and same-coat strangers.** A second run (§10.7) showed a cat's own photos spread wider than the littermate gap, and DINOv2-Base does no better (§10.8). ⚖️ **So M2's bar is amended to *no automatic merge* (2026-11-19, PT-D11): DINOv2-S, auto-grouping only at cosine ≥ 0.85, crops overlapping another animal skipped, everything else suggest-and-confirm** — it passes on today's set; ⚠ a best guess from one session, re-measured on cross-day photos. ⭐ **PT-3 is built end to end on Android + desktop (2026-11-19)**: device side §10.9, pet ops + inference v2 §10.10, Settings switch + published catalog §10.11, the *People & pets* row §10.12. iOS is PT-4. Opened 2026-11-11 from a maintainer request (*"compared
+⚖️ the embedder is decided: **DINOv2-S zero-shot**, after the audit failed the candidate's training data (§5.3, PT-D10, 2026-11-18). ⚠⚠ **Its first M2 run fails (§10.6, 2026-11-19): it merges two littermate tabbies, and same-coat strangers.** A second run (§10.7) showed a cat's own photos spread wider than the littermate gap, and DINOv2-Base does no better (§10.8). ⚖️ **So M2's bar is amended to *no automatic merge* (2026-11-19, PT-D11): DINOv2-S, auto-grouping only at cosine ≥ 0.85, crops overlapping another animal skipped, everything else suggest-and-confirm** — it passes on today's set; ⚠ a best guess from one session, re-measured on cross-day photos. ⭐ **PT-3 is built end to end on Android + desktop (2026-11-19)**: device side §10.9, pet ops + inference v2 §10.10, Settings switch + published catalog §10.11, the *People & pets* row §10.12. iOS is PT-4. ⭐ **PT-5a, *"Are these the same pet?"*, is built (2026-12-17, §11.7)** at 0.65 / 0.05; ⚠ M7's second half is still owed and runs locally. Opened 2026-11-11 from a maintainer request (*"compared
 to competitors … they also have pets, like 'People and Pets', and you can name your cat"*). This is
 phase **P1** of [`photos-people-and-pets.md`](photos-people-and-pets.md), which has carried pets as a
 one-line row since 2026-09-21 (§6, §9). It is IN-6's second capability in
@@ -116,6 +116,9 @@ across it in lockstep. PT-3 owns that bump.
   about faces. Pets **may** be offered in onboarding as a neutral, unticked choice that states size and
   battery cost. ⚠ The flag stays `false` until PT-5a has passed M7 and the cross-day re-measurement
   shows no automatic merge (`control-settings-topics.md` §7). Face clustering is unaffected.
+  ⭐ **Amended again 2026-12-17 ([`photos-feature-onboarding.md`](photos-feature-onboarding.md) OB-D5):**
+  the cross-day re-measurement is dropped; the flag flips once PT-5a has shipped and passed its local
+  device check. ⭐ **Amended again 2026-12-18 (maintainer): pets ship in OB-4 before M7's second half runs.** Its local run follows; if it moves 0.65 / 0.05, only `PetCandidateRules.BestGuess` changes. The flag is `true` (`photos-feature-onboarding.md` §17).
 - **Withdrawal mirrors People's F4: templates are deleted, names are kept.** Turning
   `PET_RECOGNITION` off deletes `pets.log` and keeps the typed names, which are the user's own words.
   ⚠ Face withdrawal is special-cased by capability (`JoinedModelSource`), so pets need their own
@@ -1159,7 +1162,7 @@ The plan and its face-side sequel are [`photos-ai-windows.md`](photos-ai-windows
 
 ---
 
-## 11. PT-5a — *"Are these the same pet?"* (designed 2026-11-21, not built)
+## 11. PT-5a — *"Are these the same pet?"* (designed 2026-11-21, built 2026-12-17 — §11.7)
 
 ### 11.1 Why
 
@@ -1279,3 +1282,79 @@ mixed and the new animal is recovered. Photographs, crops and templates stay on 
    No respected, a pair forgotten from either endpoint.
 3. Ops, HR #9, permissions, rejection-key filtering.
 4. Photos: the row and the card on Compose and SwiftUI, then a device pass.
+
+### 11.7 PT-5a — as built (2026-12-17)
+
+Build order steps 2–4 were built as §11.2, §11.4 and §11.5 describe. Where the build had to choose,
+the choice is recorded below.
+
+- ⚠⚠ **M7's second half is still owed, and runs locally later.** It needs a new animal photographed on
+  different days, and hand labels on the device index, which means the maintainer's own photographs. By
+  the maintainer's decision (2026-12-17) it is not done in the cloud, and PT-5a ships with **0.65 / 0.05**
+  (`PetCandidateRules.BestGuess`). If the local run moves either number, change that one constant. The
+  same day the maintainer **dropped the cross-day re-measurement of the 0.85 automatic cut**: 0.85 stays,
+  and it is revisited only if real users report problems.
+- **The rule** is `petGroupingCandidates` (`:inference-service-proxy`, `PetGroupingCandidates.kt`). It is
+  pure and runs over the unchanged `clusterFaces`. Automatic-group centroids are `clusterFaces`' own
+  running centroids, replayed in member order (`normaliseTemplate` / `absorbTemplate`), so rule 2
+  measures the same centroid the cut used. Other details:
+  - A star's members are its anchor's neighbours at ≥ `ASK_CUT`, nearest first, ties by address.
+  - Rule 4 skips a neighbour that has a recorded No with any member already on the star. The skipped
+    neighbour stays in the pool.
+  - A card's members beyond `MAX_MEMBERS` (the anchor and its 11 nearest) leave the pool with the card,
+    so a pet is never asked about twice in one read.
+  - Stars only shrink as the pool does, so stopping after `MAX_CARDS` is rule 5.
+  - Tests in `PetGroupingCandidatesTest`: the star bound (a chain A~B~C~D gives one star around B and
+    leaves D out), the two-animal and named-photograph exclusions, both directions of rule 2 (each with
+    its control), determinism over shuffled input, a No in either order, an unticked No between two
+    neighbours, both caps, and a pair forgotten from either endpoint.
+- **The cannot-link** is a `FaceRejection` whose `name` is `\u0001same:<other path>#<l,t,r,b>`, the
+  pair in canonical order (`PetPairs`). Three places handle it:
+  - `FaceRejections.forget` drops the record when either endpoint goes (`pairedPath`).
+  - Both template stores' `reject` keep a pair only while **both** photographs are held.
+  - `rejectPetSuggestion` refuses any name in the `\u0001` namespace, and `petSuggestionRejections`
+    filters that namespace out. Photos' `nameSuggestions` therefore never sees a pair; it is
+    people-only today anyway.
+  ⚠ The key carries the box, not the face index: the box is what the user was shown.
+- **The ops.** `petGroupingCandidates(limit)` is `FaceGroupsImplementation` with a new `group` seam, so
+  its gates, withdrawal-first deletion and refusals are `petGroups`' unchanged. It reads two more things,
+  both after consent: the user-typed `petRecognition` labels (rule 1), and the store's cannot-links.
+  ⚠⚠ An unreadable rejections file **fails** the op rather than asking across every recorded No.
+  `rejectPetGrouping(filePaths, boxesPerMille)` takes pairs as two paths and eight thousandths each, at
+  most `MAX_PAIRS` = 66. A malformed call is refused before consent. Tests: `PetGroupingOperationsTest`.
+- ⚠⚠ **HR #9: `InferenceService` v9 → v10.** §11.5's "v3 → v4" predates the release-cut renumbering
+  (Appendix A of `core-schema-evolution.md`). The step is empty, the baseline is regenerated (every
+  inference row moves to `|10|`, plus the two new ops), the iOS pin is 10, and Photos declares both ops
+  in `BundledAppManifestSource` (`BundledAppTablesTest`). Control and every app registering the inference
+  module move across in lockstep.
+- **Photos.** `PhotosRepository.petGroupingCandidates` / `rejectPetGrouping`. `CollectionsViewModel`
+  reads the candidates in the same walk as `petGroups`, only while pets are on here, and keeps them in
+  `petCandidates`. Under *People & pets*, `CollectionsPeopleRow.petReviewLine` shows *"N possible pets
+  to review"*. The line also shows when the row has **no** pet card yet, which is §11.1's dog. Behaviour:
+  - Tapping the line calls `openPetReview`, which **re-reads the candidates first** (a failed read opens
+    nothing), then opens one `PetReview` card with every crop ticked.
+  - *Same pet* needs two ticked photographs and then asks for a name. A Yes is `namePetGroup` over the
+    ticked photographs, then a No between each unticked and each ticked photograph (best effort: the
+    name already landed), then a re-read and the next card.
+  - *Not the same* records every pair on the card. A No that did not save keeps the card open and says
+    so. *Not now* records nothing.
+  - ⚠⚠ An edited photograph is never cropped on a card: a crop is cut from the original, so
+    `withoutEditedCovers` applies, and a card left with fewer than two photographs is not asked.
+  - Compose shows `PetReviewDialog` over the tab; SwiftUI shows `PetReviewSheet`. The copy is
+    `PetReviewCopy`, raw English in both, as `PersonPageCopy` is.
+  - Tests: `PetReviewTest`.
+  - ⚠ No German strings yet. `PhotosWords.say` keeps a sentence with no catalog entry in English.
+- **Threat model**: A40 *Same pet?*, beside *Pets beside it*.
+- ⚠ **Cost, unmeasured and uncapped.** Each Collections refresh builds the candidates from scratch: an
+  N×N similarity matrix over every ungrouped single-animal photo, a neighbour list per photo at the 0.65
+  ask cut, and a scan of every `MediaLabel` in the realm for the user-named paths
+  (`PetGroupingCandidates.kt`, `PetGroupingImplementations.userNamedPetPaths`). Fine for a household's
+  few hundred pet photos; at a few thousand ungrouped ones Control's heap and the refresh time are
+  unknown. Measure on the largest real library before capping N or caching the read between refreshes.
+- A re-read that fails after an answer closes the card **and** clears `petCandidates`, as the refresh does,
+  so the line never counts the card just answered (`aReReadThatFailsAfterANoLeavesNoStaleCount`).
+- **Verified on macOS, merged with master (2026-12-17):** the full gate with both lanes, the Swift
+  (`scripts/ios-smoke.sh --build-only photos`) and the Android smoke gate, where
+  `petGroupingCandidates` answers its typed *no backend* error on an emulator with no detector.
+  ⚠⚠ **Not verified:** a card on a device. The pass on §11.1's dog is the maintainer's, on Android, iOS
+  and desktop.

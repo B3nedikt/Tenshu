@@ -108,8 +108,10 @@ class SqliteShareStore(
         // read up to 8 MiB). Re-check AFTER the write: a takedown commits its revoke before it deletes,
         // so either its delete sees these bytes or this check sees its revoke. Never served either way;
         // this is what makes "deleted at once" true.
-        val revoked = db.withConnection { conn -> selectRecord(conn, shareId)?.revokedAtMs != null }
-        if (revoked) blobs.delete(key)
+        // ⚠ No row at all counts too: the GC and account closure drop it after the bytes, and nothing
+        // would ever name this chunk again.
+        val gone = db.withConnection { conn -> selectRecord(conn, shareId).let { it == null || it.revokedAtMs != null } }
+        if (gone) blobs.delete(key)
     }
 
     override fun getChunk(shareId: String, chunkIndex: Int, nowMs: Long): ByteArray? {
@@ -123,34 +125,70 @@ class SqliteShareStore(
         return blobs.get(chunkKey(shareId, chunkIndex))
     }
 
+    /**
+     * ⚠⚠ Three steps per share, and the store is only ever asked with the database lock released:
+     * 1. revoke (dated back to what made it collectible, so a failed step 2 is due again next run and not
+     *    one more window on). From here a chunk PUT still in flight removes its own bytes ([putChunk]).
+     * 2. delete the chunks.
+     * 3. delete the row, which is the only record of which `share/<id>/<n>` keys exist. Never before
+     *    step 2: a failed delete would then leave bytes nothing can find.
+     *
+     * A share whose delete fails is kept for the next run and does not stop the others. ⚠ An empty file's share
+     * declares no chunk, so having none does not make it an orphan.
+     */
     override fun gcSweep(nowMs: Long): Int {
         if (revokedRetentionWindowMs == Long.MAX_VALUE) return 0
-        val collected = db.withConnection { conn ->
-            val candidates = mutableListOf<Pair<String, Int>>() // (shareId, chunkCount)
+        val due = db.withConnection { conn ->
             conn.prepareStatement(
-                "SELECT share_id, chunk_count, expires_at, created_at, revoked_at FROM share_record"
+                """
+                SELECT share_id, chunk_count, revoked_at IS NULL AND expires_at IS NULL AS only_if_orphan,
+                       COALESCE(revoked_at, expires_at, created_at) AS since
+                FROM share_record WHERE ? - COALESCE(revoked_at, expires_at, created_at) > ?
+                    AND (chunk_count > 0 OR revoked_at IS NOT NULL OR expires_at IS NOT NULL)
+                """.trimIndent(),
             ).use { ps ->
+                ps.setLong(1, nowMs)
+                ps.setLong(2, revokedRetentionWindowMs)
                 ps.executeQuery().use { rs ->
-                    while (rs.next()) {
-                        val shareId = rs.getString("share_id")
-                        val chunkCount = rs.getInt("chunk_count")
-                        if (isCollectible(shareId, rs.getLongOrNull("revoked_at"), rs.getLongOrNull("expires_at"), rs.getLong("created_at"), nowMs)) {
-                            candidates += shareId to chunkCount
-                        }
+                    buildList {
+                        while (rs.next()) add(DueShare(rs.getString(1), rs.getInt(2), rs.getBoolean(3), rs.getLong(4)))
                     }
                 }
             }
-            for ((shareId, _) in candidates) {
-                conn.prepareStatement("DELETE FROM share_record WHERE share_id = ?")
-                    .use { ps -> ps.setString(1, shareId); ps.executeUpdate() }
+        }
+        var collected = 0
+        var failed = 0
+        for (share in due) {
+            try {
+                // A live share without an expiry is past the window like an orphan is; its chunk 0 tells them apart.
+                if (share.onlyIfOrphan && blobs.exists(chunkKey(share.shareId, 0))) continue
+                db.withConnection { conn ->
+                    conn.prepareStatement("UPDATE share_record SET revoked_at = ? WHERE share_id = ? AND revoked_at IS NULL")
+                        .use { ps -> ps.setLong(1, share.sinceMs); ps.setString(2, share.shareId); ps.executeUpdate() }
+                }
+                deleteChunks((0 until share.chunkCount).map { i -> chunkKey(share.shareId, i) })
+                db.withConnection { conn ->
+                    conn.prepareStatement("DELETE FROM share_record WHERE share_id = ?")
+                        .use { ps -> ps.setString(1, share.shareId); ps.executeUpdate() }
+                }
+                collected++
+            } catch (e: Exception) {
+                // No id in the line (LogStatementPiiGuardTest).
+                if (failed++ == 0) System.err.println("share GC: a share's bytes were not deleted, kept for the next run: ${e::class.simpleName}: ${e.message}")
             }
-            candidates
         }
-        for ((shareId, chunkCount) in collected) {
-            blobs.deleteAll((0 until chunkCount).map { i -> chunkKey(shareId, i) })
-        }
-        return collected.size
+        if (failed > 1) System.err.println("share GC: $failed shares kept for the next run")
+        return collected
     }
+
+    /** Every one of [keys], or a throw that says how many are left. */
+    private fun deleteChunks(keys: List<String>) {
+        val kept = blobs.deleteAllReturningKept(keys)
+        if (kept.isNotEmpty()) throw BlobsNotDeletedException(kept, "${kept.size} of ${keys.size} share chunks were not deleted")
+    }
+
+    /** A share past its window; [onlyIfOrphan] when it is collectible only for never having got chunk 0. */
+    private class DueShare(val shareId: String, val chunkCount: Int, val onlyIfOrphan: Boolean, val sinceMs: Long)
 
     override fun recordCount(): Int =
         db.withConnection { conn ->
@@ -189,7 +227,8 @@ class SqliteShareStore(
 
     /**
      * Account closure, phase 2 (F12): delete each share's chunk bytes, then its row. Per share, bytes
-     * first, so a throw leaves the row (and with it the keys) for the next run.
+     * first, so a share whose bytes stay keeps its row (and with it the keys) for the next run; the others go, and
+     * the call throws at the end.
      *
      * `bytesFreed` sums the stored chunk ciphertext lengths, read from the [BlobStore] before each
      * delete — since F3 the row holds no declared size, and the ciphertext is what the relay held anyway.
@@ -206,10 +245,15 @@ class SqliteShareStore(
         }
         var chunks = 0
         var bytes = 0L
+        val stuck = linkedSetOf<String>()
         for ((shareId, chunkCount) in shares) {
             val keys = (0 until chunkCount).map { i -> chunkKey(shareId, i) }
-            val shareBytes = keys.sumOf { blobs.sizeOf(it) ?: 0L }
-            blobs.deleteAll(keys)
+            val shareBytes = blobs.totalSizeOf("share/$shareId/", keys)
+            val kept = blobs.deleteAllReturningKept(keys)
+            if (kept.isNotEmpty()) {
+                stuck += kept
+                continue
+            }
             db.withConnection { conn ->
                 conn.prepareStatement("DELETE FROM share_record WHERE share_id = ? AND owner_id = ?").use { ps ->
                     ps.setString(1, shareId)
@@ -219,6 +263,9 @@ class SqliteShareStore(
             }
             chunks += chunkCount
             bytes += shareBytes
+        }
+        if (stuck.isNotEmpty()) {
+            throw BlobsNotDeletedException(stuck, "${stuck.size} of an erased owner's share chunks were not deleted ($chunks were)")
         }
         return org.tenshu.sync.relay.mailbox.ContentBlobRegistry.ReclaimResult(blobsDropped = chunks, bytesFreed = bytes)
     }
@@ -279,8 +326,8 @@ class SqliteShareStore(
         if (chunkCount == null) return TakedownResult(row, bytesDeleted = 0L, bytesDeleteCompleted = true)
         return try {
             val keys = (0 until chunkCount).map { i -> chunkKey(shareId, i) }
-            val bytes = keys.sumOf { blobs.sizeOf(it) ?: 0L }
-            blobs.deleteAll(keys)
+            val bytes = blobs.totalSizeOf("share/$shareId/", keys)
+            deleteChunks(keys)
             TakedownResult(row, bytesDeleted = bytes, bytesDeleteCompleted = true)
         } catch (e: Exception) {
             // No id in the line (LogStatementPiiGuardTest); the operator has it in the answer.
@@ -312,20 +359,6 @@ class SqliteShareStore(
                 }
             }
         }
-
-    /** Mirrors `ShareStore.isCollectible`: revoked → expired → orphan (no chunk 0), each + window. */
-    private fun isCollectible(
-        shareId: String,
-        revokedAt: Long?,
-        expiresAt: Long?,
-        createdAt: Long,
-        nowMs: Long,
-    ): Boolean {
-        if (revokedAt != null) return nowMs - revokedAt > revokedRetentionWindowMs
-        if (expiresAt != null) return nowMs - expiresAt > revokedRetentionWindowMs
-        // Orphan: never got chunk 0, and older than one window.
-        return !blobs.exists(chunkKey(shareId, 0)) && nowMs - createdAt > revokedRetentionWindowMs
-    }
 
     private fun selectRecord(conn: Connection, shareId: String): ShareStore.ShareRecord? =
         conn.prepareStatement("SELECT * FROM share_record WHERE share_id = ?").use { ps ->

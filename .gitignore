@@ -72,3 +72,6 @@ web/.apps-dist/
 # F-Droid listings: generated, and committed on the `fdroid-release` branch only
 # (scripts/fdroid-release-branch.sh adds them by force).
 /apps/*/*/src/main/play/
+
+# Python bytecode the scripts leave behind.
+__pycache__/

@@ -119,9 +119,11 @@ depends_of() {
     done < <(awk '/=> not found/ {print $1}' <<<"$linked" | sort -u)
 
     while read -r lib; do
-        # Libraries the image brings itself are not a dependency on anything.
+        # Libraries the image brings itself are not a dependency on anything. ⚠ A diverted file answers
+        # with `diversion by …` or, for an administrator's own, `local diversion from/to:` lines before
+        # its owner: neither is a package.
         case "$lib" in "$PWD"/*) continue ;; esac
-        owner="$( { dpkg-query -S "$(readlink -f "$lib")" 2>/dev/null || dpkg-query -S "$lib" 2>/dev/null || true; } | grep -v '^diversion ' | head -1 | cut -d: -f1)"
+        owner="$( { dpkg-query -S "$(readlink -f "$lib")" 2>/dev/null || dpkg-query -S "$lib" 2>/dev/null || true; } | grep -v -E '^(local )?diversion ' | head -1 | cut -d: -f1)"
         [ -n "$owner" ] || { echo "✗ $lib belongs to no package" >&2; return 1; }
         version="$(dpkg-query -W -f '${Version}' "$owner")"
         echo "$owner (>= ${version%-*})"
@@ -245,6 +247,13 @@ for app in "${APPS[@]}"; do
         depends="$depends, fuse3, libfuse3-3 | libfuse3-4"
     else
         depends="tenshu-control (= $version)${depends:+, $depends}"
+    fi
+    # ⚠ The live map's natives (LWJGL, MapLibre's engine) link only the C runtime (libc, libm, libpthread, libdl): they dlopen the GL stack by
+    # soname when a map opens, so depends_of's ldd never sees it (desktop-basemap-renderer.md §8). LWJGL's
+    # EGL wants libEGL.so.1 and its GL libGLX.so.0; the engine takes libOpenGL.so.0 or else libGL.so.1.
+    # ⚠ These are glvnd's dispatchers only: the driver behind them (Mesa or a vendor's) is the machine's.
+    if grep -q '^java-options=-Dtenshu.maplibre.library=' "$root/opt/tenshu/$dir/lib/app/$image.cfg"; then
+        depends="$depends, libegl1, libglx0, libopengl0 | libgl1"
     fi
     # Without nautilus-python the extension is a file nothing loads, and the mount still works: a recommendation.
     recommends=""

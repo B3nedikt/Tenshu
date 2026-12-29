@@ -9,10 +9,10 @@ import TenshuSdk
 // this process over the replica Control provisions; not provisioned → the shared *Set Up Tenshu
 // Control* screen (ADR 0022 §Decision 6).
 //
-// ⚠⚠ READ-ONLY in this slice (2026-10-02): devices with their last-synced state, the hub/storage
-// tile, the automation list, and run history. Device control, pairing, and automation
-// toggle / remove / run-now / edit belong to the later "Home on iOS — control" slice
-// (home-and-mia-apps.md §8). The repositories refuse writes, so this is enforced below the UI too.
+// ⚠⚠ Devices are READ-ONLY: a row shows the last-synced state and offers nothing to tap. Device
+// control and pairing belong to the later "Home on iOS — control" slice (home-and-mia-apps.md §8).
+// Automations are authored here: create, edit, switch on or off, delete. ⚠ They never RUN on an
+// iPhone (`RoutineExecution.NEVER`), and the screens say where they do run.
 @main
 struct HomeIosApp: App {
     var body: some Scene {
@@ -147,10 +147,13 @@ final class HomeReachabilityModel: ObservableObject {
 
 /// The empty state every Home tab shares. Hand-rolled: SwiftUI's own unavailable-content view is
 /// iOS 17+ and the floor is 16.0.
+///
+/// ⚠ Guideline 5.6 (docs/how-to/app-store-release.md §4): a message here says what fills the screen
+/// and what this iPhone can do about it. "Isn't available yet" is not an empty state.
 struct HomeEmptyState: View {
     let symbol: String
-    let title: String
-    let message: String
+    let title: LocalizedStringKey
+    let message: LocalizedStringKey
 
     var body: some View {
         VStack(spacing: 8) {
@@ -166,24 +169,18 @@ struct HomeEmptyState: View {
     }
 }
 
-// Settings placeholder — rooms, notifications and Hub management arrive with a later
-// milestone (matching the Android/desktop placeholder tab).
+/// Settings holds what works today: the in-app privacy policy (App Store guideline 5.1.1(i);
+/// ios/ios-release/Sources) and the open-source notices (docs/oss-licences.md).
+///
+/// ⚠ Removing either row breaks a store or licence obligation. ⚠ No sentence about what will come
+/// later: a screen that announces missing features reads as unfinished to App Review.
 struct HomeSettingsView: View {
     var body: some View {
-        VStack {
-            HomeEmptyState(
-                symbol: "gearshape",
-                title: "Settings",
-                message: "Rooms, notifications and Hub management arrive with a later milestone."
-            )
-            // In-app privacy policy (App Store guideline 5.1.1(i)): a placeholder, but it is the
-            // app's Settings tab. ios/ios-release/Sources.
-            PrivacyPolicyLink()
-            // Then the open-source notices (docs/oss-licences.md), owed now, before the real
-            // Settings.
-            OpenSourceLicencesLink()
-                .padding(.horizontal)
-                .padding(.bottom, 24)
+        List {
+            Section {
+                PrivacyPolicyLink()
+                OpenSourceLicencesLink()
+            }
         }
         .navigationTitle("Settings")
     }

@@ -25,6 +25,7 @@ class CalendarAlertsTest {
         calendarId = "work",
         fireAt = Instant.fromEpochMilliseconds(1_785_000_000_000L),
         occurrenceStart = Instant.fromEpochMilliseconds(1_785_000_900_000L),
+        occurrenceEnd = Instant.fromEpochMilliseconds(1_785_004_500_000L),
         title = title,
         body = body,
         redacted = redacted,

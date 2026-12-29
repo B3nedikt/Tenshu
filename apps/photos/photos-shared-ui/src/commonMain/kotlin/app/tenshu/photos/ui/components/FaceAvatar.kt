@@ -50,9 +50,11 @@ fun FaceAvatar(
 ) {
     val edgePx = with(LocalDensity.current) { size.roundToPx() }
     val requestPx = faceRequestPx(edgePx, region)
-    val bitmap: ImageBitmap? by produceState<ImageBitmap?>(null, path, requestPx) {
-        value = path?.let { loadPreview(it, requestPx) }?.decodePreviewBitmap()
+    val decoded = LocalDecodedPreviews.current
+    val loaded: LoadedPreview? by produceState<LoadedPreview?>(null, path, requestPx) {
+        value = LoadedPreview(path?.let { loadPreview(it, requestPx) }?.decodePreviewBitmap()?.also { decoded?.hold(path, it) })
     }
+    val bitmap = drawnPreview(path, loaded)
 
     Box(
         modifier

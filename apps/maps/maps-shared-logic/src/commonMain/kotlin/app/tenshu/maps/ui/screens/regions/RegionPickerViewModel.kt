@@ -30,6 +30,13 @@ data class RegionPickerUiState(
     val loading: Boolean = true,
     val regions: List<RegionItem> = emptyList(),
     val message: RegionPickerMessage? = null,
+    /**
+     * The last read of the catalogue failed, so [regions] is the list from before it (or empty).
+     * Unlike [message], which is shown once and consumed, this stands until a read works.
+     */
+    val catalogStale: Boolean = false,
+    /** A read asked for by [RegionPickerViewModel.refresh] is in flight. */
+    val refreshing: Boolean = false,
 )
 
 /**
@@ -50,6 +57,7 @@ class RegionPickerViewModel(
     }
 
     fun refresh() {
+        _uiState.update { it.copy(refreshing = true) }
         viewModelScope.launch {
             when (val read = repository.regions()) {
                 // ⚠ `regions` is left as it was rather than cleared: on a refresh after a failed
@@ -57,11 +65,18 @@ class RegionPickerViewModel(
                 // is what says the list may be stale.
                 is RegionsRead.Unavailable ->
                     _uiState.update {
-                        it.copy(loading = false, message = RegionPickerMessage.CatalogUnavailable)
+                        it.copy(
+                            loading = false,
+                            refreshing = false,
+                            catalogStale = true,
+                            message = RegionPickerMessage.CatalogUnavailable,
+                        )
                     }
 
                 is RegionsRead.Regions ->
-                    _uiState.update { it.copy(loading = false, regions = read.regions) }
+                    _uiState.update {
+                        it.copy(loading = false, refreshing = false, catalogStale = false, regions = read.regions)
+                    }
             }
         }
     }

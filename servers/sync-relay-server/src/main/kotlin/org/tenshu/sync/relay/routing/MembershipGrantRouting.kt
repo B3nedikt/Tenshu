@@ -20,6 +20,8 @@ import org.tenshu.sync.relay.auth.DeviceRegistry
 import org.tenshu.sync.relay.auth.DeviceRevocation
 import org.tenshu.sync.relay.auth.JwtAuthenticator
 import org.tenshu.sync.relay.auth.RelayEntitlementVerifier
+import org.tenshu.sync.relay.mailbox.MAX_REVOCATIONS_UNDER_HALF_THE_FLOOR
+import org.tenshu.sync.relay.mailbox.MAX_REVOCATIONS_PER_REALM
 import org.tenshu.sync.relay.mailbox.GrantRegistry
 import org.tenshu.sync.relay.mailbox.MembershipRegistry
 import org.tenshu.sync.relay.mailbox.RealmRegistry
@@ -66,6 +68,7 @@ fun Route.configureMembershipGrantRouting(
     entitlementVerifier: RelayEntitlementVerifier? = null,
     /** SL-7 (§7.2): shared-realm closure records the relay would act on, served by `standing`. */
     closureNotices: org.tenshu.sync.relay.SharedRealmClosureNotices = org.tenshu.sync.relay.SharedRealmClosureNotices(),
+    diskFloor: org.tenshu.sync.relay.storage.DiskFloor? = null,
 ) {
     route("/sync/grant/{address}") {
         post {
@@ -99,6 +102,7 @@ fun Route.configureMembershipGrantRouting(
                 call.respond(HttpStatusCode.PayloadTooLarge, "sealed grant exceeds $MAX_GRANT_BLOB_BYTES bytes")
                 return@post
             }
+            if (refuseNewRowUnderDiskFloor(call, diskFloor)) return@post
             val now = nowEpochMillis()
             when (
                 grantStore.put(
@@ -201,7 +205,9 @@ fun Route.configureMembershipGrantRouting(
                 masterPublicKey = realm.masterPublicKey,
                 capability = capability,
                 binding = binding,
-                revocations = membershipStore.revocations(body.realmId).map {
+                revocations = listOfNotNull(
+                    membershipStore.revocationOf(body.realmId, capability.memberAuthorityPublicKey),
+                ).map {
                     MembershipRevocation(
                         realmId = it.realmId,
                         memberAuthorityPublicKey = it.memberAuthorityPublicKey,
@@ -221,6 +227,11 @@ fun Route.configureMembershipGrantRouting(
                     // T-GR-08 guard would then treat that owner device as a member (ignoring its
                     // revocations), and the owner's `/revoke` of the member would purge it.
                     val alreadyRegistered = knownDevices.getPublicKey(body.realmId, binding.deviceId) != null
+                    if (!alreadyRegistered &&
+                        refuseMemberDeviceFlood(call, body.realmId, capability.memberAuthorityPublicKey, knownDevices, membershipStore, diskFloor)
+                    ) {
+                        return@post
+                    }
                     if (alreadyRegistered &&
                         binding.deviceId !in
                         membershipStore.admittedDevices(body.realmId, capability.memberAuthorityPublicKey)
@@ -296,6 +307,10 @@ fun Route.configureMembershipGrantRouting(
                 call.respond(HttpStatusCode.BadRequest, "Invalid base64 in memberAuthorityPublicKey")
                 return@post
             }
+            if (!RegistrationInputRules.isEd25519PublicKey(memberAuthorityPublicKey)) {
+                call.respond(HttpStatusCode.BadRequest, "memberAuthorityPublicKey: ${RegistrationInputRules.KEY_REFUSAL}")
+                return@post
+            }
             val signature = try {
                 decodeB64(body.signature)
             } catch (e: IllegalArgumentException) {
@@ -320,15 +335,21 @@ fun Route.configureMembershipGrantRouting(
                 return@post
             }
 
-            membershipStore.appendRevocation(
+            val fullDisk = diskFloor?.hasRoomForNewRows() == false
+            val recorded = membershipStore.appendRevocation(
                 MembershipRegistry.RevocationRecord(
                     realmId = body.realmId,
                     memberAuthorityPublicKey = memberAuthorityPublicKey,
                     epoch = body.epoch,
                     revokedAt = body.revokedAt,
                     signature = signature,
-                )
+                ),
+                maxOnRecord = if (fullDisk) MAX_REVOCATIONS_UNDER_HALF_THE_FLOOR else MAX_REVOCATIONS_PER_REALM,
             )
+            if (!recorded) {
+                if (fullDisk) respondUnderDiskFloor(call) else respondTooManyRevocations(call)
+                return@post
+            }
             // Immediacy (D6 step a): purge the per-realm device registrations bound by
             // this authority, then forget the now-stale associations.
             membershipStore.admittedDevices(body.realmId, memberAuthorityPublicKey).forEach { deviceId ->
@@ -366,9 +387,7 @@ fun Route.configureMembershipGrantRouting(
             }
             val realm = realmStore.get(body.realmId)
             val revocation = if (realm == null || authority == null) null else {
-                membershipStore.revocations(body.realmId)
-                    .filter { it.memberAuthorityPublicKey.contentEquals(authority) }
-                    .maxByOrNull { it.revokedAt }
+                membershipStore.revocationOf(body.realmId, authority)
             }
             // SL-6: the owner's stop record, to a caller that named the realm's master key or one of its member
             // authorities (`RealmEnds.visibleTo`). The record outlives the erasure, but the member history does not: past

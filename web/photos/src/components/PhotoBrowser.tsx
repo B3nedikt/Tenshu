@@ -75,13 +75,15 @@ export function PhotoBrowser({
 }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
-  const selection = useSelection(within)
+  const selection = useSelection(within, loaded)
   const viewer = useViewerRoute(route)
   const [picking, setPicking] = useState<Photo | null>(null)
   const [notice, setNotice] = useState<Outcome>(null)
   const [batch, setBatch] = useState<BatchOutcome | null>(null)
+  const [downloadNote, setDownloadNote] = useState<string | null>(null)
   // A cleared selection drops its last batch report too — adjusted during render, React's pattern.
   if (selection.size === 0 && batch) setBatch(null)
+  if (selection.size === 0 && downloadNote) setDownloadNote(null)
 
   const favourites = useFavourites().data
   const favourite = useMemo(
@@ -193,7 +195,7 @@ export function PhotoBrowser({
         {/* The view's controls give way (scroll) when the row is short — a narrow window, the pane
             open — so the selection's actions and the ⓘ that closes the pane stay reachable. */}
         <div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto">{toolbar}</div>
-        <SelectionBar selection={selection} albumId={albumId} onReport={setBatch} onTrashed={onTrashed} />
+        <SelectionBar selection={selection} albumId={albumId} onReport={setBatch} onNote={setDownloadNote} onTrashed={onTrashed} />
         {onTogglePane && (
           <IconButton label={t('pane.toggle')} pressed={pane?.open ?? false} onClick={onTogglePane}>
             <InfoIcon />
@@ -201,6 +203,11 @@ export function PhotoBrowser({
         )}
       </div>
       {notice && <OutcomeText outcome={notice} />}
+      {downloadNote && (
+        <p role="alert" className="text-sm text-danger">
+          {downloadNote}
+        </p>
+      )}
       {batch?.first && (
         <p role="alert" className="text-sm text-danger">
           {t('select.partial', { done: batch.done, total: batch.total })} {outcomeMessage(t, batch.first)}

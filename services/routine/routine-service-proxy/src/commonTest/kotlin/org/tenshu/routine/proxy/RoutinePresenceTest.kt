@@ -110,6 +110,16 @@ class RoutinePresenceTest {
         assertIs<FiringResult.Ran>(engine().runNow("r1"))
     }
 
+    /** ⚠⚠ Whoever shares a folder with the user could otherwise stop every "nobody is home" routine. */
+    @Test
+    fun a_presence_row_from_a_shared_realm_does_not_count() {
+        awayRoutine()
+        presence("phone-1", PresenceState.OUTSIDE)
+        presence("someone-elses-realm::phone-9", PresenceState.INSIDE)
+
+        assertIs<FiringResult.Ran>(engine().runNow("r1"))
+    }
+
     @Test
     fun the_routine_skips_when_somebody_is_home() {
         awayRoutine()

@@ -5,11 +5,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import app.tenshu.contacts.shared.resources.Res
 import app.tenshu.contacts.shared.resources.contacts_dialog_cancel
 import app.tenshu.contacts.shared.resources.contacts_name_label
 import app.tenshu.ui.chrome.AppDialog
-import app.tenshu.ui.input.AppTextField
+import app.tenshu.ui.input.AppTextFieldSelectedOnOpen
 import org.jetbrains.compose.resources.stringResource
 
 /**
@@ -41,10 +42,10 @@ fun NameDialog(
         title = title,
         onDismissRequest = onDismiss,
         content = {
-            AppTextField(
+            AppTextFieldSelectedOnOpen(
                 value = value,
                 onValueChange = onValueChange,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().testTag("contact_name_field"),
                 label = stringResource(Res.string.contacts_name_label),
                 supportingText = supporting,
             )

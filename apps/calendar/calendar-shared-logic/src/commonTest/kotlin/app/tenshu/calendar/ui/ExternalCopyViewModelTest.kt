@@ -331,6 +331,7 @@ class ExternalCopyViewModelTest {
     // ── Keep in sync (CX-1b) ─────────────────────────────────────────────────
 
     private class FakeMirrors(var failStart: Boolean = false) : CalendarMirrorRepository {
+        override suspend fun calendarHeld() = false
         val started = mutableListOf<Pair<String, Boolean>>()
         private val rows = mutableListOf<CalendarMirrorSummary>()
 

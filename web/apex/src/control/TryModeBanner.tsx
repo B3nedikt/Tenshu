@@ -18,6 +18,7 @@
 import { Link } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { usePublisherAccount } from './services/publisherContext'
+import { realmHasPlan } from './services/servicesCardState'
 import { useStorageStatus } from './services/storageStatusContext'
 
 export function TryModeBanner() {
@@ -29,7 +30,8 @@ export function TryModeBanner() {
   if (!settled) return null
   // A funded realm: files reach the relay, whatever this browser's sign-in state is.
   // This is the case the old gate got wrong, and it is the common one for a paired device.
-  if (status?.hasStorage === true) return null
+  // ⚠ A new realm's stand-in record is not that: nothing it writes is accepted.
+  if (realmHasPlan(status)) return null
   // Signed in here but no storage yet — the account flow is already under way, and the
   // Services card is where that story continues. Preserves the previous behaviour.
   if (account !== null) return null

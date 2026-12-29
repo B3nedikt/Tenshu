@@ -30,7 +30,12 @@ class SearchRetentionTest {
 
     private val dispatcher = StandardTestDispatcher()
 
-    @BeforeTest fun setUp() = Dispatchers.setMain(dispatcher)
+    // ⚠ The country table built before any search (PS-2): the view model's own load runs on another
+    // thread, which `advanceUntilIdle` does not wait for.
+    @BeforeTest fun setUp() {
+        app.tenshu.photos.model.CountryTable.Bundled.loadNow()
+        Dispatchers.setMain(dispatcher)
+    }
 
     @AfterTest fun tearDown() = Dispatchers.resetMain()
 

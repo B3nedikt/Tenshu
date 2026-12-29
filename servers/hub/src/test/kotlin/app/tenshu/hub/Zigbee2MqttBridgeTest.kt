@@ -34,13 +34,14 @@ class Zigbee2MqttBridgeTest {
 
     @Test
     fun inventoryThenStateProducesDevicesAndStates() = runBlocking {
-        val bridge = Zigbee2MqttBridge(FakeMqttClient(), log = {})
+        val bridge = Zigbee2MqttBridge(FakeMqttClient(), "hub-1", log = {})
 
         bridge.onMessage(MqttMessage(topics.devices, Zigbee2MqttFixtures.BRIDGE_DEVICES))
         val devices = bridge.devices().first()
 
         // The bridge's own row leads, then the three household devices.
-        assertEquals(HomeDevice.BRIDGE_ZIGBEE2MQTT, devices.first().deviceId)
+        assertEquals("zigbee2mqtt:hub-1", devices.first().deviceId)
+        assertEquals("zigbee2mqtt:hub-1", bridge.bridgeId, "two hubs are two bridges")
         assertEquals(4, devices.size)
         assertTrue(devices.any { it.deviceId == Zigbee2MqttFixtures.LAMP_ID })
 
@@ -53,7 +54,7 @@ class Zigbee2MqttBridgeTest {
 
     @Test
     fun everyKnownDeviceGetsAStateRowEvenBeforeItReports() = runBlocking {
-        val bridge = Zigbee2MqttBridge(FakeMqttClient(), log = {})
+        val bridge = Zigbee2MqttBridge(FakeMqttClient(), "hub-1", log = {})
         bridge.onMessage(MqttMessage(topics.devices, Zigbee2MqttFixtures.BRIDGE_DEVICES))
 
         val states = bridge.states().first()
@@ -64,7 +65,7 @@ class Zigbee2MqttBridgeTest {
     @Test
     fun aRenameKeepsIdentityAndMovesTheCommandTopic() = runBlocking {
         val client = FakeMqttClient()
-        val bridge = Zigbee2MqttBridge(client, log = {})
+        val bridge = Zigbee2MqttBridge(client, "hub-1", log = {})
 
         bridge.onMessage(MqttMessage(topics.devices, Zigbee2MqttFixtures.BRIDGE_DEVICES))
         val idsBefore = bridge.devices().first().map { it.deviceId }.toSet()
@@ -99,7 +100,7 @@ class Zigbee2MqttBridgeTest {
 
     @Test
     fun malformedAndUnknownTrafficNeverKillsTheBridge() = runBlocking {
-        val bridge = Zigbee2MqttBridge(FakeMqttClient(), log = {})
+        val bridge = Zigbee2MqttBridge(FakeMqttClient(), "hub-1", log = {})
         bridge.onMessage(MqttMessage(topics.devices, Zigbee2MqttFixtures.BRIDGE_DEVICES))
         val before = bridge.devices().first()
 
@@ -125,7 +126,7 @@ class Zigbee2MqttBridgeTest {
 
     @Test
     fun aBridgeGoingOfflineMarksEveryDeviceUnreachable() = runBlocking {
-        val bridge = Zigbee2MqttBridge(FakeMqttClient(), log = {})
+        val bridge = Zigbee2MqttBridge(FakeMqttClient(), "hub-1", log = {})
         bridge.onMessage(MqttMessage(topics.devices, Zigbee2MqttFixtures.BRIDGE_DEVICES))
         bridge.onMessage(MqttMessage(topics.bridgeState, Zigbee2MqttFixtures.BRIDGE_ONLINE))
         assertTrue(bridge.states().first().all { it.online })
@@ -139,7 +140,7 @@ class Zigbee2MqttBridgeTest {
 
     @Test
     fun perDeviceAvailabilityMarksOneDevice() = runBlocking {
-        val bridge = Zigbee2MqttBridge(FakeMqttClient(), log = {})
+        val bridge = Zigbee2MqttBridge(FakeMqttClient(), "hub-1", log = {})
         bridge.onMessage(MqttMessage(topics.devices, Zigbee2MqttFixtures.BRIDGE_DEVICES))
 
         bridge.onMessage(
@@ -155,7 +156,7 @@ class Zigbee2MqttBridgeTest {
     @Test
     fun commandsForUnknownDevicesAndUnknownVerbsAreUnsupportedNotFatal() = runBlocking {
         val client = FakeMqttClient()
-        val bridge = Zigbee2MqttBridge(client, log = {})
+        val bridge = Zigbee2MqttBridge(client, "hub-1", log = {})
         bridge.onMessage(MqttMessage(topics.devices, Zigbee2MqttFixtures.BRIDGE_DEVICES))
 
         assertEquals(
@@ -172,7 +173,7 @@ class Zigbee2MqttBridgeTest {
     @Test
     fun setLevelPublishesTheBrightnessScaledToZigbee() = runBlocking {
         val client = FakeMqttClient()
-        val bridge = Zigbee2MqttBridge(client, log = {})
+        val bridge = Zigbee2MqttBridge(client, "hub-1", log = {})
         bridge.onMessage(MqttMessage(topics.devices, Zigbee2MqttFixtures.BRIDGE_DEVICES))
 
         val result = bridge.execute(Zigbee2MqttFixtures.LAMP_ID, DeviceCommand.VERB_SET_LEVEL, "65")
@@ -187,7 +188,7 @@ class Zigbee2MqttBridgeTest {
     @Test
     fun permitJoinIsClampedAndPublishedAsATimeBoundedRequest() = runBlocking {
         val client = FakeMqttClient()
-        val bridge = Zigbee2MqttBridge(client, log = {})
+        val bridge = Zigbee2MqttBridge(client, "hub-1", log = {})
 
         assertEquals(DeviceState.OUTCOME_OK, bridge.setPermitJoin(60).outcome)
         assertTrue(bridge.permitJoinUntilMs > System.currentTimeMillis())
@@ -216,7 +217,7 @@ class Zigbee2MqttBridgeTest {
         // retained view of the world.
         client.retained[topics.devices] = Zigbee2MqttFixtures.BRIDGE_DEVICES
         client.retained[topics.bridgeState] = Zigbee2MqttFixtures.BRIDGE_ONLINE
-        val bridge = Zigbee2MqttBridge(client, backoff = fastBackoff, log = {})
+        val bridge = Zigbee2MqttBridge(client, "hub-1", backoff = fastBackoff, log = {})
 
         withScope { scope ->
             bridge.start(scope)
@@ -245,7 +246,7 @@ class Zigbee2MqttBridgeTest {
     fun connectFailuresBackOffAndTheBridgeStillComesUp() = runBlocking {
         val client = FakeMqttClient(failConnectTimes = 3)
         client.retained[topics.devices] = Zigbee2MqttFixtures.BRIDGE_DEVICES
-        val bridge = Zigbee2MqttBridge(client, backoff = fastBackoff, log = {})
+        val bridge = Zigbee2MqttBridge(client, "hub-1", backoff = fastBackoff, log = {})
 
         withScope { scope ->
             bridge.start(scope)
@@ -261,7 +262,7 @@ class Zigbee2MqttBridgeTest {
     fun aBrokerDropReconnectsAndResubscribes() = runBlocking {
         val client = FakeMqttClient()
         client.retained[topics.devices] = Zigbee2MqttFixtures.BRIDGE_DEVICES
-        val bridge = Zigbee2MqttBridge(client, backoff = fastBackoff, log = {})
+        val bridge = Zigbee2MqttBridge(client, "hub-1", backoff = fastBackoff, log = {})
 
         withScope { scope ->
             bridge.start(scope)

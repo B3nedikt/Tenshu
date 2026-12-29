@@ -92,7 +92,7 @@ internal class EntitlementRecovery(
 
         // Ordinary ingest — see the class KDoc on why this must NOT be a privileged apply path.
         val blocks = result.value?.toList().orEmpty()
-        blocks.forEach { syncProcessor.processSyncBlock(it) }
+        blocks.forEach { syncProcessor.processFetchedBlock(it) }
 
         return Outcome.Fetched(applied = blocks.size, usable = localRecordUsable(owner))
     }

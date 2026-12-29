@@ -105,6 +105,8 @@ D1 (§2) and the basemap posture (§3) are locked. D2–D4 were **settled by the
   one has a real destination (removed 2026-11-27; they were inert taps, CO-D7). A place is minted by
   Timeline's capture + `PlaceReconciler`, and a saved list has no field to live in, so the empty tabs
   say where their contents come from instead. `PlacesScreenControlsTest` pins the clickable set.
+  ⚠ **Superseded on iOS, 2026-12-21:** *Add a place* is real there and the three other tabs are out
+  of the shell (§7.2). Compose is as this paragraph says.
 
 ## 5. Dependencies
 
@@ -342,6 +344,74 @@ the dead-proxy (marks + degrades, never throws) and healthy (shared-engine marks
 
 **Maps now requires Control** for places (Drive's contract). The region picker's existing
 degrade-to-demo-basemap behaviour when Control is unreachable is unchanged.
+
+### 7.2 iOS: a place can be added in Maps, and Places is one list (2026-12-21)
+
+**Why:** App Review guideline 5.6 ([`ios-5-6-audit.md`](../how-to/ios-5-6-audit.md), MP1 and MP2). On
+an iPhone with only Maps installed there was no place, and the map is drawn only on a place's detail,
+so the list, the detail and the map could not be reached; three of the four tabs could only be empty.
+
+**Add a place** (`AddPlaceView.swift`): a name and a pin. The user moves the on-device map under a
+fixed pin; *Save* writes a `Place` through the existing `recordPlace` op
+(`PlaceRepository.addPlace` → `PlaceProjectionRepository`). **No schema change:** the row is the one
+Timeline writes, with `labelSource = user`. *Rename* on the detail re-records the row with a new
+label (`renamePlace`), for any place.
+
+- ⚠⚠ **The id is the coordinate** (`pin:<latE7>,<lngE7>`, `PlaceDraft`), so the same pin under the
+  same name twice, on one device or on two before they sync, is one row. ⚠ *Save* is live before
+  the map is moved, so a second place can land exactly on the first: a **different** name on a
+  taken spot is stored as a new place under `pin:…#2`, never as a rename of the first
+  (`aSecondNameOnATakenSpotIsASecondPlace`).
+- ⚠⚠ **A pin can be folded into a place Timeline captured, and gives that place its name.** That is
+  `PlaceReconciler`'s rule for any user-named place, and on iOS route 1 it runs in Maps' own
+  process: within the fold radius the Timeline row survives and carries the pin's label. A pin is
+  written with `accuracyM = 10`, not `0`: `0` means "unknown" and widens the radius to 100 m, where
+  10 holds it at the service's 60 m floor (`PlaceProximity.radiusFor`; a Timeline row that reports
+  worse accuracy still widens it, to at most 150 m). Two places the user named differently are
+  never folded (`PlaceClustering.Verdict.VETO`). ⚠ So a pin put next to home names home in
+  Timeline; with the fold missing from Maps' read (below), Maps then lists both rows.
+  This is why the web's "adding is not saving a coordinate" objection (Web scope 2) does not hold
+  here: the tab runs no reconciler, the phone does.
+- ⚠⚠ **A pin goes only where this iPhone holds the map**: the bundled extract, and each downloaded
+  region (`RegionRepository.heldAreas`, the catalogue's coverage box of each resident region; its
+  archive is opened by id, `heldAreaPath`, because the by-coordinate lookup answers the tightest
+  region and that need not be the one the user picked). iOS
+  never streams tiles (B-4), so elsewhere the user would be pinning on nothing; *Save* is off while
+  the pin is outside the selected map, and the screen says to download that region.
+- ⚠⚠ **Always MapLibre, also for a user who elected Apple Maps.** The election covers the place
+  hero and the full-screen route (`ios-apple-maps-option.md` D6). A map the user pans to choose
+  a spot would tell Apple every area they looked at.
+- ⚠ **No "use my location".** Maps does not use location; adding it means rewriting the purpose
+  strings and the listing's first privacy sentence in the same change.
+- ⚠ **Not built:** deleting a place (`:place-service` has no delete op; it needs a tombstone that
+  Timeline's visits and `PlaceMerge` rows survive, so it is its own design), moving a pin, and the
+  merge fold in the native read (a pin `PlaceReconciler` folded into another place still lists
+  twice in Maps, and renaming the folded row there does not reach Timeline, which shows the
+  survivor; Web scope 5c).
+- ⚠ **Android and desktop cannot add a place yet.** The seam and both repositories carry
+  `addPlace`; only the Compose screen is missing. Control's manifest lists Maps' `recordPlace` as
+  *Ambient* with no gesture (`BundledAppManifestSource.MAPS_MANIFEST`, whose comment says to
+  re-classify it when a place-editing surface lands): do that with the Compose screen. iOS route 1
+  is not mediated by that manifest.
+
+**One list.** The iOS shell shows *Your places* only. Saved, For you and Contribute are out until
+each has something behind it: a bookmark field (Web scope 5a), a suggestion source, a contribution
+queue. On the detail, the Save pill, the "Trips through here" card (an open-elsewhere arrow that
+opened nothing) and the always-empty History card are out for the same reason; History shows again
+by itself once a place carries visits. A place with no confirmed role no longer prints "Store"
+under its name: `PlaceCategory.Store` is the projection's stand-in for "unknown".
+
+**Region picker** (MP4): a catalogue that could not be read says so and offers *Try Again*; a failed
+download says it failed. Before, the first read as "no regions" and the second as "not available yet".
+
+**Layout.** Every iOS screen is an inset grouped `List` (*Add a place* is a `Form`), so margins,
+section spacing and row insets are the system's and Maps has no layout constants. The map question
+under a new place is a section of that list, worded for Maps (`MapChoiceSection`): its two options are
+rows built by one function, which keeps the no-nudge rule of `control-settings-topics.md` §7a. The
+line under the map ("Nobody sees which place you open") waits until the question is answered, because
+the first option says the same thing. ⚠ `MapsRootView` keeps a 1 pt line between the status bar and the
+navigation stack: without it the storage strip, which arrives after the first layout, left 52 pt empty
+above the list on about half of the launches.
 
 ## Web scope
 

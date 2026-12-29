@@ -2,6 +2,7 @@
 
 package app.tenshu.control.ui.screens.shares
 
+import app.tenshu.ui.chrome.AppDialog
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,7 +15,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -41,6 +41,7 @@ import app.tenshu.control.shared.resources.shares_default_file_name
 import app.tenshu.control.shared.resources.shares_empty_body
 import app.tenshu.control.shared.resources.shares_empty_title
 import app.tenshu.control.shared.resources.shares_revoke_action
+import app.tenshu.control.shared.resources.shares_revoke_failed
 import app.tenshu.control.shared.resources.shares_revoke_dialog_body
 import app.tenshu.control.shared.resources.shares_revoke_dialog_cancel
 import app.tenshu.control.shared.resources.shares_revoke_dialog_confirm
@@ -98,6 +99,15 @@ fun SharesScreenContent(
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    if (uiState.revokeFailed) {
+                        item {
+                            Text(
+                                text = stringResource(Res.string.shares_revoke_failed),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    }
                     if (uiState.shares.isNotEmpty()) {
                         item { SectionHeader(stringResource(Res.string.shares_section_links)) }
                         items(uiState.shares, key = { it.shareId }) { share ->
@@ -264,10 +274,10 @@ private fun RevokeConfirmDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    AppDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(Res.string.shares_revoke_dialog_title)) },
-        text = {
+        title = stringResource(Res.string.shares_revoke_dialog_title),
+        content = {
             Text(stringResource(Res.string.shares_revoke_dialog_body, fileName))
         },
         confirmButton = {

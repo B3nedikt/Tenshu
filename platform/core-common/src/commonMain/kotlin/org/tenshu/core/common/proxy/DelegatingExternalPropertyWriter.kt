@@ -44,6 +44,15 @@ class DelegatingExternalPropertyWriter(
         propertyId: String,
     ): String? = writerFor(propertyId)?.resolveExternalPath(sessionContext, targetEntityId, propertyId)
 
+    override suspend fun replacing(
+        sessionContext: SessionContext,
+        targetEntityId: DataId,
+        propertyId: String,
+        contentId: String,
+        path: String,
+        promote: suspend () -> Boolean,
+    ): Boolean = writerFor(propertyId)?.replacing(sessionContext, targetEntityId, propertyId, contentId, path, promote) ?: false
+
     override fun resolveContentId(
         sessionContext: SessionContext,
         targetEntityId: DataId,

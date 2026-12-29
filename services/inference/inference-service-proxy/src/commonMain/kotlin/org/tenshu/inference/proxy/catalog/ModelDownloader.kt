@@ -72,6 +72,30 @@ interface ModelDownloader {
      */
     suspend fun <T> withoutDownloadOf(modelId: String, changes: ModelStoreChanges, remove: suspend () -> T): T =
         changes.changing(modelId, remove)
+
+    /**
+     * [download], held to a network that is not metered unless [allowsCellular]
+     * (`photos-feature-onboarding.md` OB-1). ⚠ The default ignores the choice: a downloader that
+     * cannot hold a fetch to Wi-Fi says so with [holdsToWifi], and a screen offers no choice over it.
+     */
+    suspend fun download(modelId: String, allowsCellular: Boolean): InstalledModelData = download(modelId)
+
+    /** Whether [download]'s `allowsCellular = false` is enforced here. */
+    val holdsToWifi: Boolean get() = false
+
+    /** Whether [cancel] can end a download here. */
+    val cancels: Boolean get() = false
+
+    /** Ends [modelId]'s download. ⚠ The default cannot: it throws, and the operation says so. */
+    suspend fun cancel(modelId: String) {
+        throw ModelDownloadException("Downloads on this device cannot be cancelled.")
+    }
+
+    /**
+     * The downloads under way, whoever asked for them. ⚠ The default knows of none it was not asked
+     * for. Throws [ModelTransfersUnknownException] where they cannot be told yet.
+     */
+    suspend fun downloadsUnderWay(): List<JournalledModelDownload> = emptyList()
 }
 
 /**

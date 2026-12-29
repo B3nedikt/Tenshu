@@ -40,9 +40,12 @@ object PinnedServiceVersions {
      */
     val SERVICES: Map<String, Int> = mapOf(
         "tenshu/app/service" to 1,
-        "tenshu/calendar/service" to 1,
+        "tenshu/calendar/service" to 2,
         "tenshu/contact/service" to 1,
-        "tenshu/file/service" to 5,
+        // v6: the replace ops' optional `sourceModifiedAt` (`drive-folder-upload.md` §9.5); empty step.
+        // v7: `SyncPolicy` and `PathSyncOverrideSet` opt in as preference values
+        // (`core-schema-fence-relaxation.md` §3.9); empty step.
+        "tenshu/file/service" to 7,
         "tenshu/file/system" to 1,
         "tenshu/health/service" to 1,
         "tenshu/home/device/service" to 1,
@@ -54,25 +57,37 @@ object PinnedServiceVersions {
         // v4: `renamePerson`, person-wide rename and merge (`photos-people-and-pets.md` F6c.4); empty step.
         // v5: `filesContaining` and the scheduled `documentIndexPass` (`drive-content-search.md` §14); empty step.
         // v6: `startDocumentIndexPass`, *Index now* for documents (`drive-content-search.md` §17); empty step.
-        "tenshu/inference/service" to 9,
+        // v10: `petGroupingCandidates` and `rejectPetGrouping`, Pets PT-5a (`photos-pets.md` §11.5); empty step.
+        "tenshu/inference/service" to 12,
         "tenshu/ingest/service" to 1,
         "tenshu/logging/service" to 1,
-        "tenshu/mail/service" to 1,
-        "tenshu/mapRegion/service" to 1,
+        // v2: the thread index's local types (`mail-mailbox-thread-index.md` §5.5); empty step.
+        // v3: `MailAccount` and its three operations (`mail-private-email-service.md` §3.11); empty step.
+        // v4: the `threadIndexState` relation, a build told from an empty folder (§10.3); empty step.
+        // v5: `MailAccountChange`, Mail's changes to an account's mail (§3.11); empty step.
+        // v6: `MailAccount`'s optional SMTP server and `SetMailAccountSending` (§3.11 *Sending from an account*); a step from v5.
+        // v7: `MailView`, one listings array per view, the flat `listings` gone (§11); empty step.
+        "tenshu/mail/service" to 7,
+        // v2: `forwardGeocode` and its `PlaceCandidate`/`PlaceSearchUnavailableError` (`photos-feature-onboarding.md` §19); empty step.
+        "tenshu/mapRegion/service" to 2,
         "tenshu/mia/service" to 3,
         "tenshu/notification/service" to 1,
         // v2: ED-3 `PhotoEdit` (`photos-editing.md` §12).
         // v3: SS-4c `PreviewBackfillStatus`, local-only (`suite-sync-status.md` §15.4); empty step.
-        "tenshu/photo/service" to 3,
+        // v4: CAP-5a `PhotoCaption`, the caption the user wrote (`photos-embedded-captions.md` §13); empty step.
+        "tenshu/photo/service" to 4,
         "tenshu/place/service" to 1,
         "tenshu/preference/service" to 1,
         "tenshu/realmData/service" to 1,
         "tenshu/routine/service" to 1,
         "tenshu/storage/service" to 1,
         "tenshu/sync/scheduleService" to 1,
-        "tenshu/sync/service" to 1,
+        // v2: the segment index payload (`file-large-file-segments.md`); empty step.
+        "tenshu/sync/service" to 2,
         "tenshu/task/service" to 1,
-        "tenshu/timeline/service" to 1,
+        // v2: `resolveTransitStops` + `MovementTrace.TransitStops` (`timeline-home-load-performance.md` §6.2); empty step.
+        // v3: `momentEndOf` + `Moment.EndsAt` (`timeline-home-load-performance.md` §8.3); empty step.
+        "tenshu/timeline/service" to 3,
     )
 }
 

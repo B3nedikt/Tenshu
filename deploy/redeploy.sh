@@ -32,6 +32,15 @@ ssh "root@${HOST}" "set -euo pipefail
   ${COMPOSE} ps"
 
 echo "Verifying…"
-ssh "root@${HOST}" "curl -fsS http://localhost/ && echo" \
-  && echo "Relay is up." \
-  || echo "Relay did not answer yet — check: ssh root@${HOST} '${COMPOSE} logs --tail=100 relay'"
+# ⚠⚠ The service itself, from inside its compose network. Port 80 of the box is only Caddy's redirect to HTTPS: it
+# answers whether or not anything is behind it.
+if ! ssh "root@${HOST}" "cd /opt/tenshu/repo
+  for _ in \$(seq 1 45); do
+    ${COMPOSE} exec -T caddy wget -q -T 10 -O /dev/null http://relay:8080/health </dev/null 2>/dev/null && exit 0
+    sleep 2
+  done
+  exit 1"; then
+  echo "FAILED: The relay is not healthy — check: ssh root@${HOST} '${COMPOSE} logs --tail=100 relay'" >&2
+  exit 1
+fi
+echo "The relay is healthy."

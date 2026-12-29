@@ -72,6 +72,14 @@ class HubManagementSystemTest {
                         is TResult.Success,
             )
 
+            // A clock that steps back does not hold the row until it has caught up.
+            var now = System.currentTimeMillis()
+            val stepped = HubManagementAgent(runtime, deviceName = "Backup Hub", nowMs = { now }, restartHook = {})
+            stepped.publishStatus()
+            now -= 3 * 60 * 60 * 1_000L
+            stepped.publishStatus()
+            assertEquals(now, runtime.client.hubManagementService.getHubStatus()?.freshAsOf?.get())
+
             agent = HubManagementAgent(
                 runtime = runtime,
                 deviceName = "Backup Hub",
@@ -85,8 +93,9 @@ class HubManagementSystemTest {
             // 1. Hub publishes → the MANAGER device reads it via the client
             //    surface (a local read of the synced row).
             system.advanceUntil(timeout = 30.seconds, pollInterval = 200.milliseconds) {
+                // ⚠ By version too: the row the other agent wrote above may arrive first.
                 phone.tenshuClient.hubManagementService.getHubStatus()
-                    ?.deviceId?.get() == hubDeviceId
+                    ?.let { it.deviceId.get() == hubDeviceId && it.version.get() == "h4-test" } == true
             }
             val firstStatus = assertNotNull(phone.tenshuClient.hubManagementService.getHubStatus())
             assertEquals("Backup Hub", firstStatus.name.get())

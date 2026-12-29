@@ -1,5 +1,7 @@
 package app.tenshu.calendar.ui
 
+import app.tenshu.error.ErrorCopyKey
+import app.tenshu.calendar.data.CalendarHeldException
 import app.tenshu.calendar.data.CalendarRepository
 import app.tenshu.calendar.data.CalendarSubscriptionSummary
 import app.tenshu.calendar.data.CalendarSummary
@@ -220,7 +222,10 @@ class CalendarManagementViewModelTest {
             emitFeeds()
         }
 
-        override suspend fun refreshSubscriptions() { refreshCalls++ }
+        override suspend fun refreshSubscriptions() {
+            failWith?.let { throw it }
+            refreshCalls++
+        }
     }
 
     private fun vm(vms: OwnedViewModels, repo: CalendarRepository = FakeRepository()) =
@@ -699,6 +704,20 @@ class CalendarManagementViewModelTest {
         assertFalse(model.uiState.value.subscriptionFor("holidays")!!.enabled)
     }
 
+    /** A pause the device refuses says so; the switch stays where the stored row has it. */
+    @Test
+    fun a_failed_pause_surfaces_an_error() = vmTest { vms ->
+        val repo = object : CalendarRepository by FakeRepository() {
+            override suspend fun setSubscriptionEnabled(subscriptionId: String, enabled: Boolean) =
+                throw IllegalStateException("held")
+        }
+        val model = vm(vms, repo)
+
+        model.setSubscriptionEnabled("sub-1", enabled = false)
+
+        assertEquals(CalendarProblem.Failed(CalendarAction.SAVE), model.uiState.value.problem)
+    }
+
     @Test
     fun unsubscribing_removes_the_feed() = vmTest { vms ->
         val repo = FakeRepository(
@@ -733,5 +752,21 @@ class CalendarManagementViewModelTest {
         model.refreshSubscriptionsNow()
 
         assertEquals(1, repo.refreshCalls)
+        assertEquals(null, model.uiState.value.problem)
+    }
+
+    /** A held Calendar does not refresh: the tap says so, in the refusal's own words. */
+    @Test
+    fun refresh_now_on_a_held_calendar_says_it_is_held() = vmTest { vms ->
+        val repo = FakeRepository(failWith = CalendarHeldException())
+        val model = vm(vms, repo)
+
+        model.refreshSubscriptionsNow()
+
+        assertEquals(
+            CalendarProblem.Failed(CalendarAction.REFRESH, ErrorCopyKey.SERVICE_HELD),
+            model.uiState.value.problem,
+        )
+        assertEquals(0, repo.refreshCalls)
     }
 }
